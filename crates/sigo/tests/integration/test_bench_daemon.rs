@@ -168,6 +168,7 @@ fn the_runtime_finds_the_fake_brain() {
         let local = local.await.unwrap();
         let bot_id = setup_bot_with_codex(&local).await;
         let message = SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Are you there?".to_owned(),
             operation_id: "op-1".to_owned(),
@@ -184,7 +185,7 @@ fn the_runtime_finds_the_fake_brain() {
             .unwrap();
         let get = GetBotRequest {
             bot_id,
-            protocol_version: 4,
+            protocol_version: 5,
         };
         eventually("the reply", async || {
             let bot: GetBotResponse = local

@@ -510,14 +510,43 @@ impl BotSnapshotPublisher {
         let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
             return published;
         };
-        let cards = self
+        let Ok(cards) = self
             .inner
             .bots
             .core
             .turn_store
             .list_decision_cards(bot_id)
             .await
-            .unwrap_or_default();
+        else {
+            return published;
+        };
+        let id = bot_id.clone();
+        let limit = i64::try_from(self.inner.config.hot_window_size.max(1)).unwrap_or(i64::MAX);
+        let Ok(outside) = self.inner.bots.core.store.sqlite().read_async(move |conn| {
+            let mut windows = Vec::new();
+            for mut summary in crate::store::query_outside_conversations(conn, &id)? {
+                // Offline transcripts never show live activity.
+                summary.working = false;
+                let through = crate::turns::store::query_compaction_mirror(conn, &summary.id)?
+                    .map_or(0, |mirror| mirror.compacted_through_seq);
+                let mut stmt = conn.prepare(
+                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
+                     FROM bot_conversation_items WHERE conversation_id = ?1
+                     ORDER BY seq DESC LIMIT ?2",
+                )?;
+                let rows = stmt.query_map(rusqlite::params![summary.id.as_str(), limit], crate::store::map_item_row)?;
+                let mut items = Vec::new();
+                for row in rows {
+                    items.push(bot_item_to_json(&row?));
+                }
+                items.reverse();
+                let mut window = json!(summary);
+                window["items"] = Value::Array(items);
+                window["compactedThroughSeq"] = json!(through);
+                windows.push(window);
+            }
+            Ok(windows)
+        }).await else { return published; };
 
         let env_id = client.environment_id().clone();
         let env_name = self
@@ -621,6 +650,7 @@ impl BotSnapshotPublisher {
             "items": split.hot_items,
             "archivePages": archive_pages,
             "documents": docs_json,
+            "outsideConversations": outside,
             "decisionCards": cards,
         });
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
@@ -682,10 +712,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v4-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v5-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v4-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v4-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v5-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v5-page-5-5");
     }
 }

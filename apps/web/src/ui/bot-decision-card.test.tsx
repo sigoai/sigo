@@ -7,6 +7,7 @@ import { BotDecisionCard } from "./bot-decision-card.tsx";
 const baseGuardrail: BotDecisionCardView = {
   id: "card_g_1",
   botId: "bot_1",
+  conversationId: "bot_1",
   kind: "guardrail",
   status: "pending",
   version: 1,
@@ -143,6 +144,7 @@ describe("BotDecisionCard", () => {
     const questionCard: BotDecisionCardView = {
       id: "card_q_1",
       botId: "bot_1",
+      conversationId: "bot_1",
       kind: "question",
       status: "pending",
       version: 1,
@@ -208,6 +210,7 @@ describe("BotDecisionCard", () => {
         card={{
           id: "card_d_1",
           botId: "bot_1",
+          conversationId: "bot_1",
           kind: "delivery",
           status: "superseded",
           version: 2,
@@ -226,6 +229,7 @@ describe("BotDecisionCard", () => {
         card={{
           id: "card_e_1",
           botId: "bot_1",
+          conversationId: "bot_1",
           kind: "error",
           status: "answered",
           version: 2,
@@ -246,6 +250,7 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
   const modelFailure: BotDecisionCardView = {
     id: "card_e_model",
     botId: "bot_1",
+    conversationId: "bot_1",
     kind: "error",
     status: "pending",
     version: 1,

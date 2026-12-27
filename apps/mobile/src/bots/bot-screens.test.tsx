@@ -225,6 +225,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",

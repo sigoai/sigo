@@ -349,6 +349,7 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
         })
         .await
@@ -377,6 +378,7 @@ async fn a_clean_context_start_waits_for_a_parked_turn() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
         })
         .await

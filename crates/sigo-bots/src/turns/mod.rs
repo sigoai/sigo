@@ -351,6 +351,7 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
     serde_json::json!({
         "id": bot.id,
         "environmentId": bot.environment_id,
+        "ownerConversationId": sigo_types::id::ConversationId::owner(&bot.id),
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {
@@ -400,6 +401,10 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         map.insert("kind".to_owned(), Value::String(item.kind.clone()));
         map.insert("id".to_owned(), Value::String(item.id.to_string()));
         map.insert("botId".to_owned(), Value::String(item.bot_id.to_string()));
+        map.insert(
+            "conversationId".to_owned(),
+            Value::String(item.conversation_id.to_string()),
+        );
         map.insert("seq".to_owned(), Value::from(item.seq));
         map.insert("createdAt".to_owned(), Value::from(item.created_at));
         if let Some(turn_id) = &item.turn_id

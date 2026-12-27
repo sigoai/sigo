@@ -20,6 +20,7 @@ type TurnViewMap = HashMap<BotId, ActiveTurnView>;
 
 #[derive(Debug, Clone)]
 struct ActiveTurnView {
+    conversation_id: sigo_types::id::ConversationId,
     turn_id: TurnId,
     started_at: i64,
     status: String,
@@ -58,6 +59,7 @@ impl ActiveTurnView {
             }));
         }
         serde_json::json!({
+            "conversationId": self.conversation_id,
             "turnId": self.turn_id,
             "startedAt": self.started_at,
             "parts": parts,
@@ -475,6 +477,7 @@ impl TurnSupervisorActor {
                     let (cancel_tx, _) = watch::channel(cancelled);
                     let state = ActiveTurnState {
                         view: ActiveTurnView {
+                            conversation_id: sigo_types::id::ConversationId::owner(&bot_id),
                             turn_id,
                             started_at,
                             status: "thinking".to_owned(),

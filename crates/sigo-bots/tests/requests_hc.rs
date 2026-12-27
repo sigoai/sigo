@@ -422,6 +422,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
@@ -479,7 +480,7 @@ impl Office {
     async fn has_no_card(&self) {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 4,
+            protocol_version: 5,
         };
         let read = self.client.get_bot(&request, options()).await.unwrap();
         assert!(read.decision_cards_json.is_empty(), "{read:?}");

@@ -233,6 +233,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",
@@ -302,6 +303,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           {
             id: "m1",
             botId: "bot-cloud",
+            conversationId: "bot-cloud",
             turnId: "turn-1",
             seq: 1,
             kind: "assistant_message",
@@ -316,6 +318,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
+        outsideConversations: [],
         decisionCards: [],
         activeTurn: null,
         deleted: false,
@@ -406,6 +409,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
     const card = {
       id: "card-d",
       botId: "bot-cloud",
+      conversationId: "bot-cloud",
       kind: "guardrail",
       status: "pending",
       version: 1,
@@ -435,12 +439,14 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "decision_card",
             id: "i1",
             botId: "bot-cloud",
+            conversationId: "bot-cloud",
             seq: 1,
             cardId: "card-d",
             createdAt: 1_000,
           },
         ],
         documents: [],
+        outsideConversations: [],
         decisionCards: [card],
         activeTurn: null,
         deleted: false,

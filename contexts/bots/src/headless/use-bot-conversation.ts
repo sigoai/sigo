@@ -81,9 +81,7 @@ export function useBotConversationSubscription(
   }>();
   const [retryCount, setRetryCount] = useState(0);
   const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
-    turn && !includeLiveReplyParts
-      ? { turnId: turn.turnId, startedAt: turn.startedAt, parts: EMPTY_PARTS }
-      : turn,
+    turn && !includeLiveReplyParts ? { ...turn, parts: EMPTY_PARTS } : turn,
   );
   const { online, pages, loadingPage, ...live } = useStore(
     conversation.store,

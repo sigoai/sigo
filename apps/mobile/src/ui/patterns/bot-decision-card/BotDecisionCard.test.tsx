@@ -53,6 +53,7 @@ function guardrailCard(overrides: Partial<BotDecisionCardView> = {}): BotDecisio
   return {
     id: "card-guardrail",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -232,6 +233,7 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
     return {
       id: "card-turn",
       botId: "bot-iris",
+      conversationId: "bot-iris",
       kind: "error",
       status: "pending",
       version: 1,
@@ -328,6 +330,7 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
     const card: BotDecisionCardView = {
       id: "card-turn",
       botId: "bot-iris",
+      conversationId: "bot-iris",
       kind: "error",
       status: "pending",
       version: 1,

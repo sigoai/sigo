@@ -114,7 +114,7 @@ pub(crate) fn append_conversation_item_tx(
     update_conversation_activity(conn, bot_id, next_seq, preview, mark_read, created_at)?;
 
     let item = conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
          FROM bot_conversation_items
          WHERE conversation_id = ?1 AND seq = ?2",
         params![conversation.as_str(), next_seq],
@@ -180,7 +180,7 @@ pub(crate) fn create_or_dedupe_card_tx(
     let existing = conn
         .query_row(
             "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                    answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                    answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
              FROM bot_decision_cards
              WHERE conversation_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
             params![ConversationId::owner(bot_id).as_str(), intent_hash],
@@ -415,7 +415,7 @@ pub(crate) fn query_turn_by_id(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at
+                parked_call_id, prompt_text, updated_at, conversation_id
          FROM bot_turns WHERE id = ?1 AND conversation_id = bot_id",
         params![turn_id.as_str()],
         map_turn_row,
@@ -432,7 +432,7 @@ pub(crate) fn query_turn_by_op(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at
+                parked_call_id, prompt_text, updated_at, conversation_id
          FROM bot_turns WHERE conversation_id = ?1 AND operation_id = ?2",
         params![conversation_id.as_str(), op_id.as_str()],
         map_turn_row,
@@ -466,7 +466,7 @@ pub(crate) fn query_card_by_id(
 ) -> Result<Option<DecisionCardView>, StoreError> {
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
          FROM bot_decision_cards WHERE id = ?1 AND conversation_id = scope_id",
         params![card_id.as_str()],
         map_card_row,
@@ -481,7 +481,7 @@ pub(crate) fn query_cards_by_conversation(
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
          FROM bot_decision_cards
          WHERE conversation_id = ?1
          ORDER BY created_at ASC, id ASC",
@@ -527,6 +527,7 @@ pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
     Ok(TurnRecord {
         id: row_id(row, 0)?,
         bot_id: row_id(row, 1)?,
+        conversation_id: row_id(row, 14)?,
         operation_id: row_id(row, 2)?,
         kind: row.get(3)?,
         status: row.get(4)?,
@@ -591,6 +592,7 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
     Ok(DecisionCardView {
         id: row_id(row, 0)?,
         bot_id: row_id(row, 1)?,
+        conversation_id: row_id(row, 13)?,
         task_id,
         task_number,
         kind: row.get(2)?,

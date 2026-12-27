@@ -276,15 +276,42 @@ fn import_bot_history(
         if seq > max_seq {
             max_seq = seq;
         }
-        let item_id = json_str(item, "id", "");
-        let kind = json_str(item, "kind", "system_notice");
-        let turn_id = json_opt_str(item, "turnId");
-        let created_at = json_i64(item, "createdAt", timestamp);
-        let payload_json = migration_item_payload(item, kind)?;
+        insert_history_item(tx, bot_id, bot_id.as_str(), item, timestamp)?;
+    }
+
+    for outside in core.outside_conversations.iter().flatten() {
+        let last_seq = outside
+            .items
+            .iter()
+            .map(|item| json_i64(item, "seq", 0))
+            .max()
+            .unwrap_or(0);
         tx.execute(
-            "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
-             VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![bot_id.as_str(), seq, item_id, kind, turn_id, payload_json, created_at],
+            "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label,
+                last_activity_at, ended, read_seq, last_message_seq)
+             VALUES (?1, ?2, 'outside', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                outside.id.as_str(),
+                bot_id.as_str(),
+                outside.access_level,
+                outside.title,
+                outside.source_label,
+                outside.last_activity_at,
+                outside.ended,
+                outside.read_seq,
+                last_seq
+            ],
+        )?;
+        for item in &outside.items {
+            insert_history_item(tx, bot_id, outside.id.as_str(), item, timestamp)?;
+        }
+        insert_context(
+            tx,
+            bot_id,
+            outside.id.as_str(),
+            &outside.context,
+            last_seq,
+            timestamp,
         )?;
     }
 
@@ -309,7 +336,7 @@ fn import_bot_history(
                 id, scope_id, conversation_id, kind, intent_hash, status, version,
                 payload_json, answer_json, answered_by, superseded_by, stale_reason,
                 created_at, updated_at, expires_at, settled_at
-             ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
+             ) VALUES (?1, ?2, ?15, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
             params![
                 card_id,
                 bot_id.as_str(),
@@ -333,6 +360,7 @@ fn import_bot_history(
                 } else {
                     json_opt_i64(card, "settledAt")
                 },
+                json_str(card, "conversationId", bot_id.as_str()),
             ],
         )?;
     }
@@ -355,13 +383,43 @@ fn import_bot_history(
         .context
         .clone()
         .unwrap_or_else(ContextMigrationData::unknown);
+    insert_context(tx, bot_id, bot_id.as_str(), &context, max_seq, timestamp)?;
+    Ok(max_seq)
+}
+
+fn insert_history_item(
+    tx: &Connection,
+    bot_id: &BotId,
+    conversation_id: &str,
+    item: &Value,
+    timestamp: i64,
+) -> Result<(), StoreError> {
+    let kind = json_str(item, "kind", "system_notice");
+    tx.execute(
+        "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![bot_id.as_str(), conversation_id, json_i64(item, "seq", 0), json_str(item, "id", ""),
+            kind, json_opt_str(item, "turnId"), migration_item_payload(item, kind)?,
+            json_i64(item, "createdAt", timestamp)],
+    )?;
+    Ok(())
+}
+
+fn insert_context(
+    tx: &Connection,
+    bot_id: &BotId,
+    conversation_id: &str,
+    context: &ContextMigrationData,
+    max_seq: i64,
+    timestamp: i64,
+) -> Result<(), StoreError> {
     let constraints_json = serde_json::to_string(&context.constraints)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     tx.execute(
         "INSERT INTO bot_compaction_mirror (
             bot_id, conversation_id, compaction_epoch, summary, constraints_json,
             compacted_through_seq, tainted, updated_at
-         ) VALUES (?1, ?1, 0, ?2, ?3, ?4, ?5, ?6)",
+         ) VALUES (?1, ?7, 0, ?2, ?3, ?4, ?5, ?6)",
         params![
             bot_id.as_str(),
             context.summary,
@@ -369,11 +427,12 @@ fn import_bot_history(
             // A position after the last item would hide the messages that follow.
             i64::from(context.compacted_through_seq).min(max_seq),
             i32::from(context.tainted),
-            timestamp
+            timestamp,
+            conversation_id
         ],
     )?;
 
-    Ok(max_seq)
+    Ok(())
 }
 
 pub(super) fn import_skills_tx(

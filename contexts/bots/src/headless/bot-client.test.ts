@@ -41,6 +41,7 @@ const item = (seq: number) => ({
   id: `message_${seq}`,
   seq,
   botId,
+  conversationId: botId,
   turnId: "turn_a",
   kind: "user_message" as const,
   source: { kind: "trusted_device" as const },
@@ -51,6 +52,7 @@ const item = (seq: number) => ({
 const card: BotDecisionCardView = {
   id: "card_q",
   botId,
+  conversationId: botId,
   kind: "question",
   status: "pending",
   version: 1,
@@ -67,6 +69,7 @@ const card: BotDecisionCardView = {
 const settingCard: BotDecisionCardView = {
   id: "card_setup",
   botId,
+  conversationId: botId,
   kind: "setting",
   status: "pending",
   version: 1,
@@ -87,6 +90,7 @@ const snapshot: BotReadSnapshotPlaintext = {
   updatedAt: 100,
   bot: {
     id: botId,
+    ownerConversationId: botId,
     environmentId,
     name: "Manager",
     preset: "blank",
@@ -113,6 +117,7 @@ const snapshot: BotReadSnapshotPlaintext = {
     autonomyLevel: "answer_for_me",
     guardrails: [],
   },
+  outsideConversations: [],
   items: [item(4), item(5)],
   archivePages: [pageRef("old", 1, 2), pageRef("recent", 2, 4)],
   documents: [],
@@ -123,7 +128,8 @@ const snapshot: BotReadSnapshotPlaintext = {
 const conversationReply = {
   protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
   bot: snapshot.bot,
-  items: snapshot.items,
+  outsideConversations: [],
+  items: snapshot.items.map((entry) => ({ ...entry, payloadJson: JSON.stringify(entry) })),
   decisionCardsJson: [JSON.stringify(card)],
 };
 
@@ -162,6 +168,35 @@ test("classifies an old response before parsing legacy reply fields", async () =
   target.unary.mockRejectedValueOnce(new Error("Network disconnected"));
   await expect(queryClient.fetchQuery(options)).resolves.toMatchObject({ source: "snapshot" });
   expect(readConversation).toHaveBeenCalledOnce();
+});
+
+test("keeps an Outside snapshot independent of the owner window", async () => {
+  const outside = {
+    id: "group_1",
+    title: "Engineering",
+    sourceLabel: "#eng",
+    ended: false,
+    working: false,
+    compactedThroughSeq: 0,
+    lastActivityAt: 20,
+    items: [{ ...item(4), conversationId: "group_1", speaker: "Mei", text: "Outside" }],
+  };
+  const raw = { ...snapshot, outsideConversations: [outside] };
+  const parsed = parseBotReadSnapshot(raw);
+  const target = targetForSnapshot();
+  target.snapshots.readConversation = async () => parsed;
+  const options = botDetailQueryOptions(target, botId, true, () => false);
+  const queryClient = createTestQueryClient();
+  const read = await queryClient.fetchQuery(options);
+  const view = createBotConversationStore(botId, () => read).getState().view;
+  expect(view.outsideConversations).toEqual([outside]);
+  expect(view.items[0]?.text).toBe("Message 4");
+  expect(() => parseBotReadSnapshot({ ...raw, items: outside.items })).toThrow(
+    BotConversationError,
+  );
+  expect(() =>
+    parseBotReadSnapshot({ ...raw, outsideConversations: [{ ...outside, items: snapshot.items }] }),
+  ).toThrow(BotConversationError);
 });
 
 test("rejects old sealed conversation versions and reports an incompatible live stream at once", async () => {
@@ -344,6 +379,7 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
   conversation.apply({
     kind: "decision_card_updated",
     botId,
+    conversationId: botId,
     revision: 2,
     bot: response.bot,
     card: settingCard,

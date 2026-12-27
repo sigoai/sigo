@@ -1,7 +1,7 @@
 //! Durable Bot and conversation records. RPC projections live in the conversion module.
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
-    BotId, ConversationItemId, EnvironmentId, GuardrailRuleId, ReplyPartId, TurnId,
+    BotId, ConversationId, ConversationItemId, EnvironmentId, GuardrailRuleId, ReplyPartId, TurnId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +52,17 @@ pub struct BotSummary {
     pub guardrails: Vec<BotGuardrailRule>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OutsideConversation {
+    pub id: ConversationId,
+    pub title: String,
+    pub source_label: String,
+    pub last_activity_at: i64,
+    pub working: bool,
+    pub ended: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotDocument {
     pub kind: String,
@@ -75,6 +86,7 @@ pub struct BotConversationItem {
     pub kind: String,
     pub id: ConversationItemId,
     pub bot_id: BotId,
+    pub conversation_id: ConversationId,
     pub seq: u32,
     pub turn_id: Option<TurnId>,
     pub code: String,

@@ -137,7 +137,7 @@ impl TurnStore {
                     .query_row(
                         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                             started_at, finished_at, steering_count, parked_card_id,
-                            parked_call_id, prompt_text, updated_at
+                            parked_call_id, prompt_text, updated_at, conversation_id
                      FROM bot_turns
                      WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2
                      LIMIT 1",

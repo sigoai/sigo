@@ -192,6 +192,7 @@ impl Bench {
             .state
             .turns
             .send_message(SendBotMessageRequest {
+                conversation_id: bench.bot_id.clone(),
                 bot_id: bench.bot_id.clone(),
                 text: "File the bug".to_owned(),
                 operation_id: "op".to_owned(),
@@ -483,6 +484,7 @@ async fn after_stop_no_call_runs_and_none_asks() {
         let (bench, _requests) = openai_bench(&root, vec![asks_for_connector_tools(tools)]).await;
         bench.connectors.waits.notified().await;
         let stop = bench.state.turns.stop_turn(StopBotTurnRequest {
+            conversation_id: bench.bot_id.clone(),
             bot_id: bench.bot_id.clone(),
             turn_id: bench.turn_id.clone(),
         });
@@ -655,6 +657,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         .state
         .turns
         .send_message(SendBotMessageRequest {
+            conversation_id: bench.bot_id.clone(),
             bot_id: bench.bot_id.clone(),
             operation_id: "op-followup".to_owned(),
             text: "And now?".to_owned(),

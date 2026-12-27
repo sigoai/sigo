@@ -75,6 +75,30 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         .await
         .unwrap();
     let bot = fetched.bot.expect("bot");
+    assert_eq!(bot.owner_conversation_id, bot_id);
+    assert!(fetched.outside_conversations.is_empty());
+    assert!(!fetched.items.is_empty());
+    assert!(
+        fetched
+            .items
+            .iter()
+            .all(|item| item.conversation_id == bot_id)
+    );
+    let other = create_blank_bot(&state, "Other").await;
+    for conversation_id in [String::new(), other] {
+        let error = state
+            .turns
+            .send_message(SendBotMessageRequest {
+                bot_id: bot_id.clone(),
+                conversation_id,
+                text: "Wrong conversation".to_owned(),
+                operation_id: "op_wrong_conversation".to_owned(),
+                untrusted_source: String::new(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.status_code(), StatusCode::InvalidArgument);
+    }
     assert_eq!(bot.created_at, base);
     assert_eq!(bot.updated_at, base);
     assert_eq!(bot.status, "active");
@@ -151,6 +175,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Hello".to_owned(),
             operation_id: "op_contract_turn_error".to_owned(),
@@ -171,6 +196,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
             .unwrap();
         for raw in &fetched.decision_cards_json {
             let card: serde_json::Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(card["conversationId"], bot_id);
             if card["kind"] == "error"
                 && card["status"] == "pending"
                 && card["payload"]["failureCode"] == "model_access"
@@ -236,6 +262,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Start a slow turn".to_owned(),
             operation_id: "op_contract_drain".to_owned(),

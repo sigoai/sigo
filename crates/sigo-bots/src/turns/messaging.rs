@@ -262,12 +262,13 @@ impl TurnEngine {
     pub(super) async fn mark_conversation_read(
         &self,
         bot_id: BotId,
+        conversation_id: &sigo_types::id::ConversationId,
         read_seq: u32,
     ) -> Result<BotSummary, TurnCommandError> {
         let Some(bot) = self
             .core
             .turn_store
-            .mark_bot_read(&bot_id, read_seq, self.core.now_ms())
+            .mark_bot_read(&bot_id, conversation_id, read_seq, self.core.now_ms())
             .await?
         else {
             return Err(TurnCommandError::BotNotFound);

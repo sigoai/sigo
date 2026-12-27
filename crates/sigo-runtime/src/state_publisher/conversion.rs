@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn decision_alert_preserves_protobuf_identity_and_optional_fields() {
         let card: DecisionCardView = serde_json::from_str(
-            r#"{"id":"card1","botId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
+            r#"{"id":"card1","botId":"bot1","conversationId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
         ).unwrap();
         let bot = Bot {
             id: "bot1".parse().unwrap(),
@@ -467,7 +467,7 @@ mod tests {
         // A card about that Task is the same Task, and any other card is one more.
         let card = |task_id: Option<&str>| {
             let card = serde_json::json!({
-                "id": "c1", "botId": "iris", "taskId": task_id, "kind": "question",
+                "id": "c1", "botId": "iris", "conversationId": "iris", "taskId": task_id, "kind": "question",
                 "status": "pending", "version": 1, "payload": {}, "createdAt": 9, "updatedAt": 9,
             });
             serde_json::from_value::<DecisionCardView>(card).unwrap()
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn a_card_about_a_connection_is_pushed_in_its_own_words() {
         let card = serde_json::json!({
-            "id": "c1", "botId": "iris", "kind": "connector", "status": "pending", "version": 1,
+            "id": "c1", "botId": "iris", "conversationId": "iris", "kind": "connector", "status": "pending", "version": 1,
             "payload": { "title": "Linear needs you to sign in again", "ask": "reconnect" },
             "createdAt": 9, "updatedAt": 9,
         });

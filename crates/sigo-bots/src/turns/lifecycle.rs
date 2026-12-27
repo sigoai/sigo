@@ -7,7 +7,7 @@ use super::{
     compute_cli_cursor_prefix_hash, model_readiness_to_json,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_types::id::{BotId, ConversationItemId, TurnId};
+use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 use thiserror::Error;
 
 /// A conversation snapshot could not be assembled for a subscriber.
@@ -40,11 +40,12 @@ impl TurnEngine {
     pub(super) async fn reset_context(
         &self,
         bot_id: &BotId,
+        conversation_id: &ConversationId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
         let started = self
             .core
             .turn_store
-            .start_clean_context(bot_id, self.core.now_ms())
+            .start_clean_context(bot_id, conversation_id, self.core.now_ms())
             .await?
             .ok_or(super::TurnCommandError::BotNotFound)?
             .map_err(super::TurnCommandError::TurnActive)?;
@@ -112,7 +113,12 @@ impl TurnEngine {
             && let Ok(Some(marked)) = self
                 .core
                 .turn_store
-                .mark_bot_read(bot_id, bot.last_message_seq, now_ms)
+                .mark_bot_read(
+                    bot_id,
+                    &ConversationId::owner(bot_id),
+                    bot.last_message_seq,
+                    now_ms,
+                )
                 .await
         {
             bot = marked;
@@ -340,6 +346,7 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
                 "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
+                "outsideConversations": self.core.bot_store.outside_conversations(target_id).await?,
                 "decisionCards": cards,
                 "activeTurn": active_turn,
             });

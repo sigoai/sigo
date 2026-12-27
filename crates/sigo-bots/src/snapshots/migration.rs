@@ -43,7 +43,8 @@ use sigo_routines::{
 /// SIGO-1230). Version 3 carries Local Tasks with their Attempts in place of the work from before
 /// ADR-0103. Version 4 has no own-write switch in a connector grant and names the kinds of a
 /// connection anew (SIGO-1354). Version 5 records message and answer sources (SIGO-1388).
-const BUNDLE_VERSION: u32 = 5;
+/// Version 6 carries each Outside conversation and its checkpoint (ADR-0105).
+const BUNDLE_VERSION: u32 = 6;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
@@ -181,6 +182,8 @@ pub struct BotCoreMigrationData {
     pub items: Vec<Value>,
     #[serde(default)]
     pub decision_cards: Vec<Value>,
+    #[serde(default)]
+    pub outside_conversations: Option<Vec<OutsideMigrationData>>,
     /// Since version 3.
     #[serde(default)]
     pub work: Option<MovedRows>,
@@ -194,6 +197,48 @@ pub struct BotCoreMigrationData {
     /// A bundle of version 1 has none.
     #[serde(default)]
     pub context: Option<ContextMigrationData>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutsideMigrationData {
+    pub id: ConversationId,
+    pub title: String,
+    pub source_label: String,
+    pub access_level: String,
+    pub ended: bool,
+    pub last_activity_at: i64,
+    pub read_seq: u32,
+    pub items: Vec<Value>,
+    pub context: ContextMigrationData,
+}
+
+impl OutsideMigrationData {
+    fn read_all(conn: &Connection, bot: &BotId) -> Result<Vec<Self>, StoreError> {
+        crate::store::query_outside_conversations(conn, bot)?
+            .into_iter()
+            .map(|outside| {
+                let (access_level, read_seq) = conn.query_row(
+                    "SELECT access_level, read_seq FROM bot_conversations WHERE id = ?1",
+                    [outside.id.as_str()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                let items = crate::store::query_items_by_conversation(conn, &outside.id)?;
+                let context = ContextMigrationData::read(conn, &outside.id, true)?;
+                Ok(Self {
+                    id: outside.id,
+                    title: outside.title,
+                    source_label: outside.source_label,
+                    ended: outside.ended,
+                    last_activity_at: outside.last_activity_at,
+                    access_level,
+                    read_seq,
+                    items: items.iter().map(bot_item_to_json).collect(),
+                    context,
+                })
+            })
+            .collect()
+    }
 }
 
 /// What the model context holds of the conversation: `summary` and `constraints` in place of the
@@ -219,9 +264,12 @@ impl ContextMigrationData {
         }
     }
 
-    fn read(conn: &Connection, bot_id: &BotId) -> Result<Self, StoreError> {
-        let tainted = context_tainted_conn(conn, bot_id)?;
-        let checkpoint = query_compaction_mirror(conn, &ConversationId::owner(bot_id))?;
+    fn read(
+        conn: &Connection,
+        conversation: &ConversationId,
+        tainted: bool,
+    ) -> Result<Self, StoreError> {
+        let checkpoint = query_compaction_mirror(conn, conversation)?;
         let (compacted_through_seq, summary, constraints) =
             checkpoint.map_or_else(Default::default, |checkpoint| {
                 (
@@ -289,7 +337,7 @@ pub(super) async fn build_migration_bundle(
     bots.local_tasks()?;
 
     let bid = bot_id.to_owned();
-    let (work, skills, connector_grants, context) = bots
+    let (work, skills, connector_grants, context, outside_conversations) = bots
         .core
         .store
         .sqlite()
@@ -297,8 +345,13 @@ pub(super) async fn build_migration_bundle(
             let work = read_moved_rows(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
-            let context = ContextMigrationData::read(conn, &bid)?;
-            Ok((work, skills, grants, context))
+            let context = ContextMigrationData::read(
+                conn,
+                &ConversationId::owner(&bid),
+                context_tainted_conn(conn, &bid)?,
+            )?;
+            let outside = OutsideMigrationData::read_all(conn, &bid)?;
+            Ok((work, skills, grants, context, outside))
         })
         .await?;
 
@@ -375,6 +428,7 @@ pub(super) async fn build_migration_bundle(
             delegated_answers: Vec::new(),
             proofs: Vec::new(),
             context: Some(context),
+            outside_conversations: Some(outside_conversations),
         },
         skills,
         routines: BotRoutinesMigrationBundle {
@@ -459,6 +513,47 @@ pub(super) async fn export_bot_migration(
     })
 }
 
+fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<(), MigrationError> {
+    let Some(outside) = &core.outside_conversations else {
+        return Err(MigrationError::BundleMismatch);
+    };
+    let mut ids = std::collections::HashSet::from([ConversationId::owner(bot)]);
+    let belongs = |item: &Value, id: &ConversationId| {
+        item["botId"].as_str() == Some(bot.as_str())
+            && item["conversationId"].as_str() == Some(id.as_str())
+    };
+    if core.context.is_none()
+        || core
+            .items
+            .iter()
+            .any(|item| !belongs(item, &ConversationId::owner(bot)))
+    {
+        return Err(MigrationError::BundleMismatch);
+    }
+    for conversation in outside {
+        if !ids.insert(conversation.id.clone())
+            || !conversation.context.tainted
+            || !matches!(conversation.access_level.as_str(), "answer_only" | "read")
+            || conversation.title.trim().is_empty()
+            || conversation.source_label.trim().is_empty()
+            || conversation
+                .items
+                .iter()
+                .any(|item| !belongs(item, &conversation.id))
+        {
+            return Err(MigrationError::BundleMismatch);
+        }
+    }
+    if core
+        .decision_cards
+        .iter()
+        .any(|card| !ids.iter().any(|id| belongs(card, id)))
+    {
+        return Err(MigrationError::BundleMismatch);
+    }
+    Ok(())
+}
+
 pub(super) async fn import_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ImportMigration,
@@ -481,34 +576,24 @@ pub(super) async fn import_bot_migration(
     if !(1..=BUNDLE_VERSION).contains(&bundle.version)
         || bundle_bot_id != Some(bot_id.as_str())
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
+        || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()
     {
         return Err(MigrationError::BundleMismatch);
     }
 
-    // Older bundles did not carry the provenance of individual messages. When the context
-    // is tainted, the source turn messages are unavailable, so fail closed on directory grants.
+    if bundle.version >= 6 {
+        validate_conversations(&bundle.core, &bot_id)?;
+    }
+    // Older bundles did not carry the provenance of individual messages. Missing provenance
+    // cannot be attributed to a Trusted device, so it cannot grant directory access.
     if bundle.version < 5 {
-        let tainted = bundle
-            .core
-            .context
-            .as_ref()
-            .is_none_or(|context| context.tainted);
         for item in &mut bundle.core.items {
             if item.get("kind").and_then(Value::as_str) == Some("user_message")
                 && let Some(fields) = item.as_object_mut()
                 && !fields.contains_key("source")
             {
-                let source = if tainted
-                    || fields
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| text.contains(crate::turns::taint::UNTRUSTED_NOTICE))
-                {
-                    crate::MessageSource::Untrusted {
-                        label: "External content".to_owned(),
-                    }
-                } else {
-                    crate::MessageSource::TrustedDevice
+                let source = crate::MessageSource::Untrusted {
+                    label: "External content".to_owned(),
                 };
                 fields.insert("source".to_owned(), serde_json::json!(source));
             }
@@ -537,7 +622,9 @@ pub(super) async fn import_bot_migration(
             if let Some(answer) = card.get_mut("answer").and_then(Value::as_object_mut) {
                 answer.insert(
                     "source".to_owned(),
-                    serde_json::json!(crate::MessageSource::TrustedDevice),
+                    serde_json::json!(crate::MessageSource::Untrusted {
+                        label: "External content".to_owned()
+                    }),
                 );
             }
         }

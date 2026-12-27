@@ -63,6 +63,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
                 .say("On it."),
         );
         let request = SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Resize the button".to_owned(),
             operation_id: "op".to_owned(),
@@ -178,6 +179,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
             .say("On it."),
     );
     let request = SendBotMessageRequest {
+        conversation_id: bot_id.clone(),
         bot_id: bot_id.clone(),
         text: "Resize the button".to_owned(),
         operation_id: format!("op-{bot_id}"),
@@ -188,7 +190,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
     let failure = eventually("the end of the turn", async || {
         let request = GetBotRequest {
             bot_id: bot_id.clone(),
-            protocol_version: 4,
+            protocol_version: 5,
         };
         let read = bots.get_bot(&request, RpcCallOptions::default());
         let read = read.await.unwrap();
@@ -309,6 +311,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                 let mut events = state.subscribe_events();
                 bots.send_bot_message(
                     &SendBotMessageRequest {
+                        conversation_id: bot_id.clone(),
                         bot_id: bot_id.clone(),
                         text: "Check the fixture".to_owned(),
                         operation_id: format!("op-{bot_id}"),
@@ -323,7 +326,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .get_bot(
                             &GetBotRequest {
                                 bot_id: bot_id.clone(),
-                                protocol_version: 4,
+                                protocol_version: 5,
                             },
                             RpcCallOptions::default(),
                         )
@@ -387,7 +390,7 @@ fn the_brain_replies_as_scripted() {
         let get = async || {
             let request = GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 4,
+                protocol_version: 5,
             };
             let got = bots.get_bot(&request, RpcCallOptions::default());
             got.await.unwrap()
@@ -395,6 +398,7 @@ fn the_brain_replies_as_scripted() {
         for (text, reply) in [("Remember this", "Noted."), ("And now?", "Nothing more.")] {
             bots.send_bot_message(
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: text.to_owned(),
                     operation_id: format!("op-{reply}"),

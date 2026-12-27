@@ -183,7 +183,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         .await
         .unwrap();
     let started = turn_store
-        .start_clean_context(&"bot_1".parse().unwrap(), 5_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), &"bot_1".parse().unwrap(), 5_000)
         .await
         .unwrap()
         .unwrap()
@@ -272,7 +272,7 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
     // The turn itself blocks a clean start until it ends.
     assert!(matches!(
         store
-            .start_clean_context(&"bot_1".parse().unwrap(), 3_005)
+            .start_clean_context(&"bot_1".parse().unwrap(), &"bot_1".parse().unwrap(), 3_005)
             .await
             .unwrap(),
         Some(Err(TurnError::TurnNotSettled { .. }))
@@ -290,7 +290,7 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
         .unwrap()
         .unwrap();
     store
-        .start_clean_context(&"bot_1".parse().unwrap(), 4_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), &"bot_1".parse().unwrap(), 4_000)
         .await
         .unwrap()
         .unwrap()
@@ -421,7 +421,7 @@ async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
     let bytes = serde_json::to_string(&card).unwrap();
     assert_eq!(
         bytes,
-        r#"{"id":"card:旧/7","botId":"bot_1","taskId":"task:旧/7","kind":"question","status":"pending","version":1,"payload":{"taskId":"task:旧/7"},"createdAt":2,"updatedAt":3}"#
+        r#"{"id":"card:旧/7","conversationId":"bot_1","botId":"bot_1","taskId":"task:旧/7","kind":"question","status":"pending","version":1,"payload":{"taskId":"task:旧/7"},"createdAt":2,"updatedAt":3}"#
     );
     assert_eq!(
         serde_json::from_str::<DecisionCardView>(&bytes).unwrap(),

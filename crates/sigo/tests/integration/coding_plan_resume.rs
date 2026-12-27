@@ -217,7 +217,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 4,
+                        protocol_version: 5,
                     },
                     RpcCallOptions::default(),
                 )
@@ -454,6 +454,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_1", case.trace_prefix),
                     text: secret_turn1.clone(),
@@ -530,6 +531,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_2", case.trace_prefix),
                     text: turn2_text.clone(),
@@ -708,6 +710,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_1".to_owned(),
                 text: "MUST: Always keep latency below 5ms".to_owned(),
@@ -729,6 +732,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_2".to_owned(),
                 text: "After model switch".to_owned(),
@@ -769,6 +773,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_3".to_owned(),
                 text: "After soul edit".to_owned(),
@@ -792,6 +797,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::COMPACT_BOT_CONTEXT,
             &CompactBotContextRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 instructions: "Preserve latency rules".to_owned(),
             },
@@ -807,6 +813,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_4".to_owned(),
                 text: "After compaction".to_owned(),
@@ -832,6 +839,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_5".to_owned(),
                 text: "Trigger resume fallback".to_owned(),
@@ -1168,6 +1176,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_1".to_owned(),
                 text: "Check release notes and remember them".to_owned(),
@@ -1294,6 +1303,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_2".to_owned(),
                 text: "Look the notes up".to_owned(),
@@ -1324,6 +1334,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_3".to_owned(),
                 text: "Check release notes again".to_owned(),
@@ -1462,6 +1473,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_1".to_owned(),
                 text: "Hang please".to_owned(),
@@ -1499,6 +1511,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_2".to_owned(),
                 text: "Hit quota limit".to_owned(),
@@ -1547,7 +1560,7 @@ exit 1
                 bots_service::methods::GET_BOT,
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 4,
+                    protocol_version: 5,
                 },
                 RpcCallOptions::default(),
             )

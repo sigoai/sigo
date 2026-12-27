@@ -233,13 +233,16 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 4,
+                    protocol_version: 5,
                 },
                 RpcCallOptions::default(),
             )
             .await
             .unwrap();
-        assert_eq!(fetched.protocol_version, 4);
+        assert_eq!(
+            fetched.protocol_version,
+            sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION
+        );
         assert_eq!(fetched.bot.as_ref().unwrap().id, bot_id);
         assert_eq!(fetched.items.len(), 2);
 
@@ -340,7 +343,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 4,
+                    protocol_version: 5,
                 },
                 RpcCallOptions::default(),
             )

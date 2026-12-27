@@ -7,7 +7,9 @@ mod schema;
 
 use std::path::{Path, PathBuf};
 
-use crate::records::{BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary};
+use crate::records::{
+    BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary, OutsideConversation,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::{
@@ -231,13 +233,13 @@ impl BotStore {
                 let mut stmt = conn.prepare(
                     "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                         responsibility, runtime, agent_driver, status,
-                        created_at, updated_at, last_activity_at, last_message_preview,
+                        created_at, updated_at, b.last_activity_at, last_message_preview,
                         last_message_seq, read_seq, needs_you_count, in_progress_count,
                         paused_at, soul_updated_at, soul_updated_by,
                         memory_updated_at, memory_updated_by, memory_note_count,
                         autonomy_level, guardrails_json
                  FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner'
-                 ORDER BY last_activity_at DESC, created_at DESC",
+                 ORDER BY b.last_activity_at DESC, created_at DESC",
                 )?;
                 let rows = stmt.query_map([], map_bot_row)?;
                 let mut out = Vec::new();
@@ -253,6 +255,42 @@ impl BotStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| query_bot_by_id(conn, &bot_id))
+            .await
+    }
+
+    pub(crate) async fn outside_conversations(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<Vec<OutsideConversation>, StoreError> {
+        let bot_id = bot_id.clone();
+        self.sqlite
+            .read_async(move |conn| query_outside_conversations(conn, &bot_id))
+            .await
+    }
+
+    pub(crate) async fn outside_items(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+    ) -> Result<Option<(Vec<BotConversationItem>, u32)>, StoreError> {
+        let bot_id = bot_id.clone();
+        let conversation_id = conversation_id.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let belongs: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_conversations
+                 WHERE bot_id = ?1 AND id = ?2 AND kind = 'outside')",
+                    params![bot_id.as_str(), conversation_id.as_str()],
+                    |row| row.get(0),
+                )?;
+                if !belongs {
+                    return Ok(None);
+                }
+                let items = query_items_by_conversation(conn, &conversation_id)?;
+                let through = crate::turns::store::query_compaction_mirror(conn, &conversation_id)?
+                    .map_or(0, |mirror| mirror.compacted_through_seq);
+                Ok(Some((items, through)))
+            })
             .await
     }
 
@@ -589,7 +627,7 @@ pub(crate) fn query_bot_by_id(
     let mut stmt = conn.prepare(
         "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                 responsibility, runtime, agent_driver, status,
-                created_at, updated_at, last_activity_at, last_message_preview,
+                created_at, updated_at, b.last_activity_at, last_message_preview,
                 last_message_seq, read_seq, needs_you_count, in_progress_count,
                 paused_at, soul_updated_at, soul_updated_by,
                 memory_updated_at, memory_updated_by, memory_note_count,
@@ -603,12 +641,37 @@ pub(crate) fn query_bot_by_id(
     Ok(bot)
 }
 
-fn query_items_by_conversation(
+pub(crate) fn query_outside_conversations(
+    conn: &Connection,
+    bot_id: &BotId,
+) -> Result<Vec<OutsideConversation>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.title, c.source_label, c.last_activity_at, c.ended,
+                EXISTS (SELECT 1 FROM bot_turns t
+                        WHERE t.conversation_id = c.id AND t.status IN ('running', 'compacting'))
+         FROM bot_conversations c
+         WHERE c.bot_id = ?1 AND c.kind = 'outside'
+         ORDER BY c.last_activity_at DESC, c.id",
+    )?;
+    let rows = stmt.query_map([bot_id.as_str()], |row| {
+        Ok(OutsideConversation {
+            id: row_id(row, 0)?,
+            title: row.get(1)?,
+            source_label: row.get(2)?,
+            last_activity_at: row.get(3)?,
+            ended: row.get(4)?,
+            working: row.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn query_items_by_conversation(
     conn: &Connection,
     conversation_id: &ConversationId,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
          FROM bot_conversation_items
          WHERE conversation_id = ?1
          ORDER BY seq ASC",
@@ -693,6 +756,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         id,
         bot_id,
         seq,
+        conversation_id: row_id(row, 7)?,
         turn_id: effective_turn_id,
         code,
         text,

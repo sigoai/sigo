@@ -3,8 +3,7 @@ use super::{
     ParkTurnDecisionInput, ParkTurnDecisionOutcome, StoreError, ToolEffect, ToolExecutionResult,
     ToolIdempotencyRecord, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
     create_or_dedupe_card_tx, map_card_row, map_tool_row, query_bot_by_id, query_card_by_id,
-    query_cards_by_conversation, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
-    truncate_preview,
+    query_tool_call, recompute_needs_you_count_tx, short_hex_12, truncate_preview,
 };
 use rusqlite::params;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, ToolCallId, TurnId};
@@ -411,7 +410,13 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
-                query_cards_by_conversation(conn, &ConversationId::owner(&bot_id))
+                let mut stmt = conn.prepare(
+                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
+                     FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
+                )?;
+                let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
             .await
     }
@@ -423,9 +428,9 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
-                 WHERE conversation_id = scope_id AND status = 'pending'
+                 WHERE status = 'pending'
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([], map_card_row)?;
@@ -444,9 +449,9 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
-                 WHERE conversation_id = scope_id AND kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
+                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([], map_card_row)?;

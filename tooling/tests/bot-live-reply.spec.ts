@@ -304,6 +304,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
 
     const sent = await owner(BOT_API_PATHS.message, {
       botId,
+      conversationId: bot.ownerConversationId,
       operationId: "relay-live-reply",
       text: "Test the encrypted reply",
     });

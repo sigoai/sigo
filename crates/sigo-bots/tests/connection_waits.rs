@@ -214,6 +214,7 @@ async fn a_fresh_start_ends_the_wait() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
         })
         .await
@@ -442,6 +443,7 @@ async fn a_turn_that_is_not_its_turn_yet_can_be_stopped() {
         .state
         .turns
         .stop_turn(StopBotTurnRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
             turn_id: second.to_string(),
         })

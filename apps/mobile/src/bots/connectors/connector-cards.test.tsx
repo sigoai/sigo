@@ -135,6 +135,7 @@ function Conversation({ payload, live }: { payload: ConnectorDecisionPayload; li
   const card = {
     id: "card",
     botId: "bot_iris",
+    conversationId: "bot_iris",
     kind: "connector",
     status: "pending",
     version: 1,

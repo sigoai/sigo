@@ -50,7 +50,7 @@ impl TurnStore {
                 conn.query_row(
                     "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                         started_at, finished_at, steering_count, parked_card_id,
-                        parked_call_id, prompt_text, updated_at
+                        parked_call_id, prompt_text, updated_at, conversation_id
                  FROM bot_turns
                  WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
@@ -74,7 +74,7 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
-                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
                  FROM bot_conversation_items
                  WHERE conversation_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
                  ORDER BY seq ASC LIMIT 1",
@@ -97,7 +97,7 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
-                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
                  FROM bot_conversation_items
                  WHERE conversation_id = ?1 AND id = ?2
                  LIMIT 1",
@@ -127,7 +127,7 @@ impl TurnStore {
                 if let Some(existing_turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                     let existing_item = tx
                         .query_row(
-                            "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+                            "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
                          FROM bot_conversation_items
                          WHERE conversation_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
                          ORDER BY seq ASC LIMIT 1",
@@ -395,23 +395,25 @@ impl TurnStore {
     pub async fn mark_bot_read(
         &self,
         bot_id: &BotId,
+        conversation_id: &ConversationId,
         read_seq: u32,
         now_ms: i64,
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
+        let conversation_id = conversation_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 let changed = tx.execute(
                     "UPDATE bot_conversations
-                     SET read_seq = MAX(read_seq, MIN(last_message_seq, ?1)) WHERE id = ?2",
-                    params![read_seq, ConversationId::owner(&bot_id).as_str()],
+                     SET read_seq = MAX(read_seq, MIN(last_message_seq, ?1)) WHERE id = ?2 AND bot_id = ?3",
+                    params![read_seq, conversation_id.as_str(), bot_id.as_str()],
                 )?;
                 if changed == 0 {
                     return Ok(None);
                 }
                 tx.execute(
-                    "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
+                    "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2 AND bot_id = ?3",
                     params![now_ms, bot_id.as_str()],
                 )?;
                 let bot = query_bot_by_id(&tx, &bot_id)?;

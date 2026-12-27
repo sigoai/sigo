@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { conversationIdSchema } from "./core-schemas.ts";
 import {
   botDecisionStatusSchema,
   connectorDecisionPayloadSchema,
@@ -57,6 +58,7 @@ export type BotDecisionAnswer =
 interface DecisionCardBase {
   readonly id: string;
   readonly botId: string;
+  readonly conversationId: string;
   readonly status: BotDecisionStatus;
   readonly version: number;
   readonly answeredBy?: string | undefined;
@@ -104,6 +106,7 @@ export type BotDecisionCardView = DecisionCardBase &
 const decisionCardBaseFields = {
   id: z.string().min(1).max(128),
   botId: z.string().min(1).max(64),
+  conversationId: conversationIdSchema,
   status: botDecisionStatusSchema,
   version: z.number().int().positive(),
   answeredBy: z.string().max(160).optional(),

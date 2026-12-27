@@ -122,6 +122,7 @@ pub(super) fn load_mirror(
 ) -> Result<Option<CompactionMirrorState>, StoreError> {
     Ok(
         query_compaction_mirror(conn, conversation_id)?.map(|record| CompactionMirrorState {
+            conversation_id: conversation_id.clone(),
             bot_id: record.bot_id,
             compaction_epoch: record.compaction_epoch,
             summary: record.summary,
@@ -167,7 +168,7 @@ fn load_items(
     conversation_id: &ConversationId,
 ) -> Result<Vec<ConversationItemState>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
          FROM bot_conversation_items WHERE conversation_id = ?1 ORDER BY seq ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
@@ -259,7 +260,7 @@ pub(crate) fn load_conversation_state_conn(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at
+                parked_call_id, prompt_text, updated_at, conversation_id
          FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], map_turn_row)?;
@@ -575,7 +576,7 @@ fn store_checkpoint(
     record: &CompactionMirrorState,
     keep_from_epoch: Option<u32>,
 ) -> Result<(), StoreError> {
-    let conversation = ConversationId::owner(&record.bot_id);
+    let conversation = &record.conversation_id;
     conn.execute(
         "INSERT INTO bot_compaction_mirror (
             bot_id, conversation_id, compaction_epoch, summary, constraints_json,

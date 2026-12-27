@@ -16,6 +16,7 @@ use crate::turns::taint::ToolEffect;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
     pub id: TurnId,
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     pub operation_id: OperationId,
     pub kind: String,
@@ -132,6 +133,7 @@ pub struct ToolIdempotencyRecord {
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCardView {
     pub id: DecisionCardId,
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<TaskId>,

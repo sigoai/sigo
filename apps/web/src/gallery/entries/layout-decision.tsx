@@ -10,6 +10,7 @@ function BotDecisionCardGallery() {
   const questionCard: BotDecisionCardView = {
     id: "card-q-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "question",
     status: "pending",
     version: 1,
@@ -30,6 +31,7 @@ function BotDecisionCardGallery() {
   const guardrailCard: Extract<BotDecisionCardView, { kind: "guardrail" }> = {
     id: "card-g-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -68,6 +70,7 @@ function BotDecisionCardGallery() {
   const errorCard: BotDecisionCardView = {
     id: "card-e-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "error",
     status: "pending",
     version: 1,
@@ -88,6 +91,7 @@ function BotDecisionCardGallery() {
   const earlierResultCard: BotDecisionCardView = {
     id: "card-d-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "delivery",
     status: "answered",
     version: 2,

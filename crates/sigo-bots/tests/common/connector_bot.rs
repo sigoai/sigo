@@ -293,6 +293,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         self.state
             .turns
             .send_message(SendBotMessageRequest {
+                conversation_id: self.bot_id.to_string(),
                 bot_id: self.bot_id.to_string(),
                 text: "File the checkout bug".to_owned(),
                 operation_id: operation_id.to_owned(),

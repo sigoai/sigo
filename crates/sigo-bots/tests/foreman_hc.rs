@@ -97,6 +97,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
@@ -136,7 +137,7 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 4,
+            protocol_version: 5,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }
@@ -1406,6 +1407,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
             // What came in from outside is not the owner's word, and neither is a longer path.
             bench.brain_replies(&Reply::when("Somebody opened an issue").say("Noted."));
             let request = SendBotMessageRequest {
+                conversation_id: office.bot.clone(),
                 bot_id: office.bot.clone(),
                 text: format!("Somebody opened an issue about {path}"),
                 operation_id: "op-issue".to_owned(),

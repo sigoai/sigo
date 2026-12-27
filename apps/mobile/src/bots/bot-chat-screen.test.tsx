@@ -242,6 +242,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",
@@ -286,6 +287,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "activity_summary",
             id: "act-1",
             botId: "iris",
+            conversationId: "iris",
             turnId: "t0",
             label: "Worked for 6m",
             seq: 1,
@@ -304,6 +306,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           {
             id: "assistant-t0",
             botId: "iris",
+            conversationId: "iris",
             kind: "assistant_message",
             turnId: "t0",
             seq: 2,
@@ -329,8 +332,10 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
+        outsideConversations: [],
         decisionCards: [],
         activeTurn: {
+          conversationId: "iris",
           turnId: "t1",
           startedAt: 2000,
           parts: [{ id: "reply", kind: "text", text: "**Streaming reply" }],
@@ -365,9 +370,11 @@ describe("BotChatScreen (IOSBotChat)", () => {
       conversation: {
         bot,
         items: [],
+        outsideConversations: [],
         decisionCards: [],
         documents: [],
         activeTurn: {
+          conversationId: "iris",
           turnId: "t1",
           startedAt: 2000,
           parts: [
@@ -472,6 +479,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         kind: "part_started",
         revision: 2,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         startedAt: 2000,
         part: {
@@ -509,6 +517,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         kind: "part_reset",
         revision: 2,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         partId: "reply",
       });
@@ -516,6 +525,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         kind: "part_delta",
         revision: 3,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         partId: "reply",
         offset: 0,
@@ -533,6 +543,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         kind: "part_completed",
         revision: 4,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         part: { id: "reply", kind: "text", text: "**Retried reply** **Final**" },
       }),
@@ -598,6 +609,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "system_notice",
             id: "notice-2",
             botId: "iris",
+            conversationId: "iris",
             seq: 2,
             code: "stopped",
             text: "Stopped",
@@ -623,6 +635,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "assistant_message",
             id: "assistant-t1",
             botId: "iris",
+            conversationId: "iris",
             turnId: "t1",
             seq: 3,
             parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
@@ -631,6 +644,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         ],
         activeTurn: null,
         documents: [],
+        outsideConversations: [],
         decisionCards: [],
       },
     } as const;
@@ -668,6 +682,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           bot: sampleBot("iris"),
           items: [],
           documents: [],
+          outsideConversations: [],
           decisionCards: [],
           activeTurn: null,
           deleted: false,

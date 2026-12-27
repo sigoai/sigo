@@ -28,6 +28,7 @@ vi.mock("./bot-model-settings.tsx", () => ({
 
 const sampleBot: BotSummary = {
   id: "bot_iris",
+  ownerConversationId: "bot_iris",
   environmentId: "env_local",
   name: "Iris",
   preset: "issue-to-pr",

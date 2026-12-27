@@ -403,6 +403,7 @@ fn make_earlier(bundle: &mut Value, version: u32) {
     bundle["version"] = json!(version);
     let core = bundle["core"].as_object_mut().unwrap();
     core.remove("work");
+    core.remove("outsideConversations");
     core.insert("nextTaskNumber".to_owned(), json!(3));
     for list in ["tasks", "delegatedAnswers", "proofs"] {
         core.insert(list.to_owned(), json!([]));
@@ -639,6 +640,7 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
         .bots
         .turns
         .start_clean_context(StartCleanBotContextRequest {
+            conversation_id: bot.to_string(),
             bot_id: bot.to_string(),
         })
         .await
@@ -672,6 +674,11 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
 
     // Without the position nobody knows what the Bot forgot, so the context counts as tainted.
     let mut unknown = source.bundle(&bot).await;
+    unknown["version"] = json!(5);
+    unknown["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("outsideConversations");
     unknown["core"].as_object_mut().unwrap().remove("context");
     target.import(&unknown, &bot).await.unwrap();
     assert_eq!(
@@ -698,6 +705,7 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
         .bots
         .turns
         .compact_context(CompactBotContextRequest {
+            conversation_id: bot.to_string(),
             bot_id: bot.to_string(),
             instructions: String::new(),
         })
@@ -773,10 +781,154 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(6);
+    later["version"] = json!(7);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
+    use sigo_protocol::bots::v1::{GetBotRequest, GetOutsideConversationRequest};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 6);
+    let outside = json!({
+        "id": "group_1", "title": "Engineering", "sourceLabel": "#eng", "ended": true,
+        "accessLevel": "answer_only", "lastActivityAt": 110, "readSeq": 0,
+        "items": [{
+            "botId": bot, "conversationId": "group_1", "id": "item_group_1", "seq": 1,
+            "kind": "user_message", "turnId": "turn_group_1", "createdAt": 110,
+            "speaker": "Mei", "source": {"kind": "untrusted", "label": "#eng"}, "text": "Hello"
+        }],
+        "context": {
+            "compactedThroughSeq": 1, "summary": "A greeting", "constraints": [], "tainted": true
+        }
+    });
+    bundle["core"]["outsideConversations"] = json!([outside]);
+    target.import(&bundle, &bot).await.unwrap();
+    let moved = target.bundle(&bot).await;
+    assert_eq!(moved["core"]["outsideConversations"], json!([outside]));
+    assert_eq!(moved["core"]["context"], bundle["core"]["context"]);
+    let details = target
+        .bots
+        .get_bot(&GetBotRequest {
+            bot_id: bot.to_string(),
+            protocol_version: crate::BOT_CONVERSATION_PROTOCOL_VERSION,
+        })
+        .await
+        .unwrap();
+    assert!(
+        details
+            .items
+            .iter()
+            .all(|item| item.conversation_id == bot.as_str())
+    );
+    assert_eq!(details.outside_conversations[0].title, "Engineering");
+    assert!(details.outside_conversations[0].ended);
+    let mut request = GetOutsideConversationRequest {
+        bot_id: bot.to_string(),
+        conversation_id: "group_1".to_owned(),
+    };
+    let transcript = target
+        .bots
+        .get_outside_conversation(&request)
+        .await
+        .unwrap();
+    assert_eq!(transcript.items[0].text, "Hello");
+    assert_eq!(transcript.compacted_through_seq, 1);
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher(&target, &Revocations::default()).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        snapshot["outsideConversations"][0]["items"],
+        outside["items"]
+    );
+    assert_eq!(
+        snapshot["outsideConversations"][0]["compactedThroughSeq"],
+        1
+    );
+    let owner_id = bot.to_string();
+    for id in ["", owner_id.as_str()] {
+        request.conversation_id = id.to_owned();
+        assert!(
+            target
+                .bots
+                .get_outside_conversation(&request)
+                .await
+                .is_err()
+        );
+    }
+    request.conversation_id = "group_1".to_owned();
+    let refused = target
+        .bots
+        .turns
+        .send_message(sigo_protocol::bots::v1::SendBotMessageRequest {
+            bot_id: owner_id.clone(),
+            conversation_id: request.conversation_id.clone(),
+            operation_id: "op_attempt".to_owned(),
+            text: "Try to write here".to_owned(),
+            untrusted_source: String::new(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status_code(), sigo_rpc::StatusCode::InvalidArgument);
+    request.bot_id = target.create_bot().await.to_string();
+    assert!(
+        target
+            .bots
+            .get_outside_conversation(&request)
+            .await
+            .is_err()
+    );
+    bundle["core"]["outsideConversations"][0]["context"]["tainted"] = json!(false);
+    assert_eq!(
+        target.import(&bundle, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    let mut active_bundle = moved;
+    active_bundle["core"]["outsideConversations"][0]["ended"] = json!(false);
+    target.import(&active_bundle, &bot).await.unwrap();
+    let mut reset = StartCleanBotContextRequest {
+        bot_id: request.bot_id,
+        conversation_id: "group_1".to_owned(),
+    };
+    assert!(
+        target
+            .bots
+            .turns
+            .start_clean_context(reset.clone())
+            .await
+            .is_err()
+    );
+    reset.bot_id = bot.to_string();
+    target.bots.turns.start_clean_context(reset).await.unwrap();
+    let cleaned = target.bundle(&bot).await;
+    assert_eq!(cleaned["core"]["context"], active_bundle["core"]["context"]);
+    assert_eq!(
+        cleaned["core"]["outsideConversations"][0]["context"]["tainted"],
+        true
+    );
+    assert_eq!(
+        cleaned["core"]["outsideConversations"][0]["context"]["summary"],
+        ""
+    );
+    assert_eq!(
+        cleaned["core"]["outsideConversations"][0]["items"],
+        outside["items"]
     );
 }
 
@@ -908,7 +1060,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(5));
+    assert_eq!(onward["version"], json!(6));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();

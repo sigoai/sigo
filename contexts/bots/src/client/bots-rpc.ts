@@ -10,6 +10,8 @@ import {
   type DeleteBotResponse,
   type GetBotDocumentResponse,
   type GetBotResponse,
+  outsideTranscriptSchema,
+  type OutsideTranscript,
   type ListBotsResponse,
   type MarkBotReadResponse,
   type ReplyDecisionCardRequest,
@@ -22,8 +24,10 @@ import {
   type UpdateBotRequest,
   type UpdateBotResponse,
 } from "../contract.ts";
+import { BotConversationError } from "./bot-conversation-protocol.ts";
 import {
   decodeAnswerDecisionCardResponse,
+  decodeBotConversationItem,
   decodeCreateBotResponse,
   decodeDeleteBotResponse,
   decodeGetBotDocumentResponse,
@@ -90,7 +94,40 @@ export async function getBot(
       },
       signal && { signal },
     );
-    return decodeGetBotResponse(reply);
+    const response = decodeGetBotResponse(reply);
+    if (response.bot.id !== botId) throw new BotConversationError("invalid_response");
+    return response;
+  } catch (error) {
+    throw botConversationReadError(error);
+  }
+}
+
+export async function getOutsideConversation(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<OutsideTranscript> {
+  try {
+    const reply = await rpc.unary(
+      BotsService.method.getOutsideConversation,
+      { botId, conversationId },
+      signal && { signal },
+    );
+    const transcript = outsideTranscriptSchema.parse({
+      ...reply,
+      items: reply.items.map(decodeBotConversationItem),
+      activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,
+    });
+    if (
+      transcript.items.some(
+        (item) => item.botId !== botId || item.conversationId !== conversationId,
+      ) ||
+      (transcript.activeTurn && transcript.activeTurn.conversationId !== conversationId)
+    ) {
+      throw new BotConversationError("invalid_response");
+    }
+    return transcript;
   } catch (error) {
     throw botConversationReadError(error);
   }
@@ -160,6 +197,7 @@ export async function sendBotMessage(
     BotsService.method.sendBotMessage,
     {
       botId: request.botId,
+      conversationId: request.conversationId,
       text: request.text,
       operationId: request.operationId,
       untrustedSource: request.untrustedSource ?? "",
@@ -176,7 +214,7 @@ export async function stopBotTurn(
 ): Promise<StopBotTurnResponse> {
   const reply = await rpc.unary(
     BotsService.method.stopBotTurn,
-    { botId: request.botId, turnId: request.turnId },
+    { botId: request.botId, conversationId: request.conversationId, turnId: request.turnId },
     signal && { signal },
   );
   return decodeStopBotTurnResponse(reply);
@@ -186,20 +224,26 @@ export async function stopBotTurn(
 export async function startCleanBotContext(
   rpc: DaemonRpcClient,
   botId: string,
+  conversationId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  await rpc.unary(BotsService.method.startCleanBotContext, { botId }, signal && { signal });
+  await rpc.unary(
+    BotsService.method.startCleanBotContext,
+    { botId, conversationId },
+    signal && { signal },
+  );
 }
 
 export async function markBotRead(
   rpc: DaemonRpcClient,
   botId: string,
+  conversationId: string,
   readSeq: number,
   signal?: AbortSignal,
 ): Promise<MarkBotReadResponse> {
   const reply = await rpc.unary(
     BotsService.method.markBotRead,
-    { botId, readSeq },
+    { botId, conversationId, readSeq },
     signal && { signal },
   );
   return decodeMarkBotReadResponse(reply);

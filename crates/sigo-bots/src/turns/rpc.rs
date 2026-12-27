@@ -8,12 +8,21 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
 
 use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
 
 fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
+
+fn require_owner(bot_id: &BotId, conversation_id: &str) -> Result<(), Trailer> {
+    if ConversationId::owner(bot_id).as_str() != conversation_id {
+        return Err(invalid_request(
+            "Expected the owner's conversation for this Bot.",
+        ));
+    }
+    Ok(())
 }
 
 impl TurnEngine {
@@ -26,6 +35,7 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
+        require_owner(&bot_id, &req.conversation_id)?;
         let text = req.text.trim();
         let op_id: OperationId = req
             .operation_id
@@ -58,6 +68,7 @@ impl TurnEngine {
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(SendBotMessageResponse {
             bot: Some(sent.bot.into()),
+            conversation_id: sent.user_item.conversation_id.to_string(),
             turn_id: sent.turn_id.into_inner(),
             user_item: Some(sent.user_item.into()),
             steered: sent.steered,
@@ -70,11 +81,23 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
+        require_owner(&bot_id, &req.conversation_id)?;
         let turn_id: TurnId = req
             .turn_id
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
+        if let Some(turn) = self
+            .core
+            .turn_store
+            .get_turn(&turn_id)
+            .await
+            .map_err(super::TurnCommandError::from)
+            .map_err(|error| Trailer::from(error.into_domain_error()))?
+            && (turn.bot_id != bot_id || turn.conversation_id.as_str() != req.conversation_id)
+        {
+            return Err(invalid_request("The turn belongs to another conversation."));
+        }
         let outcome = self
             .stop_bot_turn(bot_id, turn_id)
             .await
@@ -100,8 +123,12 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid botId."))?;
+        let conversation_id = req
+            .conversation_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid conversationId."))?;
         let bot = self
-            .mark_conversation_read(bot_id, req.read_seq)
+            .mark_conversation_read(bot_id, &conversation_id, req.read_seq)
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(MarkBotReadResponse {
@@ -199,8 +226,7 @@ impl TurnEngine {
         })
     }
 
-    /// Gives `bot_id` an empty model context: the next turn sees neither the earlier conversation
-    /// nor its taint. The conversation the user reads, `SOUL.md` and `MEMORY.md` stay.
+    /// Clears only the named conversation's model context. Outside conversations stay tainted.
     pub async fn start_clean_context(
         &self,
         req: StartCleanBotContextRequest,
@@ -210,8 +236,12 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid botId."))?;
+        let conversation_id = req
+            .conversation_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid conversationId."))?;
         let checkpoint = self
-            .reset_context(&bot_id)
+            .reset_context(&bot_id, &conversation_id)
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(StartCleanBotContextResponse {
@@ -232,6 +262,7 @@ impl TurnEngine {
             .parse()
             .map_err(|_| invalid_request("Invalid botId."))?;
 
+        require_owner(&bot_id, &req.conversation_id)?;
         let instructions = (!req.instructions.trim().is_empty()).then_some(req.instructions.trim());
         let mirror = self
             .compact_bot_context(&bot_id, instructions)

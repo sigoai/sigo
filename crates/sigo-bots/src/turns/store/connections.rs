@@ -50,7 +50,7 @@ fn stored_item(
     item: &ConversationItemState,
 ) -> Result<BotConversationItem, StoreError> {
     Ok(conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
          FROM bot_conversation_items WHERE id = ?1 AND conversation_id = ?2",
         params![
             item.id.as_str(),
@@ -158,17 +158,26 @@ impl TurnStore {
     pub(crate) async fn start_clean_context(
         &self,
         bot_id: &BotId,
+        conversation_id: &ConversationId,
         now_ms: i64,
     ) -> Result<Option<Result<CleanStart, TurnError>>, StoreError> {
         let bot_id = bot_id.to_owned();
+        let conversation_id = conversation_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) =
-                    load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
-                else {
+                let Some(state) = load_conversation_state_conn(&tx, &conversation_id, "")? else {
                     return Ok(None);
                 };
+                if state.bot_id != bot_id
+                    || tx.query_row(
+                        "SELECT ended FROM bot_conversations WHERE id = ?1",
+                        [conversation_id.as_str()],
+                        |row| row.get::<_, bool>(0),
+                    )?
+                {
+                    return Ok(None);
+                }
                 let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
                     Ok((_, effects)) => effects,
                     Err(error) => return Ok(Some(Err(error))),
@@ -192,7 +201,7 @@ impl TurnStore {
                     }
                 }
                 let started = CleanStart {
-                    checkpoint: load_mirror(&tx, &ConversationId::owner(&bot_id))?
+                    checkpoint: load_mirror(&tx, &conversation_id)?
                         .ok_or_else(|| missing("no checkpoint after a clean start"))?,
                     items,
                     cards,
@@ -263,7 +272,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
                  WHERE conversation_id = scope_id AND status = 'pending' AND kind = ?1
                  ORDER BY created_at ASC, id ASC",

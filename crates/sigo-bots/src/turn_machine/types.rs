@@ -249,6 +249,7 @@ pub struct DecisionCardState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompactionMirrorState {
+    pub conversation_id: ConversationId,
     pub bot_id: BotId,
     pub compaction_epoch: u32,
     pub summary: String,
@@ -359,6 +360,9 @@ impl BotDurableState {
     /// wrote after reading it. A turn that ended before the checkpoint counts through the
     /// checkpoint's own latch.
     pub fn context_tainted(&self) -> bool {
+        if matches!(self.conversation_kind, ConversationKind::Outside(_)) {
+            return true;
+        }
         let (checkpoint_seq, checkpoint_tainted) = self
             .compaction_mirror
             .as_ref()

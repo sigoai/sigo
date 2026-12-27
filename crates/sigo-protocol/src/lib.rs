@@ -221,7 +221,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 4: Bots work on Local Tasks (ADR-0104). The calls and fields for their earlier Tasks are gone.
 ///   `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
 /// - 5: Bot messages and Question answers carry their source, and Questions specify where to answer.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[5];
+/// - 6: Bot conversations have independent identities, transcripts and turns (ADR-0105).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[6];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -370,7 +371,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in [1, 2, 3] {
+        for older in [1, 2, 3, 4, 5] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)

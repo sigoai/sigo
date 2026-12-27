@@ -76,6 +76,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
       kind: "system_notice",
       id: "n1",
       botId: "bot_1",
+      conversationId: "bot_1",
       seq: 1,
       code: "created",
       text: "Just created · running on MacBook Pro",
@@ -85,6 +86,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
       kind: "assistant_message",
       id: "a1",
       botId: "bot_1",
+      conversationId: "bot_1",
       seq: 2,
       turnId: "t1",
       parts: [
@@ -106,6 +108,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
           kind: "decision_card",
           id: "d1",
           botId: "bot_1",
+          conversationId: "bot_1",
           seq: 3,
           cardId: "card_connect",
           createdAt: 1001,
@@ -135,6 +138,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
           source: { kind: "trusted_device" as const },
           id: "u1",
           botId: "bot_1",
+          conversationId: "bot_1",
           seq: 3,
           turnId: "t2",
           text: firstStarter ?? "",
@@ -151,6 +155,7 @@ test("formats settled card collapsed line for same device vs another device", ()
   const card: BotDecisionCardView = {
     id: "card_1",
     botId: "bot_1",
+    conversationId: "bot_1",
     kind: "guardrail",
     status: "answered",
     version: 2,
@@ -207,7 +212,7 @@ test("default responder issues bot_update_memory tool calls for remember request
 
 test("a chat account stays visible on the owner's message and answer", () => {
   const source = { kind: "chat_account", label: "Direct chat" };
-  const common = { id: "u1", botId: "bot_1", createdAt: 1000 };
+  const common = { id: "u1", botId: "bot_1", conversationId: "bot_1", createdAt: 1000 };
   const item = {
     ...common,
     kind: "user_message",

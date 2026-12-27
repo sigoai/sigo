@@ -3,7 +3,6 @@ import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDocument,
   type BotStreamEvent,
-  type BotSummary,
   type DeliveryEvidence,
   type LocalTask,
   type TaskAttempt,
@@ -11,6 +10,7 @@ import {
 import {
   botDetailQueryOptions,
   useBotConversationSubscription,
+  useBotMutations,
   type LocalTaskCard,
 } from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
@@ -37,7 +37,7 @@ import { firstBotHomeView } from "./bot-home-view.ts";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotTimeline } from "./bot-timeline.tsx";
-import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
+import { homeTasks, idleLivePreview, sampleBot } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -63,35 +63,6 @@ function BotHomePanel(
     <ControlledPanel onWrite={() => undefined} {...props} view={view} onViewChange={setView} />
   );
 }
-
-const sampleBot: BotSummary = {
-  id: "bot_iris",
-  environmentId: "env_local",
-  name: "Iris",
-  preset: "issue-to-pr",
-  avatar: { seed: 1, tone: 1 },
-  responsibility: "Turn issues into verified PRs",
-  runtime: "local",
-  agentDriver: "claude-code",
-  status: "active",
-  createdAt: 1_000,
-  updatedAt: 2_000,
-  lastActivityAt: 2_000,
-  lastMessagePreview: "Ready for review",
-  lastMessageSeq: 4,
-  readSeq: 4,
-  unread: false,
-  needsYouCount: 1,
-  inProgressCount: 1,
-  pausedAt: null,
-  soulUpdatedAt: 1_000,
-  soulUpdatedBy: "user",
-  memoryUpdatedAt: 1_500,
-  memoryUpdatedBy: "bot",
-  memoryNoteCount: 2,
-  autonomyLevel: "answer_for_me",
-  guardrails: [],
-};
 
 const sampleDocs: readonly BotDocument[] = [
   {
@@ -322,15 +293,15 @@ describe("BotHomePanel Tasks & Materials tabs", () => {
   });
 });
 
-test("renders a warm conversation on its first render while both live transports are pending", () => {
+test("uses a warm conversation on its first render while both live transports are pending", async () => {
+  const send = vi.fn<(request: unknown) => Promise<unknown>>(
+    () => new Promise<unknown>(() => undefined),
+  );
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
     environmentId: sampleBot.environmentId,
-    rpc: createFakeRpcClient(
-      () => new Promise<unknown>(() => undefined),
-      () => new ReadableStream<unknown>(),
-    ),
+    rpc: createFakeRpcClient(send, () => new ReadableStream<unknown>()),
     snapshots: {
       readPresence: async () => null,
       readConversation: async () => null,
@@ -343,6 +314,7 @@ test("renders a warm conversation on its first render while both live transports
     conversation: {
       bot: sampleBot,
       items: [],
+      outsideConversations: [],
       decisionCards: [],
       documents: [],
       activeTurn: null,
@@ -351,8 +323,13 @@ test("renders a warm conversation on its first render while both live transports
   const seen: (string | undefined)[] = [];
   function Conversation() {
     const model = useBotConversationSubscription(client, sampleBot.id, {});
+    const mutations = useBotMutations(client, sampleBot.id, model.conversation, () => "op1");
     seen.push(model.view.bot?.name);
-    return <h1>{model.view.bot?.name}</h1>;
+    return (
+      <button type="button" onClick={() => mutations.markRead.mutate(4)}>
+        {model.view.bot?.name}
+      </button>
+    );
   }
   const { unmount } = renderView(
     <QueryClientProvider client={queryClient}>
@@ -361,7 +338,15 @@ test("renders a warm conversation on its first render while both live transports
   );
   try {
     expect(seen[0]).toBe("Iris");
-    expect(screen.getByRole("heading", { name: "Iris" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Iris" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "MarkBotRead",
+          input: { botId: sampleBot.id, conversationId: sampleBot.ownerConversationId, readSeq: 4 },
+        }),
+      ),
+    );
   } finally {
     unmount();
     queryClient.clear();
@@ -389,6 +374,7 @@ test("keeps the open conversation while its source changes, but never shows it f
     conversation: {
       bot: sampleBot,
       items: [],
+      outsideConversations: [],
       decisionCards: [],
       documents: [],
       activeTurn: null,
@@ -482,9 +468,11 @@ test("streams a formatted reply without rendering the timeline and announces set
       conversation: {
         bot: sampleBot,
         items: [],
+        outsideConversations: [],
         decisionCards: [],
         documents: [],
         activeTurn: {
+          conversationId: botId,
           turnId,
           startedAt: 1,
           parts: [{ kind: "status", id: "status", status: "thinking" }, part],
@@ -504,6 +492,7 @@ test("streams a formatted reply without rendering the timeline and announces set
     await emit({
       kind: "part_started",
       botId,
+      conversationId: botId,
       turnId,
       revision: 2,
       startedAt: 1,
@@ -538,6 +527,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "part_delta",
         botId,
+        conversationId: botId,
         turnId,
         partId: part.id,
         offset: part.text.length,
@@ -550,15 +540,24 @@ test("streams a formatted reply without rendering the timeline and announces set
       expect(announcements).toEqual([]);
 
       const finished = { ...part, text: part.text + delta };
-      await emit({ kind: "part_completed", botId, turnId, part: finished, revision: 3 });
+      await emit({
+        kind: "part_completed",
+        botId,
+        conversationId: botId,
+        turnId,
+        part: finished,
+        revision: 3,
+      });
       await emit({
         kind: "conversation_item",
         botId,
+        conversationId: botId,
         revision: 4,
         item: {
           kind: "assistant_message",
           id: "reply_1",
           botId,
+          conversationId: botId,
           turnId,
           seq: 5,
           parts: [finished],
@@ -568,6 +567,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "turn_finished",
         botId,
+        conversationId: botId,
         turnId,
         status: "done",
         bot: sampleBot,
@@ -576,6 +576,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "turn_finished",
         botId,
+        conversationId: botId,
         turnId,
         status: "done",
         bot: sampleBot,
@@ -812,6 +813,7 @@ test("a chat label is isolated below its message and device messages have no lab
   const message = {
     kind: "user_message" as const,
     botId: sampleBot.id,
+    conversationId: sampleBot.id,
     turnId: "t1",
     createdAt: 1000,
     text: "Hello",

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BOT_PRESET_IDS, type BotAvatar, type BotAvatarTone, type BotPresetId } from "./presets.ts";
 
 /** Major version of the live and sealed Bot conversation formats. */
-export const BOT_CONVERSATION_PROTOCOL_VERSION = 4 as const;
+export const BOT_CONVERSATION_PROTOCOL_VERSION = 5 as const;
 export const requestedBotConversationVersion: z.ZodOptional<z.ZodNumber> = z
   .number()
   .int()
@@ -23,6 +23,7 @@ export const BOT_DOCUMENT_KINDS = ["soul", "memory"] as const;
 export type BotDocumentKind = (typeof BOT_DOCUMENT_KINDS)[number];
 
 export const BOT_ID_PATTERN: RegExp = /^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/;
+export const conversationIdSchema: z.ZodString = z.string().min(1).max(128);
 export const botIdSchema: z.ZodString = z.string().regex(BOT_ID_PATTERN);
 
 export const botPresetIdSchema: z.ZodType<BotPresetId> = z.enum(BOT_PRESET_IDS);

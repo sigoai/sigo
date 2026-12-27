@@ -236,6 +236,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",
@@ -454,6 +455,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "system_notice",
             id: "n-cloud",
             botId: "nova-cloud",
+            conversationId: "nova-cloud",
             seq: 1,
             code: "created",
             text: "Just created · running on the cloud computer",
@@ -463,6 +465,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
             kind: "assistant_message",
             id: "a-cloud",
             botId: "nova-cloud",
+            conversationId: "nova-cloud",
             turnId: "t-open",
             seq: 2,
             parts: [
@@ -476,6 +479,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
+        outsideConversations: [],
         decisionCards: [],
         activeTurn: null,
         deleted: false,

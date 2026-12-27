@@ -29,6 +29,7 @@ impl From<domain::BotGuardrailRule> for wire::BotGuardrailRule {
 impl From<domain::BotSummary> for wire::BotSummary {
     fn from(value: domain::BotSummary) -> Self {
         Self {
+            owner_conversation_id: sigo_types::id::ConversationId::owner(&value.id).into_inner(),
             id: value.id.into_inner(),
             environment_id: value.environment_id.into_inner(),
             name: value.name,
@@ -56,6 +57,19 @@ impl From<domain::BotSummary> for wire::BotSummary {
             memory_note_count: value.memory_note_count,
             autonomy_level: value.autonomy_level,
             guardrails: value.guardrails.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<domain::OutsideConversation> for wire::OutsideConversation {
+    fn from(value: domain::OutsideConversation) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            title: value.title,
+            source_label: value.source_label,
+            last_activity_at: value.last_activity_at,
+            working: value.working,
+            ended: value.ended,
         }
     }
 }
@@ -88,6 +102,7 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
             kind: value.kind,
             id: value.id.into_inner(),
             bot_id: value.bot_id.into_inner(),
+            conversation_id: value.conversation_id.into_inner(),
             seq: value.seq,
             turn_id: value
                 .turn_id
