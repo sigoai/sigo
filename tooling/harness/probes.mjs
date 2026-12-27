@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { inspectRustTools, RUST_VERSION } from "../check/rust-toolchain.mjs";
 import { designStatusSchema } from "../design/src/status.ts";
+import { BUILD_COMMAND, CLI_BUILD_COMMAND, inspectArtifact } from "./artifacts.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +22,9 @@ export const CAPABILITY_NAMES = [
   "devCore",
   "multica",
   "playwright",
+  "webBuild",
+  "workerBuild",
+  "sigoBinary",
   "canvasSync",
   "designRender",
   "rust",
@@ -71,6 +75,9 @@ export const FALLBACK_REMEDIES = {
   devCore: "pnpm dev --dev-core",
   multica: "multica auth login",
   playwright: BROWSER_REMEDY,
+  webBuild: BUILD_COMMAND,
+  workerBuild: BUILD_COMMAND,
+  sigoBinary: CLI_BUILD_COMMAND,
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
   rust: RUST_TOOLCHAIN_REMEDY,
@@ -112,6 +119,7 @@ export function createDefaultSystem() {
     run: (command, args, { env, signal } = {}) =>
       execFileAsync(command, args, { encoding: "utf8", env, signal }),
     fileExists: (target) => existsSync(target),
+    inspectArtifact,
     isSocketListening: (socketPath, signal) => probeUnixSocket(socketPath, signal),
     resolvePlaywrightChromium: async () => {
       const { chromium } = await import("@playwright/test");
@@ -347,6 +355,12 @@ async function probePlaywright(system, signal) {
       remedy: FALLBACK_REMEDIES.playwright,
     };
   }
+}
+
+/** The same check that Playwright makes before its first test (tooling/tests/global-setup.ts). */
+async function probeArtifact(system, name, signal) {
+  const { current, detail, remedy } = await system.inspectArtifact(name, { signal });
+  return { available: current, detail, remedy };
 }
 
 async function readDesignStatus(system, signal) {
@@ -598,6 +612,9 @@ export function createBuiltInProbes(system) {
     devCore: (signal) => probeDevCore(system, signal),
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
+    webBuild: (signal) => probeArtifact(system, "web", signal),
+    workerBuild: (signal) => probeArtifact(system, "workers", signal),
+    sigoBinary: (signal) => probeArtifact(system, "sigo", signal),
     rust: (signal) => probeRust(system, signal),
     remoteCache: () => probeRemoteCache(system),
     agentDevice: (signal) => probeAgentDevice(system, signal),

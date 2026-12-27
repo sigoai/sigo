@@ -94,7 +94,6 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             behind: s.behind,
             highest_agent_state: s.highest_agent_state.as_deref().map(Into::into),
             tab_count: s.tab_count,
-            active: s.active,
             folder: s.folder,
             checkout_path: s.checkout_path,
             is_remote_machine: s.is_remote_machine,

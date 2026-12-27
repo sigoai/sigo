@@ -1,4 +1,4 @@
-import { Canvas, token, View } from "nsh";
+import { Canvas, token, View, split } from "nsh";
 
 import { movesWhile, useWave } from "./dot-motion.ts";
 import { TAIL_Y, tailColumns } from "./dot-shapes.ts";
@@ -29,6 +29,7 @@ export function foldTailLabel(needs: number, working: number): string {
  * when someone only waits, so what needs you is never the faintest.
  */
 export function FoldTail(props: FoldTailProps) {
+  const [passed] = split(props, ["testID"]);
   const moving = movesWhile(() => props.working > 0);
   const wave = useWave(moving);
   const columns = () => (props.size === "sm" ? 6 : 11);
@@ -39,7 +40,7 @@ export function FoldTail(props: FoldTailProps) {
       accessible={true}
       role="image"
       accessibilityLabel={foldTailLabel(props.needs, props.working)}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
     >
       <Canvas
         class="w-full h-full"

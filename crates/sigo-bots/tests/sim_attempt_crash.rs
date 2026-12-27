@@ -355,10 +355,10 @@ impl Sim {
     fn input(&mut self, op: Op, detail: u8) -> Input {
         let work = &self.model.work;
         let last = work.attempts.last();
-        let last = last.map_or(AttemptId::new("none"), |attempt| attempt.id.clone());
+        let last = last.map_or(AttemptId::from_static("none"), |attempt| attempt.id.clone());
         let find = |status: RequestStatus| {
             let found = work.requests.iter().rev().find(|it| it.status == status);
-            found.map_or(RequestId::new("none"), |it| it.id.clone())
+            found.map_or(RequestId::try_from("none").unwrap(), |it| it.id.clone())
         };
         let (open, answered) = (find(RequestStatus::Open), find(RequestStatus::Answered));
         let guarded = work.open_decisions().into_iter().any(|decision| {
@@ -375,7 +375,7 @@ impl Sim {
             })
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
-        let mut new = || AttemptId::new(self.fresh("a"));
+        let mut new = || AttemptId::try_from(self.fresh("a")).unwrap();
         match op {
             Op::Dispatch => Input::Bot(Bot::Dispatch {
                 attempt: new(),
@@ -389,7 +389,7 @@ impl Sim {
             }),
             Op::Asked => Input::System(System::Asked {
                 attempt: last,
-                request: RequestId::new(self.fresh("q")),
+                request: RequestId::try_from(self.fresh("q")).unwrap(),
                 class: match detail % 6 {
                     0 => RequestClass::ReportCommand,
                     1 => RequestClass::Guardrail,
@@ -710,6 +710,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "SendReply",
         "SendGuardrailDecision",
         "SendCorrection",
+        "KeepResult",
         "StopTerminal",
         "ReturnTerminal",
         "WakeBot",

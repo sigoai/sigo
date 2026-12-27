@@ -30,7 +30,7 @@ export interface WorkspaceChangeInput {
   readonly op: WorkspaceChangeOp;
   readonly entityId: string;
   readonly payload: unknown;
-  /** The one member who may read this change; absent for every member (ADR-0111). */
+  /** The one member who may read this change; absent for every member (ADR-0113). */
   readonly audienceAccountId?: string | undefined;
 }
 

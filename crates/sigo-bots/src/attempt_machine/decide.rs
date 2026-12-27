@@ -90,10 +90,10 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
         }
         BotCommand::Stop { terminal } => {
             let terminal = AttemptTerminal::Bot(terminal);
-            if !cancel_attempt_in(work, &terminal) {
-                return Err(AttemptRefused::TerminalIdle);
-            }
-            Ok(let_go(work, terminal).into_iter().collect())
+            let stopped = cancel_attempt_in(work, &terminal).ok_or(AttemptRefused::TerminalIdle)?;
+            let mut effects: Vec<_> = let_go(work, terminal).into_iter().collect();
+            effects.extend(ask_when_restart_used(work, &stopped));
+            Ok(effects)
         }
     }
 }
@@ -187,8 +187,14 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             start_over(work, terminal, attempt, directory)
         }
         OwnerCommand::Accept { revision } => {
-            open_review(work, revision)?.review = ReviewStatus::Accepted;
-            Ok(close(work, TaskOutcome::Accepted(revision)))
+            let reviewed = open_review(work, revision)?;
+            reviewed.review = ReviewStatus::Accepted;
+            let attempt = reviewed.attempt.clone();
+            // The result of a Lent terminal is in the owner's own place and stays there.
+            let keep = matches!(find(work, &attempt)?.terminal, AttemptTerminal::Bot(_))
+                .then_some(AttemptEffect::KeepResult { attempt });
+            let ended = close(work, TaskOutcome::Accepted(revision));
+            Ok(keep.into_iter().chain(ended).collect())
         }
         OwnerCommand::RequestChanges {
             revision,
@@ -574,8 +580,8 @@ fn close(work: &mut TaskWork, outcome: TaskOutcome) -> Vec<AttemptEffect> {
         .collect()
 }
 
-/// Cancels the unfinished Attempt in `terminal`, if there is one.
-fn cancel_attempt_in(work: &mut TaskWork, terminal: &AttemptTerminal) -> bool {
+/// Cancels the unfinished Attempt in `terminal` and names it, if there is one.
+fn cancel_attempt_in(work: &mut TaskWork, terminal: &AttemptTerminal) -> Option<AttemptId> {
     let unfinished = work
         .unfinished_attempt()
         .filter(|attempt| attempt.terminal == *terminal)
@@ -583,7 +589,7 @@ fn cancel_attempt_in(work: &mut TaskWork, terminal: &AttemptTerminal) -> bool {
     if let Some(attempt) = &unfinished {
         end(work, attempt, AttemptEnd::Canceled);
     }
-    unfinished.is_some()
+    unfinished
 }
 
 /// Opens a new Bot terminal for `attempt`, which stays `Queued` until the agent started.
@@ -626,15 +632,22 @@ fn begin(work: &mut TaskWork, attempt: Attempt) -> Result<(), AttemptRefused> {
 fn end_and_wake(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) -> Vec<AttemptEffect> {
     end(work, id, how);
     let mut effects = vec![AttemptEffect::WakeBot(BotWake::AttemptEnded(id.clone()))];
-    // The Bot may not start over again, so without a question nobody could move the Task on.
-    if work.last_failed().is_some() && work.restart_used() {
-        work.failure_questions.push(FailureQuestion {
-            attempt: id.clone(),
-            status: AnswerStatus::Open,
-        });
-        effects.push(AttemptEffect::AskOwner(OwnerDecision::Failure(id.clone())));
-    }
+    effects.extend(ask_when_restart_used(work, id));
     effects
+}
+
+/// Asks the owner how to go on after `ended`, when the Bot may not start over again. Without a
+/// question nobody could move the Task on.
+fn ask_when_restart_used(work: &mut TaskWork, ended: &AttemptId) -> Option<AttemptEffect> {
+    if work.last_failed().is_none() || !work.restart_used() {
+        return None;
+    }
+    work.failure_questions.push(FailureQuestion {
+        attempt: ended.clone(),
+        status: AnswerStatus::Open,
+    });
+    let question = OwnerDecision::Failure(ended.clone());
+    Some(AttemptEffect::AskOwner(question))
 }
 
 fn end(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) {

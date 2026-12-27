@@ -1,6 +1,7 @@
 //! What the Conversations domain needs from this computer: terminals, the Inbox, and who calls (ADR-0102).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use herdr_client::error::CoreError;
@@ -10,19 +11,20 @@ use herdr_client::types::{
     METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalInterruptParams,
     TerminalKeysParams, TerminalSendParams, TerminalState,
 };
-use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
+use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_conversations::{CallerContext, CallerConversation, ChatTerminal};
 use sigo_types::BoxFuture;
-use sigo_types::id::{EnvironmentId, WorkbenchSession};
+use sigo_types::id::{CoreId, EnvironmentId, WorkbenchSession};
 use tokio::sync::mpsc;
 
 use sigo_access::AccessManager;
 use sigo_conversations::{
-    AccessPort, AdapterPaths, CallerContextPort, InboxPort, InputFailure, NativeCallerInput,
-    NativeCallerPane, TerminalFacts, TerminalPort,
+    AccessPort, AdapterPaths, AttemptPort, CallerContextPort, InboxPort, InputFailure,
+    NativeCallerInput, NativeCallerPane, TerminalFacts, TerminalPort,
 };
 use sigo_environment_store::EnvironmentStore;
 use sigo_inbox::{AgentContext, CallerPane, HandlerHolder, InboxService};
+use sigo_runtime_supervisor::RuntimeSupervisor;
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::streams::TerminalStreamManager;
@@ -106,7 +108,7 @@ impl ConversationsPort {
     }
 
     /// The agents that `Agents` lists, with their titles. Bot and Scratch terminals are not in it.
-    pub(crate) async fn agent_terminals(&self) -> Vec<(ChatTerminal, String)> {
+    async fn agent_terminals(&self) -> Vec<(ChatTerminal, String)> {
         let inbox = self.inbox.ensure_decorated().await;
         inbox
             .map(|inbox| inbox.entries)
@@ -124,20 +126,8 @@ impl ConversationsPort {
             .collect()
     }
 
-    /// What `Agents` calls a terminal. Empty when it does not list it.
-    pub(crate) async fn agent_title(&self, terminal: &ChatTerminal) -> String {
-        self.agent_terminals()
-            .await
-            .into_iter()
-            .find(|(agent, _)| {
-                agent.core_id == terminal.core_id && agent.terminal_id == terminal.terminal_id
-            })
-            .map(|(_, title)| title)
-            .unwrap_or_default()
-    }
-
     /// The Remote machine that holds a core. None for a core of this computer.
-    pub(crate) async fn machine_of(&self, terminal: &ChatTerminal) -> Option<String> {
+    async fn machine_of(&self, terminal: &ChatTerminal) -> Option<String> {
         if self
             .streams
             .find_core_session(&terminal.core_id)
@@ -210,7 +200,7 @@ impl ConversationsPort {
         None
     }
 
-    /// What a new viewer gets first: everything that is on the screen.
+    /// What a new viewer gets first: everything that is on the screen, or nothing.
     async fn first_paint(&self, reference: &ChatTerminal) -> Option<String> {
         let session = self.live(reference).await.ok()?;
         let mut viewer = TerminalViewer::observe(
@@ -220,14 +210,9 @@ impl ConversationsPort {
         )
         .await
         .ok()?;
-        let screen = loop {
-            match viewer.next_event().await?.ok()? {
-                ViewerEvent::Data(bytes) => break String::from_utf8_lossy(&bytes).into_owned(),
-                ViewerEvent::Resize(_) => {}
-            }
-        };
+        let paint = viewer.first_paint().await;
         viewer.close();
-        Some(screen)
+        String::from_utf8(paint?).ok()
     }
 }
 
@@ -274,6 +259,43 @@ impl sigo_explainers::NativeCallers for ConversationsPort {
             let pane = pane_snapshot(&pane.terminal.environment_id, pane);
             sigo_conversations::caller_conversation(self, &self.paths(), &pane, terminal).await
         })
+    }
+}
+
+/// The terminals of this computer for the Attempts of its Bots.
+pub(crate) struct AttemptWiring {
+    pub terminals: Arc<ConversationsPort>,
+    pub runtime: RuntimeSupervisor,
+}
+
+impl AttemptPort for AttemptWiring {
+    fn runtime_pid(&self) -> Option<u32> {
+        self.runtime.active_pid()
+    }
+
+    fn cores(&self) -> BoxFuture<'_, Vec<(CoreId, CoreSession)>> {
+        Box::pin(async {
+            let sessions = self.terminals.streams.list_core_sessions().await;
+            sessions
+                .into_iter()
+                .map(|(core, _, session)| (core, session))
+                .collect()
+        })
+    }
+
+    fn core<'a>(&'a self, core: &'a CoreId) -> BoxFuture<'a, Option<CoreSession>> {
+        Box::pin(async move {
+            let found = self.terminals.streams.find_core_session(core).await;
+            found.map(|(_, session)| session)
+        })
+    }
+
+    fn agents(&self) -> BoxFuture<'_, Vec<(ChatTerminal, String)>> {
+        Box::pin(self.terminals.agent_terminals())
+    }
+
+    fn machine_of<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
+        Box::pin(self.terminals.machine_of(terminal))
     }
 }
 

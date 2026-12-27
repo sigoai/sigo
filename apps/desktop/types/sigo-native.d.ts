@@ -1322,6 +1322,8 @@ export interface LayoutShellSnapshot {
   panes: (PaneChromeVm)[];
   /** Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`). */
   stagePanes: (StagePaneRectVm)[];
+  /** Hidden panes of tabs that were in front before, which stay mounted to come back at once. */
+  keptPanes: (StagePaneRectVm)[];
   /** Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`). */
   stageDividers: (StageDividerRectVm)[];
   /** Inter-pane gap in points (`PANE_GAP`). */
@@ -1538,7 +1540,6 @@ export interface NativeMenuItemVm {
   /** Hidden Scratch has an active foreground process (Create/View menu status). */
   statusDot: boolean;
   generation: number;
-  targetSpaceId: string;
 }
 
 /** Outcome of the native `Open as pane` flow (`SIGO-1189`; `SIGO-1191` binds the UI). */
@@ -2174,8 +2175,6 @@ export interface RuntimeSyncPayload {
   menuItems: (NativeMenuItemVm)[];
   registeredBindings: (RegisteredKeyBindingVm)[];
   terminalPassChords?: (string)[];
-  targetSpaceId?: string;
-  targetPaneId?: string;
 }
 
 export interface ScratchAvailability {
@@ -2354,8 +2353,6 @@ export interface ShortcutsSnapshot {
   diagnosticLastOwner: string;
   diagnosticLastAction: string;
   menuGeneration: number;
-  menuTargetSpaceId: string;
-  menuTargetPaneId: string;
   menuItems: (NativeMenuItemVm)[];
   keymapRevision: number;
   registeredBindings: (RegisteredKeyBindingVm)[];
@@ -2434,7 +2431,6 @@ export interface SidebarSpaceSliceVm {
   behind?: number | null;
   highestAgentState?: AgentLabel | null;
   tabCount: number;
-  active: boolean;
   folder: string;
   checkoutPath?: string | null;
   isRemoteMachine: boolean;
@@ -2507,6 +2503,8 @@ export interface StagePaneRectVm {
   height: number;
   visible: boolean;
   zoomed: boolean;
+  /** Its tab has no other pane. */
+  alone: boolean;
 }
 
 export interface StartCodingPlanSignInVm {
@@ -2665,56 +2663,40 @@ export interface UpdateModelSlotsVm {
   readiness?: ModelReadinessVm | null;
 }
 
-export interface UpdateNoticesSnapshot {
-  /** Whether the non-blocking update toast should be shown. */
-  toastVisible: boolean;
-  /** Whether the non-dismissible minimum-version required banner must be shown. */
-  bannerRequired: boolean;
-}
+/** Where this copy of Sigo stands with its next version. */
+export type UpdateState =
+  /** No newer version is known. */
+  | { kind: "upToDate"; confirmed: boolean }
+  | { kind: "checking" }
+  | { kind: "available"; version: string; selfInstall: boolean }
+  | { kind: "downloading"; version: string; percent: number }
+  /** The new app is unpacked and its signature checked, so that a restart only renames. */
+  | { kind: "preparing"; version: string }
+  | { kind: "ready"; version: string }
+  | { kind: "restarting"; version: string }
+  | { kind: "failed"; step: UpdateStep };
 
-export interface UpdateRestartSnapshot {
-  /** Whether the app is actively restarting to apply an update. */
-  restarting: boolean;
-  /** Whether transient daemon/core connection notices should be suppressed during update exit. */
-  suppressConnectionNotices: boolean;
-}
+/** The step of an update that did not work. */
+export type UpdateStep = "check" | "download" | "install";
 
-/** Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal. */
+/** The updater as the UI sees it. It changes only when something shown does. */
 export interface UpdaterSnapshot {
-  /** Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart` | `updateComplete` | `minimumVersionRequired` | `paused` | `error`. */
-  state: UpdaterStateKind;
-  /** Running Desktop semantic version. */
+  state: UpdateState;
   currentVersion: string;
-  /** Available or ready candidate version, or empty when none. */
-  availableVersion: string;
-  /** Enforced minimum version when blocked, or empty when none. */
-  minimumVersion: string;
-  /** Release notes summary text, or empty. */
-  releaseNotes: string;
-  /** Validated release notes URL, or empty. */
-  releaseNotesUrl: string;
-  /** Validated download URL for manual/required updates, or empty. */
-  downloadUrl: string;
-  /** Download completion percentage (`0..=100`). */
-  progressPercent: number;
-  /** Redacted user-facing error message, or empty. */
-  errorMessage: string;
-  /** Whether verified updates check and download automatically in the background. */
+  /** The lowest version that may still run, while this one is older. */
+  requiredVersion?: string | null;
+  /** This launch follows an update that nobody was told about yet. */
+  justUpdated: boolean;
+  /** The user has not been told about the version in `state` yet. */
+  announce: boolean;
+  /** Whether updates download by themselves. */
   autoCheck: boolean;
-  /** Most recently dismissed candidate version, or empty. */
-  dismissedVersion: string;
-  notices: UpdateNoticesSnapshot;
-  restart: UpdateRestartSnapshot;
-  /** Synchronized label for the Sigo application menu and menu-bar tray update action. */
-  menuLabel: string;
-  /** Whether the menu/tray update action is currently clickable. */
-  menuEnabled: boolean;
-  /** Whether automatic updates are disabled by `SIGO_DISABLE_AUTO_UPDATE=1`. */
+  /** `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off. */
   disabled: boolean;
+  /** The item in the Sigo menu. */
+  menuLabel: string;
+  menuEnabled: boolean;
 }
-
-/** Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`. */
-export type UpdaterStateKind = "upToDate" | "checking" | "available" | "downloading" | "readyToRestart" | "updateComplete" | "minimumVersionRequired" | "paused" | "error";
 
 /** Why the Web surface host cannot show content. */
 export type WebHostFailure =
@@ -3424,35 +3406,33 @@ export interface SigoSidebarChromeModule {
 /** The sidebar, the folded Computers and the hidden Bots, exposed to TSX via `import { SigoSidebarChrome } from "sigo-native"` (SIGO-1212). */
 export declare const SigoSidebarChrome: SigoSidebarChromeModule;
 
-/** Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`. */
+/** Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`. Every change shows in the snapshot signal, so the calls return nothing. */
 export interface SigoUpdaterModule {
   /** Returns a read-only reactive signal of the desktop updater view-model snapshot. */
   snapshot(): Promise<Accessor<UpdaterSnapshot>>;
-  /** Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors). */
-  checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
-  /** Downloads and verifies the available complete-app archive. */
-  downloadUpdate(): Promise<UpdaterSnapshot>;
-  /** Checks for an update and downloads it for startup recovery. */
-  checkAndDownload(): Promise<UpdaterSnapshot>;
-  /** Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo. */
-  installAndRestart(): Promise<UpdaterSnapshot>;
-  /** Persists dismissal of the current optional update prompt (`0600` preferences). */
-  dismissUpdatePrompt(): Promise<UpdaterSnapshot>;
+  /** Checks the signed feed because the user asked to. */
+  checkForUpdates(): Promise<void>;
+  /** Downloads the newest version, after a check when none is known, or opens its page when Sigo cannot replace itself. */
+  updateNow(): Promise<void>;
+  /** Installs the ready update and restarts Sigo. */
+  installAndRestart(): Promise<void>;
+  /** Remembers that the user was told about the version in the current state. */
+  markAnnounced(): Promise<void>;
   /** Updates and persists the automatic update check/download preference (`0600` preferences). */
-  setAutoCheckPreference(enabled: boolean): Promise<UpdaterSnapshot>;
+  setAutoCheckPreference(enabled: boolean): Promise<void>;
   /** Opens the validated release notes URL in the system browser. */
-  openReleaseNotes(): Promise<UpdaterSnapshot>;
+  openReleaseNotes(): Promise<void>;
   /** Opens the validated manual download URL in the system browser. */
-  openDownloadUrl(): Promise<UpdaterSnapshot>;
+  openDownloadPage(): Promise<void>;
   /** Reports the route, Tab and window placement that an update restart brings back. */
   recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): Promise<void>;
   /** Returns what the update restart that led to this launch asked to bring back. */
   restoredHandoff(): UpdateHandoffReceipt | null;
-  /** Dismisses the one-time "Updated to `<version>`" completion banner. */
-  clearUpdateComplete(): Promise<UpdaterSnapshot>;
+  /** Remembers that the user was told that Sigo is updated. */
+  clearJustUpdated(): Promise<void>;
 }
 
-/** Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`. */
+/** Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`. Every change shows in the snapshot signal, so the calls return nothing. */
 export declare const SigoUpdater: SigoUpdaterModule;
 
 /** Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`. Manages the single long-lived `sigo.webview` tab visibility, bounded mounted tab pool, Explainer Peek overlay, appearance sync, and bidirectional focus handoff (ADR-0087 §5). */

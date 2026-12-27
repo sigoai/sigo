@@ -52,7 +52,6 @@ pub struct SidebarSpaceSliceVm {
     pub behind: Option<u64>,
     pub highest_agent_state: Option<AgentLabel>,
     pub tab_count: u32,
-    pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
     pub is_remote_machine: bool,
@@ -194,7 +193,7 @@ pub struct InboxGroupSliceVm {
     pub collapsed: bool,
 }
 
-/// What an Inbox item opens, as TSX sees [`InboxTarget`].
+/// What an Inbox item opens, as TSX sees `InboxTarget`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(
     tag = "kind",

@@ -19,11 +19,12 @@ use tokio::time::Instant;
 use super::bot_terminals::{Launch, Unknown, find_terminals, runs};
 use super::chat_hook::prepare_chat_hook;
 use super::cleanup::clean_up;
+use super::earlier_work::{self, Place};
 use super::report::ReportToken;
+use super::result_branch::keep_result;
+use super::rows::json;
 use super::worktree::DirectoryError;
-use super::{
-    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements, worktree,
-};
+use super::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements};
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, SystemEvent, WorkDirectory};
 use crate::core_sessions::{CORE_RPC_TIMEOUT, CoreSessions};
 use crate::evidence::{Baseline, snapshot};
@@ -40,8 +41,8 @@ const STOP_WATCH: Duration = Duration::from_secs(10);
 const COMMAND_NOT_FOUND: i32 = 127;
 const MAX_TERMINAL_NAME_CHARS: usize = 100;
 
-/// Carries out [`AttemptEffect::StartTerminal`] and [`AttemptEffect::StopTerminal`], and hands
-/// every other effect to `next`.
+/// Carries out [`AttemptEffect::StartTerminal`], [`AttemptEffect::KeepResult`] and
+/// [`AttemptEffect::StopTerminal`], and hands every other effect to `next`.
 pub(crate) struct AttemptLauncher {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -75,11 +76,16 @@ impl AttemptExecutor for AttemptLauncher {
                 if let Err(why) = self.stop(terminal).await {
                     return not_yet(effect, &why.to_string());
                 }
-                let cleaned =
-                    clean_up(&self.attempts, &self.state_dir, &effect.task, terminal).await;
-                if let Err(error) = cleaned {
-                    tracing::warn!(task = %effect.task, %error, "Worktrees were not cleaned up");
+                self.clean_up(&effect.task, Some(terminal)).await;
+                EffectOutcome::Done
+            }),
+            AttemptEffect::KeepResult { .. } => Box::pin(async move {
+                if let Err(error) = keep_result(&self.attempts, &self.state_dir, &effect.task).await
+                {
+                    return not_yet(effect, &error.to_string());
                 }
+                // Nothing else comes when the terminal of the result was gone before.
+                self.clean_up(&effect.task, None).await;
                 EffectOutcome::Done
             }),
             _ => self.next.carry_out(effect),
@@ -88,9 +94,9 @@ impl AttemptExecutor for AttemptLauncher {
 
     fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
         match effect.effect {
-            AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_) => {
-                Box::pin(async { true })
-            }
+            AttemptEffect::StartTerminal { .. }
+            | AttemptEffect::KeepResult { .. }
+            | AttemptEffect::StopTerminal(_) => Box::pin(async { true }),
             _ => self.next.takes(effect),
         }
     }
@@ -115,6 +121,12 @@ fn wait_for(error: impl std::fmt::Display) -> NotStarted {
 }
 
 impl AttemptLauncher {
+    async fn clean_up(&self, task: &TaskId, stopped: Option<&BotTerminal>) {
+        if let Err(error) = clean_up(&self.attempts, &self.state_dir, task, stopped).await {
+            tracing::warn!(%task, %error, "Worktrees were not cleaned up");
+        }
+    }
+
     async fn start(
         &self,
         effect: &PendingEffect,
@@ -148,19 +160,40 @@ impl AttemptLauncher {
                     .to_owned(),
             )
         })?;
-        let directory = match earlier
-            .map(|launch| launch.directory)
-            .filter(|it| it.is_dir())
-        {
-            Some(directory) => directory,
-            None => worktree::prepare(&self.state_dir, attempt, directory)
+        let is_still_there = match &earlier {
+            Some(launch) => tokio::fs::metadata(&launch.directory)
                 .await
-                .map_err(|why| NotStarted::NoDirectory(why.to_string()))?,
+                .is_ok_and(|place| place.is_dir()),
+            None => false,
         };
-        let baseline = self
-            .baseline(&effect.task, attempt, &directory)
+        let Place {
+            directory,
+            earlier: earlier_work,
+            baseline,
+        } = match earlier.filter(|_| is_still_there) {
+            Some(launch) => Place {
+                directory: launch.directory,
+                earlier: launch.earlier,
+                baseline: None,
+            },
+            None => earlier_work::prepare(
+                &self.attempts,
+                &self.state_dir,
+                &effect.task,
+                attempt,
+                directory,
+            )
             .await
-            .map_err(wait_for)?;
+            .map_err(wait_for)?
+            .map_err(|why| NotStarted::NoDirectory(why.to_string()))?,
+        };
+        let baseline = match baseline {
+            Some(known) => known,
+            None => self
+                .baseline(&effect.task, attempt, &directory)
+                .await
+                .map_err(wait_for)?,
+        };
         let token = ReportToken::new();
         let report = ReportCommand {
             program: utf8(&self.sigo_program)?,
@@ -168,12 +201,19 @@ impl AttemptLauncher {
             token: token.as_str().to_owned(),
         };
         let cwd = utf8(&directory)?;
-        let command = agent.command(
-            &self.state_dir,
-            &requirements::text(&task, &feedback, &report),
-        );
+        let command = agent
+            .command(
+                &self.state_dir,
+                &requirements::text(&task, earlier_work.as_ref(), &feedback, &report),
+            )
+            .await;
         let core_id = core.core_id().clone();
-        self.store_launch(attempt, Launch { core_id, directory }, baseline, token)
+        let launch = Launch {
+            core_id,
+            directory,
+            earlier: earlier_work,
+        };
+        self.store_launch(attempt, launch, baseline, token)
             .await
             .map_err(wait_for)?;
 
@@ -311,14 +351,9 @@ impl AttemptLauncher {
             .attempts
             .snapshot(move |this, conn| {
                 let (work, _) = this.read_in(conn, &task)?;
-                let earlier = work
-                    .attempts
-                    .iter()
-                    .map(|it| Attempts::feedback_in(conn, &it.id));
-                earlier.collect::<Result<Vec<_>, _>>()
+                Attempts::feedback_of(conn, &work.attempts)
             })
             .await?;
-        let feedback = feedback.into_iter().flatten().collect();
         Ok((requirements, feedback, bot.agent_driver))
     }
 
@@ -350,14 +385,16 @@ impl AttemptLauncher {
         self.attempts
             .store(move |_, tx, _| {
                 tx.execute(
-                    "INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
-                     VALUES (?1, ?2, ?3)
+                    "INSERT INTO bot_attempt_launches (attempt_id, core_id, directory, earlier_work)
+                     VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT (attempt_id) DO UPDATE
-                        SET core_id = excluded.core_id, directory = excluded.directory",
+                        SET core_id = excluded.core_id, directory = excluded.directory,
+                            earlier_work = excluded.earlier_work",
                     params![
                         attempt.as_str(),
                         launch.core_id.as_str(),
-                        launch.directory.to_string_lossy()
+                        launch.directory.to_string_lossy(),
+                        launch.earlier.as_ref().map(json).transpose()?
                     ],
                 )?;
                 Attempts::set_baseline(tx, &attempt, &baseline)?;
@@ -457,7 +494,7 @@ impl Agent {
 
     /// The interactive agent with `prompt` as its first message. It asks before it acts, whatever
     /// the owner's own settings skip: guardrails see only what an agent asks.
-    fn command(self, state_dir: &Path, prompt: &str) -> AgentCommand {
+    async fn command(self, state_dir: &Path, prompt: &str) -> AgentCommand {
         let (driver, words): (_, &[&str]) = match self {
             Self::ClaudeCode => ("claude-code", &["claude", "--permission-mode=default"]),
             Self::Codex => (
@@ -470,7 +507,7 @@ impl Agent {
                 ],
             ),
         };
-        let hook = prepare_chat_hook(driver, state_dir);
+        let hook = prepare_chat_hook(driver, state_dir).await;
         let (hook_args, label) = match hook {
             Some(hook) => (
                 hook.args,
@@ -491,13 +528,13 @@ impl Agent {
 mod tests {
     use super::*;
 
-    #[test]
-    fn agents_ask_before_they_act() {
+    #[tokio::test]
+    async fn agents_ask_before_they_act() {
         let state = Path::new("/state");
-        let claude = Agent::ClaudeCode.command(state, "It's this").line;
+        let claude = Agent::ClaudeCode.command(state, "It's this").await.line;
         assert!(claude.starts_with("claude --permission-mode=default "));
         assert!(claude.ends_with(r" 'It'\''s this'"));
-        let codex = Agent::Codex.command(state, "Do it").line;
+        let codex = Agent::Codex.command(state, "Do it").await.line;
         assert!(codex.starts_with(
             "codex --no-daemon --ask-for-approval=on-request --sandbox=workspace-write "
         ));
@@ -506,7 +543,9 @@ mod tests {
 
     #[test]
     fn a_terminal_name_fits_the_rules_of_core() {
-        let name = terminal_name(&AttemptId::new("6ff4c1de-4a0e-4b8c-9a53-0d9d4f1b2a11"));
+        let name = terminal_name(&AttemptId::from_static(
+            "6ff4c1de-4a0e-4b8c-9a53-0d9d4f1b2a11",
+        ));
         assert_eq!(name.len(), 29);
         assert!(
             name.bytes()

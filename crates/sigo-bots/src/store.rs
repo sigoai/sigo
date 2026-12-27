@@ -11,8 +11,8 @@ use crate::records::{BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyP
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::{
-    SchemaPlan, SqliteStore, StoreConfig, StoreError, rehearse_and_apply, row_id, row_optional_id,
-    verify_migration_ledger,
+    MigrationDrift, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_writer,
+    rehearse_and_apply, row_id, row_optional_id, verify_migration_ledger,
 };
 use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
 
@@ -73,7 +73,7 @@ pub fn verify_bots_ledger(path: &Path, conn: &Connection) -> Result<(), StoreErr
 
 /// Repairs a pre-Rust `bots.sqlite` in one transaction before the migration runner opens it, then
 /// records the current migration names so the repair runs once. Other databases are untouched.
-pub fn repair_bots_for_rehearsal(path: &Path) -> Result<(), StoreError> {
+fn repair_pre_rust_bots(path: &Path) -> Result<(), StoreError> {
     if !path.exists() {
         return Ok(());
     }
@@ -114,6 +114,18 @@ fn migrate(path: &Path, conn: &mut Connection) -> Result<(), StoreError> {
     }
     rehearse_and_apply(path, conn, &BOTS_SCHEMA_PLAN)?;
     Ok(())
+}
+
+/// What opening the store does to it, for the updater, which tries it on a copy. The drift is what
+/// would keep the store closed: that of `bots`, or of `tasks` while the old Tasks still have to move.
+pub fn rehearse_bots(path: &Path) -> Result<Option<MigrationDrift>, StoreError> {
+    repair_pre_rust_bots(path)?;
+    let mut conn = open_writer(path, &StoreConfig::default())?;
+    match migrate(path, &mut conn) {
+        Ok(()) => Ok(None),
+        Err(StoreError::MigrationDrift(drift)) => Ok(Some(*drift)),
+        Err(error) => Err(error),
+    }
 }
 
 fn has_moved_tasks(conn: &Connection) -> Result<bool, StoreError> {
@@ -181,7 +193,7 @@ impl BotStore {
 
     pub async fn open_path(path: PathBuf) -> Result<Self, StoreError> {
         let repair_path = path.clone();
-        sigo_store::run_sqlite_async(move || repair_bots_for_rehearsal(&repair_path)).await??;
+        sigo_store::run_sqlite_async(move || repair_pre_rust_bots(&repair_path)).await??;
         let config = StoreConfig {
             writer_cache_size_kib: -2048,
             reader_cache_size_kib: -1024,
@@ -749,7 +761,7 @@ mod tests {
         verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
         if restart_after_repair {
             // A crash after the repair leaves the current names without checksums.
-            repair_bots_for_rehearsal(&legacy_db).unwrap();
+            repair_pre_rust_bots(&legacy_db).unwrap();
             verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
         }
 
@@ -829,7 +841,7 @@ mod tests {
         old.close_async().await;
 
         let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
-        let attempt = crate::AttemptId::new("a1");
+        let attempt = crate::AttemptId::from_static("a1");
         let evidence = upgraded
             .sqlite()
             .read_async(move |conn| {

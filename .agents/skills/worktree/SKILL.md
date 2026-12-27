@@ -84,6 +84,7 @@ pnpm dev:core stop          # stops the shared dev core
 - Per-worktree state lives in `.scratch/dev/state` (gitignored), giving each worktree independent access state, inbox marks, local credentials, and single-instance locks.
 - Vite picks the first free port starting at `5173`, Host daemon uses an OS-assigned port, and local-owner cookie names include a hash of the state directory so multiple instances coexist in one browser without logging each other out.
 - Ctrl+C stops only that instance's Host daemon, Vite, and (if `--isolated`) isolated core.
+- For Workspace work without a core, use `pnpm dev:workspace` ([run-workspaces](../run-workspaces/SKILL.md)).
 - Formal acceptance verification still uses a fresh isolated core per `verify-web` / `verify-desktop`, not `--dev-core`.
 
 ### Signed-in Desktop for agents (`pnpm dev:desktop --agent`)

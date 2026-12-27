@@ -7,6 +7,7 @@ mod common;
 mod test_bench;
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use sigo_protocol::bots::v1::{
     DiscardKeptWorktreeRequest, GetBotRequest, GetBotResponse, KeptWorktree, ListLocalTasksRequest,
     LocalTask, LocalTaskState, OpenFollowUpTaskRequest, ReportAttemptRequest,
     SendBotMessageRequest, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
-    UpdateBotRequest, delivery_evidence::Changes,
+    UpdateBotRequest, delivery_evidence::Changes, local_task::Branch,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
@@ -220,6 +221,16 @@ async fn accepted_with_leftovers(bench: &TestBench, office: &Office) -> (LocalTa
     (task, kept)
 }
 
+fn git(repository: &Path, args: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(args)
+        .current_dir(repository)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
 fn options() -> RpcCallOptions {
     RpcCallOptions::default()
 }
@@ -307,6 +318,38 @@ fn a_request_becomes_work_that_the_owner_accepts() {
             let terminals = bench.terminals();
             assert_eq!(terminals.len(), 1);
             assert_eq!(terminals[0]["state"], "finished");
+            office.stop().await;
+        },
+    );
+}
+
+/// The agent can be there before Sigo has seen that it is.
+#[test]
+fn an_agent_that_is_being_started_waits_for_no_place() {
+    isolated(
+        an_agent_that_is_being_started_waits_for_no_place,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let go = bench.root().join("go");
+            let profile = bench.root().join("home/.profile");
+            let known = std::fs::read_to_string(&profile).unwrap();
+            let slow = format!("while [ ! -e '{}' ]; do sleep 0.05; done\n", go.display());
+            std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let asked = bench.brain_replies(
+                &Reply::when("How far is it")
+                    .call("bot_read_tasks", json!({}))
+                    .say("It starts."),
+            );
+            office.says("Fix the login page").await;
+            office.until_said("On it.").await;
+            eventually("the terminal", async || bench.terminals().pop()).await;
+            office.says("How far is it?").await;
+            let read = asked.event("called").await["reply"].to_string();
+            assert!(read.contains("Sigo is starting its agent"), "{read}");
+            std::fs::write(&go, "").unwrap();
+            agent.event("stopped").await;
             office.stop().await;
         },
     );
@@ -649,6 +692,220 @@ fn a_lost_terminal_is_restarted_once_and_then_the_owner_is_asked() {
     );
 }
 
+/// Has the Bot start over whenever its agent is lost.
+fn starts_over() -> Reply {
+    Reply::when(" has ended: it was lost.")
+        .call("bot_restart_task", json!({ "taskId": { "copy": TASK } }))
+        .say("Once more.")
+}
+
+fn captured(task: &LocalTask) -> Vec<String> {
+    let evidence = task.attempts.last().unwrap().evidence.as_ref().unwrap();
+    let Some(Changes::Captured(changes)) = &evidence.changes else {
+        panic!("{evidence:?}");
+    };
+    changes.files.iter().map(|file| file.path.clone()).collect()
+}
+
+/// The last Attempt, once an agent works on number `count`.
+async fn running(office: &Office, count: usize) -> String {
+    let task = office
+        .task("a running agent", |task| {
+            task.attempts.len() == count
+                && task.attempts[count - 1].state() == TaskAttemptState::Running
+        })
+        .await;
+    task.attempts[count - 1].id.clone()
+}
+
+#[test]
+fn the_next_agent_goes_on_with_what_the_lost_one_left() {
+    isolated(
+        the_next_agent_goes_on_with_what_the_lost_one_left,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let first = bench.next_agent([Step::edit("login.txt", "half\n"), Step::Stop]);
+            let second = bench.next_agent([Step::edit("test.txt", "new\n"), Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&starts_over());
+            let woken = bench.brain_replies(&presents());
+            office.says("Fix the login page").await;
+            first.event("stopped").await;
+            end_terminal(&bench, &running(&office, 1).await);
+
+            let started = second.event("started").await;
+            assert_eq!(started["cwd"], first.event("started").await["cwd"]);
+            let prompt = started["prompt"].as_str().unwrap();
+            assert!(prompt.contains("Its work is still here"), "{prompt}");
+            second.event("stopped").await;
+            office.report(&second, DONE, "Fixed it").await;
+            // The owner reviews the work of both.
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            assert_eq!(captured(&task), ["login.txt", "test.txt"]);
+            let prompt = woken.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            assert!(
+                prompt.contains("in the Worktree of the agent before it"),
+                "{prompt}"
+            );
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_worktree_that_is_gone_is_made_again_from_the_last_result() {
+    isolated(
+        a_worktree_that_is_gone_is_made_again_from_the_last_result,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let repository = bench.repo("app");
+            let head = git(&repository, &["rev-parse", "HEAD"]);
+            let first = bench.next_agent([
+                Step::edit("login.txt", "fixed\n"),
+                Step::commit("Fix it"),
+                Step::edit("notes.txt", "open\n"),
+                Step::Stop,
+                Step::edit("late.txt", "later\n"),
+                Step::Stop,
+            ]);
+            let second = bench.next_agent([Step::edit("test.txt", "new\n"), Step::Stop]);
+            bench.brain_replies(&creates(&repository));
+            bench.brain_replies(
+                &Reply::when("its agent reported it done")
+                    .call(
+                        "bot_send_back",
+                        json!({
+                            "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT },
+                            "feedback": "Add a test.", "checks": [],
+                        }),
+                    )
+                    .say("Not yet."),
+            );
+            bench.brain_replies(&starts_over());
+            let woken = bench.brain_replies(&presents());
+            office.says("Fix the login page").await;
+            first.event("stopped").await;
+            office.report(&first, DONE, "Fixed it").await;
+            office.until_said("Not yet.").await;
+            let place = first.event("started").await["cwd"].clone();
+            std::fs::remove_dir_all(place.as_str().unwrap()).unwrap();
+            let started_for = office.tasks().await.remove(0).attempts[0].id.clone();
+            end_terminal(&bench, &started_for);
+
+            let started = second.event("started").await;
+            assert_ne!(started["cwd"], place);
+            let prompt = started["prompt"].as_str().unwrap();
+            assert!(prompt.contains("as it last handed it in"), "{prompt}");
+            assert!(prompt.contains("Add a test."), "{prompt}");
+            second.event("stopped").await;
+            let here = Path::new(started["cwd"].as_str().unwrap()).to_owned();
+            // What was committed is, and what was not is not, and Sigo's own commit is nowhere.
+            assert_eq!(git(&here, &["log", "--format=%s"]), "Fix it\ninit");
+            assert_eq!(git(&here, &["rev-parse", "HEAD~1"]), head);
+            assert_eq!(
+                std::fs::read_to_string(here.join("notes.txt")).unwrap(),
+                "open\n"
+            );
+            office.report(&second, DONE, "Added it").await;
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            assert_eq!(captured(&task), ["login.txt", "notes.txt", "test.txt"]);
+            let prompt = woken.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            assert!(
+                prompt.contains("the last result that Sigo kept"),
+                "{prompt}"
+            );
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_worktree_where_another_task_works_is_left_to_it() {
+    isolated(
+        a_worktree_where_another_task_works_is_left_to_it,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let first = bench.next_agent([Step::edit("login.txt", "half\n"), Step::Stop]);
+            let other = bench.next_agent([Step::Stop]);
+            let second = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            office.says("Fix the login page").await;
+            first.event("stopped").await;
+            let attempt = running(&office, 1).await;
+            let place = first.event("started").await["cwd"].clone();
+            bench.brain_replies(
+                &Reply::when("Write the docs in")
+                    .call(
+                        "bot_create_task",
+                        json!({ "title": "Write the docs", "directory": place }),
+                    )
+                    .say("Two now."),
+            );
+            office
+                .says(&format!("Write the docs in {}", place.as_str().unwrap()))
+                .await;
+            assert_eq!(other.event("started").await["cwd"], place);
+            let task = office.tasks().await;
+            let task = task.iter().find(|task| task.attempts[0].id == attempt);
+            bench.brain_replies(
+                &Reply::when(" has ended: it was lost.")
+                    .call("bot_restart_task", json!({ "taskId": task.unwrap().id }))
+                    .say("Once more."),
+            );
+            end_terminal(&bench, &attempt);
+
+            let started = second.event("started").await;
+            assert_ne!(started["cwd"], place);
+            let prompt = started["prompt"].as_str().unwrap();
+            assert!(
+                prompt.contains("its work is not in this directory"),
+                "{prompt}"
+            );
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn an_agent_and_the_bot_are_told_when_the_earlier_work_is_gone() {
+    isolated(
+        an_agent_and_the_bot_are_told_when_the_earlier_work_is_gone,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let first = bench.next_agent([Step::edit("login.txt", "half\n"), Step::Stop]);
+            let second = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&starts_over());
+            let woken = bench.brain_replies(&presents());
+            office.says("Fix the login page").await;
+            first.event("stopped").await;
+            let attempt = running(&office, 1).await;
+            let first = first.event("started").await;
+            let prompt = first["prompt"].as_str().unwrap();
+            assert!(!prompt.contains("earlier agent"), "{prompt}");
+            std::fs::remove_dir_all(first["cwd"].as_str().unwrap()).unwrap();
+            end_terminal(&bench, &attempt);
+
+            let started = second.event("started").await;
+            let prompt = started["prompt"].as_str().unwrap();
+            assert!(
+                prompt.contains("its work is not in this directory"),
+                "{prompt}"
+            );
+            office.report(&second, DONE, "Did it again").await;
+            let prompt = woken.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            assert!(
+                prompt.contains("without the work of the agents before it"),
+                "{prompt}"
+            );
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn a_bot_is_woken_when_its_agent_does_not_start() {
     isolated(
@@ -812,33 +1069,175 @@ fn a_follow_up_goes_on_in_the_worktree_and_shows_what_was_left() {
             let paths: Vec<_> = changes.files.iter().map(|file| &file.path).collect();
             assert_eq!(paths, ["last.txt", "later.txt"]);
             office.accept(&shown, 1).await;
-            // On no branch, so the Worktree is where the owner finds it.
-            let done = eventually("the place of the result", async || {
-                let mut tasks = office.tasks().await;
-                tasks.retain(|task| task.id == opened.id && task.result_directory.is_some());
-                tasks.pop()
+            eventually("the Worktree to go", async || {
+                (!Path::new(&kept.directory).exists()).then_some(())
             })
             .await;
-            assert_eq!(done.result_directory(), kept.directory);
+            let done = office.tasks().await;
+            let done = done.iter().find(|task| task.id == opened.id).unwrap();
+            let branch = "sigo/finish-the-login-page".to_owned();
+            assert_eq!(done.branch, Some(Branch::ResultBranch(branch.clone())));
+            assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
-            let discard = DiscardKeptWorktreeRequest {
-                task_id: done.id.clone(),
-                attempt_id: done.attempts[0].id.clone(),
-                discard_token: "any".to_owned(),
-            };
-            let refused = office.client.discard_kept_worktree(&discard, options());
-            assert_eq!(code(refused.await.unwrap_err()), "version_conflict");
-            let follow_up = OpenFollowUpTaskRequest {
-                task_id: done.id.clone(),
-                attempt_id: done.attempts[0].id.clone(),
-                title: "Once more".to_owned(),
-                description: String::new(),
-                operation_id: "more".to_owned(),
-            };
-            let refused = office.client.open_follow_up_task(&follow_up, options());
-            assert_eq!(code(refused.await.unwrap_err()), "version_conflict");
-            assert!(Path::new(&kept.directory).join("later.txt").exists());
+            // It goes on from the start of the repository, with everything of both Tasks.
+            let files = git(
+                &bench.root().join("repos/app"),
+                &["ls-tree", "--name-only", &branch],
+            );
+            assert_eq!(files, "README.md\nlast.txt\nlater.txt\nlogin.txt");
             office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn an_accepted_result_is_put_on_a_branch_as_it_was_accepted() {
+    isolated(
+        an_accepted_result_is_put_on_a_branch_as_it_was_accepted,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let (task, kept) = accepted_with_leftovers(&bench, &office).await;
+            let branch = "sigo/fix-the-login-page".to_owned();
+            assert_eq!(task.branch, Some(Branch::ResultBranch(branch)));
+            assert!(Path::new(&kept.directory).join("later.txt").exists());
+
+            let repository = bench.root().join("repos/app");
+            let shown = git(
+                &repository,
+                &["log", "--format=%s", "sigo/fix-the-login-page"],
+            );
+            assert_eq!(shown, "Fix the login page\ninit");
+            // What came after the result was not accepted.
+            let files = ["ls-tree", "--name-only", "sigo/fix-the-login-page"];
+            assert_eq!(git(&repository, &files), "README.md\nlogin.txt");
+            // The owner's own checkout never moved.
+            assert_eq!(git(&repository, &["status", "--porcelain"]), "");
+            assert!(!repository.join("login.txt").exists());
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
+    isolated(
+        a_result_that_gets_no_branch_stays_and_cannot_be_discarded,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let repository = bench.repo("app");
+            // What a Git that was killed leaves.
+            let lock = repository.join(".git/refs/heads/sigo/fix-the-login-page.lock");
+            std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+            std::fs::write(&lock, "").unwrap();
+            let agent = bench.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            bench.brain_replies(&creates(&repository));
+            bench.brain_replies(&presents());
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office.report(&agent, DONE, "Fixed it").await;
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            let cwd = agent.event("started").await["cwd"].clone();
+            let place = Path::new(cwd.as_str().unwrap());
+            std::fs::write(place.join("later.txt"), "more\n").unwrap();
+            let accepted = office.accept(&task, 1).await;
+            assert_eq!(accepted.state(), LocalTaskState::Done);
+            let task = office
+                .task("the notice", |task| !task.kept_worktrees.is_empty())
+                .await;
+            let Some(Branch::ResultBranchProblem(problem)) = &task.branch else {
+                panic!("{task:?}");
+            };
+            assert!(problem.contains("fix-the-login-page.lock"), "{problem}");
+            let command = problem.split('`').nth(1).unwrap();
+            assert!(command.starts_with("git branch "), "{problem}");
+
+            let kept = &task.kept_worktrees[0];
+            let request = DiscardKeptWorktreeRequest {
+                task_id: task.id.clone(),
+                attempt_id: kept.attempt_id.clone(),
+                discard_token: kept.discard_token.clone().unwrap(),
+            };
+            let refused = office.client.discard_kept_worktree(&request, options());
+            assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
+            assert!(place.join("login.txt").exists());
+
+            // The owner does what the problem says.
+            std::fs::remove_file(&lock).unwrap();
+            let args: Vec<_> = command.split(' ').skip(1).collect();
+            git(&repository, &args);
+            let discarded = office.client.discard_kept_worktree(&request, options());
+            let done = discarded.await.unwrap().task.unwrap();
+            assert_eq!(done.kept_worktrees, []);
+            assert!(!place.exists());
+            office.stop().await;
+        },
+    );
+}
+
+/// `work` makes the file `clip`, which Sigo does not keep.
+async fn is_only_in_the_worktree(bench: TestBench, work: Vec<Step>) {
+    let office = Office::new(&bench).await;
+    let repository = bench.repo("app");
+    let agent = bench.next_agent(work.into_iter().chain([Step::Stop]));
+    bench.brain_replies(&creates(&repository));
+    bench.brain_replies(&presents());
+    office.says("Fix the login page").await;
+    agent.event("stopped").await;
+    office.report(&agent, DONE, "Fixed it").await;
+    let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+    office.accept(&task, 1).await;
+    let task = office
+        .task("the notice", |task| !task.kept_worktrees.is_empty())
+        .await;
+    let kept = &task.kept_worktrees[0];
+    let Some(Branch::ResultBranchProblem(problem)) = &task.branch else {
+        panic!("{:?}", task.branch);
+    };
+    let request = DiscardKeptWorktreeRequest {
+        task_id: task.id.clone(),
+        attempt_id: kept.attempt_id.clone(),
+        discard_token: kept.discard_token.clone().unwrap_or("any".to_owned()),
+    };
+    let refused = office.client.discard_kept_worktree(&request, options());
+    let refused = refused.await.unwrap_err().to_string();
+    for told in [problem, &refused] {
+        assert!(told.contains("clip"), "{told}");
+        assert!(told.contains(&kept.directory), "{told}");
+    }
+    assert!(Path::new(&kept.directory).join("clip").exists());
+    let branches = git(&repository, &["branch", "--list", "sigo/*"]);
+    assert_eq!(branches, "");
+    office.stop().await;
+}
+
+const LARGE: &str = "dd if=/dev/zero of=clip bs=1048576 count=11";
+
+#[test]
+fn a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded() {
+    isolated(
+        a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::edit("login.txt", "fixed\n"), Step::run(LARGE)];
+            is_only_in_the_worktree(bench, work).await;
+        },
+    );
+}
+
+#[test]
+fn a_result_of_nothing_but_such_a_file_is_never_discarded() {
+    isolated(
+        a_result_of_nothing_but_such_a_file_is_never_discarded,
+        async |bench| is_only_in_the_worktree(bench, vec![Step::run(LARGE)]).await,
+    );
+}
+
+#[test]
+fn a_result_with_a_repository_inside_is_never_discarded() {
+    isolated(
+        a_result_with_a_repository_inside_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::run("git init -q clip && touch clip/a")];
+            is_only_in_the_worktree(bench, work).await;
         },
     );
 }
@@ -872,6 +1271,91 @@ fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
             let done = office.tasks().await.remove(0);
             assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
+            // The agent's own branch has it, so there is no second one.
+            assert_eq!(done.branch, None);
+            let branches = git(
+                &bench.root().join("repos/app"),
+                &["branch", "--list", "sigo/*"],
+            );
+            assert_eq!(branches, "");
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
+    isolated(
+        a_bot_gets_the_owners_checkout_only_when_the_owner_named_it,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let (place, other) = (bench.repo("app"), bench.repo("other"));
+            let path = place.to_str().unwrap();
+            // What came in from outside is not the owner's word, and neither is a longer path.
+            bench.brain_replies(&Reply::when("Somebody opened an issue").say("Noted."));
+            let request = SendBotMessageRequest {
+                bot_id: office.bot.clone(),
+                text: format!("Somebody opened an issue about {path}"),
+                operation_id: "op-issue".to_owned(),
+                untrusted_source: "webhook:github".to_owned(),
+            };
+            office
+                .client
+                .send_bot_message(&request, options())
+                .await
+                .unwrap();
+            office.until_said("Noted.").await;
+
+            let create =
+                |place: &Path| json!({ "title": "Fix the login page", "directory": place });
+            let first = bench.brain_replies(
+                &Reply::when("the login page")
+                    .call("bot_create_task", create(&place))
+                    .call("bot_create_task", json!({ "title": "Fix the login page" }))
+                    .say("Where?"),
+            );
+            office
+                .says(&format!(
+                    "Fix the login page. {path}-old and {path}/old are gone"
+                ))
+                .await;
+            let refused = call_error(&first, 1).await;
+            assert!(refused.contains("named it with its full path"), "{refused}");
+            assert!(refused.contains("ask the owner"), "{refused}");
+
+            // The answer to a Question names it.
+            let card = office.card("question").await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(
+                &Reply::when("The owner's answer to your question")
+                    .call(
+                        "bot_dispatch_task",
+                        json!({ "taskId": { "copy": r"about Task (\S+)\]" }, "directory": path }),
+                    )
+                    .say("Started."),
+            );
+            let answer = json!({ "kind": "text", "text": format!("Right in {path}, please.") });
+            office.answer(&card, answer).await;
+            let cwd = agent.event("started").await["cwd"].clone();
+            assert_eq!(
+                std::fs::canonicalize(cwd.as_str().unwrap()).unwrap(),
+                std::fs::canonicalize(&place).unwrap()
+            );
+
+            // The same for another agent on the Task.
+            let attempt = running(&office, 1).await;
+            let restart = |place: &Path| json!({ "taskId": { "copy": TASK }, "directory": place });
+            let second = bench.next_agent([Step::Stop]);
+            let woken = bench.brain_replies(
+                &Reply::when(" has ended: it was lost.")
+                    .call("bot_restart_task", restart(&other))
+                    .call("bot_restart_task", restart(&place))
+                    .say("Once more."),
+            );
+            end_terminal(&bench, &attempt);
+            let refused = call_error(&woken, 1).await;
+            assert!(refused.contains("named it with its full path"), "{refused}");
+            assert_eq!(second.event("started").await["cwd"], cwd);
             office.stop().await;
         },
     );
@@ -892,7 +1376,8 @@ fn a_directory_the_owner_named_is_never_deleted() {
                     .say("On it."),
             );
             bench.brain_replies(&presents());
-            office.says("Fix the login page").await;
+            let asked = format!("Fix the login page in {}", place.display());
+            office.says(&asked).await;
             agent.event("stopped").await;
             office.report(&agent, DONE, "Fixed it").await;
             let task = office.task("r1", |task| !task.revisions.is_empty()).await;
@@ -908,7 +1393,10 @@ fn a_directory_the_owner_named_is_never_deleted() {
             };
             let refused = office.client.discard_kept_worktree(&request, options());
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
-            assert_eq!(office.tasks().await[0].kept_worktrees, []);
+            let done = office.tasks().await.remove(0);
+            assert_eq!(done.kept_worktrees, []);
+            assert_eq!(done.branch, None);
+            assert_eq!(git(&place, &["branch", "--list", "sigo/*"]), "");
 
             // Also with a notice for it, which Sigo never writes.
             rusqlite::Connection::open(bench.state_dir().join("bots.sqlite"))

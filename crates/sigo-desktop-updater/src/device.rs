@@ -1,9 +1,11 @@
 //! The update that another device of the Account asks for (ADR-0108).
-use sigo_environment_client::UpdateStage;
 
-use crate::actor::{ReplyAt, Request};
-use crate::machine::Check;
-use crate::{Relaunch, UpdaterError, UpdaterStateKind, UpdaterStore};
+use sigo_environment_client::UpdateStage;
+use tokio::sync::oneshot;
+
+use crate::actor::Request;
+use crate::machine::Asked;
+use crate::{Relaunch, UpdateState, UpdaterError, UpdaterStore};
 
 impl UpdaterStore {
     /// Checks, downloads and installs without waiting for a moment when nobody uses Sigo, because
@@ -14,43 +16,46 @@ impl UpdaterStore {
         has_window: bool,
         report: impl Fn(UpdateStage) + Send + Sync,
     ) {
-        let checked_before = self.status.borrow().last_check;
         let mut snapshots = self.subscribe_snapshots();
-        let mut check =
-            std::pin::pin!(self.request(Request::Check(Check::ForDevice, ReplyAt::Finished)));
+        let mut check = std::pin::pin!(self.check_for_device());
         // Without the snapshot, which must not be held while the check goes on.
         let downloads = async {
             let _ = snapshots
-                .wait_for(|now| now.kind() == UpdaterStateKind::Downloading)
+                .wait_for(|now| matches!(now.state, UpdateState::Downloading { .. }))
                 .await;
         };
-        let checked = tokio::select! {
-            checked = &mut check => checked,
+        let worked = tokio::select! {
+            worked = &mut check => worked,
             () = downloads => {
                 report(UpdateStage::Downloading);
                 check.await
             }
         };
-        match checked.map(|snapshot| snapshot.kind()) {
-            Ok(UpdaterStateKind::ReadyToRestart) => {}
-            // A silent check that failed looks the same, but the feed did not answer it.
-            Ok(UpdaterStateKind::UpToDate | UpdaterStateKind::UpdateComplete)
-                if self.status.borrow().last_check != checked_before =>
-            {
-                return report(UpdateStage::UpToDate);
-            }
+        match self.snapshot().state {
+            UpdateState::Ready { .. } => {}
+            UpdateState::UpToDate { .. } if worked => return report(UpdateStage::UpToDate),
             _ => return report(UpdateStage::Failed),
         }
         report(UpdateStage::Installing);
-        let relaunch = if has_window {
-            Relaunch::Behind
-        } else {
-            Relaunch::Hidden
+        let install = Request::Install {
+            silent: true,
+            relaunch: if has_window {
+                Relaunch::Behind
+            } else {
+                Relaunch::Hidden
+            },
         };
-        match self.request(Request::InstallForDevice(relaunch)).await {
+        match self.request(install).await {
             // `NotReady` means that another install of the same update came first.
-            Ok(_) | Err(UpdaterError::NotReady) => {}
+            Ok(()) | Err(UpdaterError::NotReady) => {}
             Err(_) => report(UpdateStage::Failed),
         }
+    }
+
+    /// Whether a check of its own, and the download it led to, worked.
+    async fn check_for_device(&self) -> bool {
+        let (done, worked) = oneshot::channel();
+        let check = Request::Check(Asked::Device, Some(done));
+        self.request(check).await.is_ok() && worked.await.unwrap_or(false)
     }
 }

@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use crate::ChatTerminal;
 use crate::chat::{
-    ChatAnswered, ChatChoice, ChatDetail, ChatPanel, ChatQuestionAnswer, ChatRefusal,
-    ChatRefusalCode, ChatRequest, ChatRow, ChatUnavailableReason, Input, Kind, StatusPhase,
+    ChatAnswered, ChatDetail, ChatPanel, ChatQuestionAnswer, ChatRefusal, ChatRefusalCode,
+    ChatRequest, ChatRow, ChatUnavailableReason, Input, Kind, StatusPhase,
 };
 use herdr_client::types::AgentStatusState;
 use tokio::time::{Instant, sleep};
 
-use crate::adapter::{Adapter, AdapterPaths, Change, Choices, Setting, TerminalFacts, adapter};
+use crate::adapter::{Adapter, AdapterPaths, TerminalFacts, adapter};
 use crate::constants::may_be_typed;
 use crate::fold::{Folded, with_images};
 use crate::keys::{Miss, Seat, still_there};
@@ -33,18 +33,15 @@ use crate::words::now_ms;
 /// How often a screen is looked at that can change without a report.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// Some agents open a dialog just after a turn without saying that they wait.
-const SETTLES_WITHIN: Duration = Duration::from_secs(5);
+pub(crate) const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 /// How long a drawing agent may show nothing Sigo knows before an action gives up on it.
 const DRAWN_WITHIN: Duration = Duration::from_millis(600);
 const STOPS_WITHIN: Duration = Duration::from_secs(3);
-const CHANGES_WITHIN: Duration = Duration::from_secs(2);
 /// Core needs a moment to name the process of an agent, which leads to its conversation.
 const FOUND_WITHIN: Duration = Duration::from_secs(4);
 const FIND_AGAIN: Duration = Duration::from_millis(200);
 /// Messages that wait for their row.
 const MOST_SENT: usize = 50;
-
-const SETTINGS: &[(&str, &str)] = &[("model", "Model"), ("effort", "Effort")];
 
 /// What an action needs, the same for every terminal.
 pub(crate) struct Host {
@@ -57,23 +54,15 @@ pub(crate) struct Host {
 
 mod files;
 mod sends;
+mod settings;
 mod status;
+mod typist;
 use files::{Files, Seen};
 pub(crate) use files::{Late, Work};
 pub(crate) use sends::Sends;
 use sends::Sent;
-
-/// What a person chose for one setting.
-#[derive(Default)]
-struct Chosen {
-    /// The choice and its label, until the agent is ready to take it.
-    waiting: Option<(String, String)>,
-    /// The label of a choice that was taken, and what the agent said before. It shows until the agent says something else.
-    taken: Option<(String, String)>,
-    problem: String,
-    /// What the agent's own list had, and what it said then of the other settings.
-    choices: Option<(Vec<Setting>, Vec<ChatChoice>)>,
-}
+use settings::{Chosen, SETTINGS};
+pub(crate) use typist::{ANOTHER_CONVERSATION, Typist};
 
 /// Why there is no Chat, when there is none.
 struct Nothing {
@@ -95,6 +84,8 @@ pub(crate) struct Session {
     adapter: Option<&'static Adapter>,
     files: Option<Files>,
     screen: Arc<Screen>,
+    /// The last look got no whole screen.
+    missed: bool,
     seen: Option<Seen>,
     nothing: Option<Nothing>,
     request: Option<ChatRequest>,
@@ -187,6 +178,7 @@ impl Session {
             adapter: None,
             files: None,
             screen: Arc::default(),
+            missed: false,
             seen: None,
             nothing: None,
             request: None,
@@ -231,10 +223,14 @@ impl Session {
         {
             facts.state = Some(AgentStatusState::Working);
         }
-        self.facts = facts;
-        if let Some(paint) = host.port.paint(&self.terminal).await {
-            self.screen = Arc::new(Screen::parse(&paint));
+        let paint = host.port.paint(&self.terminal).await;
+        // One miss changes nothing yet: what was seen last belongs together, and `look_again` brings the next look.
+        let missed = std::mem::replace(&mut self.missed, paint.is_none());
+        if paint.is_none() && !missed && self.seen.is_some() {
+            return;
         }
+        self.facts = facts;
+        self.screen = Arc::new(Screen::parse(paint.as_deref().unwrap_or_default()));
         if self.facts.remote_machine {
             return self.show_nothing(
                 ChatUnavailableReason::NotReadable,
@@ -253,6 +249,12 @@ impl Session {
                 "Chat is not available for this agent yet",
             );
         };
+        if self.missed {
+            return self.show_nothing(
+                ChatUnavailableReason::NotReadable,
+                "Sigo cannot read this terminal's whole screen. Open the terminal instead.",
+            );
+        }
         self.adapter = Some(adapter);
         let files = self.files.take();
         let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
@@ -464,6 +466,9 @@ impl Session {
 
     /// When to look again although nothing is reported; none lets the reader sleep.
     pub(crate) fn look_again(&self) -> Option<Duration> {
+        if self.missed {
+            return Some(LOOK_AGAIN);
+        }
         if self.nothing.is_some() {
             return self.panel.as_ref().map(|_| LOOK_AGAIN);
         }
@@ -582,12 +587,23 @@ impl Session {
     }
 
     /// What the agent did since `since`. An error is one sentence that says why it cannot be read.
-    pub(crate) async fn record(&mut self, since: i64) -> Result<AttemptRecord, NoRecord> {
+    pub(crate) async fn record(
+        &mut self,
+        since: i64,
+        only: Option<&CliSessionId>,
+    ) -> Result<AttemptRecord, NoRecord> {
         let deadline = Instant::now() + FOUND_WITHIN;
         loop {
             self.refresh().await;
             if let StatusPhase::Unavailable(why) = self.snapshot().status.phase {
                 return Err(NoRecord(why.text));
+            }
+            let open = self
+                .seen
+                .as_ref()
+                .and_then(|seen| seen.conversation.as_ref());
+            if only.is_some() && open.is_some() && open != only {
+                return Err(NoRecord(ANOTHER_CONVERSATION.to_owned()));
             }
             let read = self.with_files(move |files, _| files.reader.record(since));
             if let Some(record) = read.await.flatten() {
@@ -598,65 +614,6 @@ impl Session {
             }
             sleep(FIND_AGAIN).await;
         }
-    }
-
-    /// The choices of a setting, and the command that opens the agent's own longer list.
-    pub(crate) async fn read_choices(
-        &mut self,
-        setting: &str,
-    ) -> Result<(Vec<ChatChoice>, &'static str), ChatRefusal> {
-        self.refresh().await;
-        let Some(&(id, _)) = SETTINGS.iter().find(|(id, _)| *id == setting) else {
-            return Err(stale());
-        };
-        let known = self
-            .with_files(move |files, stops| files.settings.choices(id, stops))
-            .await
-            .ok_or_else(|| ChatRefusal::from(InputFailure::Unavailable))?;
-        let command = match known {
-            Choices::Known(choices, more) => return Ok((choices, more)),
-            Choices::OnScreen(command) => command,
-        };
-        let now = self.settings_now();
-        // What can be chosen for one may hang on the other.
-        let others = |settings: &[Setting]| -> Vec<Setting> {
-            settings.iter().filter(|it| it.id != id).cloned().collect()
-        };
-        let kept = self
-            .chosen
-            .get(id)
-            .and_then(|chosen| chosen.choices.clone());
-        let choices = match kept {
-            Some((for_these, choices)) if for_these == others(&now) => choices,
-            _ => {
-                let (host, terminal, adapter) = self.seat()?;
-                let seat = seat(&host, &terminal, adapter);
-                self.empty_field()?;
-                let choices = seat.read_choices(command).await?;
-                self.chosen.entry(id).or_default().choices = Some((others(&now), choices.clone()));
-                choices
-            }
-        };
-        let value = now
-            .iter()
-            .find(|setting| setting.id == id)
-            .map(|setting| setting.value.as_str())
-            .filter(|value| !value.is_empty());
-        let marked = choices
-            .into_iter()
-            .map(|choice| ChatChoice {
-                current: value.map_or(choice.current, |value| names(&choice, value)),
-                ..choice
-            })
-            .collect();
-        Ok((marked, ""))
-    }
-
-    fn settings_now(&self) -> Vec<Setting> {
-        self.seen
-            .as_ref()
-            .map(|seen| seen.settings.clone())
-            .unwrap_or_default()
     }
 
     // --- Acting ---
@@ -693,50 +650,28 @@ impl Session {
         send_id: &ChatSendId,
         text: &str,
         images: &[String],
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
+        self.may_type_here(by)?;
         let seat = seat(&host, &terminal, adapter);
         let message = with_images(text, images);
         if message.trim().is_empty() || !may_be_typed(&message) {
             return Err(unknown_text());
         }
         let message = adapter.keys.ready_to_send(message);
-        let shown = seat
-            .until(DRAWN_WITHIN, |_, look| {
-                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
-            })
-            .await?;
-        let field = shown.is_some();
-        match shown {
-            Some(Look::Ready { draft: None, .. }) => {}
-            Some(Look::Ready {
-                draft: Some(draft), ..
-            }) => {
-                if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
-                    self.waits_for_field = true;
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "The terminal has text that was not sent.",
-                        )
-                    });
-                }
-                clear_draft(&seat).await?;
+        let field = match by {
+            Typist::Bot { .. } => {
+                let sees = typist::sees_empty_field(&seat).await;
+                self.waits_for_field =
+                    matches!(&sees, Err(why) if why.code == ChatRefusalCode::Draft);
+                sees?;
+                true
             }
-            None if !self.facts.blocked() => {
-                // No field shows. The agent may have exited meanwhile, and its shell would run the
-                // message.
-                self.refresh().await;
-                let (_, _, now) = self.seat()?;
-                if !std::ptr::eq(now, adapter) || self.facts.blocked() {
-                    return Err(waits());
-                }
-            }
-            _ => return Err(waits()),
-        }
+            Typist::Person { replace_draft } => self.makes_room(&seat, replace_draft).await?,
+        };
         self.handed_back = None;
         let at = now_ms();
         let started = if field && message.starts_with('/') {
@@ -761,16 +696,62 @@ impl Session {
         Ok(())
     }
 
-    /// With `replace_draft` off it refuses while the row for own words holds some.
+    /// Has the message field ready for a message of a person. Says whether it shows: a person sees the terminal and may
+    /// send also when Sigo cannot read it.
+    async fn makes_room(
+        &mut self,
+        seat: &Seat<'_>,
+        replace_draft: bool,
+    ) -> Result<bool, ChatRefusal> {
+        let shown = seat
+            .until(DRAWN_WITHIN, |_, look| {
+                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
+            })
+            .await?;
+        let field = shown.is_some();
+        match shown {
+            Some(Look::Ready { draft: None, .. }) => {}
+            Some(Look::Ready {
+                draft: Some(draft), ..
+            }) => {
+                if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                    self.waits_for_field = true;
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "The terminal has text that was not sent.",
+                        )
+                    });
+                }
+                clear_draft(seat).await?;
+            }
+            None if !self.facts.blocked() => {
+                // No field shows. The agent may have exited meanwhile, and its shell would run the
+                // message.
+                self.refresh().await;
+                let (_, _, now) = self.seat()?;
+                if !std::ptr::eq(now, seat.adapter) || self.facts.blocked() {
+                    return Err(waits());
+                }
+            }
+            _ => return Err(waits()),
+        }
+        Ok(field)
+    }
+
+    /// Without leave to replace a draft it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
         request_id: &ChatRequestId,
         answers: Result<&[ChatQuestionAnswer], &sigo_types::id::IdError>,
         device: &str,
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
+        self.may_type_here(by)?;
         let request = self
             .request
             .clone()
@@ -791,14 +772,8 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
-                if !replace_draft && let Some(draft) = seat.words_typed(&asked.questions).await? {
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "Somebody types an answer in the terminal.",
-                        )
-                    });
+                if !by.replaces_draft() {
+                    typist::sees_no_own_words(&seat, &asked.questions).await?;
                 }
                 seat.answer_questions(&asked.questions, &replies).await
             }
@@ -913,119 +888,6 @@ impl Session {
         }
         Ok(())
     }
-
-    pub(crate) async fn set(&mut self, setting: &str, choice: &str) -> Result<(), ChatRefusal> {
-        self.refresh().await;
-        self.seat()?;
-        let Some(&(id, _)) = SETTINGS.iter().find(|(id, _)| *id == setting) else {
-            return Err(stale());
-        };
-        if choice.is_empty() || !may_be_typed(choice) {
-            return Err(unknown_text());
-        }
-        let label = self.label_of(id, choice).await;
-        let chosen = self.chosen.entry(id).or_default();
-        chosen.problem.clear();
-        chosen.taken = None;
-        chosen.waiting = Some((choice.to_owned(), label));
-        // One that cannot be made now waits until the agent is ready.
-        self.apply_waiting().await;
-        Ok(())
-    }
-
-    async fn label_of(&mut self, id: &'static str, choice: &str) -> String {
-        let choices = match self
-            .chosen
-            .get(id)
-            .and_then(|chosen| chosen.choices.clone())
-        {
-            Some((_, choices)) => choices,
-            None => match self
-                .with_files(move |files, stops| files.settings.choices(id, stops))
-                .await
-            {
-                Some(Choices::Known(choices, _)) => choices,
-                _ => Vec::new(),
-            },
-        };
-        choices
-            .iter()
-            .find(|known| known.id == choice)
-            .map_or_else(|| choice.to_owned(), |known| known.label.clone())
-    }
-
-    pub(crate) fn has_waiting(&self) -> bool {
-        self.chosen.values().any(|chosen| chosen.waiting.is_some())
-    }
-
-    /// Makes the changes that waited for the agent, one after the other.
-    pub(crate) async fn apply_waiting(&mut self) {
-        for (id, _) in SETTINGS {
-            if self.empty_field().is_err() {
-                return;
-            }
-            let Some((choice, label)) = self
-                .chosen
-                .get_mut(id)
-                .and_then(|chosen| chosen.waiting.take())
-            else {
-                continue;
-            };
-            self.apply(id, choice, label).await;
-        }
-    }
-
-    async fn apply(&mut self, id: &'static str, choice: String, label: String) {
-        let Ok((host, terminal, adapter)) = self.seat() else {
-            return;
-        };
-        let value = |session: &Self| -> String {
-            let now = session.settings_now();
-            now.into_iter()
-                .find(|setting| setting.id == id)
-                .map(|setting| setting.value)
-                .unwrap_or_default()
-        };
-        let before = value(self);
-        let change = self
-            .with_files(move |files, stops| files.settings.change(id, &choice, stops))
-            .await
-            .flatten();
-        let typed = matches!(change, Some(Change::Type(_)));
-        let mut took = match &change {
-            Some(change) => seat(&host, &terminal, adapter).change(change).await.is_ok(),
-            None => false,
-        };
-        let end = Instant::now() + CHANGES_WITHIN;
-        while took {
-            self.refresh().await;
-            if value(self) != before || same_words(&value(self), &label) {
-                break;
-            }
-            if self.empty_field().is_err() {
-                // It asks something first.
-                break;
-            }
-            // An agent that does not say what it uses shows nothing to wait for.
-            let silent = !typed && before.is_empty();
-            if silent || Instant::now() >= end {
-                // A typed command shows at once. Its own list says that it took the row by closing.
-                took = !typed;
-                break;
-            }
-            sleep(Duration::from_millis(100)).await;
-        }
-        let chosen = self.chosen.entry(id).or_default();
-        if took {
-            chosen.taken = Some((label, before));
-        } else {
-            chosen.problem = if before.is_empty() {
-                format!("{} did not take it", adapter.name)
-            } else {
-                format!("{} kept {before}", adapter.name)
-            };
-        }
-    }
 }
 
 fn seat<'a>(host: &'a Host, terminal: &'a ChatTerminal, adapter: &'static Adapter) -> Seat<'a> {
@@ -1041,10 +903,6 @@ fn question_of(request: &ChatRequest) -> String {
         Some(question) if !question.text.is_empty() => question.text.clone(),
         _ => request.about.clone(),
     }
-}
-
-fn names(choice: &ChatChoice, value: &str) -> bool {
-    choice.id == value || same_words(&choice.label, value)
 }
 
 /// A draft has at most this many lines to delete.

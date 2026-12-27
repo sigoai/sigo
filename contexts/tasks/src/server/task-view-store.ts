@@ -19,7 +19,7 @@ import {
 } from "../contract/task-views.ts";
 
 // Task views in `WorkspaceStore`. A private View is written to the change log for its creator only,
-// so no other member's device ever receives it (ADR-0111).
+// so no other member's device ever receives it (ADR-0113).
 
 const RESTORE_WINDOW_MS = TASK_VIEW_RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 

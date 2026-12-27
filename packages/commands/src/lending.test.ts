@@ -78,6 +78,10 @@ describe("a terminal that can be lent", () => {
       problem: "MacBook Pro did not confirm it. Check the connection and try again.",
       button: { label: "Try again", off: false },
     });
+    expect(view({}, { progress: "refused" })).toMatchObject({
+      problem: "Not lent. Look at the terminal and try again.",
+      button: { label: "Try again", off: false },
+    });
     expect(view({}, { offline: true })).toMatchObject({
       problem: "Computer offline. You can lend this terminal when MacBook Pro is back.",
       button: { label: "Lend", off: true },

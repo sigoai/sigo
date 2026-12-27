@@ -16,8 +16,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::watch;
 
+mod branch;
 mod snapshot;
 
+pub use branch::{TreeState, is_on_a_branch, put_on_a_branch};
 pub use snapshot::{SnapshotError, SnapshotLimits, WorktreeSnapshot, snapshot_worktree};
 
 const GIT_HARDENING: &[&str] = &[
@@ -280,6 +282,16 @@ pub enum GitReadScope {
     RepositoryConfig,
     /// As `RepositoryConfig`, and the command compares commits only, never files on disk.
     CommittedData,
+    /// As `CommittedData`, and `cwd` is the folder of the repository itself, such as `.git`. Git is
+    /// told so: with `safe.bareRepository=explicit` it does not use a bare repository that it finds
+    /// by itself, and before 2.44 not even a `.git` folder.
+    RepositoryFolder,
+}
+
+impl GitReadScope {
+    const fn is_committed_data(self) -> bool {
+        matches!(self, Self::CommittedData | Self::RepositoryFolder)
+    }
 }
 
 /// Runs a hardened read-only Git command with the user's global config, bounded stdout and stderr,
@@ -320,7 +332,7 @@ pub async fn run_scoped_readonly_git(
         Err(err) => return refused(&err),
     };
     let mut argv = Vec::new();
-    if scope == GitReadScope::CommittedData {
+    if scope.is_committed_data() {
         argv.extend(
             [
                 "--no-pager",
@@ -348,8 +360,8 @@ pub async fn run_scoped_readonly_git(
     .await
 }
 
-/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`] these are the only
-/// commands that write (ADR-0008).
+/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`],
+/// [`restore_worktree`] and [`put_on_a_branch`] these are the only commands that write (ADR-0008).
 /// `args` starts with the action. `git_dir` names the repository when `cwd` can be a bare one, which
 /// Git does not use on its own. No hook, filter or submodule of the repository runs. The user's
 /// system and global filters do, so `git-lfs` files are checked out with their content. Files that a
@@ -408,6 +420,37 @@ pub async fn run_worktree_git(
         }
         other => other,
     }
+}
+
+/// Makes a worktree at `path` that holds what [`snapshot_worktree`] recorded as `commit`, on a
+/// detached `HEAD` at `head`, the commit that was checked out then. What was not committed is staged.
+///
+/// It writes in the new worktree only. When it fails, the caller removes what is there of it.
+pub async fn restore_worktree(
+    repository: &Path,
+    path: &str,
+    commit: &str,
+    head: &str,
+    timeout: Duration,
+) -> GitRunOutcome {
+    let started = Instant::now();
+    let args = ["add", "--detach", path, commit];
+    match run_worktree_git(&args, repository, None, timeout).await {
+        GitRunOutcome::Success { .. } => {}
+        failed => return failed,
+    }
+    // The index and the files stay as the snapshot has them.
+    let mut argv: Vec<String> = GIT_HARDENING.iter().map(|&arg| arg.to_owned()).collect();
+    argv.extend(["update-ref", "--no-deref", "HEAD", head].map(str::to_owned));
+    let (_keep_open, mut cancel) = watch::channel(false);
+    run_git(
+        base_command(Path::new(path), &argv),
+        None,
+        STDERR_CAP_BYTES,
+        timeout.saturating_sub(started.elapsed()),
+        &mut cancel,
+    )
+    .await
 }
 
 /// Whether [`NO_FETCH_ENV`] stopped a fetch, as Git words it with `LC_ALL=C`.
@@ -486,7 +529,7 @@ fn base_command(cwd: &Path, argv: &[String]) -> Command {
 
 fn readonly_command(scope: GitReadScope, cwd: &Path, argv: &[String]) -> Command {
     let mut cmd = base_command(cwd, argv);
-    if scope == GitReadScope::CommittedData {
+    if scope.is_committed_data() {
         cmd.env_clear();
         if let Some(path) = std::env::var_os("PATH") {
             cmd.env("PATH", path);
@@ -498,6 +541,9 @@ fn readonly_command(scope: GitReadScope, cwd: &Path, argv: &[String]) -> Command
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
             .envs(NO_FETCH_ENV.iter().copied());
+    }
+    if scope == GitReadScope::RepositoryFolder {
+        cmd.env("GIT_DIR", cwd);
     }
     if scope != GitReadScope::UserConfig {
         cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");

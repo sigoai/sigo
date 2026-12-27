@@ -1,4 +1,4 @@
-import { Image, type ImageAsset } from "nsh";
+import { Image, type ImageAsset, split } from "nsh";
 
 import antigravityPng from "./assets/brands/antigravity.png";
 import antigravitySvg from "./assets/brands/antigravity.svg";
@@ -130,6 +130,7 @@ export function agentMenuIcon(agent: string | null | undefined, fallback?: "shel
  * via NSH semantic `tint-*` classes.
  */
 export function AgentMark(props: AgentMarkProps) {
+  const [passed] = split(props, ["testID"]);
   const resolved = () => resolveAgentMark(props.agent, props.fallback ?? "shell");
   const classes = () => {
     const size = SIZE_CLASSES[props.size ?? "md"];
@@ -147,7 +148,7 @@ export function AgentMark(props: AgentMarkProps) {
       accessible={true}
       accessibilityLabel={props.accessibilityLabel ?? resolved().label}
       role="image"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
     />
   );
 }

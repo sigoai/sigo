@@ -26,8 +26,8 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 
 - `platform`: desk / ios / android
 - `place`: chat / needsYou / home
-- `state`: open / note / sending / notSent / offline / superseded / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
-- `checks`: met / unverified / notMet / many / none
+- `state`: open / note / sending / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
+- `checks`: met / unverified / notMet / many / secondRound / none
 - `repository`: true / false
 - `lent`: true / false
 - `pictures`: true / false
@@ -35,7 +35,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 
 `superseded` is what a person sees who had r1 open when r2 arrived: gray, no answer, and `Show r2`. `supersededLine` is r1 in the conversation afterwards. `leftover` and `discard` come after `Accept`, only when the Worktree holds more than the accepted revision, and never for a Lent terminal, whose files the Bot does not touch. The host shows `loading` and `changesLoading` only after 300 ms.
 
-`resolvedInFolder` is an accepted result that is on no branch: under the line stand its whole folder and `Copy path`, until the folder is gone. No client opens the folder: a page and a phone cannot. `resolvedElsewhere` says `Answered elsewhere` and names no device, because Sigo does not record it.
+`resolvedOnBranch` is an accepted result that Sigo put on a new branch: under the line stand its name and `Copy name`. A result that was on a branch already has no such line. `resolvedInFolder` is one that Sigo could not put on a branch: there stand its whole folder, why, and `Copy path`. Once the folder is gone, only the reason stays. No client opens the folder or the repository: a page and a phone cannot. `resolvedElsewhere` says `Answered elsewhere` and names no device, because Sigo does not record it.
 
 A Review whose Task was canceled is the line `No longer needed`, which the board does not draw.
 

@@ -1320,6 +1320,13 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
         bots_service::methods::REQUEST_DELIVERY_CHANGES,
         bots_service::methods::CANCEL_LOCAL_TASK,
         bots_service::methods::EDIT_LOCAL_TASK,
+        // What a Bot takes for the word of its owner.
+        bots_service::methods::SEND_BOT_MESSAGE,
+        bots_service::methods::ANSWER_DECISION_CARD,
+        bots_service::methods::REPLY_DECISION_CARD,
+        bots_service::methods::SAVE_BOT_DOCUMENT,
+        // It takes the Tasks and the running agents of the Bot with it.
+        bots_service::methods::DELETE_BOT,
     ];
     for (context, refusal) in [
         (AgentContext::Agent(pane), Some(denied)),
@@ -1332,6 +1339,8 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
             )),
         ),
         (AgentContext::Ordinary, None),
+        // The owner can still talk to a Bot while no core runs.
+        (AgentContext::NoCore, None),
     ] {
         let daemon = daemon_that_places_callers_in(context.clone());
         let (local, _session) = daemon.connect(Caller::UnixOwner).await;
@@ -1348,12 +1357,12 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
                 None => assert_eq!(got, forwarded, "{method} from {context:?}"),
             }
         }
+        // Web and mobile come through the Relay as a trusted device, which is a person's.
         let (device, _session) = daemon.connect(Caller::TrustedDevice).await;
-        assert_eq!(
-            call(&device, bots_service::methods::ACCEPT_DELIVERY).await,
-            forwarded,
-            "a trusted device is a person's"
-        );
+        for method in decisions {
+            let got = call(&device, method).await;
+            assert_eq!(got, forwarded, "{method} through the Relay");
+        }
     }
 }
 

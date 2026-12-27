@@ -92,7 +92,7 @@ export function LocalTaskChangesPage({
         <ReviewChanges
           revision={changes.revision}
           diff={diff}
-          onRetry={onClose}
+          onClose={onClose}
           onShowFile={showFile}
         />
       </PageStack>

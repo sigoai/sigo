@@ -10,7 +10,7 @@ pub use crate::bindings::layout::snapshot::{
 };
 #[cfg(test)]
 use sigo_types::id::SpaceId;
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
+use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::path::{Path, PathBuf};
@@ -72,7 +72,7 @@ struct MeasuredPane {
 #[cfg(target_os = "macos")]
 #[derive(Clone, Debug, PartialEq)]
 struct HiddenPaneSizing {
-    core_id: CoreId,
+    core_id: sigo_types::id::CoreId,
     version: u64,
     visible: Vec<PaneId>,
     stage: StageSize,
@@ -104,6 +104,7 @@ struct LayoutControllerInner {
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     live_resize_presents: AtomicU64,
+    kept_tabs: Mutex<sigo_layout_client::KeptTabs>,
     clipboard: Mutex<Option<TerminalId>>,
     #[cfg(target_os = "macos")]
     hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
@@ -163,6 +164,7 @@ impl LayoutController {
                 snapshot_tx,
                 scene_tx,
                 live_resize_presents: AtomicU64::new(0),
+                kept_tabs: Mutex::default(),
                 clipboard: Mutex::new(None),
                 #[cfg(target_os = "macos")]
                 hidden_pane_sizing: Mutex::new(None),
@@ -608,6 +610,7 @@ mod tests {
     use crate::state::ShellStore;
     use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo};
     use sigo_layout_client::SplitDirection;
+    use sigo_types::id::CoreId;
     use sigo_types::id::TabId;
 
     #[test]

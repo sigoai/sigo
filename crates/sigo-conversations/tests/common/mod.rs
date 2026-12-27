@@ -159,7 +159,7 @@ impl TerminalPort for OneTerminal {
     }
 
     fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
-        Box::pin(async { None })
+        Box::pin(async { Some(String::new()) })
     }
 
     fn keys<'a>(

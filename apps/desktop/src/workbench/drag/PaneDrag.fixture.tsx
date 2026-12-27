@@ -166,8 +166,26 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   ...makeFixtureLayoutSnapshot(boot.theme, false, true),
   version: 1,
   stagePanes: [
-    { paneId: "p1", x: 0, y: 0, width: 500, height: 400, visible: true, zoomed: false },
-    { paneId: "p2", x: 506, y: 0, width: 500, height: 400, visible: true, zoomed: false },
+    {
+      paneId: "p1",
+      x: 0,
+      y: 0,
+      width: 500,
+      height: 400,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
+    {
+      paneId: "p2",
+      x: 506,
+      y: 0,
+      width: 500,
+      height: 400,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
   ],
 });
 

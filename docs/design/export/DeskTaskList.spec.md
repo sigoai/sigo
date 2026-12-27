@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:be9f392fcc4c01cd`
+- Source hash: `sha256:c4170c000ea2e683`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -79,6 +79,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-tasks-display / swimlanes, platform=web, width=wide | web | not-started | 0 |
 | state=all / board, platform=desktop, width=small | desktop | not-started | 0 |
 | state=all / board, platform=web, width=small | web | not-started | 0 |
+| state=updates / updates-empty, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=updates / updates-empty, platform=web, width=wide | web | not-started | 0 |
 | state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 0 |
 | state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 0 |
 | state=view-more, platform=desktop, width=narrow | desktop | partial | 0 |
@@ -382,6 +384,14 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=all, width=small | light | `DeskTaskList/platform-web__state-all__width-small.light.png` |
 | platform=web, state=board, width=small | dark | `DeskTaskList/platform-web__state-board__width-small.dark.png` |
 | platform=web, state=board, width=small | light | `DeskTaskList/platform-web__state-board__width-small.light.png` |
+| platform=desktop, state=updates, width=wide | dark | `DeskTaskList/platform-desktop__state-updates__width-wide.dark.png` |
+| platform=desktop, state=updates, width=wide | light | `DeskTaskList/platform-desktop__state-updates__width-wide.light.png` |
+| platform=desktop, state=updates-empty, width=wide | dark | `DeskTaskList/platform-desktop__state-updates-empty__width-wide.dark.png` |
+| platform=desktop, state=updates-empty, width=wide | light | `DeskTaskList/platform-desktop__state-updates-empty__width-wide.light.png` |
+| platform=web, state=updates, width=wide | dark | `DeskTaskList/platform-web__state-updates__width-wide.dark.png` |
+| platform=web, state=updates, width=wide | light | `DeskTaskList/platform-web__state-updates__width-wide.light.png` |
+| platform=web, state=updates-empty, width=wide | dark | `DeskTaskList/platform-web__state-updates-empty__width-wide.dark.png` |
+| platform=web, state=updates-empty, width=wide | light | `DeskTaskList/platform-web__state-updates-empty__width-wide.light.png` |
 | platform=desktop, state=view, width=wide | dark | `DeskTaskList/platform-desktop__state-view__width-wide.dark.png` |
 | platform=desktop, state=view, width=wide | light | `DeskTaskList/platform-desktop__state-view__width-wide.light.png` |
 | platform=desktop, state=view, width=narrow | dark | `DeskTaskList/platform-desktop__state-view__width-narrow.dark.png` |
@@ -460,6 +470,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - span role=“img” aria-label=“Only you”
                 - svg
             - “{{v.name}}”
+            - if `{{v.count}}` “{{v.count}}”
           - if `{{v.menu}}`
             - button aria-label=“Actions for {{v.name}}” aria-expanded=“{{v.expanded}}” type=“button”
               - svg
@@ -500,22 +511,25 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - svg
             - button type=“button” “Cancel”
             - button type=“button” “Create View”
-      - button aria-expanded=“{{filterMenuOpen}}” type=“button”
-        - svg
-        - “Filter”
-      - if `{{filterMenu}}`
-        - div role=“menu” aria-label=“Filter”
-          - each `{{filterMenu}}` as `m`
-            - button role=“menuitem” type=“button”
+      - if `{{arranges}}`
+        - button aria-expanded=“{{filterMenuOpen}}” type=“button”
+          - svg
+          - “Filter”
+        - if `{{filterMenu}}`
+          - div role=“menu” aria-label=“Filter”
+            - each `{{filterMenu}}` as `m`
+              - button role=“menuitem” type=“button”
+                - svg
+                - “{{m.name}}”
+                - svg
+        - “{{openCount}}”
+        - div role=“radiogroup” aria-label=“Layout”
+          - each `{{layouts}}` as `v`
+            - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
               - svg
-              - “{{m.name}}”
-              - svg
-      - “{{openCount}}”
-      - div role=“radiogroup” aria-label=“Layout”
-        - each `{{layouts}}` as `v`
-          - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
-            - svg
-      - button aria-expanded=“{{displayExpanded}}” type=“button” “Display”
+        - button aria-expanded=“{{displayExpanded}}” type=“button” “Display”
+      - if `{{readAll}}`
+        - button type=“button” “Mark all as read”
     - if `{{secondRow}}`
       - div role=“toolbar” aria-label=“Filters”
         - each `{{filters}}` as `f`
@@ -580,6 +594,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - “{{r.parentTitle}}”
                   - “›”
                 - “{{r.title}}”
+                - if `{{r.news}}` “{{r.news}}”
                 - if `{{r.idle}}`
                   - if `{{r.blocked}}` “Blocked”
                   - if `{{r.subs}}`
@@ -797,6 +812,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter”
 - “Layout”
 - “Display”
+- “Mark all as read”
 - “Filters”
 - “Clear the {{f.label}} filter”
 - “Reset”
@@ -936,6 +952,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M9 1.75L4 9h4l-1 5.25L12 7H8z”
 - “M3 4h10M3 8h10M3 12h10”
 - “No labels”
+- “Mentions you”
+- “Leen: @zio-314 does that settle it for you?”
+- “New”
+- “Mei moved it to Next up”
+- “Leen via Codex: Partial refunds now keep the original fee.”
+- “Ana: The new prices start on January 1, not December 31.”
 - “No Project”
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
 - “M4 8h8”
@@ -999,6 +1021,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “All tasks”
 - “My tasks”
 - “Active”
+- “Updates”
 - “Open bugs”
 - “Checkout launch”
 - “My week”
@@ -1015,6 +1038,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write it down, then hand it to someone, a Bot or an agent.”
 - “New Task”
 - “Import from GitHub…”
+- “Nothing new”
+- “Comments and changes on Tasks you follow show up here.”
 - “No Tasks match”
 - “Nothing in Staging has the label Bug.”
 - “Clear filters”

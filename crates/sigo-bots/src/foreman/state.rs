@@ -12,7 +12,7 @@ use crate::attempt_machine::{
     AskedOf, Attempt, AttemptEnd, AttemptStatus, AttemptTerminal, LossReason, RequestStatus,
     ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
-use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::attempts::{AttemptRecord, Attempts, AttemptsError, EarlierWork};
 use crate::evidence::{Changes, Finding};
 use crate::local_tasks::{LocalTaskWork, of_task};
 use crate::turns::compaction::truncate_tool_output;
@@ -197,19 +197,45 @@ fn write_attempt(
     attempt: &Attempt,
     record: &AttemptRecord,
 ) -> Result<(), AttemptsError> {
+    let earlier = match &attempt.terminal {
+        AttemptTerminal::Bot(terminal) => Attempts::earlier_work_in(conn, terminal.label())?,
+        AttemptTerminal::Lent(_) => None,
+    };
     let place = match (&attempt.terminal, &record.directory) {
         (AttemptTerminal::Lent(_), _) => "in a terminal the owner lent".to_owned(),
         (AttemptTerminal::Bot(_), Some(WorkDirectory::NewWorktree { repository })) => {
-            format!("in a new Worktree of {}", shown(repository))
+            let repository = shown(repository);
+            match earlier {
+                None => format!("in a new Worktree of {repository}"),
+                Some(EarlierWork::Here) => {
+                    format!("in the Worktree of the agent before it, of {repository}")
+                }
+                Some(EarlierWork::Restored { .. }) => format!(
+                    "in a new Worktree of {repository} with the last result that Sigo kept, because \
+                     the Worktree of the agent before it is gone with what was done later"
+                ),
+                Some(EarlierWork::NotHere) => format!(
+                    "in a new Worktree of {repository} without the work of the agents before it, \
+                     which is not there"
+                ),
+            }
         }
         (AttemptTerminal::Bot(_), Some(WorkDirectory::Named(path))) => {
-            format!("in {}", shown(path))
+            let without = match earlier {
+                Some(EarlierWork::NotHere) => " without the work of the agents before it",
+                _ => "",
+            };
+            format!("in {}{without}", shown(path))
         }
         (AttemptTerminal::Bot(_), None) => "in the terminal of an earlier Attempt".to_owned(),
     };
     let evidence = Attempts::evidence_in(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
-        AttemptStatus::Queued => ("waits for a free place, and Sigo starts it by itself", None),
+        AttemptStatus::Queued if Attempts::waits_for_place(conn, &attempt.id)? => {
+            ("waits for a free place, and Sigo starts it by itself", None)
+        }
+        AttemptStatus::Queued if attempt.goes_on() => ("Sigo has its agent go on", None),
+        AttemptStatus::Queued => ("Sigo is starting its agent", None),
         AttemptStatus::Running => ("an agent works on it", None),
         AttemptStatus::WaitingForLimit { .. } => (
             "its agent used up its usage limit, and Sigo has it go on when that resets",

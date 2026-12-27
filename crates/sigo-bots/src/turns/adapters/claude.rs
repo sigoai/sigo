@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::mcp_bridge::MCP_SERVER_NAME;
 use super::{DISABLED_NATIVE_TOOLS, is_default_model_placeholder};
 use crate::turns::provider::ProviderStreamEvent;
 
@@ -43,12 +44,63 @@ pub(crate) fn build_claude_args(
         args.push("--strict-mcp-config".to_owned());
         args.push("--mcp-config".to_owned());
         args.push(cfg.to_string_lossy().into_owned());
+        // Nobody can answer a permission prompt here. The bridge serves only the tools of this turn.
+        args.push("--allowedTools".to_owned());
+        args.push(format!("mcp__{MCP_SERVER_NAME}"));
     }
     if mode_delta && let Some(sid) = cli_session_id {
         args.push("--resume".to_owned());
         args.push(sid.to_string());
     }
     args
+}
+
+/// The tools of this turn that Claude Code took away when it started, as a deny rule in the owner's
+/// settings does. `init` is its first event. Tells nothing while the bridge is not connected.
+pub(crate) fn denied_at_start(init: &Value, declared: &HashSet<&str>) -> Vec<String> {
+    let is_connected = |server: &Value| {
+        server.get("name").and_then(Value::as_str) == Some(MCP_SERVER_NAME)
+            && server.get("status").and_then(Value::as_str) == Some("connected")
+    };
+    let servers = init.get("mcp_servers").and_then(Value::as_array);
+    let (Some(tools), true) = (
+        init.get("tools").and_then(Value::as_array),
+        servers.is_some_and(|servers| servers.iter().any(is_connected)),
+    ) else {
+        return Vec::new();
+    };
+    let offered: HashSet<&str> = tools.iter().filter_map(Value::as_str).collect();
+    let mut denied: Vec<String> = declared
+        .iter()
+        .filter(|name| !offered.contains(full_tool_name(name).as_str()))
+        .map(|&name| name.to_owned())
+        .collect();
+    denied.sort_unstable();
+    denied
+}
+
+/// The tools of Sigo that Claude Code refused to run in a turn. `result` is its last event.
+pub(crate) fn denied_calls(result: &Value) -> Vec<String> {
+    let prefix = full_tool_name("");
+    let denials = result.get("permission_denials").and_then(Value::as_array);
+    let mut denied: Vec<String> = denials
+        .into_iter()
+        .flatten()
+        .filter_map(|denial| denial.get("tool_name")?.as_str()?.strip_prefix(&prefix))
+        .map(ToOwned::to_owned)
+        .collect();
+    denied.sort_unstable();
+    denied.dedup();
+    denied
+}
+
+/// A tool of the bridge as Claude Code names it. It writes every other character as `_`.
+fn full_tool_name(tool: &str) -> String {
+    let tool = tool.replace(
+        |c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-',
+        "_",
+    );
+    format!("mcp__{MCP_SERVER_NAME}__{tool}")
 }
 
 /// Stateful decoder for Claude Code `--output-format stream-json --include-partial-messages`.
@@ -286,6 +338,68 @@ mod tests {
         );
         let pos = delta.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(delta[pos + 1], "sess_1");
+    }
+
+    #[test]
+    fn claude_args_allow_the_tools_of_the_bridge_and_nothing_else() {
+        let model = "claude-sonnet-4-5".parse().unwrap();
+        let without = build_claude_args(&model, None, false, None, None);
+        assert!(!without.contains(&"--allowedTools".to_owned()));
+
+        let config = Path::new("/tmp/sigo-mcp.json");
+        let args = build_claude_args(&model, None, false, None, Some(config));
+        let after = |flag: &str| {
+            let at = args.iter().position(|arg| arg == flag).unwrap();
+            args[at + 1].as_str()
+        };
+        assert_eq!(after("--allowedTools"), "mcp__sigo");
+        assert_eq!(after("--mcp-config"), "/tmp/sigo-mcp.json");
+        assert_eq!(after("--tools"), "");
+        assert_eq!(after("--disallowedTools"), DISABLED_NATIVE_TOOLS);
+        assert!(args.contains(&"--strict-mcp-config".to_owned()));
+        assert!(!args.iter().any(|arg| arg.contains("permission")));
+    }
+
+    #[test]
+    fn tools_that_claude_code_took_away_are_found_only_once_the_bridge_is_connected() {
+        let declared = HashSet::from(["bot_create_task", "github.search"]);
+        let init = |status: &str, tools: &[&str]| {
+            serde_json::json!({
+                "type": "system", "subtype": "init", "tools": tools,
+                "mcp_servers": [{ "name": "sigo", "status": status }],
+            })
+        };
+        let all = ["mcp__sigo__bot_create_task", "mcp__sigo__github_search"];
+        assert_eq!(
+            denied_at_start(&init("connected", &all), &declared),
+            [""; 0]
+        );
+        assert_eq!(
+            denied_at_start(&init("connected", &all[1..]), &declared),
+            ["bot_create_task"]
+        );
+        assert_eq!(denied_at_start(&init("pending", &[]), &declared), [""; 0]);
+        assert_eq!(
+            denied_at_start(&serde_json::json!({ "type": "system" }), &declared),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn refused_calls_are_those_of_sigos_tools() {
+        let result = serde_json::json!({
+            "type": "result",
+            "permission_denials": [
+                { "tool_name": "mcp__sigo__bot_create_task", "tool_use_id": "toolu_1", "tool_input": {} },
+                { "tool_name": "mcp__sigo__bot_create_task", "tool_use_id": "toolu_2", "tool_input": {} },
+                { "tool_name": "Bash", "tool_use_id": "toolu_3", "tool_input": {} },
+            ],
+        });
+        assert_eq!(denied_calls(&result), ["bot_create_task"]);
+        assert_eq!(
+            denied_calls(&serde_json::json!({ "type": "result" })),
+            [""; 0]
+        );
     }
 
     #[test]

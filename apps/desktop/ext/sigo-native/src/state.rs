@@ -5,7 +5,8 @@ pub use crate::bindings::shell::snapshot::{
     PaneSummarySnapshot, ShellConnectionSnapshot, ShellSnapshot, ShellWindowSnapshot,
     TerminalSettingsSnapshot, TrayItemProjection, TrayProjection,
 };
-use sigo_shell_client::state::{self, Effect, ShellState, ShellView, WindowCommand, WindowState};
+pub use sigo_shell_client::ShellIntent;
+use sigo_shell_client::state::{self, Effect, ShellState, ShellView, WindowState};
 use sigo_types::id::{PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -19,8 +20,6 @@ use tokio::sync::watch;
 
 use crate::layout::refusal;
 use crate::menu_probe::MenuItemId;
-
-use crate::terminal_keys::TerminalScrollTarget;
 
 /// Typed failure categories for native `Open as pane` split placement so UI recovery copy never
 /// depends on matching error text.
@@ -148,172 +147,6 @@ impl Default for ShellSnapshot {
             panes: Vec::new(),
         }
     }
-}
-
-/// Typed intents dispatched from TSX or the test-only automation seam.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ShellIntent {
-    /// Update the status label displayed by the shell.
-    SetStatusLabel {
-        /// New English status label text.
-        label: String,
-    },
-    /// Increment the reactive demo counter.
-    IncrementCounter,
-    /// Update the window title.
-    SetWindowTitle {
-        /// New window title.
-        title: String,
-    },
-    /// Toggle reduced motion emulation.
-    SetReducedMotion {
-        /// Whether reduced motion should be enabled.
-        enabled: bool,
-    },
-    /// Request opening an external URL (`http` / `https` only).
-    OpenExternal {
-        /// Target URL.
-        url: String,
-    },
-    /// Opens a link the user clicked (`http`, `https`, or `mailto`).
-    OpenLink {
-        /// Target URL.
-        url: String,
-    },
-    /// Trigger a tray menu action by item identifier.
-    TriggerTrayItem {
-        /// Tray menu item identifier.
-        id: JsId<MenuItemId>,
-    },
-    /// Connect to the local Host daemon (optional `stateDir` override) and mount discovered terminals.
-    ConnectLocal {
-        /// Optional override for `SIGO_STATE_DIR`.
-        #[serde(rename = "stateDir")]
-        state_dir: Option<String>,
-    },
-    /// Mount a local terminal into a named pane slot.
-    MountPane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        #[serde(rename = "terminalId")]
-        terminal_id: Option<TerminalId>,
-        cols: Option<u16>,
-        rows: Option<u16>,
-        visible: Option<bool>,
-        focused: Option<bool>,
-    },
-    /// Unmount a terminal pane and join its render thread.
-    UnmountPane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-    },
-    /// Focus a mounted pane (switches render QoS and active focus state).
-    FocusPane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-    },
-    /// Show or hide a mounted pane (hidden panes perform 0 GPU renders while VT keeps feeding).
-    SetPaneVisibility {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        visible: bool,
-    },
-    /// Send UTF-8 input text directly to a mounted terminal pane.
-    SendPaneInput {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        text: String,
-    },
-    /// Encode and send a W3C key event through `sigo-vt::KeyEncoder` to a mounted terminal pane.
-    SendPaneKey {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        code: String,
-        text: Option<String>,
-        mods: Option<u16>,
-    },
-    /// Resize a mounted terminal pane explicitly.
-    ResizePane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        cols: u16,
-        rows: u16,
-    },
-    /// Create a new local terminal via `LayoutService/EditLayout` and mount it.
-    CreateLocalTerminal {
-        command: Option<String>,
-        name: Option<String>,
-    },
-    /// Open or close in-pane terminal search (`Cmd+F` / `Esc`, `NT-04`, `DP-103`).
-    SetPaneSearchOpen {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        open: bool,
-    },
-    /// Update search query and case sensitivity for a pane (`NT-04`).
-    UpdatePaneSearch {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        query: String,
-        #[serde(rename = "caseSensitive")]
-        case_sensitive: bool,
-    },
-    /// Navigate to next or previous search match (`direction > 0` next, `direction < 0` prev).
-    NavigatePaneSearch {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        direction: i8,
-    },
-    /// Snap a pane's scrollback viewport back to live bottom ("Back to latest", `NT-01`).
-    ScrollPaneToBottom {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-    },
-    /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
-    ScrollPane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        target: TerminalScrollTarget,
-    },
-    /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
-    SetTerminalFont {
-        family: Option<String>,
-        #[serde(rename = "sizePx")]
-        size_px: Option<u16>,
-    },
-    /// Zoom terminal font (`direction`: `1` = increase, `-1` = decrease, `0` = reset to 14 px).
-    StepTerminalFontSize { direction: i8 },
-    /// Update macOS Option-as-Alt mode (`"false" | "left" | "right" | "true"`, `DP-102`).
-    SetTerminalOptionAsAlt { mode: String },
-    /// Choose terminal colors (`"sigo" | "contrast" | "paper" | "theme"`).
-    SetTerminalColorScheme { scheme: String },
-    /// Turn copy on select on or off for every terminal.
-    SetTerminalCopyOnSelect { enabled: bool },
-    /// Toggle manual macOS Secure Keyboard Entry (`NT-10`).
-    SetSecureKeyboardEntry { enabled: bool },
-    /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
-    RedrawPane {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-    },
-    /// Set keyboard access mode (`"input"` or `"output"`, `DP-101`).
-    SetPaneKeyboardAccess {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-        mode: String,
-    },
-    /// Close active File Peek (`DP-083`).
-    CloseFilePeek,
-    /// Explicitly take write control of an `Observing` pane (`SIGO-1056`).
-    TakeControl {
-        #[serde(rename = "paneId")]
-        pane_id: PaneId,
-    },
-    /// Leave the terminal workbench view, releasing all mounts and viewer presence immediately (`DP-075`).
-    LeaveTerminalView,
-    /// Reset mutable shell and test-capability state to initial defaults.
-    Reset,
 }
 
 /// Grid text snapshot for a mounted terminal pane (populated when `sigo-terminal-client` mounts panes).
@@ -608,54 +441,21 @@ impl ShellStore {
 
     /// Convert the automation wire intent once, before applying it to the shell.
     pub fn dispatch(&self, intent: ShellIntent) -> Result<ShellSnapshot, ShellError> {
-        let command = match intent {
-            ShellIntent::SetStatusLabel { label } => WindowCommand::Status(label),
-            ShellIntent::IncrementCounter => WindowCommand::Increment,
-            ShellIntent::SetWindowTitle { title } => WindowCommand::Title(title),
-            ShellIntent::SetReducedMotion { enabled } => WindowCommand::ReducedMotion(enabled),
-            ShellIntent::OpenExternal { url } => WindowCommand::External(url),
-            ShellIntent::OpenLink { url } => WindowCommand::Link(url),
-            ShellIntent::TriggerTrayItem { id } => WindowCommand::TrayItem(id.as_str().to_owned()),
-            ShellIntent::Reset => {
-                return self
-                    .inner
-                    .update(|state| {
-                        state.snapshot = ShellSnapshot::default();
-                        state.hooks = AutomationHooksState::default();
-                        state.snapshot.clone()
-                    })
-                    .ok_or(ShellError::StatePoisoned);
-            }
-            ShellIntent::ConnectLocal { .. }
-            | ShellIntent::MountPane { .. }
-            | ShellIntent::UnmountPane { .. }
-            | ShellIntent::FocusPane { .. }
-            | ShellIntent::SetPaneVisibility { .. }
-            | ShellIntent::SendPaneInput { .. }
-            | ShellIntent::SendPaneKey { .. }
-            | ShellIntent::ResizePane { .. }
-            | ShellIntent::CreateLocalTerminal { .. }
-            | ShellIntent::SetPaneSearchOpen { .. }
-            | ShellIntent::UpdatePaneSearch { .. }
-            | ShellIntent::NavigatePaneSearch { .. }
-            | ShellIntent::ScrollPaneToBottom { .. }
-            | ShellIntent::SetTerminalFont { .. }
-            | ShellIntent::StepTerminalFontSize { .. }
-            | ShellIntent::SetTerminalOptionAsAlt { .. }
-            | ShellIntent::SetTerminalColorScheme { .. }
-            | ShellIntent::SetTerminalCopyOnSelect { .. }
-            | ShellIntent::SetSecureKeyboardEntry { .. }
-            | ShellIntent::RedrawPane { .. }
-            | ShellIntent::ScrollPane { .. }
-            | ShellIntent::SetPaneKeyboardAccess { .. }
-            | ShellIntent::CloseFilePeek
-            | ShellIntent::TakeControl { .. }
-            | ShellIntent::LeaveTerminalView => {
-                return Err(ShellError::InvalidIntent(String::from(
-                    "workbench intent must be dispatched through WorkbenchManager",
-                )));
-            }
-        };
+        if matches!(intent, ShellIntent::Reset) {
+            return self
+                .inner
+                .update(|state| {
+                    state.snapshot = ShellSnapshot::default();
+                    state.hooks = AutomationHooksState::default();
+                    state.snapshot.clone()
+                })
+                .ok_or(ShellError::StatePoisoned);
+        }
+        let command = intent.into_window_command().ok_or_else(|| {
+            ShellError::InvalidIntent(String::from(
+                "workbench intent must be dispatched through WorkbenchManager",
+            ))
+        })?;
         self.inner
             .update(|state| {
                 let mut window = WindowState::from(&state.snapshot.window);

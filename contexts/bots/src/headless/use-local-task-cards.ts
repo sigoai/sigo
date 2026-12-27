@@ -1,4 +1,3 @@
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import {
   useMutation,
   useMutationState,
@@ -19,6 +18,7 @@ import {
   type DeliveryChange,
   type FilePatch,
   type LocalTask,
+  type LocalTaskList,
   type LocalTaskViewContext,
   type ReadDeliveryChangeRequest,
   type ReviewDiffView,
@@ -27,13 +27,19 @@ import {
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
-import { answerProblem, sendDecision, type DecideLocalTask } from "./local-task-answers.ts";
+import {
+  AnswerOutdatedError,
+  answerProblem,
+  sendDecision,
+  type DecideLocalTask,
+} from "./local-task-answers.ts";
 import {
   answerKey,
   decisionOf,
   openKeys,
   sameAnswer,
   seeRequests,
+  stillAsked,
   taskCards,
   type LocalTaskAnswer,
   type LocalTaskCard,
@@ -62,35 +68,42 @@ export interface LocalTaskCards {
   /** The Tasks could not be read, so a card may be missing here. */
   readonly failed: boolean;
   readonly retry: () => void;
-  /** The card shows whether it arrived. Sending the same answer again after a failure is safe. */
-  readonly answer: (card: LocalTaskCard, answer: LocalTaskAnswer) => void;
+  /**
+   * `card` is the one that the person answered. When it is not asked any more, nothing is sent. The card
+   * shows whether it arrived. Sending the same answer again after a failure is safe.
+   */
+  readonly answer: (card: LocalTaskCard, answer: LocalTaskAnswer) => GivenAnswer | undefined;
+  /** What became of an answer, also when its card is gone. */
+  readonly outcomeOf: (given: GivenAnswer) => AnswerOutcome;
 }
+
+/** One press. The same answer sent again is another one. */
+export type GivenAnswer = symbol;
+
+export type AnswerOutcome =
+  | { readonly state: "sending" | "arrived" }
+  | { readonly state: "not_sent"; readonly reason: string };
 
 interface SentDecision {
   readonly key: string;
   readonly operationId: string;
   readonly decision: DecideLocalTask;
+  readonly outdated: boolean;
+  readonly given: GivenAnswer;
 }
 
 function isSentDecision(variables: unknown): variables is SentDecision {
   return typeof variables === "object" && variables !== null && "operationId" in variables;
 }
 
+/** The one read of the Tasks of a Bot and of the terminals that it offers to look after. */
 export function localTasksQueryOptions(
   target: BotActionTarget,
   botId: string,
-): UseQueryOptions<readonly LocalTask[]> {
+): UseQueryOptions<LocalTaskList> {
   return {
     queryKey: botQueryKeys.localTasks(target.environmentKey, botId),
-    async queryFn({ signal }) {
-      try {
-        return await listLocalTasks(target.rpc, botId, signal);
-      } catch (error) {
-        // An older Sigo on the computer has no Local Tasks.
-        if (error instanceof DaemonRpcError && error.status === StatusCode.UNIMPLEMENTED) return [];
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => listLocalTasks(target.rpc, botId, signal),
   };
 }
 
@@ -112,14 +125,20 @@ export function useLocalTaskCards(
     ...botMutationPolicy,
     mutationKey: queryKey,
     gcTime: ANSWERS_KEPT_MS,
-    mutationFn({ decision, operationId }: SentDecision) {
+    mutationFn({ decision, operationId, outdated }: SentDecision) {
       if (offline) throw new BotReadOnlyError();
+      if (outdated) throw new AnswerOutdatedError();
       return sendDecision(target.rpc, decision, operationId, target.mutationSignal?.(25_000));
     },
     onSuccess(task) {
       if (!current()) return;
-      client.setQueryData<readonly LocalTask[]>(queryKey, (tasks) =>
-        tasks?.map((shown) => (shown.id === task.id ? task : shown)),
+      client.setQueryData<LocalTaskList>(
+        queryKey,
+        (listed) =>
+          listed && {
+            ...listed,
+            tasks: listed.tasks.map((shown) => (shown.id === task.id ? task : shown)),
+          },
       );
     },
     // The Task may have changed since it was shown.
@@ -134,7 +153,7 @@ export function useLocalTaskCards(
   });
   const lastSent = (key: string) => sent.findLast((entry) => entry?.key === key);
 
-  const tasks = query.data ?? [];
+  const tasks = query.data?.tasks ?? [];
   const [seenOpen, setSeenOpen] = useState<ReadonlySet<string>>(new Set());
   const [seenRequests, setSeenRequests] = useState<SeenRequests>(new Map());
   const requests = seeRequests(seenRequests, tasks);
@@ -165,9 +184,10 @@ export function useLocalTaskCards(
     };
   };
 
+  const cards = tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen, requests));
   return {
-    tasks: query.data,
-    cards: tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen, requests)),
+    tasks: query.data?.tasks,
+    cards,
     waits: live ? attemptWaits(tasks, now) : [],
     loading: live && query.isPending,
     failed: live && query.isError,
@@ -175,15 +195,48 @@ export function useLocalTaskCards(
     answer(card, answer) {
       const key = answerKey(card, answer);
       const decision = decisionOf(card, answer);
-      if (!decision) return;
+      if (!decision) return undefined;
       const last = lastSent(key);
-      if (last?.status === "pending") return;
+      if (last?.status === "pending") return last.given;
       // It may have arrived although no reply did. The same ID makes sure that it counts once.
       const again =
         last?.status === "error" && sameAnswer(last.decision, decision) ? last : undefined;
-      decide.mutate({ key, decision, operationId: again?.operationId ?? newOperationId() });
+      const given = Symbol(key);
+      decide.mutate({
+        key,
+        decision,
+        operationId: again?.operationId ?? newOperationId(),
+        outdated: !stillAsked(card, cards),
+        given,
+      });
+      return given;
+    },
+    outcomeOf(given) {
+      const entry = sent.find((other) => other?.given === given);
+      if (entry?.status === "error")
+        return { state: "not_sent", reason: answerProblem(entry.error, computer) };
+      return { state: entry?.status === "success" ? "arrived" : "sending" };
     },
   };
+}
+
+/** Why the Tasks of a Bot are not known here, and what can be done about it. */
+export interface UnreadTasks {
+  readonly text: string;
+  readonly onRetry?: () => void;
+}
+
+/** Undefined once they were read here. They stay on the computer of the Bot (ADR-0104). */
+export function unreadTasks(
+  { failed, retry, tasks }: Pick<LocalTaskCards, "failed" | "retry" | "tasks">,
+  offline: boolean,
+  computer: string,
+): UnreadTasks | undefined {
+  if (tasks) return undefined;
+  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
+  return offline
+    ? { text: `They are on ${computer}. Connect it to see them.` }
+    : { text: "Reading the Tasks\u2026" };
 }
 
 /** The change of one file never changes: a new result has a new Attempt. */
@@ -200,7 +253,7 @@ export function deliveryChangeQueryOptions(
 
 export interface ReviewDiff {
   readonly diff: ReviewDiffView;
-  /** Reads the lines of a file that waits for it, also after a read that failed. */
+  /** Shows the lines of a file that waits for it, also after a read that failed, or the rest of them. */
   readonly showFile: (path: string) => void;
 }
 
@@ -210,6 +263,7 @@ export function useReviewDiff(
   { taskId, attemptId, captured }: ReviewChangesRef,
 ): ReviewDiff {
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   const paths = [...new Set([...eagerDiffPaths(captured), ...asked])];
   const reads = useQueries({
     queries: paths.map((path) => ({
@@ -226,10 +280,11 @@ export function useReviewDiff(
     ]),
   );
   return {
-    diff: reviewDiffView(captured, patches),
+    diff: reviewDiffView(captured, patches, whole),
     showFile(path) {
       const index = paths.indexOf(path);
-      if (index >= 0) void reads[index]?.refetch();
+      if (patches.get(path)?.state === "read") setWhole(new Set([...whole, path]));
+      else if (index >= 0) void reads[index]?.refetch();
       else setAsked(new Set([...asked, path]));
     },
   };

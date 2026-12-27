@@ -7,11 +7,12 @@ mod alerts;
 pub(crate) mod conversion;
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_bots::{BotsServiceState, ShownLoan, StreamEventEnvelope};
+use sigo_bots::{BotSummary, BotsServiceState, DecisionCardView, ShownLoan, StreamEventEnvelope};
 use sigo_connectors::ConnectorDegradation;
 use sigo_routines::RoutinesServiceState;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId};
@@ -20,7 +21,7 @@ use tokio::sync::{Mutex, Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use alerts::{Alert, LiveActivity};
+use alerts::{Alert, LiveActivity, ShownTask};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Snapshot {
@@ -68,9 +69,44 @@ struct PublisherInner {
     bots: Option<Arc<BotsServiceState>>,
     /// `None` while the namespace has migration drift.
     routines: Option<Arc<RoutinesServiceState>>,
-    publish_lock: Mutex<()>,
+    /// Held while a revision is computed and published, so that revisions go out in that order.
+    last_read: Mutex<LastRead>,
     updates: watch::Sender<Option<Snapshot>>,
     notify: Arc<Notify>,
+}
+
+/// What the Bots service said last. A read that fails is logged and changes nothing here: published
+/// as empty, it would say that every Task and loan is over.
+#[derive(Default)]
+struct LastRead {
+    bots: Vec<BotSummary>,
+    tasks: Vec<ShownTask>,
+    cards: Vec<DecisionCardView>,
+    loans: Vec<ShownLoan>,
+    has_pending_work: bool,
+}
+
+impl LastRead {
+    async fn refresh(&mut self, state: &BotsServiceState) {
+        update(&mut self.bots, "Bots", state.summaries().await);
+        let tasks = state.open_local_tasks().await;
+        let tasks = tasks.map(|tasks| tasks.iter().filter_map(conversion::shown_task).collect());
+        update(&mut self.tasks, "Local Tasks", tasks);
+        let cards = state.list_push_decision_cards().await;
+        update(&mut self.cards, "decision cards", cards);
+        update(&mut self.loans, "loans", state.terminal_loans().await);
+        let pending = state.has_pending_durable_work().await;
+        update(&mut self.has_pending_work, "pending work", pending);
+    }
+}
+
+fn update<T, E: Display>(known: &mut T, what: &'static str, read: Result<T, E>) {
+    match read {
+        Ok(read) => *known = read,
+        Err(error) => {
+            tracing::error!(%error, what, "Runtime state keeps what was read before");
+        }
+    }
 }
 
 impl RuntimeStatePublisher {
@@ -87,7 +123,7 @@ impl RuntimeStatePublisher {
                 environment_id,
                 bots,
                 routines,
-                publish_lock: Mutex::new(()),
+                last_read: Mutex::default(),
                 updates,
                 notify: Arc::new(Notify::new()),
             }),
@@ -149,12 +185,11 @@ impl RuntimeStatePublisher {
 
     /// Recomputes the snapshot, persists it atomically, and pushes a delta to subscribers.
     pub(crate) async fn publish_now(&self) {
-        // A direct flush and the background loop must publish revisions in computation order.
-        let _guard = self.inner.publish_lock.lock().await;
+        let mut last_read = self.inner.last_read.lock().await;
         let now_ms = SystemClock.now().0;
         // Taken before the store is read: a change during the computation must make this file stale.
         let store_modified = crate::store_modified(&self.inner.state_dir);
-        let mut next = self.compute_snapshot(now_ms).await;
+        let mut next = self.compute_snapshot(&mut last_read, now_ms).await;
         if let Some(previous) = self.inner.updates.borrow().as_ref() {
             next.revision = previous.revision;
             if *previous == next {
@@ -168,24 +203,18 @@ impl RuntimeStatePublisher {
         self.inner.updates.send_replace(Some(next));
     }
 
-    async fn compute_snapshot(&self, now_ms: i64) -> Snapshot {
+    async fn compute_snapshot(&self, last_read: &mut LastRead, now_ms: i64) -> Snapshot {
         let bots_state = self.inner.bots.as_ref();
-        let (bots, tasks, cards, loans, bots_pending) = match bots_state {
-            Some(state) => (
-                state.summaries().await.unwrap_or_default(),
-                state
-                    .open_local_tasks()
-                    .await
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(conversion::shown_task)
-                    .collect(),
-                state.list_push_decision_cards().await.unwrap_or_default(),
-                state.terminal_loans().await.unwrap_or_default(),
-                state.has_pending_durable_work().await.unwrap_or(false),
-            ),
-            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false),
-        };
+        if let Some(state) = bots_state {
+            last_read.refresh(state).await;
+        }
+        let LastRead {
+            bots,
+            tasks,
+            cards,
+            loans,
+            has_pending_work,
+        } = &*last_read;
         let (routines_snapshot, routines_pending) = match self.inner.routines.as_ref() {
             Some(routines) => (
                 routines.runtime_snapshot(now_ms).await,
@@ -196,12 +225,12 @@ impl RuntimeStatePublisher {
         let muted: HashSet<BotId> = routines_snapshot.muted_bot_ids.into_iter().collect();
 
         let bot_entries: Vec<Bot> = bots
-            .into_iter()
+            .iter()
             .map(|bot| Bot {
                 notifications_muted: muted.contains(&bot.id),
-                id: bot.id,
-                name: bot.name,
-                status: bot.status,
+                id: bot.id.clone(),
+                name: bot.name.clone(),
+                status: bot.status.clone(),
             })
             .collect();
         let routine_entries = routines_snapshot
@@ -221,11 +250,11 @@ impl RuntimeStatePublisher {
         let push_alerts = alerts::build_alerts(
             &self.inner.environment_id,
             &bots_by_id,
-            &cards,
-            &tasks,
+            cards,
+            tasks,
             &routines_snapshot.pushable_outputs,
         );
-        let live_activity = alerts::build_live_activity(&bots_by_id, &tasks, &cards);
+        let live_activity = alerts::build_live_activity(&bots_by_id, tasks, cards);
         let degraded_connectors =
             crate::namespace::inspect_connectors_async(&self.inner.state_dir).await;
 
@@ -234,7 +263,7 @@ impl RuntimeStatePublisher {
         Snapshot {
             revision: 0,
             has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
-            wake_now: bots_pending
+            wake_now: *has_pending_work
                 || (routines_runnable && (routines_pending || routines_snapshot.due_now)),
             next_wake_at_ms: routines_snapshot
                 .next_wake_at_ms
@@ -245,7 +274,7 @@ impl RuntimeStatePublisher {
             live_activity,
             degraded_connectors,
             bot_turn_running: bots_state.is_some_and(|bots| *bots.turns.watch_running().borrow()),
-            loans,
+            loans: loans.clone(),
         }
     }
 }

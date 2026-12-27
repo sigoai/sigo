@@ -3,7 +3,7 @@ import {
   agentRequestView,
   delegatedAnswerView,
   failedQuestionView,
-  holdsResult,
+  resultPlace,
   isOpenFailure,
   isOpenRequest,
   leftoverView,
@@ -73,6 +73,19 @@ export function resultChanges({
   captured,
 }: LocalTaskResultRow): ReviewChangesRef | undefined {
   return captured && { taskId, attemptId, revision, captured };
+}
+
+/** The card of the result that replaced the one on `card`, when it is there. */
+export function newerResult(
+  cards: readonly LocalTaskCard[],
+  card: LocalTaskCard | undefined,
+): LocalTaskCard | undefined {
+  if (card?.kind !== "review" || card.view.review.state !== "superseded") return undefined;
+  const { by } = card.view.review;
+  return cards.find(
+    (other) =>
+      other.kind === "review" && other.task.id === card.task.id && other.view.revision === by,
+  );
 }
 
 /** The preview of one result, by the Attempt that delivered it. */
@@ -150,11 +163,20 @@ export const sameAnswer = (a: DecideLocalTask, b: DecideLocalTask): boolean =>
 const reviewKey = (task: LocalTask, revision: number) => `${task.id}:r${revision}`;
 const failureKey = (task: LocalTask, attemptId: string) => `${task.id}:${attemptId}`;
 const requestKey = (task: LocalTask, requestId: string) => `${task.id}:q:${requestId}`;
+/** Without the token: an answer to the changes that were shown before is about the same Worktree. */
+const leftoverKey = (task: LocalTask, attemptId: string) => `${task.id}:kept:${attemptId}`;
 const correctionKey = (task: LocalTask, requestId: string) => `${task.id}:c:${requestId}`;
 
 /** What an answer belongs to. The answers of a Bot share a card, and each is corrected by itself. */
-export function answerKey({ key, task }: LocalTaskCard, answer: LocalTaskAnswer): string {
-  return answer.kind === "correct" ? correctionKey(task, answer.requestId) : key;
+export function answerKey(card: LocalTaskCard, answer: LocalTaskAnswer): string {
+  if (answer.kind === "correct") return correctionKey(card.task, answer.requestId);
+  return card.kind === "leftover" ? leftoverKey(card.task, card.kept.attemptId) : card.key;
+}
+
+/** The question that `asked` was still waits here, with the same content (rule A13). */
+export function stillAsked(asked: LocalTaskCard, cards: readonly LocalTaskCard[]): boolean {
+  const now = cards.find(({ key }) => key === asked.key);
+  return now !== undefined && (now.open || now.kind === "answers");
 }
 
 export function openKeys(task: LocalTask): readonly string[] {
@@ -195,7 +217,8 @@ export function taskCards(
     ]),
     ...task.keptWorktrees.map((kept): LocalTaskCard => {
       // Other content is another question, also for someone who was about to discard the old one.
-      const key = `${task.id}:kept:${kept.attemptId}:${kept.discardToken ?? ""}`;
+      const answers = leftoverKey(task, kept.attemptId);
+      const key = `${answers}:${kept.discardToken ?? ""}`;
       return {
         kind: "leftover",
         key,
@@ -203,7 +226,7 @@ export function taskCards(
         kept,
         open: true,
         answeredHere: false,
-        view: leftoverView(task, kept, context, onScreen(key, LEFTOVER_ANSWERS).delivery),
+        view: leftoverView(task, kept, context, onScreen(answers, LEFTOVER_ANSWERS).delivery),
       };
     }),
   ];
@@ -215,7 +238,7 @@ export function taskCards(
       const screen = onScreen(key, REVIEW_ANSWERS);
       const open = revision.review === "open";
       // What was settled while nobody looked is history once the Task is over, but not where its result is.
-      if (!open && finished && !screen.wasOpen && !holdsResult(task, revision)) return [];
+      if (!open && finished && !screen.wasOpen && !resultPlace(task, revision)) return [];
       const captured = attempt.evidence?.changes;
       return [
         {

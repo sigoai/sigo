@@ -8,8 +8,7 @@ use sigo_shell_client::explainer_ready::CursorLine;
 use sigo_terminal_client::{LinkTarget, TerminalPane};
 use sigo_types::id::{AccountId, PaneId, SplitId};
 use sigo_web_surface_client::{PageZoom, PageZoomLevel, WebHostFailure};
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 pub(crate) trait FrameMetrics: Send + Sync {
     fn record_present(&self, elapsed_us: u32);
@@ -118,18 +117,18 @@ pub(crate) struct Ports {
 }
 
 /// The macOS backend installs its factories before NSH enters the module runtime.
-/// This one-shot rendezvous is consumed on the main thread by the first owner.
+/// This one-shot rendezvous is consumed by the first owner, on whatever thread builds it: headless
+/// tests build the owner while their main thread runs no queue, so it must not wait for that one.
 #[derive(Clone, Default)]
 pub(crate) struct Registration(Arc<OnceLock<Ports>>);
 
-thread_local! {
-    static WAITING: RefCell<Option<Weak<OnceLock<Ports>>>> = const { RefCell::new(None) };
-}
+static WAITING: Mutex<Option<Weak<OnceLock<Ports>>>> = Mutex::new(None);
 
 impl Registration {
     pub(crate) fn register() -> Self {
         let registration = Self::default();
-        WAITING.with(|cell| *cell.borrow_mut() = Some(Arc::downgrade(&registration.0)));
+        *WAITING.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(Arc::downgrade(&registration.0));
         registration
     }
 
@@ -151,12 +150,12 @@ impl Registration {
 }
 
 pub(crate) fn install(ports: Ports) {
-    dispatch2::run_on_main(move |_| {
-        if let Some(slot) = WAITING
-            .with(|cell| cell.borrow_mut().take())
-            .and_then(|slot| slot.upgrade())
-        {
-            let _ = slot.set(ports);
-        }
-    });
+    let slot = WAITING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+        .and_then(|slot| slot.upgrade());
+    if let Some(slot) = slot {
+        let _ = slot.set(ports);
+    }
 }

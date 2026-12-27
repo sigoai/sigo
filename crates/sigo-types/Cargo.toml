@@ -24,7 +24,12 @@ zeroize.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 # Enables the optional features for this crate's own tests only.
-sigo-types = { workspace = true, features = ["host-health", "serde", "test-support", "update-lines"] }
+sigo-types = { workspace = true, features = [
+  "host-health",
+  "serde",
+  "test-support",
+  "update-lines",
+] }
 
 [lints]
 workspace = true

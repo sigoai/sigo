@@ -568,6 +568,7 @@ impl From<ChatRefusalCode> for wire::ChatRefusalCode {
             ChatRefusalCode::Busy => Self::Busy,
             ChatRefusalCode::NotSent => Self::NotSent,
             ChatRefusalCode::NotConfirmed => Self::NotConfirmed,
+            ChatRefusalCode::FieldNotReadable => Self::FieldNotReadable,
         }
     }
 }

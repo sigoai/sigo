@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { seedFailedTask, seedPresentedTask, type SeededChange } from "./bot-store-seed.ts";
+import {
+  seedFailedTask,
+  seedIdleTask,
+  seedPresentedTask,
+  type SeededChange,
+} from "./bot-store-seed.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
@@ -34,7 +39,16 @@ function repositoryWithChange(root: string): SeededChange {
   const base = commit("export const press = 'click';");
   const end = commit("export const press = 'pointerdown';");
   const tree = git("rev-parse", "HEAD^{tree}");
-  return { repository, base, end, tree, path: "login.ts", added: 1, removed: 1 };
+  // Sigo records the folder of the repository itself.
+  return {
+    repository: join(repository, ".git"),
+    base,
+    end,
+    tree,
+    path: "login.ts",
+    added: 1,
+    removed: 1,
+  };
 }
 
 async function withTwoBrowsers(
@@ -126,6 +140,12 @@ test("a result and a failure are answered from Needs you and settle in the conve
     await capture(here, "bot-local-tasks-changes");
     await changes.getByRole("button", { name: "Close" }).click();
 
+    await card.getByRole("button", { name: "Details of this Task" }).click();
+    const words = here.getByRole("region", { name: "Task: Fix the login page" });
+    await expect(words).toContainText("VoiceOver reads the label");
+    await words.getByRole("button", { name: "Close" }).click();
+    await expect(words).toBeHidden();
+
     await card.getByRole("button", { name: "Accept" }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
     await expect(needsYou.getByRole("button", { name: /Fix the login page/ })).toBeHidden();
@@ -143,6 +163,55 @@ test("a result and a failure are answered from Needs you and settle in the conve
       timeout: 15_000,
     });
     await capture(there, "bot-local-tasks-settled");
+  });
+});
+
+test("a Task is changed and canceled from Bot home, and one that nobody works on leads to the Bot", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  await withTwoBrowsers(browser, async ({ env, root, botId, pages: [here, there] }) => {
+    seedIdleTask(join(root, "state"), {
+      botId,
+      title: "Remove the old payment code",
+      description: "Nobody uses it.\n\n- [ ] Tests pass",
+    });
+    const homes = [here, there].map((page) => page.locator('[data-slot="bot-home-panel"]'));
+    for (const [index, page] of [here, there].entries()) {
+      await page.goto(env.botHref(botId), { waitUntil: "domcontentloaded" });
+      await page.locator('[data-slot="bot-home-toggle"]').click({ timeout: 30_000 });
+      await homes[index]?.getByRole("tab", { name: "Tasks" }).click();
+    }
+    const [home, homeThere] = homes as [(typeof homes)[number], (typeof homes)[number]];
+    await home.getByRole("button", { name: "Remove the old payment code" }).click();
+    const card = here.getByRole("region", { name: "Task: Remove the old payment code" });
+    await expect(card).toContainText("Nobody works on this Task now.");
+    await capture(here, "bot-local-tasks-details");
+
+    await card.getByRole("button", { name: "Edit" }).click();
+    await card.getByRole("textbox", { name: "Task" }).fill("Remove the old payment pages");
+    await capture(here, "bot-local-tasks-edit");
+    await card.getByRole("button", { name: "Save" }).click();
+    const edited = here.getByRole("region", { name: "Task: Remove the old payment pages" });
+    await expect(edited).toContainText("Tests pass");
+    await expect(
+      homeThere.getByRole("button", { name: "Remove the old payment pages" }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await edited.getByRole("button", { name: "Tell Iris what to do\u2026" }).click();
+    const message = here.getByRole("textbox", { name: "Message Iris" });
+    await expect(message).toBeFocused();
+    await expect(message).toContainText("About \u201cRemove the old payment pages\u201d:");
+    await capture(here, "bot-local-tasks-tell");
+
+    await homeThere.getByRole("button", { name: "Remove the old payment pages" }).click();
+    await there.getByRole("button", { name: "Cancel Task\u2026" }).click();
+    await there.getByRole("button", { name: "Cancel Task", exact: true }).click();
+    for (const each of homes)
+      await expect(each.getByRole("button", { name: "Remove the old payment pages" })).toBeHidden({
+        timeout: 15_000,
+      });
+    await expect(there.getByRole("dialog")).toHaveCount(0);
   });
 });
 

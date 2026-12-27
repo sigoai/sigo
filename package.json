@@ -69,13 +69,13 @@
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
     "dev:desktop": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts --desktop --no-open",
-    "dev:workspace": "node --import ./tooling/dev/src/source-hooks.ts tooling/tests/workspace-site.ts",
+    "dev:workspace": "node --import ./tooling/dev/src/source-hooks.ts tooling/tests/workspace-environment/cli.ts",
     "dev:mobile": "node tooling/dev/src/mobile-cli.ts",
     "dev:core": "node tooling/dev/src/core-cli.ts",
     "start": "cargo run --locked -p sigo --",
     "db:check": "pnpm --filter @sigo/server db:check",
     "build:wasm": "turbo run build:wasm",
-    "build:cli": "cargo build --release --locked -p sigo",
+    "build:cli": "node tooling/harness/build-cli.ts",
     "build:e2e": "pnpm build:test && pnpm build:cli"
   },
   "devDependencies": {

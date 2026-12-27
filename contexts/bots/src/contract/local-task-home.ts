@@ -1,4 +1,5 @@
 // What Bot home lists: the Local Tasks of one Bot, and the results that they brought.
+import { attemptWait } from "./attempt-waits.ts";
 import { formatBotRelativeTime } from "./bot-helpers.ts";
 import type { CapturedChanges, DeliveryPreview } from "./delivery-evidence.ts";
 import type { LocalTask, OpenTaskDecision } from "./local-tasks.ts";
@@ -81,11 +82,10 @@ function waitsSince(task: LocalTask, open: OpenTaskDecision): number | undefined
   }
 }
 
-function workingNote({ attempts }: LocalTask, now: number): string {
-  const attempt = attempts.at(-1);
-  if (attempt?.state === "queued") return "waits for this computer";
-  if (attempt?.state === "waiting_for_limit") return "waits for the agent's limit";
-  return since("working", attempt?.startedAt, now);
+function workingNote(task: LocalTask, now: number): string {
+  const wait = attemptWait(task, now);
+  if (wait) return `${wait.state.charAt(0).toLowerCase()}${wait.state.slice(1)}`;
+  return since("working", task.attempts.at(-1)?.startedAt, now);
 }
 
 function acceptedAt({ acceptedRevision, revisions }: LocalTask): number | undefined {

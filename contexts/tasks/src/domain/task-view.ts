@@ -8,7 +8,7 @@ import type { TaskLabelFilterOption } from "./task-label-filter.ts";
 import type { SubTaskDisplayMode } from "./task-list-rows.ts";
 import type { TaskOrdering } from "./task-ordering.ts";
 
-// A Task view (Design Decision 0214): which Tasks are shown and how they are laid out. Built-in Views,
+// A Task view (Design Decision 0216): which Tasks are shown and how they are laid out. Built-in Views,
 // saved Views and a person's own unsaved changes are all one `TaskViewDefinition`.
 
 export type TaskViewLayout = "list" | "kanban";

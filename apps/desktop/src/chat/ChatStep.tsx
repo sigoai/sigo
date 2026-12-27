@@ -1,4 +1,4 @@
-import { type Accessor, computed, effect, type JSX, Text, View } from "nsh";
+import { type Accessor, computed, effect, type JSX, Text, View, split } from "nsh";
 import { TextView } from "nsh/base";
 
 import { Icon, WorkingText } from "../ui/index.ts";
@@ -35,12 +35,13 @@ export interface OpeningLineProps {
 
 /** One line of text. With an `id` it is a button that opens in place. */
 export function OpeningLine(props: OpeningLineProps) {
+  const [passed] = split(props, ["testID"]);
   const opens = () => props.id !== "";
   const open = () => opens() && props.details.isOpen(props.id);
   const color = () => (open() || props.tone === "muted" ? "text-fg-muted" : "text-fg-subtle");
   return (
     <View
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       class={`min-h-[20px] max-w-full self-start flex-row items-center gap-1.5 text-(--text-body-lg) cursor-default ${color()} ${opens() ? "rounded-(--radius-inner) hover:text-fg focus-visible:outline-2 focus-visible:outline-line-focus" : ""}`}
       {...(opens() && {
         role: "button" as const,
@@ -176,10 +177,11 @@ function TextAction(props: {
   readonly testID?: string;
   readonly onPress: () => void;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <View
       role="button"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       class="shrink-0 rounded-(--radius-inner) text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
       onPress={props.onPress}
     >

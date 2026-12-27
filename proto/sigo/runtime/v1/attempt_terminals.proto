@@ -13,13 +13,15 @@ service AttemptTerminalService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
 
   // Sends the status now, and again whenever it changes. Ends with `not_found` once the terminal is
-  // gone.
+  // gone. Another conversation than the lent one is `CHAT_UNAVAILABLE_REASON_NO_AGENT`, here and in
+  // `LookAtAttempt`.
   rpc WatchAttempt(WatchAttemptRequest) returns (stream WatchAttemptResponse);
   // Looks at the terminal now.
   rpc LookAtAttempt(LookAtAttemptRequest) returns (LookAtAttemptResponse);
   // Reads what the agent did since a moment from its own conversation. Runs none of the commands.
   rpc ReadAttemptRecord(ReadAttemptRecordRequest) returns (ReadAttemptRecordResponse);
-  // Never replaces what a person has typed: the refusal is `CHAT_REFUSAL_CODE_DRAFT` then.
+  // Never replaces what a person has typed: the refusal is `CHAT_REFUSAL_CODE_DRAFT` then. In
+  // another conversation than the lent one it is `CHAT_REFUSAL_CODE_STALE`, as for an answer.
   rpc SendToAttempt(SendToAttemptRequest) returns (SendToAttemptResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -39,10 +41,20 @@ message AttemptTerminal {
   string bot_id = 1;
   // Shown as the one who answered.
   string bot_name = 2;
-  string attempt_id = 3;
-  // Set for a Lent terminal, which has no label of a Bot. The Runtime alone knows the loan, and
-  // names the terminal only while it lasts.
-  sigo.bots.v1.LentTerminalRef lent = 4;
+  oneof place {
+    // The Bot terminal that has the label of this Attempt.
+    string attempt_id = 3;
+    LentAgent lent = 4;
+  }
+}
+
+// A Lent terminal, which has no label of a Bot. The Runtime alone knows the loan, and names the
+// terminal only while it lasts.
+message LentAgent {
+  sigo.bots.v1.LentTerminalRef terminal = 1;
+  // The conversation that was lent. Required: the agent was lent and not the terminal, so nothing is
+  // read of another conversation there, or typed into it.
+  string conversation_id = 2;
 }
 
 message WatchAttemptRequest {
@@ -146,6 +158,8 @@ message ExamineTerminalResponse {
   string directory = 4;
   string machine_name = 5;
   sigo.bots.v1.AgentPermissionMode permission_mode = 6;
+  // Set when there is no `reason`, or only one that is not about the conversation.
+  string conversation_id = 7;
 }
 
 message ListAgentTerminalsRequest {}

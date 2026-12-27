@@ -3,12 +3,14 @@
 use sigo_types::id::{CliSessionId, ModelId};
 
 use super::is_default_model_placeholder;
+use super::mcp_bridge::{MCP_SERVER_NAME, MCP_TOKEN_ENV};
 
 pub(crate) fn build_codex_args(
     model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&CliSessionId>,
+    mcp_url: Option<&str>,
 ) -> Vec<String> {
     let include_model = !is_default_model_placeholder("codex-app-server", model_id);
     let resume = mode_delta.then_some(cli_session_id).flatten();
@@ -36,6 +38,19 @@ pub(crate) fn build_codex_args(
         args.push("-c".to_owned());
         args.push(format!("model_reasoning_effort=\"{level}\""));
     }
+    if let Some(url) = mcp_url {
+        // Nobody can approve a call here, so the tools of the bridge are approved. It serves only
+        // those of this turn. Without the bridge the turn must fail, not go on without tools.
+        for setting in [
+            format!("url=\"{url}\""),
+            format!("bearer_token_env_var=\"{MCP_TOKEN_ENV}\""),
+            "default_tools_approval_mode=\"approve\"".to_owned(),
+            "required=true".to_owned(),
+        ] {
+            args.push("-c".to_owned());
+            args.push(format!("mcp_servers.{MCP_SERVER_NAME}.{setting}"));
+        }
+    }
     if let Some(sid) = resume {
         args.push(sid.to_string());
     }
@@ -54,6 +69,7 @@ mod tests {
             None,
             false,
             Some(&"thread_1".parse().unwrap()),
+            None,
         );
         assert_eq!(
             seed,
@@ -72,6 +88,7 @@ mod tests {
             None,
             true,
             Some(&"thread_1".parse().unwrap()),
+            None,
         );
         assert_eq!(
             delta,
@@ -90,6 +107,7 @@ mod tests {
             None,
             true,
             Some(&"thread_2".parse().unwrap()),
+            None,
         );
         assert_eq!(
             explicit_model,
@@ -108,7 +126,13 @@ mod tests {
 
     #[test]
     fn codex_args_pass_reasoning_effort_before_session_and_stdin() {
-        let seed = build_codex_args(&"gpt-6-sol".parse().unwrap(), Some("low"), false, None);
+        let seed = build_codex_args(
+            &"gpt-6-sol".parse().unwrap(),
+            Some("low"),
+            false,
+            None,
+            None,
+        );
         assert_eq!(
             seed,
             vec![
@@ -130,6 +154,7 @@ mod tests {
             Some("high"),
             true,
             Some(&"thr_1".parse().unwrap()),
+            None,
         );
         assert_eq!(
             resume,
@@ -140,6 +165,36 @@ mod tests {
                 "--skip-git-repo-check",
                 "-c",
                 "model_reasoning_effort=\"high\"",
+                "thr_1",
+                "-"
+            ]
+        );
+    }
+
+    #[test]
+    fn codex_args_name_and_approve_only_the_bridge() {
+        let args = build_codex_args(
+            &"default".parse().unwrap(),
+            None,
+            true,
+            Some(&"thr_1".parse().unwrap()),
+            Some("http://127.0.0.1:5/mcp"),
+        );
+        assert_eq!(
+            args,
+            vec![
+                "exec",
+                "resume",
+                "--json",
+                "--skip-git-repo-check",
+                "-c",
+                "mcp_servers.sigo.url=\"http://127.0.0.1:5/mcp\"",
+                "-c",
+                "mcp_servers.sigo.bearer_token_env_var=\"SIGO_MCP_TOKEN\"",
+                "-c",
+                "mcp_servers.sigo.default_tools_approval_mode=\"approve\"",
+                "-c",
+                "mcp_servers.sigo.required=true",
                 "thr_1",
                 "-"
             ]

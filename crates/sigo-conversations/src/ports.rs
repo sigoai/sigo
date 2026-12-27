@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use herdr_client::session::CoreSession;
 use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, CoreId, EnvironmentId, TerminalId};
 use tokio::sync::mpsc;
@@ -34,7 +35,8 @@ pub trait TerminalPort: Send + Sync {
     /// None when there is no such terminal.
     fn facts<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>>;
 
-    /// The bytes that draw its whole screen, with styles and the cursor.
+    /// The bytes that draw its whole screen, with styles and the cursor. `None` when not all of it can be read: a
+    /// part would look like a screen that asks something else.
     fn paint<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>>;
 
     fn keys<'a>(
@@ -104,6 +106,24 @@ pub trait AccessPort: Send + Sync {
         &'a self,
         session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, String>;
+}
+
+/// What the service for the Attempts of Bots needs beside the terminals themselves.
+pub trait AttemptPort: Send + Sync {
+    /// The process of the Runtime that this daemon started, the only one that may call.
+    fn runtime_pid(&self) -> Option<u32>;
+
+    /// Every core of this computer that answers.
+    fn cores(&self) -> BoxFuture<'_, Vec<(CoreId, CoreSession)>>;
+
+    /// One core of this computer. None when it does not answer.
+    fn core<'a>(&'a self, core: &'a CoreId) -> BoxFuture<'a, Option<CoreSession>>;
+
+    /// The agents that `Agents` lists, with their titles. Bot and Scratch terminals are not in it.
+    fn agents(&self) -> BoxFuture<'_, Vec<(ChatTerminal, String)>>;
+
+    /// The Remote machine that holds a core. None for a core of this computer.
+    fn machine_of<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>>;
 }
 
 /// Host-side native caller attribution input (daemon adapter).

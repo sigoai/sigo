@@ -32,7 +32,7 @@ export function needsLabel(count: number): string {
 
 /** The agents that wait for an answer on the computers that are not listed. */
 export function hiddenNeeds(
-  spaces: SidebarSpacesSliceVm,
+  spaces: Pick<SidebarSpacesSliceVm, "shownEnvironmentId">,
   agents: readonly SidebarAgent[],
 ): readonly SidebarAgent[] {
   return agents.filter(

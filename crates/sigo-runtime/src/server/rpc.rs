@@ -188,7 +188,6 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         };
         let bot_id = request.bot_id.trim().parse().map_err(invalid_id)?;
         let attempt: AttemptId = request.attempt_id.trim().parse().map_err(invalid_id)?;
-        let attempt = sigo_bots::AttemptId::new(attempt.into_inner());
         let preview = bots
             .prepare_live_preview(&bot_id, &attempt, request.wake)
             .await

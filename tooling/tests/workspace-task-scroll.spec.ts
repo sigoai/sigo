@@ -1,12 +1,14 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
+import {
+  CREATE_DOCUMENT_MUTATION,
+  createDocumentId,
+} from "../../contexts/documents/src/contract.ts";
 import { UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { expectStillWhileScrolling } from "./scroll-stillness.ts";
 import { taskViewTab } from "./task-toolbar.ts";
-
-// Scrolling a Task view moves the content and nothing else. The other specs run with reduced motion, which skips layout
-// animations, so this test turns motion on: a layout animation that mistakes scrolling for a move shows only then.
 
 type Fixture = Awaited<ReturnType<typeof startProjectAcceptance>>;
 
@@ -42,41 +44,9 @@ async function watchCardAnimations(page: Page) {
   return () => counter.evaluate(({ count }) => count);
 }
 
-/** Records how far any List row is drawn from its place in the content, frame by frame. */
-async function watchRowDisplacement(list: Locator) {
-  const recorder = await list.evaluateHandle((section) => {
-    const state = { frames: 0, worst: 0 };
-    const sample = () => {
-      const canvas = section.querySelector("[data-task-list-canvas]");
-      const origin = canvas?.getBoundingClientRect().top ?? 0;
-      for (const row of section.querySelectorAll<HTMLElement>("[data-list-drag-row]")) {
-        const drawn = row.getBoundingClientRect().top - origin;
-        state.worst = Math.max(state.worst, Math.abs(drawn - parseFloat(row.style.top)));
-      }
-      state.frames += 1;
-      if (section.isConnected) requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-    return state;
-  });
-  return () => recorder.evaluate(({ frames, worst }) => ({ frames, worst }));
-}
-
 /** The Task under the pointer. */
 async function hoveredTask(list: Locator) {
   return list.locator('[data-slot="task-row"]:hover').getAttribute("data-task-id");
-}
-
-/** Turns the mouse wheel over `target` and waits until the scroller has moved. */
-async function wheel(page: Page, target: Locator, scroller: Locator, deltaY: number) {
-  const before = await scroller.evaluate((element) => element.scrollTop);
-  const bounds = await target.boundingBox();
-  if (!bounds) throw new Error("Nothing to scroll over");
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-  for (let step = 0; step < 12; step += 1) await page.mouse.wheel(0, deltaY / 12);
-  await expect
-    .poll(() => scroller.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(before + 100);
 }
 
 async function withTasks(
@@ -98,17 +68,11 @@ test("scrolling the List keeps every row in place and the row under the pointer 
   test.setTimeout(120_000);
   await withTasks(browser, 200, async (page) => {
     const list = page.getByRole("region", { name: "Task groups" });
-    const rows = list.locator('[data-slot="task-row"]');
     const active = list.locator('[data-slot="task-row"][data-selected="true"]');
-    await expect(rows.first()).toBeVisible();
-    const displacement = await watchRowDisplacement(list);
-    await wheel(page, rows.nth(8), list, 480);
+    await expectStillWhileScrolling(list, "[data-list-drag-row]");
     await expect
       .poll(async () => (await active.getAttribute("data-task-id")) === (await hoveredTask(list)))
       .toBe(true);
-    const { frames, worst } = await displacement();
-    expect(frames).toBeGreaterThan(5);
-    expect(worst).toBeLessThan(1);
   });
 });
 
@@ -134,7 +98,7 @@ test("keyboard navigation keeps the active row when it scrolls the List under a 
   });
 });
 
-test("Kanban cards animate when they move, not when the column has scrolled", async ({
+test("Kanban cards stay in place while their column scrolls, and animate when they move", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -156,7 +120,7 @@ test("Kanban cards animate when they move, not when the column has scrolled", as
       .getByRole("menuitemradio", { name: "Manual", exact: true })
       .click();
     await expect(page.getByRole("menu")).toHaveCount(0);
-    await wheel(page, cards.nth(2), scroller, 480);
+    await expectStillWhileScrolling(scroller, "[data-task-board-card]");
     const animations = await watchCardAnimations(page);
     const visible = await cards.nth(2).getAttribute("data-task-id");
     const title =
@@ -183,6 +147,31 @@ test("Kanban cards animate when they move, not when the column has scrolled", as
     await expect(planned.getByText(renamed, { exact: true })).toHaveCount(0);
     expect(await animations()).toBeGreaterThan(0);
   });
+});
+
+test("scrolling the Documents tree keeps every Document in place", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    for (let index = 10; index < 70; index += 1) {
+      await fixture.client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_DOCUMENT_MUTATION,
+        payload: {
+          id: createDocumentId(),
+          title: `Runbook ${String(index)}`,
+          sortKey: `a${String(index)}1`,
+        },
+      });
+    }
+    const page = await fixture.openOwner();
+    await page.getByRole("tab", { name: "Documents", exact: true }).click();
+    const tree = page.getByRole("tree", { name: "Document tree" });
+    await expect(tree.getByRole("treeitem")).toHaveCount(60);
+    await expectStillWhileScrolling(tree, '[role="treeitem"]');
+  } finally {
+    await fixture.dispose();
+  }
 });
 
 test("scrolling 10,000 Tasks costs at most 4 ms of script for each row that scrolls past @perf", async ({

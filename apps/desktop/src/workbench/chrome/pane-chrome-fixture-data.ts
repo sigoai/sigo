@@ -1,5 +1,8 @@
 import { Storage } from "nsh";
-import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+
+import { NO_PANE_SPACE } from "./pane-space.ts";
+import type { PaneSurroundings } from "./PaneTitleRow.tsx";
 
 export interface PaneFixtureBoot {
   readonly interactive: boolean;
@@ -151,4 +154,67 @@ export async function readPaneFixtureBoot(): Promise<PaneFixtureBoot> {
   } catch {
     return DEFAULT_PANE_FIXTURE_BOOT;
   }
+}
+
+export function makeFixtureSurroundings(boot: PaneFixtureBoot): PaneSurroundings {
+  return {
+    space: () => ({
+      ...NO_PANE_SPACE,
+      name: "sigo",
+      branch: "main",
+      worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+    }),
+    split: () => boot.interactive,
+    tucked: () => [],
+    files: {
+      showChanges: () => undefined,
+      changes: () => ({ added: 12, removed: 3 }),
+    },
+  };
+}
+
+export function makeFixtureFirstSlice(boot: PaneFixtureBoot): PaneChromeSliceVm {
+  return boot.interactive
+    ? makeFixturePaneSlice({
+        paneId: "p1",
+        title: "Claude refactor",
+        program: {
+          programKey: "claude",
+          programName: "Claude Code",
+          isAgent: true,
+          agentState: "Idle",
+          chatAvailable: true,
+        },
+      })
+    : mapBootToFixtureSlice(boot);
+}
+
+export function makeFixtureSecondSlice(): PaneChromeSliceVm {
+  return makeFixturePaneSlice({
+    paneId: "p2",
+    terminalId: "t3",
+    title: "Database migration",
+    program: {
+      programKey: null,
+      programName: "zsh",
+      isAgent: false,
+      agentState: "Needs you",
+      chatAvailable: false,
+    },
+    focused: false,
+    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
+  });
+}
+
+/** The next step of a resize of the first pane: it starts, then the pane is narrow, then it ends. */
+export function advanceFixtureResize(layout: LayoutShellSnapshot): LayoutShellSnapshot {
+  const [rect] = layout.stagePanes ?? [];
+  if (!rect) return layout;
+  const resizing = layout.paneResize?.paneId === "p1";
+  const tight = resizing && rect.width === 140;
+  return {
+    ...layout,
+    stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+    paneResize: { paneId: tight ? "" : "p1", dividers: [], stoppedId: 0, stoppedPaneId: "" },
+  };
 }

@@ -18,7 +18,7 @@ const LONGEST_WORDS: usize = 8_000;
 /// Why the conversation of an agent cannot be read, as one sentence.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct NoRecord(pub String);
+pub(crate) struct NoRecord(pub String);
 
 /// What an agent did. All text in it was written by an agent or a tool.
 #[derive(Debug, Clone, PartialEq, Eq)]

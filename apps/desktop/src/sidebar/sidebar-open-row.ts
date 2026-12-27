@@ -84,3 +84,21 @@ export function createRowOpener(options: RowOpenerOptions) {
     }
   };
 }
+
+/**
+ * Whether a click only brings something to the front. That happens when the button goes down, so
+ * nobody waits for their own finger; going back is one more click. What folds, opens a menu or says
+ * why it cannot be opened waits for the release, as other buttons do.
+ */
+export function opensOnPressDown({ target, off, state }: SidebarRow): boolean {
+  switch (target.kind) {
+    case "bot":
+      return true;
+    case "space":
+      return !off && resolveComputerUpdate(target.computer) === null;
+    case "agent":
+      return !target.agent.request && !(off && state === "needs");
+    default:
+      return false;
+  }
+}

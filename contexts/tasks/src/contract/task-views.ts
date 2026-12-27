@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { taskViewDefinitionSchema, type TaskViewDefinition } from "../domain/task-view.ts";
 
-// Saved Task views of a Workspace (ADR-0111, Design Decision 0214).
+// Saved Task views of a Workspace (ADR-0113, Design Decision 0216).
 
 export const TASK_VIEWS_COLLECTION = "task_views";
 export const CREATE_TASK_VIEW_MUTATION = "taskViews.create";

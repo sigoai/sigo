@@ -118,7 +118,7 @@ impl TerminalWatcher {
     async fn keep_watching(&self, it: &RunningAttempt) {
         let mut delay = FIRST_RETRY;
         loop {
-            let terminal = BotsTerminal::new(&it.bot, "", &it.terminal);
+            let terminal = BotsTerminal::new(&it.bot, "", &it.terminal, it.conversation.clone());
             match self.terminals.watch(terminal).await {
                 Ok(statuses) => {
                     if self.follow(it, statuses).await {
@@ -176,6 +176,7 @@ impl TerminalWatcher {
             look_every,
         } = self.patience;
         let mut sight = Sight::new();
+        let mut stored = self.attempts.watch_stored();
         let mut seen: Option<AgentStatus> = None;
         let mut quiet_at: Option<Instant> = None;
         let mut still_at: Option<Instant> = None;
@@ -211,6 +212,7 @@ impl TerminalWatcher {
                     }
                     clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
+                Ok(()) = stored.changed() => sight.compare_again(),
                 () = until(sight.due()) => {
                     self.requests.settle(it, &mut sight).await;
                 }
@@ -306,7 +308,8 @@ fn is_lent(it: &RunningAttempt) -> bool {
     matches!(it.terminal, AttemptTerminal::Lent(_))
 }
 
-/// The terminal lives, but only a shell or something that Sigo does not know runs there.
+/// The terminal lives, but only a shell, something that Sigo does not know, or another conversation
+/// than the lent one runs there.
 fn has_no_agent(status: &AgentStatus) -> bool {
     matches!(status.phase, AgentPhase::Unavailable { no_agent: true, .. })
 }
@@ -393,7 +396,7 @@ fn went_quiet(
     let is_new = !work.applied.contains(&EventId::new(event.as_str()));
     Ok(Noted {
         again: !asked,
-        event: is_new.then(|| (event, SystemEvent::WentQuiet { attempt })),
+        event: is_new.then_some((event, SystemEvent::WentQuiet { attempt })),
     })
 }
 
@@ -481,7 +484,7 @@ fn look_at_clock(
                 && !Attempts::has_wake_for(conn, &it.task, &it.attempt)?;
             Ok(Noted {
                 again: false,
-                event: is_new.then(|| (id, SystemEvent::RanLong { attempt })),
+                event: is_new.then_some((id, SystemEvent::RanLong { attempt })),
             })
         }
         _ => Ok(Noted::only(false)),

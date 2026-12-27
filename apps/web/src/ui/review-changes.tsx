@@ -1,4 +1,5 @@
 import {
+  cutLinesText,
   DIFF_ABOUT,
   fileCountLabel,
   fileName,
@@ -51,14 +52,12 @@ export function ReviewChanges({
   revision,
   diff,
   onClose,
-  onRetry,
   onShowFile,
 }: {
   readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
-  readonly onRetry: () => void;
-  /** Reads the lines of a file that waits for it. */
+  /** Shows the lines of a file that waits for it, or the rest of them. */
   readonly onShowFile: (path: string) => void;
 }) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -109,8 +108,8 @@ export function ReviewChanges({
       {diff.state === "failed" && (
         <>
           <CardProblem>The changes could not be read. {diff.reason}</CardProblem>
-          <CardSmallButton className="mt-3" onClick={onRetry}>
-            Try again
+          <CardSmallButton className="mt-3" onClick={onClose}>
+            Close
           </CardSmallButton>
         </>
       )}
@@ -127,7 +126,12 @@ export function ReviewChanges({
             <section key={file.path} aria-label={file.path} className="w-max min-w-full">
               <FileHead file={file} />
               {file.kind === "lines" ? (
-                <FileLines file={file} top={top + HEAD} scroller={scroller} />
+                <FileLines
+                  file={file}
+                  top={top + HEAD}
+                  scroller={scroller}
+                  onShowRest={() => onShowFile(file.path)}
+                />
               ) : (
                 <FileNote>
                   {noLinesText(file)}
@@ -158,6 +162,7 @@ function FileHead({ file }: { readonly file: ReviewFileView }) {
         <div className="sticky left-0 flex h-full w-fit items-center gap-2.5 px-5">
           <h4 className="m-0 text-body-lg font-semibold">{fileName(file.path)}</h4>
           {counted && <ChangeCounts added={file.added} removed={file.removed} />}
+          {file.fact && <span className="text-body whitespace-nowrap">{file.fact}</span>}
           <span className="text-label text-fg-subtle">{folderName(file.path)}</span>
         </div>
       </div>
@@ -177,10 +182,12 @@ function FileLines({
   file,
   top,
   scroller,
+  onShowRest,
 }: {
   readonly file: Extract<ReviewFileView, { kind: "lines" }>;
   readonly top: number;
   readonly scroller: HTMLElement | null;
+  readonly onShowRest: () => void;
 }) {
   // A revision may hold secrets, so its text is not kept in the cache of the highlighter.
   const rows = useDiffRows(file.path, file.hunks, true);
@@ -188,9 +195,12 @@ function FileLines({
     <>
       <CodeRows rows={rows} scroller={scroller} top={top} />
       {file.cutLines > 0 && (
-        <p className="sticky left-0 m-0 h-[34px] w-fit pl-17.5 text-label leading-[34px] text-fg-subtle">
-          {file.cutLines} more changed {file.cutLines === 1 ? "line" : "lines"}
-        </p>
+        <div className="sticky left-0 flex h-[34px] w-fit items-center gap-3 pl-17.5 text-label text-fg-subtle">
+          {cutLinesText(file.cutLines)}
+          <CardSmallButton className="self-center" onClick={onShowRest}>
+            Show it
+          </CardSmallButton>
+        </div>
       )}
     </>
   );

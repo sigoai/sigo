@@ -105,22 +105,21 @@ describe("LeftoverChangesCard", () => {
 });
 
 describe("ReviewChanges", () => {
-  test("a failed read says why and can be tried again", () => {
-    const onRetry = vi.fn();
+  test("a failed read says why and closes", () => {
+    const onClose = vi.fn();
     render(
       <ReviewChanges
         revision={1}
         diff={{ state: "failed", reason: "The Cloud computer did not reply." }}
-        onClose={vi.fn()}
-        onRetry={onRetry}
+        onClose={onClose}
         onShowFile={vi.fn()}
       />,
     );
     expect(screen.getByRole("status").textContent).toBe(
       "The changes could not be read. The Cloud computer did not reply.",
     );
-    fireEvent.click(button("Try again"));
-    expect(onRetry).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("Close"));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   test("a long file waits for a press, and a picture says so", () => {
@@ -139,7 +138,6 @@ describe("ReviewChanges", () => {
           ],
         }}
         onClose={vi.fn()}
-        onRetry={vi.fn()}
         onShowFile={onShowFile}
       />,
     );

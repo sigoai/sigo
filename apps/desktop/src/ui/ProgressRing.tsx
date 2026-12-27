@@ -1,4 +1,4 @@
-import { Image, View } from "nsh";
+import { Image, View, split } from "nsh";
 
 export interface ProgressRingProps {
   /** From 0 to 100. */
@@ -22,11 +22,9 @@ const TRACK = ringImage(100);
 
 /** A 14px ring that fills with `percent`. It has no words: name the control that holds it. */
 export function ProgressRing(props: ProgressRingProps) {
+  const [passed] = split(props, ["testID"]);
   return (
-    <View
-      class="relative w-[14px] h-[14px] shrink-0"
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View class="relative w-[14px] h-[14px] shrink-0" {...passed}>
       <Image
         src={TRACK}
         accessible={false}

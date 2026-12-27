@@ -78,16 +78,16 @@ function Asked(props: { readonly question: Question }) {
         description={question.description}
         problem={problem() || undefined}
         problemTestID="question-problem"
-        {...(question.onNeverAsk !== undefined && {
-          aside: (
+        aside={
+          question.onNeverAsk === undefined ? undefined : (
             <CheckField
               testID="question-never-ask"
               label="Don't ask again"
               checked={never()}
               onChange={(checked) => never.set(checked)}
             />
-          ),
-        })}
+          )
+        }
         cancel={{ testID: "question-cancel", onPress: close }}
         action={{
           testID: "question-confirm",

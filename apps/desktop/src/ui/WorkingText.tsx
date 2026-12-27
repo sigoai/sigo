@@ -1,4 +1,4 @@
-import { createAnimatedValue, effect, reduceMotion, signal, Text, View } from "nsh";
+import { createAnimatedValue, effect, reduceMotion, signal, Text, View, split } from "nsh";
 
 /** The light goes through the words from left to right once in this time (decision 0199). */
 const PASS_MS = 2000;
@@ -48,6 +48,7 @@ export interface WorkingTextProps {
  * and the copy moves back by the same way inside it.
  */
 export function WorkingText(props: WorkingTextProps) {
+  const [passed] = split(props, ["testID"]);
   usePass();
   const width = signal(0);
   const look = () => props.class ?? "text-(--text-body-lg)";
@@ -56,10 +57,7 @@ export function WorkingText(props: WorkingTextProps) {
     return { light, window: passing(-light, width()), words: passing(light, -width()) };
   };
   return (
-    <View
-      class="relative min-w-0 shrink overflow-hidden"
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View class="relative min-w-0 shrink overflow-hidden" {...passed}>
       <Text
         class={`${look()} truncate ${reduceMotion() ? "text-fg-muted" : "text-fg-subtle"}`}
         onLayout={(event) => width.set(event.bounds.size.width)}

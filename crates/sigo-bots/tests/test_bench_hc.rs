@@ -7,19 +7,20 @@ mod common;
 mod test_bench;
 
 use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{FakeActivity, open_state_with_brain, start_rpc};
-use serde_json::json;
+use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest, ListLocalTasksRequest,
     LocalTaskState, SendBotMessageRequest,
 };
 use sigo_rpc::RpcCallOptions;
-use test_bench::{Reply, Step, eventually, find_hc, isolated, processes};
+use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
 
 async fn create_bot(bots: &BotsServiceClient) -> String {
     let request = CreateBotRequest {
@@ -151,6 +152,95 @@ fn an_agent_works_reports_goes_quiet_takes_a_message_and_exits() {
             })
             .await;
             assert_eq!(ended["exit_code"], 3);
+        },
+    );
+}
+
+/// Asks a new Bot with this model for a Task. Returns what the call of the tool gave, how many Tasks there are, and
+/// what the turn failed with.
+async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Option<String>) {
+    bench.next_agent([Step::Stop]);
+    let state = open_state_with_brain(
+        &bench.state_dir(),
+        &FakeActivity::new(),
+        brain,
+        common::SavedSocket(None),
+    )
+    .await;
+    let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+    let bot_id = create_bot(&bots).await;
+    let reply = bench.brain_replies(
+        &Reply::when("Resize the button")
+            .call(
+                "bot_create_task",
+                json!({ "title": "Resize the button", "repository": bench.repo("app") }),
+            )
+            .say("On it."),
+    );
+    let request = SendBotMessageRequest {
+        bot_id: bot_id.clone(),
+        text: "Resize the button".to_owned(),
+        operation_id: "op".to_owned(),
+        untrusted_source: String::new(),
+    };
+    let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+    sent.await.unwrap();
+    let failure = eventually("the end of the turn", async || {
+        let request = GetBotRequest {
+            bot_id: bot_id.clone(),
+            protocol_version: 3,
+        };
+        let read = bots.get_bot(&request, RpcCallOptions::default());
+        let read = read.await.unwrap();
+        let mut cards = read.decision_cards_json.into_iter();
+        let failure = cards.find(|card| card.contains("stopped before answering"));
+        let mut items = read.items.iter();
+        let answered =
+            items.any(|it| it.kind == "assistant_message" && it.payload_json.contains("On it."));
+        (answered || failure.is_some()).then_some(failure)
+    })
+    .await;
+    let request = ListLocalTasksRequest { bot_id };
+    let listed = bots.list_local_tasks(&request, RpcCallOptions::default());
+    let tasks = listed.await.unwrap().tasks.len();
+    let mut events = reply.events().into_iter();
+    let called = events.find(|it| it["event"] == "called");
+    let called = called.map_or(Value::Null, |it| it["reply"].clone());
+    state.shutdown();
+    state.close().await;
+    (called, tasks, failure)
+}
+
+#[test]
+fn a_bot_with_codex_may_use_sigos_tools() {
+    isolated(a_bot_with_codex_may_use_sigos_tools, async |bench| {
+        let (called, tasks, failure) = asks_for_a_task(&bench, bench.brain_program()).await;
+        assert_eq!((tasks, failure), (1, None), "{called}");
+    });
+}
+
+#[test]
+fn a_bot_with_claude_code_may_use_sigos_tools() {
+    isolated(a_bot_with_claude_code_may_use_sigos_tools, async |bench| {
+        let (called, tasks, failure) = asks_for_a_task(&bench, bench.claude_brain_program()).await;
+        assert_eq!((tasks, failure), (1, None), "{called}");
+    });
+}
+
+#[test]
+fn the_owner_is_told_when_the_settings_of_claude_code_deny_sigos_tools() {
+    isolated(
+        the_owner_is_told_when_the_settings_of_claude_code_deny_sigos_tools,
+        async |bench| {
+            let settings = bench.root().join("home/.claude/settings.json");
+            std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+            let denies = json!({ "permissions": { "deny": ["mcp__sigo__bot_create_task"] } });
+            std::fs::write(settings, denies.to_string()).unwrap();
+            let (_, tasks, failure) = asks_for_a_task(&bench, bench.claude_brain_program()).await;
+            assert_eq!(tasks, 0);
+            let failure = failure.unwrap();
+            assert!(failure.contains("bot_create_task"), "{failure}");
+            assert!(failure.contains("Claude Code's settings"), "{failure}");
         },
     );
 }

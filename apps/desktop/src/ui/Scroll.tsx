@@ -6,6 +6,7 @@ import {
   type ListProps as NshListProps,
   type ListRef,
   type ScrollProps as NshScrollProps,
+  split,
 } from "nsh";
 import { Scrollbar } from "nsh/base";
 
@@ -35,11 +36,10 @@ export interface ScrollProps {
   fadingEdgeLength?: number;
   /** Enables smooth wheel scrolling on macOS trackpads and mice (defaults to true). */
   smoothWheel?: boolean;
-  showsIndicators?: boolean;
   class?: string;
   contentClass?: string;
   testID?: string;
-  onScroll?: NshScrollProps["onScroll"];
+  onScroll?: NonNullable<NshScrollProps["onScroll"]>;
   children?: JSX.Element;
 }
 
@@ -47,21 +47,16 @@ export interface ScrollProps {
  * Scroll container wrapping `nsh` `Scroll` with `fadingEdgeLength` and `smoothWheel` defaults.
  */
 export function Scroll(props: ScrollProps) {
+  const [passed] = split(props, [
+    "horizontal",
+    "fadingEdgeLength",
+    "class",
+    "contentClass",
+    "testID",
+    "onScroll",
+  ]);
   return (
-    <NshScroll
-      smoothWheel={props.smoothWheel ?? true}
-      {...(props.horizontal !== undefined && { horizontal: props.horizontal })}
-      {...(props.fadingEdgeLength !== undefined && {
-        fadingEdgeLength: props.fadingEdgeLength,
-      })}
-      {...(props.showsIndicators !== undefined && {
-        showsScrollIndicator: props.showsIndicators,
-      })}
-      {...(props.class !== undefined && { class: props.class })}
-      {...(props.contentClass !== undefined && { contentClass: props.contentClass })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onScroll !== undefined && { onScroll: props.onScroll })}
-    >
+    <NshScroll smoothWheel={props.smoothWheel ?? true} {...passed}>
       {props.children}
     </NshScroll>
   );
@@ -89,23 +84,21 @@ export interface ListProps<T> {
  * Discipline: never create reactive signals inside a virtualized `List` row renderer.
  */
 export function List<T>(props: ListProps<T>) {
+  const [passed] = split(props, [
+    "ref",
+    "keyExtractor",
+    "estimatedItemSize",
+    "contentStyle",
+    "horizontal",
+    "header",
+    "footer",
+    "empty",
+    "separator",
+    "class",
+    "testID",
+  ]);
   return (
-    <NshList
-      each={props.each}
-      {...(props.ref !== undefined && { ref: props.ref })}
-      {...(props.keyExtractor !== undefined && { keyExtractor: props.keyExtractor })}
-      {...(props.estimatedItemSize !== undefined && {
-        estimatedItemSize: props.estimatedItemSize,
-      })}
-      {...(props.contentStyle !== undefined && { contentStyle: props.contentStyle })}
-      {...(props.horizontal !== undefined && { horizontal: props.horizontal })}
-      {...(props.header !== undefined && { header: props.header })}
-      {...(props.footer !== undefined && { footer: props.footer })}
-      {...(props.empty !== undefined && { empty: props.empty })}
-      {...(props.separator !== undefined && { separator: props.separator })}
-      {...(props.class !== undefined && { class: props.class })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <NshList each={props.each} {...passed}>
       {props.children}
     </NshList>
   );

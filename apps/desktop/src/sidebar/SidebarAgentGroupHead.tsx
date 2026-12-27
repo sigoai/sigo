@@ -9,6 +9,7 @@ import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
  */
 export function SidebarAgentGroupHead(props: {
   readonly group: Accessor<SidebarAgentGroup>;
+  readonly open: Accessor<boolean>;
   readonly onFold: (key: string, open: boolean) => void;
   readonly onMenu: (group: SidebarAgentGroup, at: Point) => void;
 }) {
@@ -17,10 +18,12 @@ export function SidebarAgentGroupHead(props: {
   const fold = (open: boolean) => {
     if (!empty()) props.onFold(group().key, open);
   };
-  const toggle = () => fold(!group().open);
+  const toggle = () => fold(!props.open());
+  const tail = computed(() => (props.open() ? null : group().tail));
   const label = () => {
-    const { tail, count } = group();
-    return [group().label, String(count), tail ? foldTailLabel(tail.needs, tail.working) : ""]
+    const { count } = group();
+    const hides = tail();
+    return [group().label, String(count), hides ? foldTailLabel(hides.needs, hides.working) : ""]
       .filter(Boolean)
       .join(", ");
   };
@@ -31,7 +34,7 @@ export function SidebarAgentGroupHead(props: {
       accessible={true}
       focusable={!empty()}
       accessibilityLabel={label()}
-      accessibilityState={empty() ? {} : { expanded: group().open }}
+      accessibilityState={empty() ? {} : { expanded: props.open() }}
       class="h-[26px] shrink-0 pl-[9px] pr-2.5 flex-row items-center gap-1.5 rounded-(--radius-row) cursor-default select-none"
       onPress={toggle}
       onContextMenu={(event) => props.onMenu(group(), event.pagePosition)}
@@ -47,20 +50,18 @@ export function SidebarAgentGroupHead(props: {
       <Text class="flex-1 text-(--text-label) text-fg-subtle tabular-nums select-none">
         {() => String(group().count)}
       </Text>
-      {() =>
-        group().tail ? (
+      <If when={tail()}>
+        {(hides) => (
           <FoldTail
             testID={`sidebar-tail-${group().key}`}
-            needs={group().tail?.needs ?? 0}
-            working={group().tail?.working ?? 0}
+            needs={hides().needs}
+            working={hides().working}
           />
-        ) : null
-      }
-      {() =>
-        empty() ? null : (
-          <Icon name={group().open ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
-        )
-      }
+        )}
+      </If>
+      <If when={!empty()}>
+        <Icon name={props.open() ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
+      </If>
     </View>
   );
 }

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::{BotId, CliSessionId, TaskId};
 use uuid::Uuid;
 
 use super::{Attempts, AttemptsError};
@@ -60,6 +60,8 @@ pub(crate) struct Reporting {
     pub bot: BotId,
     pub created_at_ms: i64,
     pub terminal: AttemptTerminal,
+    /// The conversation that was lent with a Lent terminal.
+    pub conversation: Option<CliSessionId>,
     pub directory: Option<PathBuf>,
     pub baseline: Option<Baseline>,
 }
@@ -93,6 +95,7 @@ impl Attempts {
                 attempt,
                 bot: Self::bot_of(conn, &task)?,
                 created_at_ms: record.created_at_ms,
+                conversation: Self::lent_conversation(conn, &task, &terminal)?,
                 terminal,
                 directory,
                 baseline,
@@ -195,7 +198,9 @@ fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), Att
         .optional()?
         .ok_or(AttemptsError::ReportUnknown)?;
     let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
-    Ok((task, AttemptId::new(attempt)))
+    let attempt = AttemptId::try_from(attempt)
+        .map_err(|error| AttemptsError::unreadable(&task, "attempt", error))?;
+    Ok((task, attempt))
 }
 
 fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {

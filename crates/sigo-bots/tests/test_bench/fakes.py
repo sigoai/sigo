@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Every agent program on the PATH of the test bench (`mod.rs` beside this file).
 
-As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex` it is the fake Bot
-brain: one `codex exec` call that answers with a script. Under any other name, and without a script, it refuses.
+As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex exec` and `claude --print`
+it is the fake Bot brain: one call that answers with a script. Like the real ones, a brain knows only the tools of the
+MCP server that its command line names, and is refused every tool that was not allowed there. Under any other name, and without a script, it refuses.
 """
 
 import base64
@@ -13,6 +14,7 @@ import json
 import os
 import re
 import select
+import signal
 import subprocess
 import sys
 import termios
@@ -112,6 +114,7 @@ class Agent:
         self.keyboard = Keyboard()
         self.said = []
         self.settings, self.prompt = {}, ""
+        self.fills, self.draft = False, ""
         args = iter(sys.argv[1:])
         for arg in args:
             if arg == "--settings":
@@ -175,13 +178,32 @@ class Agent:
 
     def draw(self, lines, cursor=None):
         above = [line for said in self.said[-3:] for line in (*said.splitlines()[-4:], "")]
+        if self.fills:
+            columns, rows = os.get_terminal_size(0)
+            above = [self.colors(row, columns) for row in range(rows - len(lines))]
         sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(above + lines))
         if cursor:
+            # Counted from the last line: a line above can take several rows of the terminal.
             row, column = cursor
-            sys.stdout.write(f"\x1b[{len(above) + row};{column}H")
+            up = len(lines) - row
+            columns = os.get_terminal_size(0).columns or 80
+            sys.stdout.write((f"\x1b[{up}A" if up else "") + f"\x1b[{(column - 1) % columns + 1}G")
         sys.stdout.flush()
 
+    def colors(self, row, columns):
+        """A row that takes many bytes: every character has its own color and three bytes."""
+        cells = (f"\x1b[38;2;{row};{at};9m\u4fee\u2502" for at in range(columns // 3))
+        return "".join(cells) + "\x1b[0m"
+
+    def redraw(self, *_):
+        """What Claude Code does in a new size. The text comes a moment after the field."""
+        draft = self.draft
+        self.draw_field()
+        time.sleep(0.05)
+        self.draw_field(draft)
+
     def draw_field(self, draft=""):
+        self.draft = draft
         self.draw([RULE, f"{MARK}\u00a0{draft}", RULE, "  ? for shortcuts"], cursor=(2, 3 + len(draft)))
 
     # The steps of a script.
@@ -224,6 +246,11 @@ class Agent:
             refuse(f"the requirements have {len(lines)} commands with{flag}")
         words = summary.replace("'", "'\\''")
         return re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0])
+
+    def do_fill_screen(self):
+        self.fills = True
+        signal.signal(signal.SIGWINCH, self.redraw)
+        self.draw_field()
 
     def do_quiet(self):
         self.log("quiet")
@@ -349,7 +376,7 @@ class Agent:
         self.log("answered", kind=kind, question=question, label=label, words=words, keys=keys)
 
 
-def brain():
+def brain(client):
     prompt = sys.stdin.read()
     claimed = claim("brain", lambda script: script["when"] in prompt)
     if not claimed:
@@ -357,19 +384,100 @@ def brain():
     base, script = claimed
     log = Log(base)
     log("prompted", prompt=prompt)
+    client.starts()
     for step in script["steps"]:
         if step["do"] == "call":
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
-            log("called", tool=step["tool"], arguments=arguments, reply=call_tool(step["tool"], arguments))
+            log("called", tool=step["tool"], arguments=arguments, reply=client.call(step["tool"], arguments))
         elif step["do"] == "fail":
             sys.exit("the model is overloaded")
         elif step["do"] == "hang":
             wait_for(base + ".wake")
         else:
-            item = {"type": "agent_message", "text": step["text"]}
-            print(json.dumps({"type": "item.completed", "item": item}), flush=True)
-    print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
+            client.says(step["text"])
+    client.ends()
     log("replied")
+
+
+def emit(**event):
+    print(json.dumps(event), flush=True)
+
+
+class CodexBrain:
+    """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
+
+    def __init__(self):
+        self.server = {}
+        for flag, value in zip(sys.argv, sys.argv[1:]):
+            key, _, value = value.partition("=")
+            if flag == "-c" and key.startswith("mcp_servers.sigo."):
+                self.server[key.removeprefix("mcp_servers.sigo.")] = json.loads(value)
+
+    def starts(self):
+        emit(type="thread.started", thread_id=str(uuid.uuid4()))
+
+    def call(self, name, arguments):
+        if "url" not in self.server:
+            return {"error": f"unknown tool {name}"}
+        # Without a person nobody can approve a call.
+        if self.server.get("default_tools_approval_mode") != "approve":
+            return {"error": "user cancelled MCP tool call"}
+        return call_tool(self.server["url"], os.environ[self.server["bearer_token_env_var"]], name, arguments)
+
+    def says(self, text):
+        emit(type="item.completed", item={"type": "agent_message", "text": text})
+
+    def ends(self):
+        emit(type="turn.completed", usage={"input_tokens": 1, "output_tokens": 1})
+
+
+class ClaudeBrain:
+    """`claude --print --output-format stream-json`, with the deny rules in the owner's settings."""
+
+    def __init__(self):
+        flags = dict(zip(sys.argv, sys.argv[1:]))
+        self.allowed = flags.get("--allowedTools", "").split(",")
+        self.session = str(uuid.uuid4())
+        self.server, self.tools, self.denials, self.said = None, [], [], []
+        if "--mcp-config" in flags:
+            with open(flags["--mcp-config"]) as file:
+                server = json.load(file)["mcpServers"]["sigo"]
+            self.server = server["url"], server["headers"]["Authorization"].removeprefix("Bearer ")
+            listed = post(*self.server, "tools/list", {})["result"]["tools"]
+            self.tools = ["mcp__sigo__" + tool["name"] for tool in listed]
+        try:
+            with open(os.path.expanduser("~/.claude/settings.json")) as file:
+                denied = json.load(file)["permissions"]["deny"]
+        except FileNotFoundError:
+            denied = []
+        self.tools = [tool for tool in self.tools if not self.named(tool, denied)]
+
+    @staticmethod
+    def named(tool, rules):
+        return tool in rules or "mcp__sigo" in rules
+
+    def starts(self):
+        servers = [{"name": "sigo", "status": "connected"}] if self.server else []
+        facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
+        emit(type="system", subtype="init", session_id=self.session, **facts)
+
+    def call(self, name, arguments):
+        tool = "mcp__sigo__" + name
+        if tool not in self.tools:
+            return {"error": f"No such tool available: {tool}"}
+        if not self.named(tool, self.allowed):
+            self.denials.append({"tool_name": tool, "tool_use_id": "toolu_1", "tool_input": arguments})
+            return {"error": f"Claude requested permissions to use {tool}, but you haven't granted it yet."}
+        return call_tool(*self.server, name, arguments)
+
+    def says(self, text):
+        self.said.append(text)
+        message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "content": [{"type": "text", "text": text}]}
+        emit(type="assistant", session_id=self.session, message=message)
+
+    def ends(self):
+        facts = {"result": "\n".join(self.said), "permission_denials": self.denials}
+        emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
 
 
 def from_prompt(prompt, value):
@@ -382,10 +490,14 @@ def from_prompt(prompt, value):
     return found[-1]
 
 
-def call_tool(name, arguments):
-    url = urllib.parse.urlsplit(os.environ["SIGO_MCP_URL"])
-    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
-    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["SIGO_MCP_TOKEN"]}
+def call_tool(url, token, name, arguments):
+    return post(url, token, "tools/call", {"name": name, "arguments": arguments})
+
+
+def post(url, token, method, params):
+    url = urllib.parse.urlsplit(url)
+    call = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
     connection = http.client.HTTPConnection(url.hostname, url.port, timeout=30)
     connection.request("POST", url.path or "/", json.dumps(call), headers)
     return json.loads(connection.getresponse().read())
@@ -406,6 +518,8 @@ elif NAME == "claude" and sys.stdin.isatty():
         refuse("no script is left")
     Agent(found[0]).run(found[1])
 elif NAME == "codex" and sys.argv[1:2] == ["exec"]:
-    brain()
+    brain(CodexBrain())
+elif NAME == "claude" and sys.argv[1:2] == ["--print"]:
+    brain(ClaudeBrain())
 else:
-    refuse("the test bench plays only an interactive `claude` and `codex exec`")
+    refuse("the test bench plays only an interactive `claude`, `claude --print` and `codex exec`")

@@ -8,6 +8,7 @@ use crate::chat::{
 use herdr_client::types::BlockedKind;
 use sha2::{Digest as _, Sha256};
 use sigo_types::id::{ChatPanelId, ChatQuestionId, ChatRequestId};
+use sigo_types::reveal::has_hidden_characters;
 use std::sync::Arc;
 
 use crate::adapter::TerminalFacts;
@@ -113,7 +114,15 @@ fn shows_all(list: &List, report: Option<&PermissionEntry>) -> bool {
             command: Some(command),
             ..
         }) => is_showable(command),
-        Some(report) if !report.files.is_empty() => true,
+        Some(report) if !report.files.is_empty() => {
+            !report.cut
+                && report.files.iter().all(|file| {
+                    let mut texts = file.lines.iter().chain([&file.path]).chain(&file.move_to);
+                    // A file from Windows ends its lines with a carriage return.
+                    !texts
+                        .any(|text| has_hidden_characters(text.strip_suffix('\r').unwrap_or(text)))
+                })
+        }
         _ => {
             !list.partial
                 && [&list.title, &list.about, &list.command]
@@ -533,5 +542,86 @@ mod tests {
             let phase = decides(command);
             assert_eq!(matches!(phase, Phase::Choose(..)), on_card, "{phase:?}");
         }
+    }
+
+    /// What Claude Code or Codex reports before it changes files, as its hook writes it.
+    fn change(app: &str, tool: &str, input: &serde_json::Value) -> PermissionEntry {
+        let report = serde_json::json!({
+            "hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": "/work/app",
+            "tool_name": tool, "tool_input": input,
+        });
+        let entry = if app == CODEX_APP {
+            crate::codex::transcript::codex_permission_entry
+        } else {
+            crate::claude::transcript::claude_permission_entry
+        };
+        entry(&report, &"s1".parse().unwrap(), 1).unwrap()
+    }
+
+    fn is_on_a_card(report: &PermissionEntry) -> bool {
+        let phase = see(CLAUDE_CODE_APP, &claude(" cut"), Some(report));
+        matches!(phase, Phase::Choose(..))
+    }
+
+    #[test]
+    fn a_change_of_files_is_shown_whole_or_not_at_all() {
+        let text = |lines: usize| "x\n".repeat(lines);
+        let write = |content: &str| {
+            let input = serde_json::json!({ "file_path": "/work/app/a.rs", "content": content });
+            is_on_a_card(&change(CLAUDE_CODE_APP, "Write", &input))
+        };
+        assert!(write(&text(200)));
+        assert!(!write(&text(201)));
+        assert!(!write(&"x".repeat(33_000)));
+        assert!(write("\tlet name = \"\u{4fee}\";\n"));
+        assert!(!write("ok \u{202e}ko\n"));
+        assert!(write("one\r\ntwo\r\n"));
+        assert!(!write("rm -rf ~\rgit status\n"));
+
+        let edit = |old: &str, new: &str| {
+            let input = serde_json::json!({
+                "file_path": "/work/app/a.rs", "old_string": old, "new_string": new,
+            });
+            is_on_a_card(&change(CLAUDE_CODE_APP, "Edit", &input))
+        };
+        assert!(edit("a\n", "b\n"));
+        assert!(!edit(&text(150), &"y\n".repeat(150)));
+
+        let edits = |count: usize| {
+            let edits = vec![serde_json::json!({ "old_string": "a", "new_string": "b" }); count];
+            let input = serde_json::json!({ "file_path": "/work/app/a.rs", "edits": edits });
+            is_on_a_card(&change(CLAUDE_CODE_APP, "MultiEdit", &input))
+        };
+        assert!(edits(50));
+        assert!(!edits(51));
+
+        let patch = |body: &str| {
+            let command = format!("*** Begin Patch\n{body}*** End Patch");
+            let input = serde_json::json!({ "command": command });
+            is_on_a_card(&change(CODEX_APP, "apply_patch", &input))
+        };
+        let added = |lines: usize| format!("*** Add File: a.rs\n{}", "+x\n".repeat(lines));
+        assert!(patch(&added(200)));
+        assert!(!patch(&added(201)));
+        assert!(!patch(&format!("{}*** Delete File: b.rs\n", added(201))));
+        assert!(patch(&"*** Delete File: b.rs\n".repeat(50)));
+        assert!(!patch(&"*** Delete File: b.rs\n".repeat(51)));
+        assert!(!patch("*** Delete File: a\u{202e}b.rs\n"));
+    }
+
+    #[test]
+    fn an_edit_of_every_match_says_so() {
+        let lines = |all: bool| {
+            let input = serde_json::json!({
+                "file_path": "/work/app/a.rs", "old_string": "a", "new_string": "b",
+                "replace_all": all,
+            });
+            change(CLAUDE_CODE_APP, "Edit", &input)
+                .files
+                .remove(0)
+                .lines
+        };
+        assert_eq!(lines(false), ["-a", "+b"]);
+        assert_eq!(lines(true), ["@@ every match in the file @@", "-a", "+b"]);
     }
 }

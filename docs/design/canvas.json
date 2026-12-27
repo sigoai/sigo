@@ -1135,6 +1135,13 @@
       "w": 1440,
       "x": 72640,
       "y": 0
+    },
+    "TaskActivity.dc.html": {
+      "x": 20160,
+      "y": -3600,
+      "w": 728,
+      "h": 720,
+      "title": "Component · TaskActivity comments of a Task"
     }
   },
   "createdOnFiles": {
@@ -1354,7 +1361,8 @@
     "DeskLend.dc.html",
     "IOSLend.dc.html",
     "ReviewCard.dc.html",
-    "DeskNeedsYou.dc.html"
+    "DeskNeedsYou.dc.html",
+    "TaskActivity.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

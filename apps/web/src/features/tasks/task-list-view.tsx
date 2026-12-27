@@ -7,7 +7,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
 // Renders category groups (Started -> Unstarted -> Backlog) and folded Completed / Canceled rows,
-// View tabs (Decision 0214), filters, keyboard navigation + S/P/A/Shift+D/C/Cmd+Z shortcuts,
+// View tabs (Decision 0216), filters, keyboard navigation + S/P/A/Shift+D/C/Cmd+Z shortcuts,
 // first-load progress bar (zero spinners), empty state, and floating Undo / rejection toast.
 
 export interface TaskListViewProps {

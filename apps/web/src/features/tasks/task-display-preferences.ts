@@ -13,7 +13,7 @@ import { z } from "zod";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // What one person set up on this device: folded rows, the View each Workspace opens on, and changes
-// to a View that nobody saved (Design Decision 0214).
+// to a View that nobody saved (Design Decision 0216).
 
 const taskDisplay = createPersistedStore({
   key: { name: "sigo:task-display:v1", medium: "localStorage", retention: "device" },

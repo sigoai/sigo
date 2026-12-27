@@ -10,6 +10,10 @@
 @import "./features/tasks/task-collab-editor.css";
 @import "./features/documents/documents.css";
 
+/* Tailwind reads every file under apps/web for class names. Tests must not add to the CSS that ships. */
+@source not "./**/*.test.{ts,tsx}";
+@source not "../test";
+
 /* Element-level global styles live in Tailwind's base layer (after preflight) so component utilities can override them;
    when unlayered, rules like `p { color }` override component color utilities (SIGO-145). */
 @layer base {

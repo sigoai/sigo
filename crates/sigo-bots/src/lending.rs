@@ -10,9 +10,9 @@ use sigo_types::id::{BotId, TaskId, TerminalRef};
 use uuid::Uuid;
 
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptRefused, CannotLend, EventId, LentTerminal, OwnerCommand,
+    AttemptInput, AttemptRefused, CannotLend, EventId, LentTerminal, OwnerCommand,
 };
-use crate::attempts::{Attempts, AttemptsError, HeldLoan, NewLoan};
+use crate::attempts::{Attempts, AttemptsError, HeldLoan, NewLoan, new_attempt_id};
 use crate::bots_service::BotsServiceState;
 use crate::foreman::{AgentTerminal, LendObstacle, TerminalFacts};
 use crate::local_tasks::{LocalTaskWork, of_task};
@@ -70,10 +70,7 @@ impl BotsServiceState {
         let Ok(work) = self.local_tasks() else {
             return Ok(Vec::new());
         };
-        let held = work
-            .attempts
-            .snapshot(|attempts, conn| attempts.held_loans(conn))
-            .await?;
+        let held = work.attempts.snapshot(Attempts::held_loans).await?;
         let mut loans = Vec::with_capacity(held.len());
         for HeldLoan {
             loan,
@@ -149,11 +146,12 @@ impl LocalTaskWork {
                     directory: lend.seen.directory.into(),
                     lent_on: lend.lent_on,
                     drafted: !needs_draft,
+                    conversation: lend.seen.conversation,
                 },
                 now_ms,
             )?;
             let command = AttemptInput::Owner(OwnerCommand::Lend {
-                attempt: AttemptId::new(Uuid::new_v4().to_string()),
+                attempt: new_attempt_id(),
                 terminal: lend.terminal,
                 lendable,
                 needs_draft,

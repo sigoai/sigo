@@ -9,6 +9,7 @@ import {
   DOMAIN_CODES,
   DeliveryReviewState,
   LocalTaskState,
+  MessageWaitReason,
   StatusCode,
   TaskAttemptFailure,
   TaskAttemptOrigin,
@@ -17,7 +18,7 @@ import {
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
@@ -148,12 +149,12 @@ function showCards(first: Answer) {
         return { tasks: [answer(listed)] };
       }
       if (method === "ReadDeliveryChange") {
-        return {
-          result: {
-            case: "patch",
-            value: `@@ -0,0 +1 @@\n+fixed **${(input as { path: string }).path}**\n`,
-          },
-        };
+        const { path } = input as { path: string };
+        const value =
+          path === "long.ts"
+            ? `@@ -1,4099 +1,4100 @@\n${" same\n".repeat(4099)}+last\n`
+            : `@@ -0,0 +1 @@\n+fixed **${path}**\n`;
+        return { result: { case: "patch", value } };
       }
       if (ANSWERS.has(method)) {
         sent.push({ method, ...input });
@@ -295,6 +296,25 @@ const captured = {
   },
 };
 
+test("the whole of a long command waits behind a button", async () => {
+  const value = { command: "cat > a.py <<'E'\nsecret line\nE", ending: "exit code 0", output: "" };
+  const checks = [
+    {
+      item: "Tests pass",
+      finding: ChecklistFinding.MET,
+      note: "",
+      basis: { case: "command" as const, value },
+    },
+  ];
+  showCards({ ...task, attempts: [{ ...attempt, evidence: { changes: captured, checks } }] });
+  const card = await review();
+  expect(card).not.toHaveTextContent("secret line");
+  press("Show the whole command");
+  expect(card).toHaveTextContent("secret line");
+  press("Hide the command");
+  expect(card).not.toHaveTextContent("secret line");
+});
+
 test("a result shows its changes, what the Bot found, and takes a request for changes", async () => {
   const evidence = {
     changes: captured,
@@ -342,6 +362,20 @@ test("a result shows its changes, what the Bot found, and takes a request for ch
       operationId: "click1",
     },
   ]);
+});
+
+test("a long diff says how many lines are missing and shows them on a press", async () => {
+  const long = { path: "long.ts", previousPath: "old.ts", kind: ChangedFileKind.RENAMED };
+  const files = [{ ...long, addedLines: 1, removedLines: 0 }];
+  const evidence = { changes: { ...captured, value: { ...captured.value, files } }, checks: [] };
+  showCards({ ...task, attempts: [{ ...attempt, evidence }] });
+  await review();
+  press(/^View all changes/u);
+  const file = await screen.findByRole("region", { name: "long.ts" });
+  await waitFor(() => expect(file).toHaveTextContent("100 more lines"));
+  expect(file).toHaveTextContent("Renamed from old.ts");
+  press("Show it");
+  expect(file).not.toHaveTextContent("more lines");
 });
 
 test("a newer result turns an open one gray, and leads to itself", async () => {
@@ -439,6 +473,25 @@ test("what is left after Accept goes on as a Task or is discarded", async () => 
   ]);
 });
 
+test("changes that came after the press are not discarded, and the new card says so", async () => {
+  const kept = { attemptId: "a1", directory: "/tmp/w", reason: "", changes: captured.value };
+  const seen = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "seen" }] };
+  const newer = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "newer" }] };
+  const computer = showCards(seen);
+  await screen.findByRole("region", { name: "Changes after r1" });
+  press("Discard changes\u2026");
+  computer.onDecision(
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.VERSION_CONFLICT, ""),
+    newer,
+  );
+  press("Discard changes");
+  await screen.findByRole("button", { name: "Discard changes\u2026" });
+  expect(
+    screen.getByText("Not sent. Something changed meanwhile. Look at it again."),
+  ).toBeVisible();
+  expect(computer.sent).toMatchObject([{ discardToken: "seen" }]);
+});
+
 test("an accepted result on no branch says in which folder it is, also after a reload", async () => {
   const writeText = vi.fn(async () => undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -451,6 +504,30 @@ test("an accepted result on no branch says in which folder it is, also after a r
   press("Copy path");
   await screen.findByRole("button", { name: "Copied" });
   expect(writeText).toHaveBeenCalledWith("/Users/ada/.sigo-host/worktrees/login");
+});
+
+test("an accepted result says on which branch it is, also after a reload", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
+  showCards({ ...accepted, branch: { case: "resultBranch", value: "sigo/fix-login" } });
+  expect(await screen.findByText("The result is on branch sigo/fix-login")).toBeVisible();
+  press("Copy name");
+  await screen.findByRole("button", { name: "Copied" });
+  expect(writeText).toHaveBeenCalledWith("sigo/fix-login");
+});
+
+test("a result that got no branch says why", async () => {
+  const problem = "Sigo could not put the result on a branch. It is locked.";
+  const resultDirectory = "/Users/ada/.sigo-host/worktrees/login";
+  const branch = { case: "resultBranchProblem", value: problem } as const;
+  showCards({ ...accepted, resultDirectory, branch });
+  const both = `The result is in ${resultDirectory}. ${problem}`;
+  expect(await screen.findByText(both)).toBeVisible();
+  cleanup();
+  showCards({ ...accepted, branch });
+  expect(await screen.findByText(problem)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
 });
 
 test("the changes of work in a Lent terminal may be the owner's own", async () => {
@@ -469,19 +546,12 @@ test("the terminal of the work can be opened while it exists", async () => {
 });
 
 test("Tasks that cannot be read say so and can be read again", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.INTERNAL, "", "database"));
+  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the Tasks of Iris.");
   computer.onDecision(task);
   press("Try again");
   expect(await screen.findByRole("button", { name: "Accept" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("a computer without Local Tasks shows nothing", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
-  await computer.settled();
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("several questions of an agent are asked one by one and answered together", async () => {
@@ -509,6 +579,24 @@ test("several questions of an agent are asked one by one and answered together",
       operationId: "click1",
     },
   ]);
+});
+
+test("own words stay until they were carried out, also when going back", async () => {
+  const [first] = question.questions;
+  const words = { ...asking, agentRequests: [{ ...question, questions: [first, first] }] };
+  const computer = showCards(words);
+  await asked("Which color?");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Green");
+  press("Next");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Teal");
+  computer.onDecision(new Error("connection lost"), words);
+  press("Send");
+  await screen.findByText("Not sent. Studio did not reply.");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Teal");
+  press("Question 2 of 2. Back to question 1");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Green");
 });
 
 test("a question that is gone without an answer here takes no more answers", async () => {
@@ -567,6 +655,17 @@ test.each([
   expect(computer.opened).toMatchObject([{ coreId: "core", terminalId: "term" }]);
 });
 
+test("the card of an agent that is not signed in says so instead of showing its screen", async () => {
+  const shown = { kind: AgentRequestKind.SCREEN, questions: [], about: "Not logged in" };
+  showCards({
+    ...asking,
+    agentRequests: [{ ...question, ...shown, agentNotSignedIn: true }],
+  });
+  const card = await asked("The agent is not signed in");
+  expect(card).toHaveTextContent("Open its terminal and sign in there. Then tell it to go on.");
+  expect(card).not.toHaveTextContent("Not logged in");
+});
+
 test("a request to a computer that is offline waits", async () => {
   const computer = showCards(asking);
   await asked("Which color?");
@@ -610,7 +709,7 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
   ]);
 });
 
-test("a Task says when its agent waits for a place, for its limit or for herdr-core", async () => {
+test("a Task says when its agent waits for a place, for its limit or for its terminal", async () => {
   const [first] = working.attempts;
   const computer = showCards({
     ...working,
@@ -637,9 +736,19 @@ test("a Task says when its agent waits for a place, for its limit or for herdr-c
   await computer.change({ ...working, coreUnreachable: true });
   await waitFor(() =>
     expect(screen.getByRole("listitem")).toHaveTextContent(
-      "No connection to herdr-core \u00b7 Goes on by itself when herdr-core runs again",
+      "Its terminal cannot be reached \u00b7 Goes on by itself when it can",
     ),
   );
+  const botTerminal = { coreId: "core", terminalId: "term" };
+  const messageWaits = MessageWaitReason.UNSENT_TEXT;
+  await computer.change({ ...working, attempts: [{ ...first, botTerminal, messageWaits }] });
+  await waitFor(() =>
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Your text is in the agent\u2019s message field \u00b7 Send or clear it, and the agent goes on",
+    ),
+  );
+  press("Open terminal");
+  expect(computer.opened).toEqual([botTerminal]);
   await computer.change(working);
   await waitFor(() => expect(screen.queryByRole("listitem")).toBeNull());
 });

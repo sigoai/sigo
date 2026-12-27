@@ -11,12 +11,13 @@ use sigo_protocol::bots::v1::{
     LocalTaskState, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
     RequestDeliveryChangesRequest, RequestDeliveryChangesResponse, TaskAttempt, TaskAttemptOrigin,
     TaskAttemptState, bots_service::methods as bots_methods, checklist_check::Basis,
-    delivery_evidence::Changes, read_delivery_change_response::Result as Change,
+    delivery_evidence::Changes, local_task::Branch,
+    read_delivery_change_response::Result as Change,
 };
 use sigo_rpc::RpcCallOptions;
 
 use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
-use crate::test_bench::{Reply, Script, Step, isolated, token_in};
+use crate::test_bench::{Reply, Script, Step, eventually, isolated, token_in};
 
 fn creates(place: &Path, named: bool) -> Reply {
     let mut arguments = json!({
@@ -303,14 +304,24 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                 )
                 .await
                 .unwrap();
-            // The result is on no branch: the owner finds it in the Worktree, with nothing to decide.
-            let done = task(&local, &bot, "the place of the result", |task| {
-                task.result_directory.is_some()
+            // The uncommitted result is on a branch now, so nothing needs the Worktree any more.
+            let done = task(&local, &bot, "the branch of the result", |task| {
+                matches!(task.branch, Some(Branch::ResultBranch(_)))
             })
             .await;
-            assert_eq!(Path::new(done.result_directory()), worktree);
-            let there = std::fs::read_to_string(worktree.join("login.txt")).unwrap();
-            assert_eq!(there, "fixed for Safari too\n");
+            eventually("the Worktree to go", async || {
+                (!worktree.exists()).then_some(())
+            })
+            .await;
+            let Some(Branch::ResultBranch(branch)) = &done.branch else {
+                panic!("{done:?}");
+            };
+            let accepted = format!("{branch}:login.txt");
+            assert_eq!(
+                git(&repository, &["show", &accepted]),
+                "fixed for Safari too\n"
+            );
+            assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
             // The accepted change can still be read, and the owner's checkout never moved.
             let shown = patch(&local, &r2.id, &last.id, "login.txt").await;
@@ -347,7 +358,8 @@ fn a_quiet_agent_is_asked_once_and_then_the_bot_looks() {
             let looked = bench.brain_replies(
                 &Reply::when("stopped again without a report").say("It is not finished."),
             );
-            say(&local, &bot, "Fix the login page").await;
+            let asked = format!("Fix the login page in {}", folder.display());
+            say(&local, &bot, &asked).await;
 
             let nudge = agent.event("message").await;
             let nudge = nudge["text"].as_str().unwrap();

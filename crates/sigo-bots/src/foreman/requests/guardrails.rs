@@ -3,7 +3,10 @@
 //! A rule that Sigo made looks at what a command does, so a test or a file with `login` in its name
 //! is no sign-in. A rule the owner wrote looks at every word of the request.
 
-use super::shell::{Words, commands};
+use std::path::Path;
+
+use super::git::changes_main;
+use super::shell::{Command, Words, commands};
 use crate::records::BotGuardrailRule;
 
 /// A Request in the words that rules look at.
@@ -14,28 +17,46 @@ pub(super) struct RequestText {
     pub files: Vec<String>,
     /// The question, what stands around it, and the options.
     pub prose: Vec<String>,
+    /// It asks to use a tool, which it names somewhere in `prose`.
+    pub for_tool: bool,
 }
 
-/// The first enabled rule that `request` hits.
+/// The first enabled rule that `request` hits. `directory` is where the agent works. What cannot be known
+/// is a hit, so that the owner decides.
 pub(super) fn hit<'a>(
     rules: &'a [BotGuardrailRule],
     request: &RequestText,
+    directory: Option<&Path>,
 ) -> Option<&'a BotGuardrailRule> {
-    rules.iter().filter(|rule| rule.enabled).find(|rule| {
-        let acts = !request.command.is_empty() || !request.files.is_empty();
-        match rule.id.as_str() {
-            "merge_main" if acts => commands(&request.command).iter().any(merges_main),
-            "merge_main" => request.prose.iter().any(|text| speaks_of_merging(text)),
-            "signin_2fa" if acts => commands(&request.command).iter().any(signs_in),
-            "signin_2fa" => request.prose.iter().any(|text| speaks_of_signing_in(text)),
+    let acts = !request.command.is_empty() || !request.files.is_empty();
+    let commands = commands(&request.command);
+    let names_tool = |is_meant: fn(&[String]) -> bool| {
+        request.for_tool
+            && request
+                .prose
+                .iter()
+                .any(|text| tool_names(text).any(|words| is_meant(&words)))
+    };
+    rules
+        .iter()
+        .filter(|rule| rule.enabled)
+        .find(|rule| match rule.id.as_str() {
+            "merge_main" if acts => changes_main(&commands, directory),
+            "merge_main" => {
+                names_tool(tool_merges) || request.prose.iter().any(|text| speaks_of_merging(text))
+            }
+            "signin_2fa" if acts => any_signs_in(&commands),
+            "signin_2fa" => {
+                names_tool(tool_signs_in)
+                    || request.prose.iter().any(|text| speaks_of_signing_in(text))
+            }
             _ => {
                 let texts = std::iter::once(&request.command)
                     .chain(&request.files)
                     .chain(&request.prose);
                 contains_pattern(rule.pattern.as_deref().unwrap_or_default(), texts)
             }
-        }
-    })
+        })
 }
 
 /// `|` separates alternatives, and case does not count.
@@ -50,92 +71,99 @@ fn contains_pattern<'a>(pattern: &str, texts: impl Iterator<Item = &'a String>) 
         .any(|text| wanted.iter().any(|part| text.contains(part)))
 }
 
-fn is_main(name: &str) -> bool {
-    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
-    let name = name.rsplit('/').next().unwrap_or(name);
-    matches!(name, "main" | "master")
-}
-
-/// Whether a command changes the main branch, or may do so for all that Sigo can tell.
-fn merges_main(words: &Words) -> bool {
-    if after_program(words, "git").is_some_and(changes_main_with_git) {
-        return true;
-    }
-    let Some(rest) = after_program(words, "gh") else {
-        return false;
-    };
-    let rest = plain(rest);
-    rest.windows(2).any(|pair| pair == ["pr", "merge"])
-        || (rest.first() == Some(&"api")
-            && rest
-                .iter()
-                .any(|word| word.ends_with("/merge") || word.ends_with("/merges")))
-}
-
-/// What follows the first word that runs `program`, by its name or its path.
-fn after_program<'a>(words: &'a Words, program: &str) -> Option<&'a [String]> {
-    let at = words
+/// Whether what `commands` run signs in somewhere.
+fn any_signs_in(commands: &[Command]) -> bool {
+    commands
         .iter()
-        .position(|word| word.rsplit('/').next() == Some(program))?;
-    words.get(at + 1..)
+        .any(|command| command.unread || signs_in(&command.words) || any_signs_in(&command.inner))
 }
 
-/// Words that are neither options nor glued to one.
-fn plain(words: &[String]) -> Vec<&str> {
+/// The words of the names in `text` that programs give to their tools: `merge_pull_request`,
+/// `mcp__github__mergePullRequest`. One word alone is a name only where a tool stands:
+/// `mcp__asana__authenticate`, `authenticate(...)`.
+fn tool_names(text: &str) -> impl Iterator<Item = Vec<String>> {
+    text.split_inclusive(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .filter_map(|part| {
+            let is_called = part.ends_with('(');
+            let whole = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+            let name = whole.rsplit("__").next()?;
+            let words = words_of(name);
+            (words.len() > 1 || is_called || name.len() < whole.len()).then_some(words)
+        })
+}
+
+/// `mergePull_request` in three words of lower case.
+fn words_of(name: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut was_lower = false;
+    for c in name.chars() {
+        let is_mark = matches!(c, '_' | '-');
+        if is_mark || (was_lower && c.is_ascii_uppercase()) {
+            words.push(String::new());
+        }
+        was_lower = c.is_ascii_lowercase();
+        if let Some(word) = words.last_mut().filter(|_| !is_mark) {
+            word.push(c.to_ascii_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty());
     words
-        .iter()
-        .map(String::as_str)
-        .filter(|word| !word.starts_with('-'))
-        .collect()
 }
 
-fn changes_main_with_git(words: &[String]) -> bool {
-    // Options before the subcommand; these four take a value.
-    let mut at = 0;
-    while let Some(word) = words.get(at).filter(|word| word.starts_with('-')) {
-        let with_value = matches!(word.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree");
-        at += 1 + usize::from(with_value);
-    }
-    let Some((subcommand, rest)) = words.get(at..).and_then(<[String]>::split_first) else {
-        return false;
+/// What the first word of a tool says when it only reads or prepares something.
+const ONLY_READS: &[&str] = &[
+    "can", "check", "compare", "describe", "fetch", "find", "get", "has", "is", "list", "preview",
+    "query", "read", "search", "show", "view",
+];
+
+fn has_word(words: &[String], wanted: &[&str]) -> bool {
+    words.iter().any(|word| wanted.contains(&word.as_str()))
+}
+
+fn is_reading(words: &[String]) -> bool {
+    words
+        .first()
+        .is_some_and(|word| ONLY_READS.contains(&word.as_str()))
+}
+
+fn tool_merges(words: &[String]) -> bool {
+    let ends_with = |wanted: &[&str]| {
+        let ends = [words.first(), words.last()];
+        ends.into_iter()
+            .flatten()
+            .any(|word| wanted.contains(&word.as_str()))
     };
-    let has = |options: &[&str]| rest.iter().any(|word| options.contains(&word.as_str()));
-    let names = plain(rest);
-    match subcommand.as_str() {
-        "push" => {
-            let forced = rest.iter().any(|word| {
-                word.starts_with("--force")
-                    || word.starts_with('+')
-                    || (word.starts_with('-') && !word.starts_with("--") && word.contains('f'))
-            });
-            let refs = names.get(1..).unwrap_or_default();
-            forced
-                || has(&["--all", "--mirror", "--branches"])
-                // Then the branch depends on what is checked out, which a request does not say.
-                || refs.is_empty()
-                || refs.iter().any(|name| {
-                    let target = name.rsplit(':').next().unwrap_or(name);
-                    is_main(target) || target == "HEAD" || target == "@" || name.contains('$')
-                })
-        }
-        "merge" => names.iter().any(|name| is_main(name)),
-        // Leaves the branch of the Task for the main one; a merge or a commit there follows.
-        "checkout" | "switch" => {
-            !has(&["--", "-b", "-c", "-B", "-C", "--detach"])
-                && names.len() == 1
-                && names.iter().any(|name| is_main(name))
-        }
-        "branch" => {
-            has(&["-f", "--force", "-M", "-D", "-d", "-m", "-C"])
-                && names.iter().any(|name| is_main(name))
-        }
-        "update-ref" => names.iter().any(|name| is_main(name)),
-        "fetch" | "pull" => names.iter().any(|name| {
-            name.split_once(':')
-                .is_some_and(|(_, target)| is_main(target))
-        }),
-        _ => false,
+    if is_reading(words) {
+        return false;
     }
+    let request = has_word(words, &["pull", "pr", "mr", "request", "requests"]);
+    let merges = ends_with(&["merge", "automerge"])
+        && (request
+            || has_word(
+                words,
+                &["branch", "branches", "main", "master", "auto", "upstream"],
+            ));
+    merges
+        || (request && ends_with(&["accept", "enqueue"]))
+        || (request && has_word(words, &["automerge"]))
+        || (ends_with(&["push"])
+            && has_word(
+                words,
+                &[
+                    "branch", "commit", "commits", "file", "files", "git", "main",
+                ],
+            ))
+        || (has_word(words, &["create", "update", "delete", "commit"])
+            && has_word(words, &["ref", "file", "files"])
+            && has_word(words, &["ref", "or", "commit", "delete"]))
+}
+
+fn tool_signs_in(words: &[String]) -> bool {
+    !is_reading(words)
+        && (has_word(words, &["authenticate", "login", "signin"])
+            || words.windows(2).any(
+                |pair| matches!(pair, [a, b] if matches!(a.as_str(), "sign" | "log") && b == "in"),
+            ))
 }
 
 /// Programs whose arguments are text, names or files, so `login` there is no action.

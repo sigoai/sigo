@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0076 Workspace top bar: Workspace switcher and Tasks, Documents, Designs tabs
 
-> **Revised 2026-12-27 by [0214](./0214-task-views.md)**: the card header of `Tasks` holds View tabs instead of the My tasks / All tasks switch.
+> **Revised 2026-12-27 by [0216](./0216-task-views.md)**: the card header of `Tasks` holds View tabs instead of the My tasks / All tasks switch.
 
 > Revised 2026-12-15 by [0146](./0146-explainers.md). The top bar gains an `Explainers` tab after `Designs`.
 

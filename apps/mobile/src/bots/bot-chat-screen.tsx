@@ -9,7 +9,7 @@ import {
   localTaskHome,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
+import { unreadTasks, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
@@ -23,19 +23,18 @@ import {
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
-import { useSheet } from "../ui/index.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
-import { botHomeActions } from "./bot-home-actions.ts";
-import { unreadTasks } from "./bot-home-tab-content.tsx";
+import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useBotHomeSheet } from "./use-bot-home-sheet.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
@@ -83,7 +82,6 @@ export function BotChatScreen({
   onMoveToCloud,
   voiceBackend,
 }: BotChatScreenProps) {
-  const homeSheet = useSheet();
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
   const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
@@ -91,6 +89,7 @@ export function BotChatScreen({
     environmentId,
     botId,
   });
+  const homeSheet = useBotHomeSheet(tablet, setDraft);
   const [notice, setNotice] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [changes, setChanges] = useState<ReviewChangesRef>();
@@ -118,13 +117,12 @@ export function BotChatScreen({
   });
   const livePreview = useLivePreview({ conversation: conv, setNotice });
 
-  const { state } = conv;
+  const { liveConversation, state } = conv;
   const bot = state.bot;
   const freshNotice = useFreshStartNotice(bot);
   const listed = bot ?? conv.listedBot;
   const name = listed?.name ?? botName;
   const liveTurnId = state.activeTurn?.turnId;
-  const { liveConversation } = conv;
   useEffect(() => {
     if (!active) return;
     return liveConversation.store.subscribe((next, previous) => {
@@ -241,47 +239,42 @@ export function BotChatScreen({
 
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
-  /** Its cards in the chat, or else the files of its result. */
-  function openTask(taskId: string) {
-    if (conv.localTasks.cards.some(({ task }) => task.id === taskId)) {
-      return () => {
-        if (!tablet) homeSheet.cancel();
-        localTaskCards.current?.showTask(taskId);
-      };
-    }
-    const result = home.results.find((item) => item.taskId === taskId);
-    const files = result && resultChanges(result);
-    return files && (() => handleOpenChangesFromHome(files));
-  }
-
   function handleOpenTerminalFromHome(reference: TerminalReference, title?: string) {
-    if (!tablet) homeSheet.cancel();
+    homeSheet.leave();
     onOpenTerminal(reference, title);
   }
 
   function handleOpenChangesFromHome(ref: ReviewChangesRef) {
-    if (!tablet) homeSheet.cancel();
+    homeSheet.leave();
     setChanges(ref);
   }
 
   function handleOpenPreviewFromHome(target: LivePreviewTarget) {
-    if (!tablet) homeSheet.cancel();
+    homeSheet.leave();
     void livePreview.open(target);
   }
 
   function handleFreshStarted() {
-    if (!tablet) homeSheet.cancel();
+    homeSheet.leave();
     freshNotice.show();
   }
 
   async function handleDeleteBot() {
     await conv.removeBot();
     setDraft("");
-    if (!tablet) homeSheet.cancel();
+    homeSheet.leave();
     onDeleted?.();
   }
 
   const home = localTaskHome(conv.localTasks.tasks ?? [], now);
+  const taskLinks = () =>
+    botHomeTaskLinks(conv.localTasks.cards, home.results, {
+      showCards: (taskId) => {
+        homeSheet.leave();
+        localTaskCards.current?.showTask(taskId);
+      },
+      openChanges: handleOpenChangesFromHome,
+    });
   const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && listed?.runtime === "local" && !online;
   const connecting = !isQuotaExhausted && online && readOnly && Boolean(bot);
@@ -352,6 +345,7 @@ export function BotChatScreen({
 
         {/* Bottom composer, offline strip, or 100% quota lock card (Decision 0054) */}
         <BotChatComposer
+          inputRef={homeSheet.messageInput}
           input={{
             draft,
             onDraftChange: setDraft,
@@ -400,7 +394,15 @@ export function BotChatScreen({
                 now,
                 home,
                 unread: unreadTasks(conv.localTasks, readOnly, environmentName),
-                openTask,
+                openTask: (taskId) => taskLinks().open(taskId),
+                tasks: conv.localTasks.tasks,
+                taskPlace: {
+                  target: conv.localTasks.target,
+                  computer: environmentName,
+                  offline: readOnly,
+                  onTell: homeSheet.write,
+                  showInChat: (taskId) => taskLinks().showInChat(taskId),
+                },
                 documents: state.documents,
                 onOpenChanges: handleOpenChangesFromHome,
                 ...(!readOnly && { onOpenPreview: handleOpenPreviewFromHome }),
@@ -413,7 +415,7 @@ export function BotChatScreen({
                 onSettingsOpenChange: setHomeSettingsOpen,
                 tablet,
                 tabletOpen: tabletHomeOpen,
-                controller: homeSheet,
+                controller: homeSheet.controller,
               }
             : null
         }

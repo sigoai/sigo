@@ -12,18 +12,19 @@ use std::time::Duration;
 use common::{open_state_with_terminals, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{
-    AgentLimits, AgentPhase, AgentRecord, AgentStatus, AgentTerminal, AnsweredRequest,
-    AttemptTerminal, AttemptTerminalsPort, BotsServiceState, BotsTerminal, LendObstacle,
-    LimitWindow, Patience, PermissionMode, RequestAnswer, RequestOption, RequestQuestion,
-    ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
+    AgentLimits, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
+    AnsweredRequest, AttemptTerminal, AttemptTerminalsPort, BotsServiceState, BotsTerminal,
+    LendObstacle, LimitWindow, Patience, PermissionMode, RefusalCode, RequestAnswer, RequestOption,
+    RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
 };
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
-    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, LendProposal,
-    LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
-    ListLocalTasksResponse, LocalTask, LocalTaskState, ReportAttemptRequest,
-    RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
+    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest,
+    LendProposal, LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait,
+    MessageWaitReason, ReportAttemptRequest, RequirementsGiving as Giving, SendBotMessageRequest,
+    TakeBackTerminalRequest, TaskAttemptState,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::BoxFuture;
@@ -31,6 +32,9 @@ use sigo_types::id::{ChatRequestId, ChatSendId, TerminalRef};
 use sigo_types::time::{Clock, FakeClock};
 use test_bench::{CoreAway, Reply, TestBench, eventually, isolated, token_in};
 use tokio::sync::{mpsc, watch};
+
+/// The conversation in the terminal `term`.
+const CONVERSATION: &str = "conversation-1";
 
 /// The terminals of the owner. Only the one with the ID `term` has a conversation that a test plays.
 struct Desk {
@@ -43,6 +47,8 @@ struct Desk {
     named: Mutex<Vec<BotsTerminal>>,
     /// The reason that the Host daemon has against a loan.
     obstacle: Mutex<Option<LendObstacle>>,
+    /// Nobody can tell what the message field holds.
+    hides_field: watch::Sender<bool>,
     ended: watch::Sender<bool>,
     /// Its core or the Host daemon is away.
     away: watch::Sender<bool>,
@@ -67,6 +73,7 @@ impl Desk {
             pressed: Mutex::default(),
             named: Mutex::default(),
             obstacle: Mutex::default(),
+            hides_field: watch::Sender::new(false),
             ended: watch::Sender::new(false),
             away: watch::Sender::new(false),
             dies: Mutex::default(),
@@ -170,6 +177,7 @@ impl Desk {
             directory: String::new(),
             machine_name: String::new(),
             permission_mode: PermissionMode::DoesNotAsk,
+            conversation: Some(CONVERSATION.parse().unwrap()),
         }
     }
 }
@@ -235,6 +243,12 @@ impl AttemptTerminalsPort for Desk {
         Box::pin(async move {
             self.may_die(Dies::BeforeTyping).await;
             self.reach(terminal)?;
+            if *self.hides_field.borrow() {
+                return Err(TerminalCallError::Refused(AgentRefusal {
+                    code: RefusalCode::FieldNotReadable,
+                    text: String::new(),
+                }));
+            }
             self.said.lock().unwrap().push(text);
             // An agent that gets a message takes it up.
             self.works();
@@ -486,6 +500,20 @@ impl Office {
         sent.unwrap();
     }
 
+    /// What the owner is asked under `Needs you`, besides the terminals themselves.
+    async fn waiting(&self) -> Vec<LocalTaskWait> {
+        let inbox = self
+            .client
+            .get_bot_inbox(&GetBotInboxRequest::default(), options())
+            .await;
+        let tasks = inbox.unwrap().local_tasks.unwrap_or_default();
+        tasks
+            .entries
+            .iter()
+            .map(LocalTaskInboxEntry::waits_for)
+            .collect()
+    }
+
     async fn stop(&self) {
         self.state.shutdown();
         self.state.close().await;
@@ -518,12 +546,17 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
             // It is not interrupted, and words that somebody typed there stay.
             settle().await;
             office.desk.waits(true);
-            office.giving(&lent.id, Giving::WaitsForField).await;
+            let task = office.giving(&lent.id, Giving::WaitsForField).await;
+            assert_eq!(
+                task.attempts[0].message_waits(),
+                MessageWaitReason::UnsentText
+            );
             settle().await;
             assert_eq!(office.desk.sent(), [""; 0]);
 
             office.desk.waits(false);
             let task = office.giving(&lent.id, Giving::Given).await;
+            assert_eq!(task.attempts[0].message_waits, None);
             assert!(task.lent.unwrap().given_at.is_some());
             let sent = office.desk.sent();
             let [text] = sent.as_slice() else {
@@ -537,15 +570,50 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
             ] {
                 assert!(text.contains(part), "{text}");
             }
-            // Every call named the terminal by its address, never by a label.
+            // Every call named the terminal by its address, never by a label, and what was lent there.
             let named = office.desk.named.lock().unwrap().clone();
             assert_ne!(named.len(), 0, "no call reached the terminal");
             assert!(
                 named
                     .iter()
-                    .all(|it| matches!(&it.terminal, AttemptTerminal::Lent(lent) if lent.0 == address("term"))),
+                    .all(|it| matches!(&it.terminal, AttemptTerminal::Lent(lent) if lent.0 == address("term"))
+                        && it.conversation == Some(CONVERSATION.parse().unwrap())),
                 "{named:?}"
             );
+            office.stop().await;
+        },
+    );
+}
+
+/// Without a word the owner would wait for an agent that Sigo never tells anything.
+#[test]
+fn a_lent_terminal_that_cannot_be_read_is_not_waited_for_in_silence() {
+    isolated(
+        a_lent_terminal_that_cannot_be_read_is_not_waited_for_in_silence,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.hides_field.send_replace(true);
+            office.desk.phase(AgentPhase::Unavailable {
+                no_agent: false,
+                text: "Sigo cannot read this terminal's whole screen.".to_owned(),
+            });
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            let task = office.giving(&lent.id, Giving::WaitsForAgent).await;
+            settle().await;
+            assert_eq!(task.attempts[0].message_waits, None);
+            office.clock.advance(Duration::from_mins(2));
+            eventually("the reason", async || {
+                let attempt = office.task(&lent.id).await.attempts.pop()?;
+                (attempt.message_waits() == MessageWaitReason::FieldNotReadable).then_some(())
+            })
+            .await;
+            assert_eq!(office.desk.sent(), [""; 0]);
+
+            office.desk.hides_field.send_replace(false);
+            office.desk.waits(false);
+            let task = office.giving(&lent.id, Giving::Given).await;
+            assert_eq!(task.attempts[0].message_waits, None);
             office.stop().await;
         },
     );
@@ -734,6 +802,9 @@ fn without_a_ready_model_the_task_keeps_plain_words() {
             })
             .await;
             assert!(office.state.terminal_loans().await.unwrap()[0].asks_person);
+            // The row of the terminal shows it, so the Task is not a second one.
+            assert_eq!(office.waiting().await, []);
+
             office.stop().await;
         },
     );
@@ -1133,6 +1204,47 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
             office
                 .until_attempt(&lent.id, TaskAttemptState::Delivered)
                 .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// The row of a Lent terminal does not show the result, so the Task itself stays under `Needs you`.
+#[test]
+fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
+    isolated(
+        a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            assert_eq!(office.waiting().await, []);
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let presents = json!({
+                "taskId": { "copy": r"on Task (\S+) has ended" },
+                "attemptId": { "copy": r"Attempt (\S+) on Task \S+ has ended" },
+            });
+            bench.brain_replies(
+                &Reply::when("its agent reported it done")
+                    .call("bot_present_result", presents)
+                    .say("Have a look."),
+            );
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            let reported = office.client.report_attempt(&request, options()).await;
+            reported.unwrap();
+            eventually("the Review", async || {
+                let revisions = office.task(&lent.id).await.revisions;
+                (!revisions.is_empty()).then_some(())
+            })
+            .await;
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
             office.stop().await;
         },
     );
