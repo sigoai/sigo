@@ -474,6 +474,9 @@ mod lazy_feed_tests {
         fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
+        fn is_core_running(&self) -> BoxFuture<'_, bool> {
+            Box::pin(async { false })
+        }
         fn find_core_session<'a>(
             &'a self,
             _core_id: &'a CoreId,

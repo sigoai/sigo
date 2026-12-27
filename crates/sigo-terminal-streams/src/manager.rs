@@ -77,6 +77,22 @@ fn new_stream_key<T: std::str::FromStr<Err = sigo_types::id::IdError>>() -> T {
         .expect("valid resume cursor key")
 }
 
+#[cfg(unix)]
+async fn may_be_open(socket: &Path) -> bool {
+    let connected = tokio::net::UnixStream::connect(socket).await;
+    !connected.is_err_and(|error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+        )
+    })
+}
+
+#[cfg(not(unix))]
+async fn may_be_open(_socket: &Path) -> bool {
+    true
+}
+
 impl TerminalStreams {
     pub fn new(config: Config, host: Arc<dyn CoreHostPort>) -> Self {
         let daemon_id = new_stream_key();
@@ -207,6 +223,17 @@ impl TerminalStreams {
 
     pub async fn live_core_sessions(&self) -> Vec<(CoreId, PathBuf, CoreSession)> {
         self.refresh_cores().await
+    }
+
+    /// Whether a core may run here. Only a socket that is missing or that nobody listens on proves
+    /// that its core does not: one that does not answer may still have terminals.
+    pub async fn is_core_running(&self) -> bool {
+        for socket in self.inner.host.resolved_sockets() {
+            if may_be_open(&socket).await {
+                return true;
+            }
+        }
+        false
     }
 
     /// Ensures live `CoreSession` connections for configured, selected, or discovered `herdr-core` sockets.
