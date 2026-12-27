@@ -48,12 +48,14 @@ test("writes a Task comment with native keys and an input method @desktop-native
     const github = fakeGitHub();
     const site = await startAccountSite({ github });
     stops.unshift(() => site.dispose());
-    const desktop = await launchNativeDesktop(root, {
-      coreSocket: core.socketPath,
-      serviceOrigin: site.service.origin.origin,
-      daemon: true,
-      env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
-    });
+    const launch = () =>
+      launchNativeDesktop(root, {
+        coreSocket: core.socketPath,
+        serviceOrigin: site.service.origin.origin,
+        daemon: true,
+        env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
+      });
+    const desktop = await launch();
     stops.unshift(() => desktop.close());
     const { client } = desktop;
     await signInNativeDesktop(desktop, site.service, github);
@@ -81,11 +83,12 @@ test("writes a Task comment with native keys and an input method @desktop-native
       via: "Codex",
     });
 
-    await client.webviewOpenTab({
+    const page = {
       tabId: "task",
       route: `/?workspaces=${workspace.id}&task=PAY-1`,
       title: "PAY-1",
-    });
+    };
+    await client.webviewOpenTab(page);
     const texts = async () =>
       z
         .array(z.string())
@@ -160,6 +163,17 @@ test("writes a Task comment with native keys and an input method @desktop-native
       )
       .toBe(1);
     await client.windowScreenshot({ path: test.info().outputPath("task-comments.png") });
+
+    // What was half written is there again when the app starts the next time.
+    await compose("写了一半", false);
+    await expect.poll(draft).toBe("写了一半");
+    await desktop.close();
+    const restarted = await launch();
+    stops.unshift(() => restarted.close());
+    await restarted.client.webviewOpenTab(page);
+    await expect(async () => {
+      expect(await restarted.client.webviewEval(`${EDITOR}.textContent`)).toBe("写了一半");
+    }).toPass({ timeout: 30_000 });
   } finally {
     await cleanUp(...stops);
   }

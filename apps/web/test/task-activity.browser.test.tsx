@@ -10,6 +10,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { clearAllTaskCommentDrafts } from "../src/features/tasks/task-comment-drafts.ts";
 import { TaskDetailView } from "../src/features/tasks/task-detail-view.tsx";
 import {
   MEMBERS,
@@ -26,7 +27,10 @@ import "../src/styles.css";
 // The discussion of a Task on its page (TaskActivity board, decision 0215), with the layout, focus, and
 // keys of a browser.
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearAllTaskCommentDrafts("https://api.sigo.sh");
+});
 
 const MOD = navigator.userAgent.includes("Mac") ? "Meta" : "Control";
 const TASK = makeTask({ id: "t-1", title: "Fix Safari pay click", createdBy: "acc-mei" });
@@ -420,5 +424,95 @@ test("stays resolved without a conclusion when the conclusion is deleted", async
   gone.push({ ...first, id: "c-3", threadId: "c-1", body: null, deletedAt: NOW });
   await openTask(gone, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
   expect(line()).toHaveTextContent("MeiOnly Safari 17 is affected.Resolved, 2 replies");
+  expect(activity().queryByText("Conclusion")).toBeNull();
+});
+
+const refusal = (mutationId: string, payload: Record<string, string>) => ({
+  mutationId,
+  type: "tasks.postComment",
+  payload,
+  code: "INVALID_MUTATION" as const,
+  reason: "No",
+});
+
+test("has every half-written text again after the page was closed", async () => {
+  await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("On the Task");
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply…" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveFocus());
+  await userEvent.keyboard("To the thread");
+  cleanup();
+
+  await openTask(TALK);
+  expect(field()).toHaveTextContent("On the Task");
+  expect(field("Leave a reply…")).toHaveTextContent("To the thread");
+  expect(document.body).toHaveFocus();
+
+  // The field stays with the person who empties it, and goes when they leave.
+  await userEvent.click(field("Leave a reply…"));
+  await userEvent.keyboard(`{${MOD}>}a{/${MOD}}{Backspace}`);
+  expect(field("Leave a reply…")).toHaveFocus();
+  await userEvent.click(field());
+  expect(activity().getByRole("button", { name: "Leave a reply…" })).toBeVisible();
+});
+
+test("gives a refused text back before what is being typed, and leaves the caret there", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("I think ");
+  emitRejection(refusal("m-1", { id: "a", taskId: "t-1", body: "Refused **words**" }));
+  await waitFor(() => expect(field().textContent).toContain("Refused words"));
+  await userEvent.keyboard("so");
+  expect([...field().querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "Refused words",
+    "I think so",
+  ]);
+  expect(field().querySelector("strong")).toHaveTextContent("words");
+  expect(activity().getByRole("alert")).toHaveTextContent(
+    "Not posted. Sigo could not save it. Your text is still here.",
+  );
+  // The page of the Task says it at the field, not a second time in a notice.
+  expect(screen.queryByText("Your comment was not posted")).toBeNull();
+  expect(activity().queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(comments()).toHaveLength(2);
+
+  await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+  expect(said()[2]).toMatch(/^Refused words\s*I think so$/);
+  expect(field()).toHaveTextContent("");
+  expect(activity().queryByRole("alert")).toBeNull();
+});
+
+test("opens the field of a thread for a reply that was refused", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  emitRejection(refusal("m-1", { id: "a", threadId: "c-1", body: "Refused reply" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveTextContent("Refused reply"));
+  expect(field()).toHaveFocus();
+  expect(field()).toHaveTextContent("");
+});
+
+test("keeps the reply that is being written in sight when its thread is folded", async () => {
+  await openTask(REPLIES);
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("Half a thought");
+  await choose(0, "Resolve thread");
+  expect(activity().queryByRole("article")).toBeNull();
+  expect(field("Leave a reply\u2026")).toBeVisible();
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  cleanup();
+
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: null } });
+  expect(activity().queryByRole("article")).toBeNull();
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  cleanup();
+
+  // Folded around a conclusion too, and posting it opens the thread.
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  await userEvent.click(activity().getByRole("button", { name: "Reply" }));
+  expect(said()).toEqual([...everything, "Half a thought"]);
   expect(activity().queryByText("Conclusion")).toBeNull();
 });

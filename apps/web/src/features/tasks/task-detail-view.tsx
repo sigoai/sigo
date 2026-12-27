@@ -423,7 +423,7 @@ export function TaskDetailView({
           ))}
       </div>
 
-      {toastNotice && (
+      {toastNotice && toastNotice.aboutTaskId !== task.id && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </div>

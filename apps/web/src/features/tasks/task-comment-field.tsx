@@ -1,9 +1,17 @@
-import { useState, type FocusEvent } from "react";
+import type { FocusEvent } from "react";
 
 import { CommentComposer } from "../comments/comment-composer.tsx";
+import {
+  useTaskCommentDraft,
+  type TaskCommentDraftStore,
+  type TaskCommentDraftTarget,
+} from "./task-comment-drafts.ts";
 
-/** A field for a comment or a reply, with the text that is being written in it. */
+/** A field for a comment or a reply. Its text is the draft of `target` on this device. */
 export function TaskCommentField({
+  drafts,
+  target,
+  taskId,
   label,
   submitLabel,
   canPost,
@@ -11,6 +19,9 @@ export function TaskCommentField({
   autoFocus,
   onLeaveEmpty,
 }: {
+  readonly drafts: TaskCommentDraftStore;
+  readonly target: TaskCommentDraftTarget;
+  readonly taskId: string;
   readonly label: string;
   readonly submitLabel: "Comment" | "Reply";
   /** False while this version of Sigo cannot sync: the text stays in the field. */
@@ -20,11 +31,12 @@ export function TaskCommentField({
   /** The focus went elsewhere and there is nothing to keep. */
   readonly onLeaveEmpty?: (() => void) | undefined;
 }) {
-  const [draft, setDraft] = useState("");
+  const draft = useTaskCommentDraft(drafts, target);
+  const text = draft?.text ?? "";
 
   function onBlur({ currentTarget, relatedTarget }: FocusEvent<HTMLDivElement>) {
     // The field keeps the focus of the page while another window has the keyboard.
-    if (draft || currentTarget.contains(relatedTarget)) return;
+    if (text || currentTarget.contains(relatedTarget)) return;
     if (currentTarget.contains(document.activeElement)) return;
     onLeaveEmpty?.();
   }
@@ -34,15 +46,17 @@ export function TaskCommentField({
       <CommentComposer
         label={label}
         submitLabel={submitLabel}
-        value={draft}
-        onValueChange={setDraft}
+        value={text}
+        onValueChange={(markdown) => drafts.write(target, taskId, markdown)}
         onSubmit={(markdown) => {
           if (!canPost) return;
           onPost(markdown);
-          setDraft("");
+          drafts.write(target, taskId, "");
         }}
         problem={
-          draft && !canPost ? "Update Sigo to post this. Your text is still here." : undefined
+          text && !canPost
+            ? "Update Sigo to post this. Your text is still here."
+            : draft?.returned?.problem
         }
         autoFocus={autoFocus}
       />

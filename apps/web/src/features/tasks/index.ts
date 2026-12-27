@@ -95,7 +95,7 @@ export {
   type TaskDetailViewProps,
 } from "./task-detail-view.tsx";
 export {
-  clearAllNewTaskDrafts,
+  clearAllTaskDrafts,
   clearCachedWorkspaces,
   clearWorkspaceTaskDrafts,
   createBlankNewTaskDraft,

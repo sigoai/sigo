@@ -29,13 +29,15 @@ Manifest records (`docs/design/manifest.json`):
 | state=open / empty / offline | desktop | partial | 3 |
 | state=writing | desktop | partial | 2 |
 | state=replying | desktop | partial | 2 |
+| state=refused | desktop | partial | 2 |
 | state=resolved / conclusion | desktop | partial | 1 |
-| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / deleted / unread / linked | desktop | not-started | 0 |
+| state=mentioning / hover / menu / reacting / editing / attachments / long / deleted / unread / linked | desktop | not-started | 0 |
 | state=open / empty / offline | web | partial | 3 |
 | state=writing | web | partial | 2 |
 | state=replying | web | partial | 2 |
+| state=refused | web | partial | 2 |
 | state=resolved / conclusion | web | partial | 1 |
-| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / deleted / unread / linked | web | not-started | 0 |
+| state=mentioning / hover / menu / reacting / editing / attachments / long / deleted / unread / linked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -51,14 +53,14 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=writing | light | `TaskActivity/state-writing.light.png` |
 | state=replying | dark | `TaskActivity/state-replying.dark.png` |
 | state=replying | light | `TaskActivity/state-replying.light.png` |
+| state=refused | dark | `TaskActivity/state-refused.dark.png` |
+| state=refused | light | `TaskActivity/state-refused.light.png` |
 | state=resolved | dark | `TaskActivity/state-resolved.dark.png` |
 | state=resolved | light | `TaskActivity/state-resolved.light.png` |
 | state=conclusion | dark | `TaskActivity/state-conclusion.dark.png` |
 | state=conclusion | light | `TaskActivity/state-conclusion.light.png` |
 | state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
 | state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
-| state=refused | dark | `TaskActivity/state-refused.dark.png` |
-| state=refused | light | `TaskActivity/state-refused.light.png` |
 | state=hover | dark | `TaskActivity/state-hover.dark.png` |
 | state=hover | light | `TaskActivity/state-hover.light.png` |
 | state=menu | dark | `TaskActivity/state-menu.dark.png` |

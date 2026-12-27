@@ -1,7 +1,9 @@
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { postTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion } from "@sigo/tasks/headless";
 
+import { COMMENT_NOT_SAVED_PROBLEM } from "./refused-task-comments.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
 import { useTaskActivityEvents } from "./use-task-activity-events.ts";
@@ -30,7 +32,8 @@ export function TaskActivityTimeline({
   now,
   eventsOverride,
 }: TaskActivityTimelineProps) {
-  const { session, members, currentAccountId, isOffline, syncStatus } = useWorkspaceTasksSession();
+  const { session, members, currentAccountId, commentDrafts, isOffline, syncStatus } =
+    useWorkspaceTasksSession();
   const threads = useTaskDiscussion(session, task.id);
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
@@ -40,15 +43,26 @@ export function TaskActivityTimeline({
 
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
-    const { confirmed } = postTaskCommentOptimistically(session, {
+    const { id, confirmed } = postTaskCommentOptimistically(session, {
       taskId: task.id,
       threadId,
       body,
       authorId: currentAccountId,
       authorName: roster.get(currentAccountId) ?? null,
     });
-    // A refusal is reported through `onMutationRejected`.
-    void confirmed.catch(() => undefined);
+    void confirmed.catch((error: unknown) => {
+      // `useRefusedTaskComments` handles a refusal. Here the device could not even keep the comment.
+      const isLost =
+        error instanceof SyncMutationNotQueuedError || error instanceof SyncUpgradeRequiredError;
+      if (!isLost) return;
+      commentDrafts.giveBack({
+        mutationId: id,
+        target: threadId === undefined ? `task:${task.id}` : `thread:${threadId}`,
+        taskId: task.id,
+        text: body,
+        problem: COMMENT_NOT_SAVED_PROBLEM,
+      });
+    });
   }
 
   return (
@@ -57,7 +71,15 @@ export function TaskActivityTimeline({
       history={history}
       threads={threads}
       statuses={statuses}
-      reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor }}
+      reader={{
+        accountId: currentAccountId,
+        roster,
+        isOffline,
+        canPost,
+        drafts: commentDrafts,
+        now,
+        actionsFor,
+      }}
       loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
       onPost={post}
     />

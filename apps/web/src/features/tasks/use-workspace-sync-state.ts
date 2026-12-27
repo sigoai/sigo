@@ -4,17 +4,7 @@ import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
 import {
-  ARCHIVE_TASK_LABEL_MUTATION,
-  RESTORE_TASK_LABEL_MUTATION,
-  restoreTaskLabelInputSchema,
-  DELETE_TASK_LABEL_MUTATION,
-  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
   CREATE_TASK_MUTATION,
-  CREATE_TASK_LABEL_MUTATION,
-  UPDATE_TASK_LABEL_MUTATION,
-  MERGE_TASK_LABEL_MUTATION,
-  UNDO_TASK_LABEL_MERGE_MUTATION,
-  createTaskLabelInputSchema,
   CREATE_MANY_TASKS_MUTATION,
   createManyTasksResultSchema,
   type CreateTaskResult,
@@ -50,6 +40,8 @@ import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts"
 import { logSyncProtocolError } from "../environment/sync-protocol-log.ts";
 import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
+import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
+import { isShownInPlace } from "./rejection-shown-in-place.ts";
 import {
   clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
@@ -164,25 +156,7 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
-    if (
-      [
-        UPDATE_TASK_LABEL_MUTATION,
-        MERGE_TASK_LABEL_MUTATION,
-        UNDO_TASK_LABEL_MERGE_MUTATION,
-        ARCHIVE_TASK_LABEL_MUTATION,
-        DELETE_TASK_LABEL_MUTATION,
-        UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
-      ].some((type) => type === rejection.type)
-    )
-      return;
-    if (rejection.type === RESTORE_TASK_LABEL_MUTATION) {
-      const restore = restoreTaskLabelInputSchema.safeParse(rejection.payload);
-      if (restore.success && !restore.data.taskId) return;
-    }
-    if (rejection.type === CREATE_TASK_LABEL_MUTATION) {
-      const create = createTaskLabelInputSchema.safeParse(rejection.payload);
-      if (create.success && create.data.color && !create.data.taskId) return;
-    }
+    if (isShownInPlace(rejection)) return;
     const labelUndoConflict =
       rejection.type === UNDO_TASK_LABELS_MUTATION && rejection.code === "CONFLICT";
     const copy =
@@ -326,6 +300,7 @@ export function useWorkspaceSyncState({
       accountId,
       getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
       collections: workspaceSyncCollections,
+      archiveRejectedTypes: TASK_COMMENT_TEXT_MUTATIONS,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },

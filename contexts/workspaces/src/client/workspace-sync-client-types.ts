@@ -106,6 +106,8 @@ export interface OpenWorkspaceSyncSessionOptions {
     | ((type: string, ack: WorkspaceMutateOutput) => void)
     | undefined;
   readonly onMutationRejected?: ((rejection: WorkspaceMutationRejection) => void) | undefined;
+  /** Mutation types whose refused input stays archived until `discardArchivedMutation`. */
+  readonly archiveRejectedTypes?: ReadonlySet<string> | undefined;
   readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }
 
@@ -130,7 +132,10 @@ export interface WorkspaceSyncSession {
   reconnect(): void;
   waitForOutboxIdle(): Promise<void>;
   purgeLocalReplica(): Promise<void>;
+  /** Refused and outdated changes that were kept, in the order in which they were made. */
   listArchivedMutations?(): Promise<readonly WorkspaceMutationRejection[]>;
+  /** Forgets a kept change once its content is somewhere else. */
+  discardArchivedMutation?(mutationId: string): Promise<void>;
   onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;

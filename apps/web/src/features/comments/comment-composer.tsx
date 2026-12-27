@@ -51,6 +51,15 @@ function replaceText(editor: Editor, markdown: string) {
   view.dispatch(view.state.tr.setMeta(collabCodeHighlightPluginKey, { refresh: true }));
 }
 
+/** Puts text before what is being written, which keeps the caret, the input method and `Undo`. */
+function insertBefore(editor: Editor, markdown: string) {
+  const { state, view } = editor;
+  const { content } = editor.schema.nodeFromJSON(markdownToProseMirrorJson(markdown));
+  view.dispatch(
+    state.tr.insert(0, content).setMeta("addToHistory", false).setMeta("preventUpdate", true),
+  );
+}
+
 /** The field for a comment, a reply, or an edit, for one person (TaskActivity board, decision 0215). */
 export function CommentComposer({
   label,
@@ -160,8 +169,11 @@ export function CommentComposer({
   // Another text came from outside: the draft was sent, discarded, or given back.
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || value === held.current) return;
+    const written = held.current;
     held.current = value;
-    replaceText(editor, value);
+    if (written && value.endsWith(written))
+      insertBefore(editor, value.slice(0, -written.length).trimEnd());
+    else replaceText(editor, value);
   }, [editor, value]);
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {

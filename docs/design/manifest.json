@@ -7388,7 +7388,21 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments-unread|comment-arrived|deleted-comment",
+        "state": "deleted-comment",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread|comment-arrived",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7437,7 +7451,21 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments-unread|comment-arrived|deleted-comment",
+        "state": "deleted-comment",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-drafts.spec.ts#a Task that is deleted while people write on it gives every text back",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread|comment-arrived",
         "platform": "web",
         "width": "wide"
       },
@@ -9808,6 +9836,36 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "refused"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-refused",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The field has no `Attach a file` button.",
+          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1381"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "resolved|conclusion"
       },
       "platform": "desktop",
@@ -9830,7 +9888,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|refused|hover|menu|reacting|editing|attachments|long|deleted|unread|linked"
+        "state": "mentioning|hover|menu|reacting|editing|attachments|long|deleted|unread|linked"
       },
       "platform": "desktop",
       "target": {
@@ -9939,6 +9997,36 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "refused"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-refused",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The field has no `Attach a file` button.",
+          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1381"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "resolved|conclusion"
       },
       "platform": "web",
@@ -9961,7 +10049,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|refused|hover|menu|reacting|editing|attachments|long|deleted|unread|linked"
+        "state": "mentioning|hover|menu|reacting|editing|attachments|long|deleted|unread|linked"
       },
       "platform": "web",
       "target": {
