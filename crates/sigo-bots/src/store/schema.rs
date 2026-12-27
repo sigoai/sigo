@@ -369,6 +369,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "keep_accepted_results",
         sql: crate::attempts::KEEP_RESULTS,
     },
+    Migration {
+        version: 13,
+        name: "note_earlier_work",
+        sql: crate::attempts::NOTE_EARLIER_WORK,
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

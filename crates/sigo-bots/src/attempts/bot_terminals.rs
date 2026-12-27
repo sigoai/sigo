@@ -27,7 +27,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-use super::{Attempts, AttemptsError};
+use super::{Attempts, AttemptsError, EarlierWork};
 use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, LentTerminal, SystemEvent,
 };
@@ -41,6 +41,7 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 pub(super) struct Launch {
     pub(super) core_id: CoreId,
     pub(super) directory: PathBuf,
+    pub(super) earlier: Option<EarlierWork>,
 }
 
 /// Why it is not known what became of a terminal. Another look can tell.
@@ -65,6 +66,7 @@ impl Attempts {
     ) -> Result<Option<Launch>, AttemptsError> {
         let attempt = attempt.clone();
         self.snapshot(move |_, conn| {
+            let earlier = Self::earlier_work_in(conn, &attempt)?;
             Ok(conn
                 .query_row(
                     "SELECT core_id, directory FROM bot_attempt_launches WHERE attempt_id = ?1",
@@ -73,6 +75,7 @@ impl Attempts {
                         Ok(Launch {
                             core_id: row_id(row, 0)?,
                             directory: row.get::<_, String>(1)?.into(),
+                            earlier,
                         })
                     },
                 )

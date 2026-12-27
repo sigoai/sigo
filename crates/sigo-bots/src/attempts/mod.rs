@@ -8,6 +8,7 @@
 mod bot_terminals;
 mod chat_hook;
 mod cleanup;
+mod earlier_work;
 mod evidence_rows;
 mod launcher;
 mod loans;
@@ -37,6 +38,7 @@ use tokio::sync::watch;
 
 pub(crate) use self::bot_terminals::TerminalGuard;
 pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
+pub(crate) use self::earlier_work::{EarlierWork, NOTE_EARLIER_WORK};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
 pub(crate) use self::loans::{AgentIs, Giving, HeldLoan, LEND_TERMINALS, Loan, NewLoan};
