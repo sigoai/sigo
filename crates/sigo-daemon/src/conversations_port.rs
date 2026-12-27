@@ -11,7 +11,7 @@ use herdr_client::types::{
     METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalInterruptParams,
     TerminalKeysParams, TerminalSendParams, TerminalState,
 };
-use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
+use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_conversations::{CallerContext, CallerConversation, ChatTerminal};
 use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, EnvironmentId, WorkbenchSession};
@@ -200,7 +200,7 @@ impl ConversationsPort {
         None
     }
 
-    /// What a new viewer gets first: everything that is on the screen.
+    /// What a new viewer gets first: everything that is on the screen, or nothing.
     async fn first_paint(&self, reference: &ChatTerminal) -> Option<String> {
         let session = self.live(reference).await.ok()?;
         let mut viewer = TerminalViewer::observe(
@@ -210,14 +210,9 @@ impl ConversationsPort {
         )
         .await
         .ok()?;
-        let screen = loop {
-            match viewer.next_event().await?.ok()? {
-                ViewerEvent::Data(bytes) => break String::from_utf8_lossy(&bytes).into_owned(),
-                ViewerEvent::Resize(_) => {}
-            }
-        };
+        let paint = viewer.first_paint().await;
         viewer.close();
-        Some(screen)
+        String::from_utf8(paint?).ok()
     }
 }
 

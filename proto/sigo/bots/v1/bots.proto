@@ -13,11 +13,16 @@ service BotsService {
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc GetBotDocument(GetBotDocumentRequest) returns (GetBotDocumentResponse);
-  rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse);
+  // A Bot takes its documents, messages and answers for the words of its owner, so no agent writes them.
+  rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -25,9 +30,11 @@ service BotsService {
   rpc MarkBotRead(MarkBotReadRequest) returns (MarkBotReadResponse);
   rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc StreamBots(StreamBotsRequest) returns (stream StreamBotsResponse);
   rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse) {
@@ -629,6 +636,17 @@ message TaskAttempt {
   optional BotTerminalRef bot_terminal = 13;
   // Set while the Attempt waits for its agent's limit.
   optional int64 limit_resets_at = 14 [jstype = JS_NUMBER];
+  // Set while a message of Sigo to the agent waits for something that only a person can change in the
+  // terminal: `lent_terminal`, or else `bot_terminal`. Sigo types it by itself once that is done.
+  optional MessageWaitReason message_waits = 15;
+}
+
+enum MessageWaitReason {
+  MESSAGE_WAIT_REASON_UNSPECIFIED = 0;
+  // The message field holds text of a person, which Sigo never replaces.
+  MESSAGE_WAIT_REASON_UNSENT_TEXT = 1;
+  // Sigo has not been able to read the message field for a while, so it cannot tell whether it is empty.
+  MESSAGE_WAIT_REASON_FIELD_NOT_READABLE = 2;
 }
 
 // What Sigo itself saw of a result, and what the Bot found when it checked it. Paths, commands and
@@ -923,12 +941,14 @@ message LocalTask {
   // result, which is on no branch. Nothing is left to decide about it. Unset when the result is on
   // a branch, and when `kept_worktrees` has the Worktree.
   optional string result_directory = 14;
-  // The local branch that Sigo made for the accepted result, such as `sigo/fix-login`. The owner may
-  // have renamed or deleted it since. Unset when the result was on a branch already, and when it is
-  // in the owner's own directory.
-  optional string result_branch = 32;
-  // Why Sigo could not put the accepted result on a branch, and where the result is instead.
-  optional string result_branch_problem = 33;
+  // Unset when the result was on a branch already, and when it is in the owner's own directory.
+  oneof branch {
+    // The local branch that Sigo made for the accepted result, such as `sigo/fix-login`. The owner
+    // may have renamed or deleted it since.
+    string result_branch = 32;
+    // Why Sigo could not put the accepted result on a branch, and where the result is instead.
+    string result_branch_problem = 33;
+  }
   // The core that the unfinished Attempt needs cannot be reached, so what its agent does is not
   // known. Sigo keeps trying. Not stored: it says something about now.
   bool core_unreachable = 30;

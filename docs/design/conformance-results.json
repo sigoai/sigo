@@ -1612,18 +1612,6 @@
     },
     {
       "board": "ReviewCard",
-      "file": "platform-desk__place-chat__state-changesLoading.dark.png",
-      "fixture": "gallery:review-changes",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ReviewCard",
-      "file": "platform-desk__place-chat__state-changesLoading.light.png",
-      "fixture": "gallery:review-changes",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ReviewCard",
       "file": "platform-desk__place-chat__state-changesRequested.dark.png",
       "fixture": "gallery:review-card-answers",
       "status": "over-threshold"
@@ -1799,18 +1787,6 @@
     {
       "board": "ReviewCard",
       "file": "platform-desk__place-chat__state-open__pictures-false.light.png",
-      "fixture": "gallery:review-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ReviewCard",
-      "file": "platform-desk__place-chat__state-open__pictures-true.dark.png",
-      "fixture": "gallery:review-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ReviewCard",
-      "file": "platform-desk__place-chat__state-open__pictures-true.light.png",
       "fixture": "gallery:review-card",
       "status": "over-threshold"
     },

@@ -220,6 +220,25 @@ export function useLocalTaskCards(
   };
 }
 
+/** Why the Tasks of a Bot are not known here, and what can be done about it. */
+export interface UnreadTasks {
+  readonly text: string;
+  readonly onRetry?: () => void;
+}
+
+/** Undefined once they were read here. They stay on the computer of the Bot (ADR-0104). */
+export function unreadTasks(
+  { failed, retry, tasks }: Pick<LocalTaskCards, "failed" | "retry" | "tasks">,
+  offline: boolean,
+  computer: string,
+): UnreadTasks | undefined {
+  if (tasks) return undefined;
+  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
+  return offline
+    ? { text: `They are on ${computer}. Connect it to see them.` }
+    : { text: "Reading the Tasks\u2026" };
+}
+
 /** The change of one file never changes: a new result has a new Attempt. */
 export function deliveryChangeQueryOptions(
   target: BotActionTarget,

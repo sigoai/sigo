@@ -75,6 +75,19 @@ export function resultChanges({
   return captured && { taskId, attemptId, revision, captured };
 }
 
+/** The card of the result that replaced the one on `card`, when it is there. */
+export function newerResult(
+  cards: readonly LocalTaskCard[],
+  card: LocalTaskCard | undefined,
+): LocalTaskCard | undefined {
+  if (card?.kind !== "review" || card.view.review.state !== "superseded") return undefined;
+  const { by } = card.view.review;
+  return cards.find(
+    (other) =>
+      other.kind === "review" && other.task.id === card.task.id && other.view.revision === by,
+  );
+}
+
 /** The preview of one result, by the Attempt that delivered it. */
 export interface LivePreviewTarget {
   readonly attemptId: string;

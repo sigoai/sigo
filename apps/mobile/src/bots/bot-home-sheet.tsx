@@ -8,7 +8,12 @@ import type {
   LocalTask,
   LocalTaskHome,
 } from "@sigo/bots/contract";
-import type { FreshStart, LivePreviewTarget, ReviewChangesRef } from "@sigo/bots/headless";
+import type {
+  FreshStart,
+  LivePreviewTarget,
+  ReviewChangesRef,
+  UnreadTasks,
+} from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -23,7 +28,7 @@ import {
 } from "../ui/index.ts";
 import { BotHomeSettings } from "./bot-home-settings.tsx";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
-import { BotHomeMaterialsTab, BotHomeTasksTab, type UnreadTasks } from "./bot-home-tab-content.tsx";
+import { BotHomeMaterialsTab, BotHomeTasksTab } from "./bot-home-tab-content.tsx";
 import { LocalTaskDetails, type LocalTaskDetailsPlace } from "./local-task-details.tsx";
 
 type HomeTab = "tasks" | "materials";

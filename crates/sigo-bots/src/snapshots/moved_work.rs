@@ -43,7 +43,8 @@ const MOVES: [(&str, &str); 13] = [
 ];
 
 /// The agent of an unfinished Attempt is not on this computer, so only the owner can say how the
-/// Task goes on. A terminal that was lent stays with its computer.
+/// Task goes on. The machine lets a Bot restart what is lost first, so this is not its `TerminalLost`.
+/// A terminal that was lent stays with its computer.
 const LEAVE_AGENTS_BEHIND: &str = r#"
 UPDATE bot_attempts SET status = 'ended', ending = '{"lost":"terminal_gone"}', ended_at = ?2,
     failure_question = 'open', placed = 1, limit_resets_at = NULL, limit_since = NULL

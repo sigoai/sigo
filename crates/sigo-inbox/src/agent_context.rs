@@ -3,7 +3,7 @@
 //! Never trusts environment variables alone: walks the kernel process ancestry from the Unix
 //! socket peer credentials, reads fresh local `herdr-core` pane facts, re-verifies every process
 //! in the chain after querying core to defeat TOCTOU PID reuse, and classifies the caller as
-//! `Ordinary`, `Agent(CallerPane)`, or `Unknown` (fail closed).
+//! `Ordinary`, `Agent(CallerPane)`, `Bot`, `NoCore`, or `Unknown` (fail closed).
 
 use sigo_types::id::EnvironmentId;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -43,6 +43,9 @@ pub enum AgentContext {
     Agent(CallerPane),
     /// Confirmed process running inside a Bot-owned terminal (`sigo.bot`) or its descendants.
     Bot,
+    /// No local core runs, so there is no terminal of an agent or a Bot that the caller could be in.
+    /// Only calls that need no core take this for a person; the others fail closed as for `Unknown`.
+    NoCore,
     /// Attribution failed or was ambiguous; protected writes MUST fail closed.
     Unknown,
 }
@@ -338,7 +341,12 @@ pub async fn classify_native_caller(
         )
         .await
         else {
-            return AgentContext::Unknown;
+            let runs = tokio::time::timeout(CORE_CALLER_QUERY_TIMEOUT, core.is_core_running());
+            return if runs.await.unwrap_or(true) {
+                AgentContext::Unknown
+            } else {
+                AgentContext::NoCore
+            };
         };
         // Secondary TOCTOU check: every process in the ancestry must still have identical identity.
         if !processes

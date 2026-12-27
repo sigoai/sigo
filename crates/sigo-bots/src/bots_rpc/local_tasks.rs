@@ -9,27 +9,28 @@ use sigo_protocol::bots::v1::{
     ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview,
     DeliveryReviewState, EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason,
     LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest, ReviewAnswer,
-    TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
-    checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
-    open_task_decision::Decision,
+    MessageWaitReason, OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest,
+    ReviewAnswer, TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
+    TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
+    delivery_evidence::Changes as ShownChanges, local_task::Branch, open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
 use sigo_types::report_command::ReportOutcome;
-use uuid::Uuid;
 
 use super::agent_requests::show_requests;
 use super::lending::{proposals_in, show_loan};
 use super::{invalid_request, trailer};
 use crate::attempt_machine::{
     Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptOrigin, AttemptStatus, AttemptTerminal,
-    EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
-    TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
+    EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, RequestId, ReviewStatus,
+    RevisionNumber, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
-use crate::attempts::{AttemptRecord, Attempts, AttemptsError, ResultBranch};
+use crate::attempts::{
+    AttemptRecord, Attempts, AttemptsError, MessageWait, ResultBranch, new_attempt_id,
+};
 use crate::bots_service::BotsServiceState;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 use crate::live_preview::{PreviewState, preview_in};
@@ -75,18 +76,9 @@ impl LocalTaskWork {
     /// The open Local Tasks of every Bot.
     pub(crate) async fn open_tasks(&self) -> Result<Vec<LocalTask>, AttemptsError> {
         let work = self.clone();
-        let read = self.attempts.snapshot(move |_, conn| {
-            let mut open = Attempts::open_tasks(conn)?
-                .iter()
-                .map(|task| work.show(conn, task))
-                .collect::<Result<Vec<_>, _>>()?;
-            open.retain(|task| {
-                !matches!(
-                    task.state(),
-                    LocalTaskState::Done | LocalTaskState::Canceled
-                )
-            });
-            Ok(open)
+        let read = self.attempts.snapshot(move |attempts, conn| {
+            let open = attempts.open_tasks(conn)?;
+            open.iter().map(|task| work.show(conn, task)).collect()
         });
         read.await
     }
@@ -137,7 +129,7 @@ impl LocalTaskWork {
         let revision = RevisionNumber(request.revision);
         let command = OwnerCommand::RequestChanges {
             revision,
-            attempt: AttemptId::new(Uuid::new_v4().to_string()),
+            attempt: new_attempt_id(),
             feedback: Feedback::try_from(request.feedback)
                 .map_err(|error| invalid_request(error.to_string()))?,
         };
@@ -168,7 +160,7 @@ impl LocalTaskWork {
         request: AnswerTaskFailureRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let failed = AttemptId::new(request.attempt_id);
+        let failed = attempt_id(&request.attempt_id)?;
         let text = request.text.trim();
         let command = if request.restart {
             if !text.is_empty() {
@@ -179,7 +171,7 @@ impl LocalTaskWork {
             OwnerCommand::RestartFailed {
                 directory: self.place_of(&task, &failed).await?,
                 failed,
-                attempt: AttemptId::new(Uuid::new_v4().to_string()),
+                attempt: new_attempt_id(),
             }
         } else if text.is_empty() || text.chars().count() > MAX_FEEDBACK_CHARS {
             return Err(invalid_request(format!(
@@ -235,11 +227,10 @@ impl LocalTaskWork {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
         let requirements = &task.requirements;
-        let (result_branch, result_branch_problem) = match Attempts::result_branch_in(conn, id)? {
-            Some(ResultBranch::Made(branch)) => (Some(branch), None),
-            Some(ResultBranch::Missing(problem)) => (None, Some(problem)),
-            None => (None, None),
-        };
+        let branch = Attempts::result_branch_in(conn, id)?.map(|branch| match branch {
+            ResultBranch::Made(branch) => Branch::ResultBranch(branch),
+            ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
+        });
         Ok(LocalTask {
             id: id.to_string(),
             bot_id: Attempts::bot_of(conn, id)?.to_string(),
@@ -269,9 +260,12 @@ impl LocalTaskWork {
                 .iter()
                 .zip(&records)
                 .map(|(attempt, record)| {
-                    show_attempt(conn, &work, attempt, record, requirements.title.as_str())
+                    Ok(TaskAttempt {
+                        message_waits: message_waits(conn, id, attempt)?,
+                        ..show_attempt(conn, &work, attempt, record, requirements.title.as_str())?
+                    })
                 })
-                .collect::<Result<_, _>>()?,
+                .collect::<Result<_, AttemptsError>>()?,
             revisions: work
                 .revisions
                 .iter()
@@ -329,8 +323,7 @@ impl LocalTaskWork {
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())
                 .map(|(_, directory)| directory.to_string_lossy().into_owned()),
-            result_branch,
-            result_branch_problem,
+            branch,
             kept_worktrees: Attempts::kept_worktrees_in(conn, id)?
                 .into_iter()
                 .map(|kept| KeptWorktree {
@@ -366,6 +359,18 @@ pub(crate) fn read_report(
         )));
     }
     Ok((outcome, summary.to_owned()))
+}
+
+fn message_waits(
+    conn: &Connection,
+    task: &TaskId,
+    attempt: &Attempt,
+) -> Result<Option<i32>, AttemptsError> {
+    let wait = Attempts::message_wait_in(conn, task, &attempt.id, &attempt.terminal)?;
+    Ok(wait.map(|wait| match wait {
+        MessageWait::UnsentText => MessageWaitReason::UnsentText.into(),
+        MessageWait::FieldNotReadable => MessageWaitReason::FieldNotReadable.into(),
+    }))
 }
 
 fn show_attempt(
@@ -413,6 +418,7 @@ fn show_attempt(
             }),
     };
     Ok(TaskAttempt {
+        message_waits: None,
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),
@@ -555,6 +561,15 @@ fn show_check(check: &ItemCheck, commands: &Commands) -> ChecklistCheck {
 
 pub(crate) fn task_id(id: String) -> Result<TaskId, Trailer> {
     TaskId::try_from(id).map_err(|_| invalid_request("The Task ID is not valid."))
+}
+
+pub(crate) fn attempt_id(id: &str) -> Result<AttemptId, Trailer> {
+    id.parse()
+        .map_err(|_| invalid_request("The Attempt ID is not valid."))
+}
+
+pub(crate) fn request_id(id: &str) -> Result<RequestId, Trailer> {
+    RequestId::try_from(id).map_err(|_| invalid_request("The Request ID is not valid."))
 }
 
 pub(crate) fn unusable_text(error: TaskTextError) -> Trailer {

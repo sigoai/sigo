@@ -9,6 +9,7 @@ import {
   DOMAIN_CODES,
   DeliveryReviewState,
   LocalTaskState,
+  MessageWaitReason,
   StatusCode,
   TaskAttemptFailure,
   TaskAttemptOrigin,
@@ -509,7 +510,7 @@ test("an accepted result says on which branch it is, also after a reload", async
   const writeText = vi.fn(async () => undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
-  showCards({ ...accepted, resultBranch: "sigo/fix-login" });
+  showCards({ ...accepted, branch: { case: "resultBranch", value: "sigo/fix-login" } });
   expect(await screen.findByText("The result is on branch sigo/fix-login")).toBeVisible();
   press("Copy name");
   await screen.findByRole("button", { name: "Copied" });
@@ -517,14 +518,15 @@ test("an accepted result says on which branch it is, also after a reload", async
 });
 
 test("a result that got no branch says why", async () => {
-  const resultBranchProblem = "Sigo could not put the result on a branch. It is locked.";
+  const problem = "Sigo could not put the result on a branch. It is locked.";
   const resultDirectory = "/Users/ada/.sigo-host/worktrees/login";
-  showCards({ ...accepted, resultDirectory, resultBranchProblem });
-  const both = `The result is in ${resultDirectory}. ${resultBranchProblem}`;
+  const branch = { case: "resultBranchProblem", value: problem } as const;
+  showCards({ ...accepted, resultDirectory, branch });
+  const both = `The result is in ${resultDirectory}. ${problem}`;
   expect(await screen.findByText(both)).toBeVisible();
   cleanup();
-  showCards({ ...accepted, resultBranchProblem });
-  expect(await screen.findByText(resultBranchProblem)).toBeVisible();
+  showCards({ ...accepted, branch });
+  expect(await screen.findByText(problem)).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
 });
 
@@ -726,6 +728,16 @@ test("a Task says when its agent waits for a place, for its limit or for its ter
       "Its terminal cannot be reached \u00b7 Goes on by itself when it can",
     ),
   );
+  const botTerminal = { coreId: "core", terminalId: "term" };
+  const messageWaits = MessageWaitReason.UNSENT_TEXT;
+  await computer.change({ ...working, attempts: [{ ...first, botTerminal, messageWaits }] });
+  await waitFor(() =>
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Your text is in the agent\u2019s message field \u00b7 Send or clear it, and the agent goes on",
+    ),
+  );
+  press("Open terminal");
+  expect(computer.opened).toEqual([botTerminal]);
   await computer.change(working);
   await waitFor(() => expect(screen.queryByRole("listitem")).toBeNull());
 });

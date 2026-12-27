@@ -453,6 +453,35 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// An agent may sit in a terminal of a core that hangs, so nobody passes for a person then.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_core_that_does_not_answer_lets_no_local_caller_decide_for_a_person() {
+    let root = temp_dir("sigo-rt-bb-mute");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let mute_core = root.join("mute-core.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&mute_core).unwrap();
+    let daemon = SpawnedDaemon::start(&root, &state_dir, &mute_core, &[]);
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        .await
+        .expect("connect to daemon");
+    let bots = BotsServiceClient::new(client.rpc().clone());
+    let request = DeleteBotRequest {
+        bot_id: "bot_000000000000".to_owned(),
+    };
+    let refused = bots.delete_bot(&request, RpcCallOptions::default()).await;
+    match refused.unwrap_err() {
+        RpcError::Status { domain_code, .. } => {
+            assert_eq!(domain_code, codes::CALLER_IDENTITY_UNAVAILABLE);
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_hello_and_doctor() {

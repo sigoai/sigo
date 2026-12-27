@@ -136,6 +136,8 @@ pub enum RefusalCode {
     NotSent,
     /// It was pressed, but the agent did not react as expected.
     NotConfirmed,
+    /// Sigo cannot see whether somebody types there. Nothing was pressed.
+    FieldNotReadable,
     Unspecified,
 }
 
@@ -170,7 +172,6 @@ pub enum LendObstacle {
     NoConversation,
     ConversationUnknown,
     AgentTooNew,
-    Unspecified,
 }
 
 impl LendObstacle {
@@ -181,10 +182,9 @@ impl LendObstacle {
             Self::AlreadyLent => CannotLend::AlreadyLent,
             Self::StartedByBot => CannotLend::StartedByBot,
             Self::NoAgent => CannotLend::NoAgent,
-            Self::NoConversation
-            | Self::ConversationUnknown
-            | Self::AgentTooNew
-            | Self::Unspecified => CannotLend::ConversationUnresolved,
+            Self::NoConversation | Self::ConversationUnknown | Self::AgentTooNew => {
+                CannotLend::ConversationUnresolved
+            }
         }
     }
 }

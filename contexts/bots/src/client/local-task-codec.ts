@@ -7,6 +7,7 @@ import {
   DeliveryReviewState as ProtoReviewState,
   LeftOutReason as ProtoLeftOutReason,
   LocalTaskState as ProtoTaskState,
+  MessageWaitReason as ProtoMessageWaitReason,
   TaskAttemptFailure as ProtoAttemptFailure,
   TaskAttemptOrigin as ProtoAttemptOrigin,
   TaskAttemptState as ProtoAttemptState,
@@ -36,6 +37,7 @@ import type {
   LocalTask,
   LeftOutPath,
   LocalTaskState,
+  MessageWaitReason,
   OpenTaskDecision,
   TaskAttempt,
   TaskAttemptFailure,
@@ -77,6 +79,11 @@ const FAILURES: ReadonlyMap<ProtoAttemptFailure, TaskAttemptFailure> = new Map([
   [ProtoAttemptFailure.NOT_STARTED, "not_started"],
   [ProtoAttemptFailure.GAVE_UP, "gave_up"],
   [ProtoAttemptFailure.TERMINAL_GONE, "terminal_gone"],
+]);
+
+const MESSAGE_WAITS: ReadonlyMap<ProtoMessageWaitReason, MessageWaitReason> = new Map([
+  [ProtoMessageWaitReason.UNSENT_TEXT, "unsent_text"],
+  [ProtoMessageWaitReason.FIELD_NOT_READABLE, "field_not_readable"],
 ]);
 
 const REVIEW_STATES: ReadonlyMap<ProtoReviewState, DeliveryReviewState> = new Map([
@@ -215,6 +222,9 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
     ...(proto.startedAt !== undefined && { startedAt: proto.startedAt }),
     ...(proto.endedAt !== undefined && { endedAt: proto.endedAt }),
     ...(proto.limitResetsAt !== undefined && { limitResetsAt: proto.limitResetsAt }),
+    ...(proto.messageWaits !== undefined && {
+      messageWaits: known(MESSAGE_WAITS.get(proto.messageWaits)),
+    }),
   };
 }
 
@@ -301,9 +311,9 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     openDecisions: proto.openDecisions.map(decodeDecision),
     keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
     ...(proto.resultDirectory !== undefined && { resultDirectory: proto.resultDirectory }),
-    ...(proto.resultBranch !== undefined && { resultBranch: proto.resultBranch }),
-    ...(proto.resultBranchProblem !== undefined && {
-      resultBranchProblem: proto.resultBranchProblem,
+    ...(proto.branch.case === "resultBranch" && { resultBranch: proto.branch.value }),
+    ...(proto.branch.case === "resultBranchProblem" && {
+      resultBranchProblem: proto.branch.value,
     }),
     ...(proto.coreUnreachable && { coreUnreachable: true }),
     agentRequests: proto.agentRequests.map(decodeRequest),

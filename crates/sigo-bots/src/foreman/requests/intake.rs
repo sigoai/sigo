@@ -11,21 +11,23 @@ use tokio::time::Instant;
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, Attempt, AttemptInput, EventId, Judge, RequestId, RequestStatus, SystemEvent,
-    TaskOutcome,
+    AskedOf, Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus,
+    SystemEvent, TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
 use crate::foreman::{AgentPhase, AgentStatus, ShownRequestKind};
 use crate::presets::AutonomyLevel;
-use crate::records::BotGuardrailRule;
 use crate::store::BotStore;
 use crate::turns::TurnEngine;
 
 /// How long a terminal must show the same before Sigo acts on it. A screen is drawn in steps, and a
 /// question is found in the transcript a moment after it shows.
-const SETTLED: Duration = Duration::from_millis(500);
+pub(super) const SETTLED: Duration = Duration::from_millis(500);
 /// The same for what often stands there only until the agent has drawn the rest.
 const SCREEN_SETTLED: Duration = Duration::from_secs(2);
+/// How long after a change of the Task a dialog that still stands there is compared with what is stored.
+/// The terminal may show an answered one for a moment longer.
+const COMPARED_AFTER: Duration = Duration::from_secs(3);
 const STORE_AGAIN: Duration = Duration::from_secs(30);
 
 /// Stores the Requests that the terminals of running Attempts show.
@@ -110,6 +112,8 @@ pub(super) fn is_same_request(asked: &Asked, other: &Asked) -> bool {
 pub(crate) struct Sight {
     shown: Shown,
     due: Option<Instant>,
+    /// It was taken in before, and `due` is for another comparison.
+    is_known: bool,
 }
 
 impl Sight {
@@ -117,6 +121,7 @@ impl Sight {
         Self {
             shown: Shown::Unknown,
             due: None,
+            is_known: false,
         }
     }
 
@@ -125,6 +130,15 @@ impl Sight {
         if !now.is_same(&self.shown) {
             self.due = Some(Instant::now() + now.settles_in());
             self.shown = now;
+            self.is_known = false;
+        }
+    }
+
+    /// Something was stored about the Task. A Request can have ended while its dialog stays, and then
+    /// nobody would be asked.
+    pub(crate) fn compare_again(&mut self) {
+        if self.is_known && matches!(self.shown, Shown::Request { .. }) {
+            self.due = Some(Instant::now() + COMPARED_AFTER);
         }
     }
 
@@ -138,7 +152,10 @@ impl RequestIntake {
     /// Takes in what the terminal has shown long enough.
     pub(crate) async fn settle(&self, it: &RunningAttempt, sight: &mut Sight) {
         sight.due = match self.take_in(it, &sight.shown).await {
-            Ok(()) => None,
+            Ok(()) => {
+                sight.is_known = true;
+                None
+            }
             Err(error) => {
                 tracing::warn!(attempt = it.attempt.as_str(), %error, "A Request cannot be stored");
                 Some(Instant::now() + STORE_AGAIN)
@@ -150,16 +167,24 @@ impl RequestIntake {
         if matches!(shown, Shown::Unknown) {
             return Ok(());
         }
-        let known = {
+        let directory = {
             let (it, shown) = (it.clone(), shown.clone());
             let read = move |attempts: &Attempts, conn: &rusqlite::Connection| {
-                Ok(Step::next(attempts, conn, &it, &shown)?.is_none())
+                if Step::next(attempts, conn, &it, &shown)?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(match it.terminal {
+                    AttemptTerminal::Bot(_) => Attempts::launch_directory(conn, &it.attempt)?,
+                    AttemptTerminal::Lent(_) => {
+                        Attempts::loan_for(conn, &it.task)?.map(|loan| loan.directory)
+                    }
+                }))
             };
             self.attempts.snapshot(read).await?
         };
-        if known {
+        let Some(directory) = directory else {
             return Ok(());
-        }
+        };
         let bot = self.bots.get_bot(&it.bot).await?;
         let (level, rules) = bot.map_or_else(Default::default, |bot| {
             (
@@ -173,8 +198,19 @@ impl RequestIntake {
         } else {
             Judge::Bot
         };
+        let sorted = match shown {
+            Shown::Request { asked, .. } => {
+                let asked = asked.clone();
+                // It looks into the repository of the agent, so it runs where files may be read.
+                let sort = move |_: &Attempts, _: &rusqlite::Connection| {
+                    Ok(sort(&asked, &rules, directory.as_deref()))
+                };
+                Some(self.attempts.snapshot(sort).await?)
+            }
+            Shown::Nothing | Shown::Unknown => None,
+        };
         let sorter = Sorter {
-            rules,
+            sorted,
             judge,
             report: self.report.clone(),
         };
@@ -283,7 +319,8 @@ impl Step {
 
 /// Decides in a fixed order who answers a Request.
 struct Sorter {
-    rules: Vec<BotGuardrailRule>,
+    /// What code alone says about the Request that is shown.
+    sorted: Option<Sorted>,
     judge: Judge,
     report: (String, String),
 }
@@ -329,14 +366,14 @@ impl Sorter {
                 again,
             } => {
                 let request = if again || asked.kind == AskedKind::Screen {
-                    RequestId::new(format!("{chat_id}@{now_ms}"))
+                    RequestId::again(&chat_id, now_ms)
                 } else {
-                    RequestId::new(chat_id.as_str())
+                    RequestId::first(&chat_id)
                 };
                 let sorted = if Attempts::is_report_of(tx, it, report.as_ref(), &self.report)? {
                     Sorted::report()
                 } else {
-                    sort(&asked, &self.rules)
+                    self.sorted.clone().unwrap_or(Sorted::UNREADABLE)
                 };
                 // What was answered before and is still there is beyond the Bot.
                 let judge = if again || !sorted.for_bot {

@@ -164,6 +164,7 @@ impl Asked {
             command: self.command.clone(),
             files: self.files.iter().map(|file| file.path.clone()).collect(),
             prose,
+            for_tool: self.kind == AskedKind::Permission,
         }
     }
 
@@ -442,7 +443,7 @@ mod no_id_is_empty {
 fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
     let asked: String = row.get(2)?;
     Ok(Record {
-        request: RequestId::new(row.get::<_, String>(0)?),
+        request: row_id(row, 0)?,
         chat_id: chat_id(row, 1)?,
         asked: serde_json::from_str(&asked).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))

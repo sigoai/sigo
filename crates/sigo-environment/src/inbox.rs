@@ -93,6 +93,10 @@ impl TerminalCorePort for InboxCore {
         })
     }
 
+    fn is_core_running(&self) -> BoxFuture<'_, bool> {
+        Box::pin(self.streams.is_core_running())
+    }
+
     fn find_core_session<'a>(
         &'a self,
         core_id: &'a CoreId,
