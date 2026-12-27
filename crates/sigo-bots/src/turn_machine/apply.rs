@@ -1,5 +1,5 @@
 use super::helpers::{recompute_counts, update_turn, upsert_card, upsert_tool_call, upsert_turn};
-use super::types::{BotDurableState, TurnEffect};
+use super::types::{BotDurableState, TurnEffect, WokenTurn};
 
 pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
     match effect {
@@ -107,6 +107,17 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             }
             if let Some(call) = expired_tool_call {
                 upsert_tool_call(state, call.clone());
+            }
+            recompute_counts(state);
+        }
+        TurnEffect::EndConnectionWait { card, woken, .. } => {
+            upsert_card(state, card.clone());
+            for WokenTurn { turn, answered } in woken {
+                update_turn(state, turn);
+                if let Some((call, message)) = answered {
+                    upsert_tool_call(state, call.clone());
+                    state.turn_messages.push(message.clone());
+                }
             }
             recompute_counts(state);
         }

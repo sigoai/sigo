@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::Value;
+use sigo_connectors::{
+    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+};
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
-use sigo_connectors::{ConnectorsError, ConversationKind, ToolSearch};
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::RoutineSummary;
@@ -122,6 +124,18 @@ pub trait ConnectorsPort: Send + Sync + 'static {
         conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>>;
+    /// What the owner has to do before the Bot can use `wanted`, when asking them helps.
+    fn missing_access<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        wanted: &'a WantedAccess,
+    ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>>;
+    /// Whether they did it.
+    fn access_standing<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        missing: &'a MissingAccess,
+    ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>>;
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.

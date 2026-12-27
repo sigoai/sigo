@@ -12,6 +12,7 @@ use sigo_types::id::{BotId, CliSessionId, ModelId, ToolCallId, TurnId};
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
+mod connection_waits;
 mod connector_calls;
 mod decisions;
 mod execution;
@@ -38,7 +39,8 @@ use std::time::Duration;
 use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
 use sigo_connectors::{
-    ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConversationKind, ToolSearch,
+    ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConversationKind, MissingAccess,
+    ToolSearch,
 };
 use sigo_model_access::{ModelReadiness, ModelReadinessFix};
 use sigo_store::StoreError;
@@ -503,6 +505,8 @@ enum ConnectorOutcome {
     Finished(tools::ExecutedToolOutcome),
     /// Nothing ran; the connector policy wants the user to decide first.
     NeedsApproval(ConnectorApproval),
+    /// Nothing ran; the owner has to connect the service first.
+    NeedsConnection(MissingAccess),
 }
 
 struct TurnMcpToolExecutor {

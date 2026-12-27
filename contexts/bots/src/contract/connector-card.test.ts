@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { answerDecisionCardRequestSchema } from "../contract.ts";
 import {
   botDecisionCardViewSchema,
+  connectorCardLine,
   connectorCardText,
   formatDecisionResolvedLine,
 } from "./decision-card-schemas.ts";
@@ -76,4 +77,24 @@ test("a client can only put a connector card off: the computer says when it is d
     }).success;
   expect(request("not_now")).toBe(true);
   expect(request("done")).toBe(false);
+});
+
+test("the line of a settled connector card has its result and its note apart", () => {
+  const line = (fields: object) => {
+    const card = botDecisionCardViewSchema.parse({ ...RECONNECT, ...fields });
+    if (card.kind !== "connector") throw new Error("not a connector card");
+    return connectorCardLine(card, "2m", "This computer");
+  };
+  expect(line({})).toBeUndefined();
+  expect(line({ status: "answered", answer: { decision: "done" } })).toEqual({
+    result: "Signed in again",
+    note: "2m",
+  });
+  expect(
+    line({ status: "answered", answer: { decision: "not_now" }, answeredBy: "iPhone" }),
+  ).toEqual({ result: "Not now", note: "Answered on iPhone \u00b7 2m" });
+  expect(line({ status: "superseded", staleReason: "Linear was disconnected." })).toEqual({
+    result: "No longer needed",
+    note: "Linear was disconnected.",
+  });
 });

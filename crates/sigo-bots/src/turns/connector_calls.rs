@@ -1,6 +1,8 @@
-//! The two tools a Bot has for all its connections: one finds tools, one calls a tool. Every model
-//! driver gets the same two (ADR-0110). Also what a call needs approved, and the record of each call.
+//! The tools a Bot has for all its connections: one finds tools, one calls a tool, and one asks for a
+//! connection. Every model driver gets the same (ADR-0110). Also what a call needs approved, and the
+//! record of each call.
 
+use super::connection_waits::{REQUEST_CONNECTION, WaitingCall, request_connection_spec};
 use super::{
     BrainToolSpec, ConnectorOutcome, ConnectorToolInput, ConnectorToolResult, ConversationKind,
     ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow, ToolEffect,
@@ -8,6 +10,7 @@ use super::{
     compute_intent_hash, compute_tool_args_hash, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
+use sigo_connectors::WantedAccess;
 use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
 
 pub(super) const SEARCH_TOOLS: &str = "connectors_search_tools";
@@ -17,8 +20,9 @@ pub(super) const CALL_TOOL: &str = "connectors_call_tool";
 /// when it runs, so the record holds the strongest: a crash never runs the call a second time.
 const RECORDED_EFFECT: ToolEffect = ToolEffect::ExternalSend;
 
-pub(super) fn connector_tool_specs() -> [BrainToolSpec; 2] {
+pub(super) fn connector_tool_specs() -> [BrainToolSpec; 3] {
     [
+        request_connection_spec(),
         BrainToolSpec {
             name: SEARCH_TOOLS.to_owned(),
             description: "Find tools of the services this Bot is connected to, by what they do. Returns their names, what they take and what they may do. Search before you call a tool; a search that fits nothing says so.".to_owned(),
@@ -62,11 +66,11 @@ pub(super) fn connector_tool_specs() -> [BrainToolSpec; 2] {
 }
 
 /// One tool of a connection, as the model asked for it.
-struct ConnectorCall {
-    call_id: ToolCallId,
-    connection_id: ConnectionId,
-    tool_name: String,
-    args: Value,
+pub(super) struct ConnectorCall {
+    pub(super) call_id: ToolCallId,
+    pub(super) connection_id: ConnectionId,
+    pub(super) tool_name: String,
+    pub(super) args: Value,
 }
 
 /// Why a call names no tool that could run. The text goes back to the model.
@@ -115,6 +119,13 @@ impl TurnEngine {
         call: ModelToolCall,
         preapproved_call_id: Option<&ToolCallId>,
     ) -> Result<ToolCallFlow, ToolRunError> {
+        if call.name == REQUEST_CONNECTION
+            && let Some(connectors) = self.ports.connectors.as_ref()
+        {
+            return self
+                .request_connection(&**connectors, bot_id, turn_id, &call)
+                .await;
+        }
         if call.name != CALL_TOOL {
             return self
                 .handle_tool_call(bot_id, turn_id, call, preapproved_call_id)
@@ -123,19 +134,20 @@ impl TurnEngine {
         match ConnectorCall::parse(&call) {
             Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
             Err(why) => {
-                self.refuse_model_call(bot_id, turn_id, &call, why.to_string())
+                self.answer_model_call(bot_id, turn_id, &call, why.to_string(), true)
                     .await
             }
         }
     }
 
-    /// Records a call that cannot run, with the reason for the model.
-    pub(super) async fn refuse_model_call(
+    /// Records a call that runs nothing, with what the model reads instead.
+    pub(super) async fn answer_model_call(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         call: &ModelToolCall,
-        reason: String,
+        text: String,
+        is_error: bool,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let store = &self.core.turn_store;
         let not_run = |reason: StoreError| ToolRunError::NotRun {
@@ -143,9 +155,9 @@ impl TurnEngine {
             reason: reason.into(),
         };
         let now_ms = self.core.now_ms();
-        let refused = ToolExecutionResult {
-            text: reason,
-            is_error: true,
+        let answer = ToolExecutionResult {
+            text,
+            is_error,
             details: None,
         };
         store
@@ -164,7 +176,7 @@ impl TurnEngine {
             .map_err(not_run)?;
         store
             .record_tool_committed(
-                bot_id, &call.id, turn_id, &call.name, &refused, false, now_ms,
+                bot_id, &call.id, turn_id, &call.name, &answer, false, now_ms,
             )
             .await
             .map_err(not_run)?;
@@ -255,6 +267,27 @@ impl TurnEngine {
             )
             .await
             .map_err(not_run)?;
+        self.run_recorded_connector_call(bot_id, turn_id, call, tainted, false)
+            .await
+    }
+
+    /// Runs a connector call whose write-ahead record is saved, or parks the turn when the owner has to
+    /// approve it or to connect the service first. `approved` is true only for the exact call the
+    /// owner approved.
+    pub(super) async fn run_recorded_connector_call(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        call: &ConnectorCall,
+        tainted: bool,
+        approved: bool,
+    ) -> Result<ToolCallFlow, ToolRunError> {
+        let store = &self.core.turn_store;
+        let not_run = |reason: StoreError| ToolRunError::NotRun {
+            tool: call.tool_name.clone(),
+            reason: reason.into(),
+        };
+        let args_json = canonical_json(&call.args);
         wait_at_barrier("before_tool_exec").await;
 
         let outcome = self
@@ -265,11 +298,22 @@ impl TurnEngine {
                 &call.tool_name,
                 &args_json,
                 tainted,
-                false,
+                approved,
             )
             .await;
         let executed = match outcome {
             ConnectorOutcome::Finished(executed) => executed,
+            ConnectorOutcome::NeedsConnection(missing) => {
+                let waiting = WaitingCall {
+                    call_id: &call.call_id,
+                    tool_name: &call.tool_name,
+                    effect: RECORDED_EFFECT,
+                    args: &call.args,
+                };
+                return self
+                    .wait_for_connection(bot_id, turn_id, waiting, &missing, None)
+                    .await;
+            }
             ConnectorOutcome::NeedsApproval(response) => {
                 let text = ApprovalText::for_call(
                     &call.tool_name,
@@ -314,7 +358,7 @@ impl TurnEngine {
                         effect: RECORDED_EFFECT,
                         args_json,
                         intent_hash,
-                        args_hash,
+                        args_hash: compute_tool_args_hash(bot_id, &call.tool_name, &call.args),
                         tainted_at_call: tainted,
                         signal_key,
                         card_payload,
@@ -388,7 +432,7 @@ impl TurnEngine {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub(super) async fn run_connector_action(
+    async fn run_connector_action(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -451,6 +495,16 @@ impl TurnEngine {
             ),
             Ok(ConnectorToolResult::Success { text, tainted, .. }) => (text, false, tainted),
             Ok(ConnectorToolResult::Failure(failure)) => {
+                // Nothing of the service was read, so a wait does not taint the turn.
+                if matches!(
+                    failure.code.as_str(),
+                    "connection_reauth_required" | "grant_off"
+                ) && let Ok(Some(missing)) = connectors
+                    .missing_access(bot_id, &WantedAccess::Connection(connection_id.clone()))
+                    .await
+                {
+                    return ConnectorOutcome::NeedsConnection(missing);
+                }
                 let mut text = format!("{}: {}", failure.code, failure.message);
                 if !failure.text.is_empty() {
                     // The connector already fenced this untrusted remote text.

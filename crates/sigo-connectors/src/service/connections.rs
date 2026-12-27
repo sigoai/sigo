@@ -226,6 +226,7 @@ impl ConnectorsServiceState {
                 now_ms: self.clock.now().0,
             })
             .await?;
+        self.notify_changed();
         Ok(grant)
     }
 }

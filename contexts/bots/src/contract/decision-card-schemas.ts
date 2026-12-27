@@ -31,6 +31,7 @@ import {
   type SettledErrorAnswer,
   type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
+import type { SettledLine } from "./review-view.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
@@ -175,6 +176,24 @@ export function connectorCardText(
   if (ask === "connect") return needs;
   const at = `${computer.charAt(0).toUpperCase()}${computer.slice(1)}`;
   return `${needs} ${at} is already signed in${account ? ` as ${account}` : ""}.`;
+}
+
+/** The one line of a connector card that is settled. Undefined while the card itself is shown. */
+export function connectorCardLine(
+  card: Extract<BotDecisionCardView, { kind: "connector" }>,
+  when: string,
+  currentDeviceLabel: string,
+): SettledLine | undefined {
+  if (card.status === "pending") return undefined;
+  if (card.status !== "answered" || !card.answer)
+    return { result: "No longer needed", note: card.staleReason ?? when };
+  if (card.answer.decision === "done")
+    return { result: CONNECTOR_DONE[card.payload.ask], note: when };
+  const elsewhere = card.answeredBy !== undefined && card.answeredBy !== currentDeviceLabel;
+  return {
+    result: "Not now",
+    note: elsewhere ? `Answered on ${card.answeredBy} \u00b7 ${when}` : when,
+  };
 }
 
 /** Format a single-line collapsed summary for a settled DecisionCard (Decision 0050). */

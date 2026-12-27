@@ -159,6 +159,37 @@ fn publish_readiness_on_change(
     });
 }
 
+/// Publishes each change of a connection, and lets the turns go on that wait for it. The first look is
+/// now, for what happened while no Runtime ran.
+fn follow_connections(
+    lifecycle: &RuntimeLifecycle,
+    connectors: &ConnectorsServiceState,
+    bots: Option<&BotsServices>,
+    publisher: RuntimeStatePublisher,
+) {
+    let changed = Arc::new(Notify::new());
+    let notify = Arc::clone(&changed);
+    connectors.set_on_change(Arc::new(move || {
+        publisher.notify();
+        notify.notify_one();
+    }));
+    let Some(bots) = bots else {
+        return;
+    };
+    let bots = Arc::clone(&bots.state);
+    let token = lifecycle.runtime_token.clone();
+    changed.notify_one();
+    lifecycle.tracker.spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => break,
+                () = changed.notified() => bots.turns.settle_connection_waits().await,
+            }
+        }
+    });
+}
+
 /// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
 /// [`RuntimeLifecycle`] cancellation hierarchy and [`TaskTracker`].
 pub async fn serve_runtime_unix_stream_with_lifecycle(
@@ -303,8 +334,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         }));
     }
     if let Some(state) = connectors {
-        let publisher = state_publisher.clone();
-        state.set_on_change(Arc::new(move || publisher.notify()));
+        let bots = bots_services.ready();
+        follow_connections(&lifecycle, state, bots, state_publisher.clone());
     }
 
     let (drain_tx, mut drain_rx) = watch::channel(false);

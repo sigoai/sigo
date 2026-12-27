@@ -105,8 +105,7 @@ export function useConnectorCards({
       return latest.current === mine ? answer : undefined;
     } catch {
       if (latest.current !== mine) return undefined;
-      const problem = `${atStart(computerName)} did not answer. Nothing was changed.`;
-      setAttempt({ cardId, stage: "failed", problem });
+      setAttempt({ cardId, stage: "failed", problem: noAnswer(computerName) });
       return undefined;
     }
   }
@@ -210,6 +209,10 @@ function problemText(problem: SignInProblem, computerName: string): string {
     case "needsToken":
       return problem.text;
     case "offline":
-      return `Not signed in. ${atStart(computerName)} did not answer.`;
+      return noAnswer(computerName);
   }
+}
+
+function noAnswer(computerName: string): string {
+  return `${atStart(computerName)} did not answer. Nothing was changed.`;
 }

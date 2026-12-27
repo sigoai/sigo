@@ -30,6 +30,7 @@ export const GALLERY_ENTRIES = [
   { id: "agent-request-card", title: "AgentRequestCard" },
   { id: "agent-request-card-answers", title: "AgentRequestCard: Answers" },
   { id: "delegated-answers", title: "DelegatedAnswers" },
+  { id: "connector-card", title: "ConnectorCard" },
   { id: "failed-question-card", title: "FailedQuestionCard" },
   { id: "failed-question-card-answers", title: "FailedQuestionCard: Answers" },
   { id: "review-card", title: "ReviewCard" },

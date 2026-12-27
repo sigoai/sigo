@@ -238,6 +238,22 @@ it("says that nothing was changed when the sign-in did not work", async () => {
   expect(onNotNow).toHaveBeenCalledOnce();
 });
 
+it("says that the computer did not answer when it went away during the sign-in", async () => {
+  phone.openAuthSession.mockResolvedValue({
+    type: "success",
+    url: `sigo://oauth/callback#code=one-time&state=${STATE}`,
+  });
+  calls.mockImplementation((method) => {
+    if (method === "CompleteConnectorOAuth")
+      throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "Offline");
+    return answer(method);
+  });
+  await open(RECONNECT);
+  await press("start");
+  await see("MacBook Pro did not answer. Nothing was changed.");
+  expect(words()).not.toContain("Not signed in. Nothing was changed.");
+});
+
 it("opens the code of GitHub over the conversation", async () => {
   await open({
     ...RECONNECT,

@@ -4,7 +4,7 @@ status: accepted
 
 # Connectors: Shared Sign-ins, a Catalog of Remote MCP Servers, and Tools Found on Demand
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that a broken connection raises no card (SIGO-1363), and the phone has only the list with its levels (SIGO-1365). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that no Routine meets a broken connection yet (see `Open`). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 
@@ -89,7 +89,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 
 ### Tools are found, not listed
 
-- **The model is given the Bot's connections and two tools:** one that finds tools by what they do, and one that calls a tool of a connection. It is never handed every tool of every server.
+- **The model is given the Bot's connections and three tools:** one that finds tools by what they do, one that calls a tool of a connection, and one that asks the owner for a service that is missing. It is never handed every tool of every server.
 - **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step. A model behind an API key or a custom endpoint gets its tools in the request, and a CLI through the MCP bridge. A model that takes no tools still answers.
 - **The list of connections is in the system prompt:** service, account, access and state, without the ones that are `off`.
 - **A search matches every word or nothing** (P1): the name, the description, the parameters and the service. Up to six tools come back with their whole definitions, and more by name. When nothing fits, the answer says so and names the services it looked at.
@@ -112,7 +112,7 @@ Each state names what to do next (P1).
 | `Changed`          | An owner-added server changed a reviewed tool | `Review`    |
 | `Computer offline` | Seen from another device                      |             |
 
-- **The Bot asks once.** The first call that meets a broken connection raises one card in the Bot conversation, and the Bot is `Needs you`. Later calls add none. After `Reconnect` the card is gone and the turn goes on from where it waited.
+- **The Bot asks once.** The first call that meets a broken connection raises one card in the Bot conversation, and the Bot is `Needs you`. Later calls add none. After `Reconnect` the card is gone and the turn goes on from where it waited. `Not now` lets it go on without the service, and it does not ask again in that turn.
 - **A Routine that meets it with nobody there** sends one push, and none again for 24 hours.
 - **A Bot that needs a service it does not have** shows a card to connect it, in the conversation.
 - **`Turn off`, in a Bot,** sets that Bot's grant to `off`. The connection and the other Bots are untouched.
@@ -188,6 +188,7 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## Open
 
+- **A Routine does not run its Bot.** Found on 2026-12-27 (SIGO-1363): `sigo-routines` records an output for each hit and starts no turn, so nothing of a Routine can meet a broken connection, and the push once in 24 hours is not built. It belongs to the work that lets a Routine run a turn.
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
 - **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
 - **Tried with the owner on 2026-12-26 (SIGO-1366):** Sentry, Notion, Vercel and Cloudflare sign in through the account service with a registration of their own and no code for one service. Each listed its tools and answered one read-only call.

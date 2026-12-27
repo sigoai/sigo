@@ -10,8 +10,8 @@ use sigo_bots::{
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
 use sigo_connectors::{
-    ConnectorToolInput, ConnectorToolResult, ConnectorsError, ConnectorsServiceState,
-    ConversationKind, ToolSearch,
+    AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
+    ConnectorsServiceState, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
 };
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
@@ -219,6 +219,22 @@ impl ConnectorsPort for ConnectorsAdapter {
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
         Box::pin(self.state.execute_tool(conversation, request))
+    }
+
+    fn missing_access<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        wanted: &'a WantedAccess,
+    ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>> {
+        Box::pin(self.state.missing_access(bot_id, wanted))
+    }
+
+    fn access_standing<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        missing: &'a MissingAccess,
+    ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>> {
+        Box::pin(self.state.access_standing(bot_id, missing))
     }
 }
 
