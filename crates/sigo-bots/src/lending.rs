@@ -10,9 +10,9 @@ use sigo_types::id::{BotId, TaskId, TerminalRef};
 use uuid::Uuid;
 
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptRefused, CannotLend, EventId, LentTerminal, OwnerCommand,
+    AttemptInput, AttemptRefused, CannotLend, EventId, LentTerminal, OwnerCommand,
 };
-use crate::attempts::{Attempts, AttemptsError, HeldLoan, NewLoan};
+use crate::attempts::{Attempts, AttemptsError, HeldLoan, NewLoan, new_attempt_id};
 use crate::bots_service::BotsServiceState;
 use crate::foreman::{AgentTerminal, LendObstacle, TerminalFacts};
 use crate::local_tasks::{LocalTaskWork, of_task};
@@ -151,7 +151,7 @@ impl LocalTaskWork {
                 now_ms,
             )?;
             let command = AttemptInput::Owner(OwnerCommand::Lend {
-                attempt: AttemptId::new(Uuid::new_v4().to_string()),
+                attempt: new_attempt_id(),
                 terminal: lend.terminal,
                 lendable,
                 needs_draft,

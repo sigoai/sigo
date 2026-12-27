@@ -1,6 +1,6 @@
 import type { AttemptWait, CoreTerminalRef } from "@sigo/bots/contract";
 
-import { CardSmallButton } from "../../ui/index-primitives.ts";
+import { Button } from "../../ui/index.ts";
 
 /** The Tasks whose agent stands still although nobody has to decide anything, and what ends the wait. */
 export function BotAttemptWaits({
@@ -25,9 +25,14 @@ export function BotAttemptWaits({
             <span className="text-label text-fg-muted">{`${state} \u00b7 ${until}`}</span>
           </span>
           {terminal && hasTerminal(terminal) && (
-            <CardSmallButton onClick={() => onOpenTerminal(terminal)}>
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              onClick={() => onOpenTerminal(terminal)}
+            >
               Open terminal
-            </CardSmallButton>
+            </Button>
           )}
         </li>
       ))}

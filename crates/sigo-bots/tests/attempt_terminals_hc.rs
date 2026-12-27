@@ -132,7 +132,7 @@ impl Foreman {
 
     async fn dispatch(&self, attempt: &str, directory: WorkDirectory) {
         self.apply(Input::Bot(Bot::Dispatch {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt).unwrap(),
             directory,
         }))
         .await;
@@ -181,7 +181,7 @@ impl Foreman {
         let work = self.state.local_tasks().unwrap();
         let (_, records) = work.attempts.read(&task()).await.unwrap();
         self.apply(Input::Bot(Bot::Restart {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt).unwrap(),
             directory: records.last().unwrap().directory.clone().unwrap(),
         }))
         .await;
@@ -478,7 +478,7 @@ fn an_agent_that_does_not_start_leaves_nobody_working() {
             bench.stub_command("claude", 3);
             foreman
                 .apply(Input::Bot(Bot::Restart {
-                    attempt: AttemptId::new("a2"),
+                    attempt: AttemptId::from_static("a2"),
                     directory: WorkDirectory::Named(bench.root().join("repos/app")),
                 }))
                 .await;
@@ -639,7 +639,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
 
             foreman
                 .apply(Input::Bot(Bot::Present {
-                    result: AttemptId::new("a1"),
+                    result: AttemptId::from_static("a1"),
                 }))
                 .await;
             assert_eq!(terminal_of(&bench, "a1")["state"], "live");

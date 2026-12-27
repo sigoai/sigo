@@ -231,7 +231,11 @@ fn write_attempt(
     };
     let evidence = Attempts::evidence_in(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
-        AttemptStatus::Queued => ("waits for a free place, and Sigo starts it by itself", None),
+        AttemptStatus::Queued if Attempts::waits_for_place(conn, &attempt.id)? => {
+            ("waits for a free place, and Sigo starts it by itself", None)
+        }
+        AttemptStatus::Queued if attempt.goes_on() => ("Sigo has its agent go on", None),
+        AttemptStatus::Queued => ("Sigo is starting its agent", None),
         AttemptStatus::Running => ("an agent works on it", None),
         AttemptStatus::WaitingForLimit { .. } => (
             "its agent used up its usage limit, and Sigo has it go on when that resets",

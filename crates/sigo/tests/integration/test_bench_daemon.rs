@@ -228,7 +228,7 @@ async fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
         .await
         .unwrap();
     let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
-        attempt: AttemptId::new("a1"),
+        attempt: AttemptId::from_static("a1"),
         directory: WorkDirectory::NewWorktree {
             repository: repository.to_owned(),
         },

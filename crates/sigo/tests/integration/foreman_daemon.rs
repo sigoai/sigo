@@ -21,7 +21,7 @@ use sigo_protocol::model_access::v1::{
 };
 use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
-    SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse,
+    SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse, attempt_terminal::Place,
 };
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxControlHolderKind,
@@ -60,6 +60,20 @@ pub(crate) async fn create_bot(local: &CliDaemonClient) -> String {
     let bot = created.bot.unwrap().id;
     use_codex_brain(local, &bot).await;
     bot
+}
+
+/// Has Sigo look for the brain now. Until something does, the model of a Bot is not `Ready`, so the Bot
+/// judges no request and writes no Task.
+async fn detect_brain(local: &CliDaemonClient) {
+    let _: DetectCliAgentsResponse = local
+        .rpc()
+        .unary(
+            model_methods::DETECT_CLI_AGENTS,
+            &DetectCliAgentsRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
 }
 
 pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
@@ -122,6 +136,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
                 .unwrap()
                 .is_none()
         );
+        detect_brain(&local).await;
         let bot = create_bot(&local).await;
 
         let accept = bench.root().join("accept.json");
@@ -139,6 +154,18 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
         ]);
         let repository = bench.repo("app");
         bench.brain_replies(&creates(&repository));
+        let judged = bench.brain_replies(
+            &Reply::when("waits for an answer. Give it with")
+                .call(
+                    "bot_answer_request",
+                    json!({
+                        "taskId": { "copy": r"on Task (\S+) waits for an answer" },
+                        "requestId": { "copy": r"for the request ID (\S+)\." },
+                        "passToOwner": true,
+                    }),
+                )
+                .say("The owner decides."),
+        );
         let asked = bench.brain_replies(
             &Reply::when("How far is it")
                 .call("bot_read_tasks", json!({}))
@@ -154,6 +181,8 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
         );
         say(&local, &bot, "Fix the login page").await;
         agent.event("asked").await;
+        // The Bot is woken for the question before anything else happens, on a slow computer too.
+        judged.event("replied").await;
 
         // The Bot sees through the Host daemon what its agent does.
         say(&local, &bot, "How far is it?").await;
@@ -168,8 +197,9 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
 
         // The agent is not a person, so it cannot accept its own result.
         agent.event("quiet").await;
-        let working = task(&local, &bot, "the Task", |_| true).await;
-        assert_eq!(working.state(), LocalTaskState::Working);
+        // It needs the owner until Sigo has seen that the question is gone.
+        let works = |task: &LocalTask| task.state() == LocalTaskState::Working;
+        let working = task(&local, &bot, "the Task at work", works).await;
         let request = json!({ "taskId": working.id, "revision": 1, "operationId": "by-agent" });
         std::fs::write(&accept, request.to_string()).unwrap();
         agent.wake();
@@ -393,9 +423,7 @@ pub(crate) async fn dispatch(
     let terminal = AttemptTerminal {
         bot_id: bot,
         bot_name: "Iris".to_owned(),
-        attempt_id: task.attempts[0].id.clone(),
-        lent: None,
-        conversation_id: String::new(),
+        place: Some(Place::AttemptId(task.attempts[0].id.clone())),
     };
     (agent, terminal)
 }
@@ -412,6 +440,8 @@ fn a_bot_watches_answers_and_writes_to_its_agent() {
                 Step::Exit(0),
             ];
             let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            // The agent leaves at the end, and the Bot may hear of it before the test is over.
+            bench.brain_replies(&Reply::when(" has ended: it was lost.").say("It left."));
             let runtime = connect(&bench.root().join("stand-in")).await;
             let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
             let attempt = Attempt {
@@ -483,6 +513,68 @@ fn a_bot_watches_answers_and_writes_to_its_agent() {
     );
 }
 
+/// The owner writes in a small window and closes it. The terminal is large again, so the agent draws
+/// itself new and the core sends its screen in several pieces.
+#[test]
+fn text_of_the_owner_stays_alone_while_the_terminal_changes_its_size() {
+    isolated(
+        text_of_the_owner_stays_alone_while_the_terminal_changes_its_size,
+        async |bench| {
+            let (daemon, local) = as_runtime(&bench).await;
+            let steps = [Step::FillScreen, Step::Stop, Step::Quiet];
+            let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let runtime = connect(&bench.root().join("stand-in")).await;
+            let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
+            let attempt = Attempt {
+                service: &service,
+                terminal,
+            };
+            agent.event("stopped").await;
+            let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+            let columns = async |wanted: u64| {
+                eventually("the new size", async || {
+                    let shown = bench.terminal(&address);
+                    (shown["cols"].as_u64() == Some(wanted)).then_some(())
+                })
+                .await;
+            };
+
+            let small = bench.attach(&address, 60, 16);
+            columns(60).await;
+            bench.hc(&["keys", &address, "W", "a", "i", "t"]);
+            eventually("the text to be seen", async || {
+                (attempt.send("Add a test.").await == Some(ChatRefusalCode::Draft)).then_some(())
+            })
+            .await;
+            drop(small);
+            let _large = bench.attach(&address, 200, 100);
+            let mut last = None;
+            for _ in 0..30 {
+                last = attempt.send("Add a test.").await;
+                assert!(
+                    matches!(
+                        last,
+                        Some(ChatRefusalCode::Draft | ChatRefusalCode::FieldNotReadable)
+                    ),
+                    "{last:?}"
+                );
+            }
+            columns(200).await;
+            assert_eq!(last, Some(ChatRefusalCode::Draft));
+
+            bench.hc(&["keys", &address, "ctrl+u"]);
+            eventually("the message to be sent", async || {
+                (attempt.send("Add a test.").await.is_none()).then_some(())
+            })
+            .await;
+            assert_eq!(agent.event("message").await["text"], "Add a test.");
+            runtime.close();
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
 #[test]
 fn only_the_runtime_reaches_the_terminals_of_attempts() {
     isolated(
@@ -545,16 +637,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
         async |bench| {
             let daemon = bench.start_daemon(Path::new(SIGO));
             let local = connect(&bench.state_dir()).await;
-            // Without this nobody has looked for the brain yet, and the Bot could write no Task.
-            let _: DetectCliAgentsResponse = local
-                .rpc()
-                .unary(
-                    model_methods::DETECT_CLI_AGENTS,
-                    &DetectCliAgentsRequest {},
-                    RpcCallOptions::default(),
-                )
-                .await
-                .unwrap();
+            detect_brain(&local).await;
             let bot = create_bot(&local).await;
             let lend = bench.root().join("lend.json");
             let lend_by_agent = format!(

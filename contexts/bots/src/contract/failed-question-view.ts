@@ -135,7 +135,7 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
       return {
         about: cause.taskTitle,
         title: "The agent\u2019s terminal closed before it was done. Start again?",
-        text: `${cause.tries > 1 ? `It happened ${times(cause.tries)}. ` : ""}What it changed is still in the Worktree.`,
+        text: `${cause.tries > 1 ? `It happened ${times(cause.tries)}. ` : ""}Anything it changed is still in the Worktree.`,
         steps: [{ label: "Start again", kind: "restart" }, tell, CANCEL],
         ask,
       };

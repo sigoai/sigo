@@ -22,7 +22,7 @@ The one step between `Lend to a Bot…` and the loan, and the place that says wh
 ## States
 
 - `platform`: desk / ios / android
-- `state`: confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent
+- `state`: confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / refused / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent
 
 `confirm` to `offline` can be lent, now or later. From `noConversation` on the terminal cannot be lent, and the button is the next step.
 

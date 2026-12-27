@@ -1,3 +1,4 @@
+import { loanOffer } from "@sigo/commands/lending";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { createContext, use } from "react";
 
@@ -21,14 +22,15 @@ export function useLoanAction(
   entry: InboxEntry | undefined,
 ): { readonly label: string; readonly run: () => void } | undefined {
   const lending = use(LendingContext);
-  if (!lending || !entry) return undefined;
-  const { agent, loan, reference, title } = entry;
-  if (loan)
-    return {
-      label: "Take back",
-      run: () => lending.takeBack({ reference, title }, loan.botName),
-    };
-  return agent
-    ? { label: "Lend to a Bot…", run: () => lending.lend({ reference, title }) }
-    : undefined;
+  const offer = entry && loanOffer(entry);
+  if (!lending || !offer) return undefined;
+  const { label, takeBackFrom } = offer;
+  const terminal = { reference: entry.reference, title: entry.title };
+  return {
+    label,
+    run: () =>
+      takeBackFrom === undefined
+        ? lending.lend(terminal)
+        : lending.takeBack(terminal, takeBackFrom),
+  };
 }

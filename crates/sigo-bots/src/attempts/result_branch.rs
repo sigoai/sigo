@@ -9,9 +9,11 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_git::{SnapshotError, TreeState, is_on_a_branch, put_on_a_branch};
+use sigo_tasks::TaskTitle;
 use sigo_types::id::TaskId;
 
-use super::cleanup::was_made_by_sigo;
+use super::cleanup::is_sigos;
+use super::requirements::named;
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{AttemptId, AttemptTerminal, TaskOutcome, WorkDirectory};
 use crate::evidence::{Baseline, Changes, Snapshot};
@@ -68,14 +70,43 @@ impl Snapshot {
         }
     }
 
+    /// Also `false` when that cannot be told, because a file was left out.
     pub(super) fn holds_the_same_as(&self, other: &Self) -> bool {
-        self.state() == other.state()
+        self.is_whole() && other.is_whole() && self.state() == other.state()
+    }
+
+    fn is_whole(&self) -> bool {
+        self.left_out.is_empty()
+    }
+
+    /// What Sigo did not copy, as a sentence. It is only in the Worktree.
+    fn not_copied(&self) -> String {
+        format!(
+            "Sigo did not copy {}: too large, too many, or a repository of its own.",
+            named(&self.left_out)
+        )
     }
 }
 
 /// Whether some branch has all of `saved`.
 pub(super) async fn has_a_branch(saved: &Snapshot) -> Result<bool, SnapshotError> {
     is_on_a_branch(&saved.repository, saved.state(), TIMEOUT).await
+}
+
+/// The accepted result of `task` and the title that names its branch.
+async fn accepted_and_title(
+    attempts: &Attempts,
+    task: &TaskId,
+) -> Result<(Option<AcceptedResult>, TaskTitle), AttemptsError> {
+    let id = task.clone();
+    attempts
+        .snapshot(move |this, conn| {
+            Ok((
+                accepted_result(this, conn, &id)?,
+                this.requirements_in(conn, &id)?.title,
+            ))
+        })
+        .await
 }
 
 /// Puts the accepted result of `task` on a branch when it needs one. It may be called again after a
@@ -85,23 +116,21 @@ pub(super) async fn keep_result(
     state_dir: &Path,
     task: &TaskId,
 ) -> Result<(), AttemptsError> {
-    let id = task.clone();
-    let (accepted, title) = attempts
-        .snapshot(move |this, conn| {
-            Ok((
-                accepted_result(this, conn, &id)?,
-                this.requirements_in(conn, &id)?.title,
-            ))
-        })
-        .await?;
+    let (accepted, title) = accepted_and_title(attempts, task).await?;
     let Some(accepted) = accepted else {
         return Ok(());
     };
-    if accepted.is_unchanged || !was_made_by_sigo(state_dir, &accepted.directory) {
+    if accepted.is_unchanged || !is_sigos(state_dir, &accepted.directory).await {
         return Ok(());
     }
     let name = branch_name(title.as_str(), task);
     let branch = match &accepted.snapshot {
+        Ok(saved) if !saved.is_whole() => ResultBranch::Missing(format!(
+            "Sigo did not put the result on a branch, because it would not be all of it. {} The \
+             whole result is in {}. Commit it there to have it on a branch.",
+            saved.not_copied(),
+            accepted.directory.display()
+        )),
         Ok(saved) => {
             let put = put_on_a_branch(
                 &saved.repository,
@@ -144,21 +173,13 @@ fn by_hand(saved: &Snapshot, name: &str) -> String {
 }
 
 /// Why nothing may be deleted in `directory`: it is where the accepted result of `task` was made,
-/// and that result is on no branch now.
+/// and that result is on no branch now, or a part of it was never copied.
 pub(super) async fn needs_a_branch(
     attempts: &Attempts,
     task: &TaskId,
     directory: &Path,
 ) -> Result<Option<String>, AttemptsError> {
-    let id = task.clone();
-    let (accepted, title) = attempts
-        .snapshot(move |this, conn| {
-            Ok((
-                accepted_result(this, conn, &id)?,
-                this.requirements_in(conn, &id)?.title,
-            ))
-        })
-        .await?;
+    let (accepted, title) = accepted_and_title(attempts, task).await?;
     let Some(accepted) = accepted.filter(|it| it.directory == directory && !it.is_unchanged) else {
         return Ok(None);
     };
@@ -172,6 +193,14 @@ pub(super) async fn needs_a_branch(
             )));
         }
     };
+    if !saved.is_whole() {
+        return Ok(Some(format!(
+            "Sigo does not delete this Worktree, because a part of the accepted result may be only \
+             here. {} Look at {} and remove it yourself when you have what you need.",
+            saved.not_copied(),
+            directory.display()
+        )));
+    }
     let help = by_hand(&saved, &branch_name(title.as_str(), task));
     Ok(match has_a_branch(&saved).await {
         Ok(true) => None,

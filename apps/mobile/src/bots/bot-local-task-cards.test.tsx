@@ -168,7 +168,7 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
     }),
   };
   const queries = createTestQueryClient();
-  queries.setQueryData(botQueryKeys.localTasks("env", "iris"), tasks);
+  queries.setQueryData(botQueryKeys.localTasks("env", "iris"), { tasks, proposals: [] });
   function Cards() {
     const local = useLocalTaskCards(
       target,

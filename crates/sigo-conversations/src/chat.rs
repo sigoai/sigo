@@ -419,6 +419,8 @@ pub(crate) enum ChatRefusalCode {
     Busy,
     NotSent,
     NotConfirmed,
+    /// Only for a Bot, which cannot see whether somebody types.
+    FieldNotReadable,
 }
 
 #[derive(Debug, Clone, PartialEq)]

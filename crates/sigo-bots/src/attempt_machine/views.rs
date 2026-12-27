@@ -1,7 +1,7 @@
 use super::types::{
-    AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEnd, AttemptId, AttemptOrigin,
-    AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus, ReviewStatus,
-    TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
+    AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
+    AttemptOrigin, AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus,
+    ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
 };
 
 impl Attempt {
@@ -20,6 +20,29 @@ impl Attempt {
             self.status,
             AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. }
         )
+    }
+}
+
+impl AttemptEffect {
+    /// The Attempt whose agent it starts or types for. The effects that end something, and those
+    /// for the Bot or the owner, have none.
+    pub(crate) fn attempt(&self) -> Option<&AttemptId> {
+        match self {
+            Self::StartTerminal { terminal, .. } => Some(terminal.label()),
+            Self::GiveRequirements { attempt }
+            | Self::SendFeedback { attempt, .. }
+            | Self::Nudge { attempt }
+            | Self::Continue { attempt, .. }
+            | Self::AllowReport { attempt, .. }
+            | Self::SendReply { attempt, .. }
+            | Self::SendGuardrailDecision { attempt, .. }
+            | Self::SendCorrection { attempt, .. } => Some(attempt),
+            Self::KeepResult { .. }
+            | Self::StopTerminal(_)
+            | Self::ReturnTerminal(_)
+            | Self::WakeBot(_)
+            | Self::AskOwner(_) => None,
+        }
     }
 }
 
@@ -76,14 +99,22 @@ impl TaskWork {
             .any(|question| question.attempt == *id && question.status == AnswerStatus::Answered)
     }
 
-    /// The last Attempt, if it gave up or was lost.
+    /// The last Attempt, if it gave up, was lost or was stopped by the Bot. A stop counts as a try,
+    /// or a Bot could start over without a limit.
     pub(super) fn last_failed(&self) -> Option<&Attempt> {
-        self.attempts.last().filter(|attempt| {
-            matches!(
-                attempt.status,
-                AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_))
-            )
-        })
+        self.attempts
+            .last()
+            .filter(|attempt| match &attempt.status {
+                AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)) => true,
+                // The owner alone ends a loan, and that is no try of the Bot.
+                AttemptStatus::Ended(AttemptEnd::Canceled) => {
+                    matches!(attempt.terminal, AttemptTerminal::Bot(_))
+                }
+                AttemptStatus::Ended(AttemptEnd::Delivered(_))
+                | AttemptStatus::Queued
+                | AttemptStatus::Running
+                | AttemptStatus::WaitingForLimit { .. } => false,
+            })
     }
 
     pub(crate) fn was_sent_back(&self, result: &AttemptId) -> bool {

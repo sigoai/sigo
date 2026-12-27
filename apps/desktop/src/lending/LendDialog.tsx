@@ -59,13 +59,13 @@ function LendDialog(
   const close = () => {
     if (isOpen()) lendAsked.set(null);
   };
-  const check = async () => {
+  const check = async (after: "ready" | "refused" = "ready") => {
     progress.set("checking");
     try {
       const answer = await calls.checkLendable(target);
       const { reason = null, loan = null } = answer;
       lendable.set({ ...answer, reason, loan });
-      progress.set("ready");
+      progress.set(after);
     } catch {
       progress.set("unconfirmed");
     }
@@ -102,7 +102,7 @@ function LendDialog(
     click.set(null);
     if (result === "refused") {
       // The terminal changed since the question. The computer says how.
-      void check();
+      void check("refused");
       return;
     }
     close();

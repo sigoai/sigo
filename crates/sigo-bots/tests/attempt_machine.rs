@@ -12,7 +12,7 @@ use sigo_bots::{
 use sigo_types::id::TerminalRef;
 
 fn attempt(id: &str) -> AttemptId {
-    AttemptId::new(id)
+    AttemptId::try_from(id).unwrap()
 }
 
 fn worktree() -> WorkDirectory {
@@ -93,7 +93,7 @@ fn dispatch(id: &str) -> Bot {
 }
 
 fn request(id: &str) -> RequestId {
-    RequestId::new(id)
+    RequestId::try_from(id).unwrap()
 }
 
 fn lent_terminal(id: &str) -> LentTerminal {
@@ -1220,6 +1220,37 @@ fn the_bot_stops_its_own_terminal() {
     assert_eq!(driver.bot(stop.clone()), [Effect::StopTerminal(terminal)]);
     assert_eq!(driver.status("a1"), &Status::Ended(End::Canceled));
     assert_eq!(driver.refuse_bot(stop), Refused::TerminalIdle);
+}
+
+#[test]
+fn an_agent_the_bot_stopped_counts_as_a_try() {
+    let stop = |driver: &Driver, id: &str| Bot::Stop {
+        terminal: driver.bot_terminal(id),
+    };
+    let mut driver = Driver::dispatched();
+    driver.bot(stop(&driver, "a1"));
+    assert_eq!(driver.work.open_decisions(), []);
+    assert_eq!(driver.refuse_bot(dispatch("a2")), Refused::RestartInstead);
+    driver.bot(restart("a2"));
+    // Without a question for the owner nobody could move the Task on.
+    let effects = driver.bot(stop(&driver, "a2"));
+    assert_eq!(
+        effects,
+        [
+            Effect::StopTerminal(driver.bot_terminal("a2")),
+            Effect::AskOwner(Decision::Failure(attempt("a2")))
+        ]
+    );
+    assert_eq!(driver.refuse_bot(dispatch("a3")), Refused::RestartInstead);
+    assert_eq!(driver.refuse_bot(restart("a3")), Refused::RestartUsed);
+    driver.owner(answer_failure("a2"));
+    driver.bot(restart("a3"));
+}
+
+#[test]
+fn a_loan_that_the_owner_ended_is_no_try_of_the_bot() {
+    let mut driver = Driver::lent();
+    driver.owner(take_back("t1"));
     driver.bot(dispatch("a2"));
 }
 

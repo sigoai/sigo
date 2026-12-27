@@ -15,6 +15,7 @@ use sigo_protocol::chat::v1 as chat;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::runtime::v1 as wire;
 use sigo_protocol::runtime::v1::AttemptTerminalServiceClient;
+use sigo_protocol::runtime::v1::attempt_terminal::Place;
 use sigo_protocol::runtime::v1::read_attempt_record_response::Result as RecordResult;
 use sigo_rpc::generated::Message as _;
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
@@ -261,18 +262,20 @@ fn lent(terminal: TerminalRef) -> LentTerminalRef {
 }
 
 fn named(terminal: BotsTerminal) -> wire::AttemptTerminal {
-    let (attempt_id, lent_terminal) = match terminal.terminal {
-        sigo_bots::AttemptTerminal::Bot(own) => (own.label().as_str().to_owned(), None),
-        sigo_bots::AttemptTerminal::Lent(its) => (String::new(), Some(lent(its.0))),
+    let place = match terminal.terminal {
+        sigo_bots::AttemptTerminal::Bot(own) => Place::AttemptId(own.label().as_str().to_owned()),
+        sigo_bots::AttemptTerminal::Lent(its) => Place::Lent(wire::LentAgent {
+            terminal: Some(lent(its.0)),
+            // The Host daemon calls a Lent terminal without one gone.
+            conversation_id: terminal
+                .conversation
+                .map_or_else(String::new, CliSessionId::into_inner),
+        }),
     };
     wire::AttemptTerminal {
         bot_id: terminal.bot_id.into_inner(),
         bot_name: terminal.bot_name,
-        attempt_id,
-        lent: lent_terminal,
-        conversation_id: terminal
-            .conversation
-            .map_or_else(String::new, CliSessionId::into_inner),
+        place: Some(place),
     }
 }
 
@@ -429,6 +432,7 @@ fn refusal_code(code: chat::ChatRefusalCode) -> RefusalCode {
         chat::ChatRefusalCode::Busy => RefusalCode::Busy,
         chat::ChatRefusalCode::NotSent => RefusalCode::NotSent,
         chat::ChatRefusalCode::NotConfirmed => RefusalCode::NotConfirmed,
+        chat::ChatRefusalCode::FieldNotReadable => RefusalCode::FieldNotReadable,
         chat::ChatRefusalCode::Unspecified => RefusalCode::Unspecified,
     }
 }
@@ -498,14 +502,16 @@ fn facts(found: wire::ExamineTerminalResponse) -> TerminalFacts {
 fn obstacle(reason: CannotLendReason) -> LendObstacle {
     match reason {
         CannotLendReason::NoConversation => LendObstacle::NoConversation,
-        CannotLendReason::ConversationUnknown => LendObstacle::ConversationUnknown,
         CannotLendReason::AgentTooNew => LendObstacle::AgentTooNew,
         CannotLendReason::RemoteMachine => LendObstacle::RemoteMachine,
         CannotLendReason::NoBotHere => LendObstacle::NoBotHere,
         CannotLendReason::AlreadyLent => LendObstacle::AlreadyLent,
         CannotLendReason::StartedByBot => LendObstacle::StartedByBot,
         CannotLendReason::NoAgent => LendObstacle::NoAgent,
-        CannotLendReason::Unspecified => LendObstacle::Unspecified,
+        // A reason that this build does not know is no permission: nothing is sure about the agent.
+        CannotLendReason::ConversationUnknown | CannotLendReason::Unspecified => {
+            LendObstacle::ConversationUnknown
+        }
     }
 }
 
@@ -565,6 +571,15 @@ mod tests {
             })
         };
         assert_eq!(facts("").obstacle, Some(LendObstacle::ConversationUnknown));
+        let unknown = wire::ExamineTerminalResponse {
+            conversation_id: "c1".to_owned(),
+            reason: Some(99),
+            ..wire::ExamineTerminalResponse::default()
+        };
+        assert_eq!(
+            super::facts(unknown).obstacle,
+            Some(LendObstacle::ConversationUnknown)
+        );
         let known = facts("c1");
         assert_eq!(known.obstacle, None);
         assert_eq!(known.conversation, Some("c1".parse().unwrap()));

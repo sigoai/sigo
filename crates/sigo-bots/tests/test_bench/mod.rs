@@ -46,6 +46,8 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// Below the time after which nextest ends a test, so that the bench can say what happened.
 const BODY_LIMIT: Duration = Duration::from_secs(100);
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
+/// For a process that was told to end.
+const GONE_WITHIN: Duration = Duration::from_secs(5);
 
 /// Ends everything that belongs to the bench when its standard input closes, which also happens when the test is
 /// killed. The programs of terminals end with their core.
@@ -109,11 +111,49 @@ pub(crate) fn isolated<T: Fn()>(_test: T, body: impl AsyncFnOnce(TestBench)) {
         std::thread::sleep(Duration::from_millis(10));
     };
     let ran = house.root.join("ran").exists();
+    if !status.is_some_and(|status| status.success()) {
+        eprintln!("What the bench held at the end:\n{}", held(&house.root));
+    }
     drop(house);
     assert!(ran, "{name} did not run on the bench: {status:?}");
     match status {
         Some(status) => assert!(status.success(), "{name} failed on the bench, see above"),
         None => panic!("{name} took longer than {BODY_LIMIT:?}"),
+    }
+}
+
+/// What tells why a test failed: refusals of the fakes, the stored work, and the logs. It goes with the bench, and
+/// a failure that comes only on another computer cannot be looked at again.
+fn held(root: &Path) -> String {
+    const READ: &str = r#"
+import glob, os, sqlite3, sys
+root = sys.argv[1]
+for path in [root + "/refused", *sorted(glob.glob(root + "/state/logs/*.log"))]:
+    if os.path.exists(path):
+        print("==", path, *open(path, errors="replace").readlines()[-60:], sep="\n")
+store = root + "/state/bots.sqlite"
+if os.path.exists(store):
+    rows = sqlite3.connect(store)
+    for table in ["bot_attempts", "bot_attempt_effects", "bot_attempt_launches", "bot_turns"]:
+        print("==", table)
+        try:
+            for row in rows.execute(f"SELECT * FROM {table}"):
+                print(str(row)[:600])
+        except sqlite3.Error as error:
+            print(error)
+"#;
+    let read = Command::new("python3")
+        .args(["-c", READ])
+        .arg(root)
+        .stdin(Stdio::null())
+        .output();
+    match read {
+        Ok(read) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&read.stdout),
+            String::from_utf8_lossy(&read.stderr)
+        ),
+        Err(error) => error.to_string(),
     }
 }
 
@@ -253,12 +293,20 @@ impl Drop for House {
     fn drop(&mut self) {
         drop(self.reaper.stdin.take());
         let _ = self.reaper.wait();
-        let left = processes()
-            .into_iter()
-            .filter(|(pid, command)| {
-                *pid == self.core_pid || command.contains(self.root.to_str().unwrap())
-            })
-            .collect::<Vec<_>>();
+        // The reaper has told them all to end by now. A core that stops is still listed for a moment.
+        let deadline = Instant::now() + GONE_WITHIN;
+        let left = loop {
+            let left = processes()
+                .into_iter()
+                .filter(|(pid, command)| {
+                    *pid == self.core_pid || command.contains(self.root.to_str().unwrap())
+                })
+                .collect::<Vec<_>>();
+            if left.is_empty() || Instant::now() > deadline {
+                break left;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
         if !std::thread::panicking() {
             assert!(left.is_empty(), "the bench left processes: {left:?}");
             assert!(!self.root.exists(), "{} is left", self.root.display());
@@ -343,6 +391,8 @@ pub(crate) enum Step {
     Idle,
     /// Keeps `Working`, writes nothing and reads nothing until [`FakeAgent::wake`].
     Quiet,
+    /// From now on its screen is full of colors, and it draws all of it again in every new size.
+    FillScreen,
     Exit(i32),
 }
 
@@ -421,6 +471,7 @@ impl Step {
             Self::Stop => json!({ "do": "stop" }),
             Self::Idle => json!({ "do": "stop", "state": "idle" }),
             Self::Quiet => json!({ "do": "quiet" }),
+            Self::FillScreen => json!({ "do": "fill_screen" }),
             Self::Exit(code) => json!({ "do": "exit", "code": code }),
         }
     }
@@ -566,6 +617,32 @@ impl TestBench {
         ]);
         let started: Value = serde_json::from_str(&started).unwrap();
         started["address"].as_str().unwrap().to_owned()
+    }
+
+    /// Puts a terminal of `columns` by `rows` on `address`, as a person does, until it is dropped. The
+    /// program there gets that size.
+    pub(crate) fn attach(&self, address: &str, columns: u16, rows: u16) -> Attached {
+        const IN_A_TERMINAL: &str = r#"
+import fcntl, os, pty, struct, sys, termios
+columns, rows, *command = sys.argv[1:]
+child, terminal = pty.fork()
+if child == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", int(rows), int(columns), 0, 0))
+    os.execv(command[0], command)
+while os.read(terminal, 65536):
+    pass
+"#;
+        let child = Command::new("python3")
+            .args(["-c", IN_A_TERMINAL])
+            .args([columns.to_string(), rows.to_string()])
+            .args([&std::env::var("SIGO_TEST_HC").unwrap(), "attach", address])
+            .env("TERM", "xterm-256color")
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Attached(child)
     }
 
     /// Stands in for a command that agents run, and records its calls. It ends with `code`.
@@ -718,6 +795,17 @@ impl StubCommand {
             .map(|line| line.split_once('\t').unwrap())
             .map(|(cwd, args)| (PathBuf::from(cwd), args.to_owned()))
             .collect()
+    }
+}
+
+/// What [`TestBench::attach`] started.
+pub(crate) struct Attached(Child);
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        // Its terminal closes with it, which ends `hc attach`.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 

@@ -28,6 +28,8 @@ export type ChecklistItemView = { readonly id: string; readonly text: string } &
       readonly verdict: "met" | "not_met";
       /** What shows it, such as a command and its result. Untrusted text, shown as it is. */
       readonly basis: string;
+      /** Set when `basis` has only the start of a long command. */
+      readonly wholeCommand?: string;
     }
   | {
       readonly verdict: "not_verified";
@@ -143,14 +145,20 @@ export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string
   not_verified: "Not verified",
 };
 
-/** What shows the verdict of an item, or what to do when nothing does. */
-export function verdictBasis(item: ChecklistItemView): string {
+/**
+ * What shows the verdict of an item, or what to do when nothing does. A card over a page has no way to
+ * the preview, so it does not send anybody there.
+ */
+export function verdictBasis(item: ChecklistItemView, canOpenPreview: boolean): string {
   if (item.verdict !== "not_verified") return item.basis;
   if (item.reason) return item.reason;
-  return item.inPreview
+  return item.inPreview && canOpenPreview
     ? "No check covers this. Try it in the preview."
     : "No check covers this. Try it yourself, or request changes.";
 }
+
+export const SHOW_COMMAND = "Show the whole command";
+export const HIDE_COMMAND = "Hide the command";
 
 /** A list of up to this many items is shown whole. */
 const WHOLE_LIST = 6;

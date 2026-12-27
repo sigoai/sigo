@@ -24,12 +24,25 @@ impl Attempts {
     /// Whether `effect` can be carried out as far as places go. It takes one when one is free and it
     /// is the turn of the Attempt: the oldest goes first.
     pub(super) async fn has_place(&self, effect: &PendingEffect) -> Result<bool, AttemptsError> {
-        let (attempt, takes) = match &effect.effect {
-            AttemptEffect::StartTerminal { terminal, .. } => (terminal.label().clone(), true),
-            AttemptEffect::SendFeedback { attempt, .. } => (attempt.clone(), true),
+        let takes = match &effect.effect {
+            AttemptEffect::StartTerminal { .. } | AttemptEffect::SendFeedback { .. } => true,
             // Alone it would set an agent to work that waits for its feedback.
-            AttemptEffect::SendCorrection { attempt, .. } => (attempt.clone(), false),
-            _ => return Ok(true),
+            AttemptEffect::SendCorrection { .. } => false,
+            // For an agent that has its place, or for none.
+            AttemptEffect::GiveRequirements { .. }
+            | AttemptEffect::Nudge { .. }
+            | AttemptEffect::Continue { .. }
+            | AttemptEffect::AllowReport { .. }
+            | AttemptEffect::SendReply { .. }
+            | AttemptEffect::SendGuardrailDecision { .. }
+            | AttemptEffect::KeepResult { .. }
+            | AttemptEffect::StopTerminal(_)
+            | AttemptEffect::ReturnTerminal(_)
+            | AttemptEffect::WakeBot(_)
+            | AttemptEffect::AskOwner(_) => return Ok(true),
+        };
+        let Some(attempt) = effect.effect.attempt().cloned() else {
+            return Ok(true);
         };
         let task = effect.task.clone();
         let asked = attempt.clone();
@@ -41,6 +54,15 @@ impl Attempts {
             }
             Place::Free | Place::Full => Ok(false),
         }
+    }
+
+    /// Whether other agents keep the Attempt from starting. A queued one that is not kept back is
+    /// being started, and its agent may be there already.
+    pub(crate) fn waits_for_place(
+        conn: &Connection,
+        attempt: &AttemptId,
+    ) -> Result<bool, AttemptsError> {
+        Ok(place_of(conn, attempt)? == Place::Full)
     }
 
     fn take_place(

@@ -8,6 +8,7 @@
 mod agent_status;
 mod lender;
 mod messenger;
+mod named_places;
 mod offer;
 mod requests;
 mod result;

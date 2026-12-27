@@ -1,5 +1,3 @@
-use std::fmt::Display;
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
@@ -70,8 +68,13 @@ pub enum LocalTaskError {
     #[error(transparent)]
     Text(#[from] TaskTextError),
     /// Never read as a default: the caller must not act on a Task it cannot read.
-    #[error("Task {task} cannot be read: {detail}")]
-    Unreadable { task: TaskId, detail: String },
+    /// `what` names the stored value.
+    #[error("Task {task} cannot be read: {what}: {source}")]
+    Unreadable {
+        task: TaskId,
+        what: &'static str,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -139,16 +142,22 @@ impl TaskRow {
             ("accepted", Some(revision)) => Ok(TaskOutcome::Accepted(RevisionNumber(revision))),
             (outcome, revision) => Err(unreadable(
                 id,
-                &format!("outcome {outcome:?} with accepted revision {revision:?}"),
+                "outcome",
+                format!("{outcome:?} with accepted revision {revision:?}"),
             )),
         }
     }
 }
 
-fn unreadable(task: &TaskId, detail: &dyn Display) -> LocalTaskError {
+fn unreadable(
+    task: &TaskId,
+    what: &'static str,
+    source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+) -> LocalTaskError {
     LocalTaskError::Unreadable {
         task: task.clone(),
-        detail: detail.to_string(),
+        what,
+        source: source.into(),
     }
 }
 
@@ -191,7 +200,8 @@ impl LocalTasks {
         let created_by = match &row.created_by_bot {
             None => TaskAuthor::Person,
             Some(bot) => TaskAuthor::Bot(
-                BotId::try_from(bot.clone()).map_err(|error| unreadable(id, &error))?,
+                BotId::try_from(bot.clone())
+                    .map_err(|error| unreadable(id, "created_by_bot", error))?,
             ),
         };
         Ok(Task {
@@ -218,12 +228,19 @@ impl LocalTasks {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .ok_or_else(|| unreadable(id, &format!("version {} is missing", version.0)))?;
+            .ok_or_else(|| {
+                unreadable(
+                    id,
+                    "requirements",
+                    format!("version {} is missing", version.0),
+                )
+            })?;
         Ok(TaskRequirements {
             version,
-            title: TaskTitle::try_from(title.as_str()).map_err(|error| unreadable(id, &error))?,
+            title: TaskTitle::try_from(title.as_str())
+                .map_err(|error| unreadable(id, "title", error))?,
             description: TaskDescription::try_from(description.as_str())
-                .map_err(|error| unreadable(id, &error))?,
+                .map_err(|error| unreadable(id, "description", error))?,
         })
     }
 

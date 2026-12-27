@@ -9,7 +9,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::Trailer;
 use sigo_types::id::TaskId;
 
-use super::local_tasks::task_id;
+use super::local_tasks::{request_id, task_id};
 use super::{invalid_request, trailer};
 use crate::attempt_machine::{
     AgentReply, AskedOf, AttemptEffect, AttemptRefused, GuardrailDecision, OwnerCommand,
@@ -25,7 +25,7 @@ impl LocalTaskWork {
         request: AnswerAgentRequestRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let (asked_of, asked) = self.asked(&task, &id).await?;
         let answers = request
             .answers
@@ -66,7 +66,7 @@ impl LocalTaskWork {
         request: DecideAgentGuardrailRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let (_, asked) = self.asked(&task, &id).await?;
         let place = if request.approve {
             approvable(&asked)
@@ -108,7 +108,7 @@ impl LocalTaskWork {
                 "Write a correction of 1 to {MAX_FEEDBACK_CHARS} characters."
             )));
         }
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let command = OwnerCommand::CorrectAnswer {
             request: id.clone(),
             text: text.clone(),
@@ -216,6 +216,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
         state: state.into(),
         can_approve: approvable(&asked).is_some(),
         cut: asked.cut,
+        agent_not_signed_in: asked.is_not_signed_in(),
         about: asked.about,
         command: asked.command,
         files: asked

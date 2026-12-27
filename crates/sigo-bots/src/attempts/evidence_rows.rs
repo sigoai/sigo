@@ -8,6 +8,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sigo_types::id::TaskId;
 
+use sigo_store::row_id;
+
 use super::rows::json;
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{Attempt, AttemptId, EvidenceId, RevisionNumber};
@@ -260,7 +262,7 @@ impl Attempts {
         let rows = statement.query_map([task.as_str()], |row| {
             let has_base = row.get::<_, Option<String>>(4)?.is_some();
             Ok(KeptWorktree {
-                attempt: AttemptId::new(row.get::<_, String>(0)?),
+                attempt: row_id(row, 0)?,
                 directory: row.get::<_, String>(1)?.into(),
                 reason: row.get(2)?,
                 changes: parsed(row, 3)?,
@@ -328,10 +330,7 @@ impl Attempts {
                  JOIN bot_attempts attempt ON attempt.id = kept.attempt_id
                  WHERE attempt.task_id = ?1 AND kept.holds_result = 1",
                 [task.as_str()],
-                |row| {
-                    let attempt = AttemptId::new(row.get::<_, String>(0)?);
-                    Ok((attempt, row.get::<_, String>(1)?.into()))
-                },
+                |row| Ok((row_id(row, 0)?, row.get::<_, String>(1)?.into())),
             )
             .optional()?)
     }

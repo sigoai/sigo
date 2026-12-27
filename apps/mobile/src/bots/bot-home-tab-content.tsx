@@ -7,33 +7,18 @@ import {
   type LocalTaskHomeRow,
   type LocalTaskResultRow,
 } from "@sigo/bots/contract";
-import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
+import {
+  resultChanges,
+  type LivePreviewTarget,
+  type ReviewChangesRef,
+  type UnreadTasks,
+} from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, StatusDot } from "../ui/index.ts";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
-import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
-
-/** Why the Tasks are not known here, and what can be done about it. */
-export interface UnreadTasks {
-  readonly text: string;
-  readonly onRetry?: (() => void) | undefined;
-}
-
-/** Why the Tasks are not known here. They stay on the computer of the Bot (ADR-0104). */
-export function unreadTasks(
-  { failed, retry, tasks }: Pick<BotLocalTasks, "failed" | "retry" | "tasks">,
-  offline: boolean,
-  computer: string,
-): UnreadTasks | undefined {
-  if (tasks) return undefined;
-  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
-  return offline
-    ? { text: `They are on ${computer}. Connect it to see them.` }
-    : { text: "Reading the Tasks\u2026" };
-}
 
 /** What a press on a Task does, when there is something to see. */
 type OpenTask = (taskId: string) => (() => void) | undefined;

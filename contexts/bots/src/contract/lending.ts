@@ -1,5 +1,6 @@
 import type { Lendable } from "@sigo/commands/lending";
 
+import type { LocalTask } from "./local-tasks.ts";
 import type { BotAvatar } from "./presets.ts";
 
 export interface LentTerminal {
@@ -75,4 +76,11 @@ export interface LendTerminalRequest {
 export interface TakeBackTerminalRequest {
   readonly terminal: LentTerminal;
   readonly operationId: string;
+}
+
+/** What a computer lists of one Bot. */
+export interface LocalTaskList {
+  readonly tasks: readonly LocalTask[];
+  /** The terminals that the Bot offers to look after, and the offers that led to a Task. */
+  readonly proposals: readonly LendProposal[];
 }

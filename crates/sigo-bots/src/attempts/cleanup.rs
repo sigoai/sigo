@@ -52,7 +52,7 @@ pub(super) async fn clean_up(
         .snapshot(move |this, conn| to_remove(this, conn, &id, last.as_ref()))
         .await?;
     for worktree in worktrees {
-        if !was_made_by_sigo(state_dir, &worktree.directory) || !worktree.directory.exists() {
+        if !is_sigos(state_dir, &worktree.directory).await || !is_there(&worktree.directory).await {
             continue;
         }
         let seen = look(state_dir, &worktree.attempt, &worktree.directory).await;
@@ -95,14 +95,17 @@ pub(crate) async fn discard(
     kept: KeptWorktree,
     token: &str,
 ) -> Result<Discarded, AttemptsError> {
-    if !was_made_by_sigo(state_dir, &kept.directory) {
+    if !is_sigos(state_dir, &kept.directory).await {
         return Ok(Discarded::No(
             "Sigo did not make this directory.".to_owned(),
         ));
     }
-    if !kept.directory.exists() {
+    if !is_there(&kept.directory).await {
         forget(attempts, kept.attempt).await?;
         return Ok(Discarded::Yes);
+    }
+    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
+        return Ok(Discarded::No(why));
     }
     let seen = look(state_dir, &kept.attempt, &kept.directory).await;
     if seen.token.is_none() {
@@ -125,9 +128,6 @@ pub(crate) async fn discard(
         let again = self::kept(worktree, seen, kept.reason).await;
         store_kept(attempts, again).await?;
         return Ok(Discarded::Changed);
-    }
-    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
-        return Ok(Discarded::No(why));
     }
     match delete(&kept.directory, &seen).await {
         Ok(()) => {
@@ -204,11 +204,28 @@ fn to_remove(
 }
 
 /// Whether `directory`, by its real path, is one that [`super::worktree`] makes. It may be gone.
+/// Only for a thread of the store: an async task asks [`is_sigos`].
 pub(crate) fn was_made_by_sigo(state_dir: &Path, directory: &Path) -> bool {
     let real = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_owned());
-    fs::canonicalize(state_dir.join(WORKTREES_FOLDER))
-        // One folder for the Attempt, and in it the Worktree.
-        .is_ok_and(|folder| real.parent().and_then(Path::parent) == Some(&folder))
+    fs::canonicalize(state_dir.join(WORKTREES_FOLDER)).is_ok_and(|folder| is_in(&folder, &real))
+}
+
+/// [`was_made_by_sigo`] for an async task.
+pub(crate) async fn is_sigos(state_dir: &Path, directory: &Path) -> bool {
+    let real = tokio::fs::canonicalize(directory).await;
+    let real = real.unwrap_or_else(|_| directory.to_owned());
+    tokio::fs::canonicalize(state_dir.join(WORKTREES_FOLDER))
+        .await
+        .is_ok_and(|folder| is_in(&folder, &real))
+}
+
+/// One folder for the Attempt, and in it the Worktree.
+fn is_in(folder: &Path, worktree: &Path) -> bool {
+    worktree.parent().and_then(Path::parent) == Some(folder)
+}
+
+async fn is_there(directory: &Path) -> bool {
+    tokio::fs::metadata(directory).await.is_ok()
 }
 
 /// What a Worktree holds now.
@@ -226,7 +243,9 @@ async fn look(state_dir: &Path, attempt: &AttemptId, directory: &Path) -> Seen {
     );
     let now = snapshot(state_dir, directory, &name, SNAPSHOT_TIMEOUT).await;
     let token = match &now {
-        Baseline::Taken(now) if !has_submodule(directory).await => content_token(directory, now),
+        Baseline::Taken(now) if !has_submodule(directory).await => {
+            content_token(directory, now).await
+        }
         _ => None,
     };
     Seen { now, token }
@@ -234,14 +253,16 @@ async fn look(state_dir: &Path, attempt: &AttemptId, directory: &Path) -> Seen {
 
 /// A file that was left out counts with its size and the time it was written. A repository in the
 /// repository cannot be told apart from one that changed.
-fn content_token(directory: &Path, now: &Snapshot) -> Option<String> {
+async fn content_token(directory: &Path, now: &Snapshot) -> Option<String> {
     let mut content = format!(
         "{}\n{}\n",
         now.tree,
         now.head.as_deref().unwrap_or_default()
     );
     for path in &now.left_out {
-        let file = fs::symlink_metadata(directory.join(path)).ok()?;
+        let file = tokio::fs::symlink_metadata(directory.join(path))
+            .await
+            .ok()?;
         if file.is_dir() {
             return None;
         }
@@ -363,7 +384,7 @@ async fn delete(directory: &Path, seen: &Seen) -> Result<(), NotDeleted> {
         GitRunOutcome::Success { .. } => {
             // Only the empty folder around it. Anything else in there stays.
             if let Some(folder) = directory.parent() {
-                let _ = fs::remove_dir(folder);
+                let _ = tokio::fs::remove_dir(folder).await;
             }
             Ok(())
         }
@@ -462,7 +483,7 @@ mod tests {
             let accepted = take(&self.state, &self.worktree).await;
             after(self);
             let worktree = Worktree {
-                attempt: AttemptId::new("a1"),
+                attempt: AttemptId::from_static("a1"),
                 directory: self.worktree.clone(),
                 accepted: Some(accepted),
                 start: Some(self.start.clone()),
@@ -528,7 +549,7 @@ mod tests {
             &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
         );
         git(&bare, &["worktree", "add", "-q", "--detach", path]);
-        let seen = look(&place.state, &AttemptId::new("a1"), &linked).await;
+        let seen = look(&place.state, &AttemptId::from_static("a1"), &linked).await;
         delete(&linked, &seen).await.unwrap();
         assert!(!linked.exists());
     }

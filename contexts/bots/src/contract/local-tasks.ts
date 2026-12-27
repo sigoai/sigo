@@ -64,8 +64,11 @@ export interface TaskAttempt {
    * Set while words for the agent wait for its message field: the owner has unsent text there, or Sigo
    * cannot read it. It goes away by itself.
    */
-  readonly messageWaits?: "unsent_text" | "field_not_readable";
+  readonly messageWaits?: MessageWaitReason;
 }
+
+/** The message field holds a person's text, or Sigo cannot tell what it holds. */
+export type MessageWaitReason = "unsent_text" | "field_not_readable";
 
 export interface TaskDeliveryRevision {
   /** Shown as r1, r2 and so on. */
@@ -141,6 +144,8 @@ export interface AgentRequest {
   readonly answeredAt?: number;
   /** Only the terminal shows all of it. */
   readonly cut: boolean;
+  /** Its screen says only that nobody is signed in to the agent. */
+  readonly agentNotSignedIn?: boolean;
 }
 
 /** The answer to one question. `options` are places, counted from 0. */
