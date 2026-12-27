@@ -1,4 +1,6 @@
 // The one place where the state of a Local Task becomes what its cards show (design decision 0208).
+import { lentFor } from "@sigo/commands/lending";
+
 import {
   replyWords,
   type AgentRequestAsk,
@@ -53,20 +55,6 @@ export interface CardOnScreen<Answer> {
   readonly answeredHere?: Answer;
 }
 
-const MINUTE = 60_000;
-
-function longAgo(from: number, now: number): string {
-  const minutes = Math.floor((now - from) / MINUTE);
-  if (minutes < 1) return "less than a minute";
-  const [count, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 48 * 60
-        ? [Math.floor(minutes / 60), "hour"]
-        : [Math.floor(minutes / (24 * 60)), "day"];
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
-
 function offlineView(
   context: LocalTaskViewContext,
   delivery: AnswerDelivery<unknown>,
@@ -76,7 +64,7 @@ function offlineView(
     : {
         state: "offline",
         computer: context.computer,
-        readAgo: longAgo(context.offlineSince, context.now),
+        readAgo: lentFor(context.offlineSince, context.now),
         ...(delivery.state === "not_sent" && { notSent: true }),
       };
 }

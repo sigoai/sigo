@@ -44,13 +44,13 @@ body{margin:0}
   </footer>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["confirm","severalBots","neverAsks","mayNotAsk","botNotReady","lending","notConfirmed","offline","noConversation","conversationUnknown","agentTooNew","noBotHere","remoteMachine","alreadyLent"],"default":"confirm"},"$preview":{"width":400,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["confirm","severalBots","neverAsks","mayNotAsk","botNotReady","lending","notConfirmed","refused","offline","noConversation","conversationUnknown","agentTooNew","noBotHere","remoteMachine","alreadyLent"],"default":"confirm"},"$preview":{"width":400,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
     const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     // confirm, severalBots: ready to lend. neverAsks: the agent runs in a mode that skips every permission prompt; mayNotAsk: it skips some, or Sigo cannot tell, which is never shown as safe. botNotReady: the model of the Bot cannot answer now.
-    // lending: pressed. notConfirmed: no reply, so it is unknown. offline: the computer went away, before or while this is open.
+    // lending: pressed. notConfirmed: no reply, so it is unknown. refused: the computer said no, and names no reason from the list below. offline: the computer went away, before or while this is open.
     // The rest cannot be lent. noConversation: the agent has not been given anything yet; conversationUnknown: Codex was started so that Sigo cannot tell which conversation is open; agentTooNew: a version Sigo cannot read;
     // noBotHere: every Bot is on another computer; remoteMachine; alreadyLent: another device was faster
     const state = this.props.state ?? 'confirm';
@@ -62,6 +62,7 @@ class Component extends DCLogic {
       botNotReady: { ...lendable, note: 'PR acceptance has no working model right now, so everything this agent asks still comes to you.' },
       lending: { ...lendable, action: 'Lending…', off: true },
       notConfirmed: { ...lendable, problem: 'MacBook Pro did not confirm it. Check the connection and try again.', action: 'Try again' },
+      refused: { ...lendable, problem: 'Not lent. Look at the terminal and try again.', action: 'Try again' },
       offline: { ...lendable, problem: 'Computer offline. You can lend this terminal when MacBook Pro is back.', off: true },
       noConversation: { title: 'Nothing to look after yet', text: 'This agent has not been told what to do. Write to it first, then lend its terminal.', cancel: 'Cancel', action: 'Open terminal' },
       conversationUnknown: { title: 'This terminal cannot be lent', text: 'Sigo cannot tell which conversation is open here, because Codex was not started from Sigo. Start Codex in a new terminal and resume the conversation there.', cancel: 'Cancel', action: 'New terminal…' },

@@ -145,7 +145,7 @@ body{margin:0}
     </header>
     <p style="{{s.diffAbout}}">Everything that changed since the work started: committed, not committed, and new files.</p>
     <sc-if value="{{diff.bones}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading the changes" style="padding: 6px 0 4px"><sc-for list="{{diff.bones}}" as="b" hint-placeholder-count="7"><span style="{{b}}"></span></sc-for></div></sc-if>
-    <sc-if value="{{diff.failed}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">The changes could not be read. The Cloud computer did not reply.</p><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 12px">Try again</button></sc-if>
+    <sc-if value="{{diff.failed}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">The changes could not be read. The computer sent no list of files.</p><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 12px">Close</button></sc-if>
     <sc-if value="{{diff.desk}}" hint-placeholder-val="{{ true }}"><div style="margin: 0 -22px"><dc-import name="DiffLines" theme="{{theme}}" lines="{{diff.desk}}" hint-size="100%,600px"></dc-import></div></sc-if>
     <sc-if value="{{diff.phone}}" hint-placeholder-val="{{ false }}">
       <sc-for list="{{diff.phone}}" as="f" hint-placeholder-count="3">

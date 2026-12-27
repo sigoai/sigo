@@ -28,6 +28,15 @@ test("a click that nobody confirmed is sent again as the same one", async () => 
   await app.waitFor("text:2 sent, 1 different");
 });
 
+test("a refusal without a reason says that nothing was lent", async () => {
+  const app = await start();
+  await app.press("id:refused");
+  await app.press("id:lend");
+  await app.waitFor("id:lend-note");
+  await app.press("id:lend-confirm");
+  await app.waitFor("text:Not lent. Look at the terminal and try again.");
+});
+
 test("a terminal that cannot be lent says why and leads to the next step", async () => {
   const app = await start();
   await app.press("id:no-conversation");

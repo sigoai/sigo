@@ -3097,7 +3097,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "desk",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "desktop",
       "target": {
@@ -3120,7 +3120,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "desk",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "web",
       "target": {
@@ -3151,7 +3151,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "ios",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "ios",
       "target": {
@@ -5281,8 +5281,11 @@
         "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/FailedQuestionCard.tsx#FailedQuestionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:FailedQuestionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5293,8 +5296,11 @@
         "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/FailedQuestionCard.tsx#FailedQuestionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:FailedQuestionCard"
     },
     {
       "board": "BotDecisionCard",

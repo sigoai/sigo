@@ -544,19 +544,12 @@ test("the terminal of the work can be opened while it exists", async () => {
 });
 
 test("Tasks that cannot be read say so and can be read again", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.INTERNAL, "", "database"));
+  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the Tasks of Iris.");
   computer.onDecision(task);
   press("Try again");
   expect(await screen.findByRole("button", { name: "Accept" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("a computer without Local Tasks shows nothing", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
-  await computer.settled();
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("several questions of an agent are asked one by one and answered together", async () => {

@@ -145,11 +145,14 @@ export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string
   not_verified: "Not verified",
 };
 
-/** What shows the verdict of an item, or what to do when nothing does. */
-export function verdictBasis(item: ChecklistItemView): string {
+/**
+ * What shows the verdict of an item, or what to do when nothing does. A card over a page has no way to
+ * the preview, so it does not send anybody there.
+ */
+export function verdictBasis(item: ChecklistItemView, canOpenPreview: boolean): string {
   if (item.verdict !== "not_verified") return item.basis;
   if (item.reason) return item.reason;
-  return item.inPreview
+  return item.inPreview && canOpenPreview
     ? "No check covers this. Try it in the preview."
     : "No check covers this. Try it yourself, or request changes.";
 }

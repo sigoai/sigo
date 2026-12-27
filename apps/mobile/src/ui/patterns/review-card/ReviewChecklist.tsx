@@ -73,7 +73,9 @@ function ChecklistRow({
       </View>
       <View className="min-w-0 flex-1">
         <Text className={`text-callout text-fg ${met ? "" : "font-semibold"}`}>{item.text}</Text>
-        <Text className="text-body text-fg-muted">{verdictBasis(item)}</Text>
+        <Text className="text-body text-fg-muted">
+          {verdictBasis(item, onOpenPreview !== undefined)}
+        </Text>
         {item.verdict !== "not_verified" && item.wholeCommand && (
           <>
             {whole && (

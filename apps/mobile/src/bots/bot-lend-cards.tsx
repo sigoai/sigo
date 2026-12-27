@@ -89,7 +89,7 @@ export function BotLendCards({
                 key={card.key}
                 view={card.view}
                 onLend={(terminal) => lend.lend(card.proposal, terminal)}
-                onDismiss={() => lend.dismiss(card.proposal)}
+                onDismiss={() => lend.dismiss(card.proposal, notConfirmed("dismiss"))}
                 onNewTerminal={() => lending?.newTerminal()}
               />
             ) : (
