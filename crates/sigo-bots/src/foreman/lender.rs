@@ -169,7 +169,7 @@ impl Lender {
             .await?;
         }
         // The Task may have changed meanwhile. Then the agent gets it again.
-        let given = self.attempts.note_given(&effect.task, attempt, version);
+        let given = self.attempts.note_given(effect, attempt, version);
         Ok(given.await?)
     }
 }
