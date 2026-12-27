@@ -110,7 +110,8 @@ export function BotDecisionCard({
   const isStale = visualState === "stale";
   // Cards about a task are history: `Review` and `Failed question` cards took their place.
   const isHistory = card.kind === "delivery" || (card.kind === "error" && !isTurnErrorCard(card));
-  const isLine = isHistory || !(isStale || visualState === "open");
+  // A pending `connector` card is `ConnectorCard`; a settled one is a line, however it ended.
+  const isLine = isHistory || card.kind === "connector" || !(isStale || visualState === "open");
   const disabled = isStale || pending;
   const meta = kindMetaOf(card, isStale);
 

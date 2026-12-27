@@ -26,8 +26,3 @@ export function whoUses({ botName }: ConnectorPlace): string {
 export function keptOn({ computerName }: ConnectorPlace): string {
   return `The sign-in stays on ${computerName}. Sigo’s servers never see it.`;
 }
-
-/** `this computer` at the start of a sentence. */
-export function atStart(name: string): string {
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}

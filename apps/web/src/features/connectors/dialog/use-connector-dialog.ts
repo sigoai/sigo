@@ -4,21 +4,24 @@ import type {
   McpFrozenManifest,
 } from "@sigo/connectors/contract";
 import {
-  connectorKeyOf,
+  allowServerTools,
   listBotConnections,
+  otherInUse,
+  readServerTools,
+  tokenProblem,
+  useBrowserSignIn,
   type BotConnectionRow,
+  type BrowserSignIn,
   type ConnectionRow,
 } from "@sigo/connectors/headless";
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useRef, useState } from "react";
 
-import { signInReturnAddress } from "../connector-sign-in.ts";
+import { browserOf, signInReturnAddress, type ConnectorSignIn } from "../connector-sign-in.ts";
 import type { ConnectorsApi } from "../connectors-api.ts";
-import { useBrowserSignIn, type BrowserSignIn } from "../use-browser-sign-in.ts";
 import type { BrowserTarget } from "./browser-step.tsx";
 import { serverTrouble } from "./server-trouble.ts";
-import { atStart, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
-import { tokenProblem } from "./token-step.tsx";
+import type { ConnectorPlace, SignInTarget } from "./sign-in-target.ts";
 import { EMPTY_SERVER, type ServerDraft, type ServerTrouble } from "./url-step.tsx";
 
 /** Where the dialog is. One component draws each. */
@@ -70,7 +73,7 @@ export interface ConnectorDialogFlow {
   /** The Bot that a new connection is for. */
   readonly botId: string | undefined;
   readonly step: ConnectorStep | undefined;
-  readonly browser: BrowserSignIn;
+  readonly browser: BrowserSignIn<ConnectorSignIn>;
   readonly openCatalog: () => void;
   /** These start at once, so call them while a press is handled. */
   readonly signIn: (target: SignInTarget) => void;
@@ -146,18 +149,14 @@ export function useConnectorDialog({
     }
     await api.refresh();
     if (!current()) return;
-    const replaced = usedBefore.current.find(
-      (row) =>
-        row.connection.id !== connection.id &&
-        connectorKeyOf(row.connection) === connectorKeyOf(connection),
-    );
+    const replaced = otherInUse(usedBefore.current, connection);
     leave();
     onMade({ connection, replaced });
   }
 
-  const browser = useBrowserSignIn({
+  const browser = useBrowserSignIn<ConnectorSignIn>({
     rpc: api.rpc,
-    host: api.host,
+    browser: browserOf(api.host),
     onConnected: (connection, seen) => {
       const current = stillHere();
       void arrive(connection, () => seen && current(), !known(connection.id));
@@ -267,51 +266,34 @@ export function useConnectorDialog({
     );
   }
 
-  /** Asks the server first: what is stored may be out of date, or the server took it back. */
-  function read(connection: ConnectionView, justAdded: boolean, problem?: string) {
+  async function read(connection: ConnectionView, justAdded: boolean, problem?: string) {
     const current = go({ name: "review", connection, justAdded, problem });
-    api.refreshMcp.mutate(connection.id, {
-      onSuccess(answer) {
-        if (!current()) return;
-        if (answer.manifest.hasDrift)
-          go({
-            name: "review",
-            connection: answer.connection,
-            manifest: answer.manifest,
-            justAdded,
-            problem,
-          });
-        else leave();
-      },
-      onError() {
-        const text = `${connection.displayName} did not answer. Nothing was changed. Try again.`;
-        if (current()) go({ name: "review", connection, justAdded, problem: text });
-      },
-    });
+    const answer = await readServerTools(api, connection);
+    if (!current()) return;
+    if (answer.kind === "same") leave();
+    else if (answer.kind === "failed")
+      go({ name: "review", connection, justAdded, problem: answer.text });
+    else
+      go({
+        name: "review",
+        connection: answer.connection,
+        manifest: answer.manifest,
+        justAdded,
+        problem,
+      });
   }
 
-  function allowTools() {
+  async function allowTools() {
     if (step?.name !== "review") return;
     const { connection, manifest, justAdded } = step;
-    const expectedManifestHash = manifest?.liveManifestHash;
-    if (expectedManifestHash === undefined) return;
+    const { liveManifestHash } = manifest ?? {};
+    if (!manifest || liveManifestHash === undefined) return;
     const current = go({ ...step, problem: undefined });
-    api.approveDrift.mutate(
-      { connectionId: connection.id, expectedManifestHash },
-      {
-        onSuccess: (answer) => void arrive(answer.connection, current),
-        onError(error) {
-          if (!current()) return;
-          if (codeOf(error) === DOMAIN_CODES.MANIFEST_CHANGED_DURING_REVIEW)
-            read(connection, justAdded, CHANGED_MEANWHILE);
-          else
-            go({
-              ...step,
-              problem: `${atStart(computerName)} could not save this. Nothing was changed. Try again.`,
-            });
-        },
-      },
-    );
+    const answer = await allowServerTools(api, { ...manifest, liveManifestHash }, computerName);
+    if (answer.kind === "allowed") void arrive(answer.connection, current);
+    else if (!current()) return;
+    else if (answer.kind === "changedMeanwhile") void read(connection, justAdded, answer.text);
+    else go({ ...step, problem: answer.text });
   }
 
   return {
@@ -325,7 +307,7 @@ export function useConnectorDialog({
     reconnect,
     review: ({ connection }) => {
       remember();
-      read(connection, false);
+      void read(connection, false);
     },
     codeEntered: (connection) => void arrive(connection, stillHere()),
     chooseToken: (target) => void go({ name: "token", target }),
@@ -338,9 +320,9 @@ export function useConnectorDialog({
       go({ ...step, draft, trouble: { signIn: signInText } });
     },
     connectServer,
-    allowTools,
+    allowTools: () => void allowTools(),
     askAgain: () => {
-      if (step?.name === "review") read(step.connection, step.justAdded);
+      if (step?.name === "review") void read(step.connection, step.justAdded);
     },
     clearProblem: () => {
       if (step?.name === "token" && step.problem !== undefined)
@@ -349,9 +331,6 @@ export function useConnectorDialog({
     close,
   };
 }
-
-const CHANGED_MEANWHILE =
-  "The server changed its tools while you were reading. These are the ones it has now.";
 
 function signInOf({ signIn, token }: ServerDraft, host: boolean) {
   switch (signIn) {

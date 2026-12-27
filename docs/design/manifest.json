@@ -5297,11 +5297,37 @@
       "state": {
         "platform": "ios",
         "kind": "reconnect|connect|turnOn",
-        "state": "open|resolved|resolvedElsewhere|stale"
+        "state": "open"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -5311,19 +5337,48 @@
         "state": "signingIn|notSignedIn"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "android",
         "kind": "reconnect|connect|turnOn",
-        "state": "open|resolved|resolvedElsewhere|stale"
+        "state": "open"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -5333,8 +5388,11 @@
         "state": "signingIn|notSignedIn"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -6884,7 +6942,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -6896,31 +6955,159 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSConnectors",
       "state": {
         "platform": "ios",
-        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|signIn|waiting|reconnected|cancelled|signInFailed|code|codeOpened|codeExpired|token"
+        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/bots/bot-home-settings.tsx#BotHomeSettings"
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
       },
-      "status": "not-started"
+      "fixture": "mobile-gallery:ConnectorsSheet",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "changed|reviewed|offline|noConnection"
+          },
+          "what": "Acme wiki has Read and write",
+          "reason": "A server that was added by URL has no Read only (decision 0218)"
+        },
+        {
+          "state": {
+            "state": "token"
+          },
+          "what": "The text says when a token is needed, not that an old one was refused",
+          "reason": "The computer does not say how a connection was signed in to"
+        }
+      ]
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "ios",
+        "state": "signIn|codeOpened"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "signIn|codeOpened"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "signIn|codeOpened"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The page Reconnect waits behind the window of the system, not the list",
+          "reason": "The computer needs a moment to find the page of the service, and the tap has to be answered at once"
+        }
+      ]
     },
     {
       "board": "IOSConnectors",
       "state": {
         "platform": "android",
-        "state": "list|expired|turnedOn|offline|manage|review|signIn|code"
+        "state": "list|expired|turnedOn|offline|manage|review|code"
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/bots/bot-home-settings.tsx#BotHomeSettings"
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
       },
-      "status": "not-started"
+      "fixture": "mobile-gallery:ConnectorsSheet",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|expired|turnedOn|offline|manage|review|code"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "list|expired|turnedOn|offline|manage|review|code"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "offline"
+          },
+          "what": "Acme wiki has Read and write",
+          "reason": "A server that was added by URL has no Read only (decision 0218)"
+        }
+      ]
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "android",
+        "state": "signIn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The page Reconnect waits behind the window of the system, not the list",
+          "reason": "The computer needs a moment to find the page of the service, and the tap has to be answered at once"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -13475,8 +13662,11 @@
         "quiet": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/connector-mark/ConnectorMark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorMark"
     },
     {
       "board": "ConnectorMark",
@@ -13486,8 +13676,11 @@
         "quiet": "true|false"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/connector-mark/ConnectorMark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorMark"
     },
     {
       "board": "MarkIcon",

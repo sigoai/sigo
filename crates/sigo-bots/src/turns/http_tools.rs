@@ -8,6 +8,7 @@ use sigo_types::id::ToolCallId;
 use uuid::Uuid;
 
 use super::provider::{BrainMessage, BrainToolSpec, ModelToolCall};
+use super::store::ToolIdempotencyRecord;
 
 /// The shape of the requests and answers of an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,16 @@ impl HttpApi {
             .collect()
     }
 
+    /// Whether an answer, or one event of it, says that it ended at its length limit.
+    fn is_cut(self, answer: &Value) -> bool {
+        match self {
+            Self::AnthropicMessages => ["/stop_reason", "/delta/stop_reason"]
+                .iter()
+                .any(|at| text(answer, at) == "max_tokens"),
+            Self::OpenAiCompletions => text(answer, "/choices/0/finish_reason") == "length",
+        }
+    }
+
     /// The tool calls in a whole answer.
     pub(crate) fn calls_in(self, answer: &Value) -> Vec<ModelToolCall> {
         let list = |at: &str| {
@@ -48,12 +59,12 @@ impl HttpApi {
                 .into_iter()
                 .flatten()
         };
-        match self {
+        let calls = match self {
             Self::AnthropicMessages => list("/content")
                 .filter(|block| text(block, "/type") == "tool_use")
                 .filter_map(|block| {
-                    let input = block.get("input").cloned().unwrap_or_default();
-                    call(text(block, "/name"), input)
+                    let input = block.get("input").unwrap_or(&Value::Null);
+                    call(text(block, "/name"), written(input))
                 })
                 .collect(),
             Self::OpenAiCompletions => list("/choices/0/message/tool_calls")
@@ -65,7 +76,8 @@ impl HttpApi {
                     )
                 })
                 .collect(),
-        }
+        };
+        without_cut_call(calls, self.is_cut(answer))
     }
 
     /// The tool calls in an answer that came as server-sent events.
@@ -76,7 +88,9 @@ impl HttpApi {
             .lines()
             .filter_map(|line| line.strip_prefix("data:"))
             .filter_map(|data| serde_json::from_str::<Value>(data.trim()).ok());
+        let mut cut = false;
         for event in events {
+            cut |= self.is_cut(&event);
             match self {
                 Self::AnthropicMessages => {
                     let index = index_of(&event);
@@ -97,10 +111,11 @@ impl HttpApi {
                 }
             }
         }
-        calls
+        let calls = calls
             .into_values()
             .filter_map(|(name, input)| call(&name, written(&Value::String(input))))
-            .collect()
+            .collect();
+        without_cut_call(calls, cut)
     }
 }
 
@@ -121,13 +136,45 @@ pub(crate) fn message_text(message: &BrainMessage) -> String {
     format!("[ToolResult {name}]: {}", message.text)
 }
 
-/// Whether an endpoint turned a request down because its model takes no tools.
-pub(crate) fn takes_no_tools(status: u16, body: &str) -> bool {
-    let body = body.to_ascii_lowercase();
-    matches!(status, 400 | 404 | 422)
-        && (body.contains("not support tool")
-            || body.contains("support tool use")
-            || body.contains("not support function"))
+/// Longest part of the arguments of a call that its result repeats.
+const MAX_NAMED_ARGS_CHARS: usize = 500;
+
+/// Puts the arguments of each call beside the name in its result. The request holds no calls, and the
+/// model may have asked for one tool several times.
+pub(crate) fn name_calls(
+    mut messages: Vec<BrainMessage>,
+    calls: &[ToolIdempotencyRecord],
+) -> Vec<BrainMessage> {
+    for message in &mut messages {
+        let call = message
+            .tool_call_id
+            .as_ref()
+            .and_then(|id| calls.iter().find(|call| call.pi_tool_call_id == *id));
+        if let (Some(call), Some(name)) = (call, &mut message.tool_name) {
+            name.push(' ');
+            name.extend(call.args_json.chars().take(MAX_NAMED_ARGS_CHARS));
+            if call.args_json.chars().nth(MAX_NAMED_ARGS_CHARS).is_some() {
+                name.push_str("...");
+            }
+        }
+    }
+    messages
+}
+
+/// Why a call that the model asked for cannot run, in words for the model. `parked` says that a call
+/// before it in the same answer waits for the owner.
+pub(crate) fn reason_not_to_run(call: &ModelToolCall, parked: bool) -> Option<String> {
+    let name = &call.name;
+    if parked {
+        return Some(format!(
+            "\"{name}\" did not run: the call before it had to wait for the owner. Call it again if it is still needed."
+        ));
+    }
+    (!call.arguments.is_object()).then(|| {
+        format!(
+            "\"{name}\" did not run: its arguments were cut off or are no JSON object. Send the whole call again, and make it shorter if it was long."
+        )
+    })
 }
 
 /// Endpoints may count their ids from the start in every answer, so each call gets one of its own.
@@ -136,21 +183,27 @@ fn call(name: &str, arguments: Value) -> Option<ModelToolCall> {
     (!name.is_empty()).then(|| ModelToolCall {
         id,
         name: name.to_owned(),
-        arguments: if arguments.is_object() {
-            arguments
-        } else {
-            json!({})
-        },
+        arguments,
     })
 }
 
-/// Arguments that the model wrote as JSON in a string. What cannot be read becomes empty, and the
-/// tool then says what it needs.
+/// Arguments that the model wrote as JSON in a string. A tool that takes nothing may get none. What
+/// cannot be read stays a string, and [`reason_not_to_run`] then tells the model.
 fn written(arguments: &Value) -> Value {
-    arguments
-        .as_str()
-        .and_then(|raw| serde_json::from_str(raw).ok())
-        .unwrap_or_else(|| arguments.clone())
+    match arguments {
+        Value::Null => json!({}),
+        Value::String(raw) if raw.trim().is_empty() => json!({}),
+        Value::String(raw) => serde_json::from_str(raw).unwrap_or_else(|_| arguments.clone()),
+        _ => arguments.clone(),
+    }
+}
+
+/// An answer that reached its length limit ends within its last call, whose arguments may look whole.
+fn without_cut_call(mut calls: Vec<ModelToolCall>, cut: bool) -> Vec<ModelToolCall> {
+    if cut && let Some(last) = calls.last_mut() {
+        last.arguments = Value::Null;
+    }
+    calls
 }
 
 #[cfg(test)]
@@ -219,16 +272,42 @@ mod tests {
     }
 
     #[test]
-    fn only_a_model_without_tools_is_asked_again_without_them() {
-        assert!(takes_no_tools(
-            400,
-            "registry.ollama.ai/library/x does not support tools"
-        ));
-        assert!(takes_no_tools(
-            404,
-            "No endpoints found that support tool use"
-        ));
-        assert!(!takes_no_tools(400, "tools.0.input_schema: invalid"));
-        assert!(!takes_no_tools(500, "does not support tools"));
+    fn a_call_at_the_length_limit_or_with_unreadable_arguments_does_not_run() {
+        let whole = r#"{"query":"issue"}"#;
+        let openai = |arguments: [&str; 2], finish: &str| {
+            let calls = arguments
+                .map(|written| json!({ "function": { "name": "find", "arguments": written } }));
+            let answer = json!({ "choices": [{
+                "finish_reason": finish, "message": { "tool_calls": calls }
+            }]});
+            HttpApi::OpenAiCompletions.calls_in(&answer)
+        };
+        let block = json!({ "type": "tool_use", "name": "find", "input": {} });
+        let anthropic = json!({ "stop_reason": "max_tokens", "content": [block, block] });
+        let events = [
+            json!({ "index": 0, "content_block": { "type": "tool_use", "name": "find" } }),
+            json!({ "index": 1, "content_block": { "type": "tool_use", "name": "find" } }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "max_tokens" } }),
+        ];
+        let events = events.map(|event| format!("data: {event}\n\n")).concat();
+        for (calls, runs) in [
+            (openai([whole, whole], "tool_calls"), [true, true]),
+            (openai([whole, whole], "length"), [true, false]),
+            (openai(["{\"query", "[1]"], "tool_calls"), [false, false]),
+            (
+                HttpApi::AnthropicMessages.calls_in(&anthropic),
+                [true, false],
+            ),
+            (
+                HttpApi::AnthropicMessages.calls_in_events(&events),
+                [true, false],
+            ),
+        ] {
+            let found: Vec<bool> = calls
+                .iter()
+                .map(|call| reason_not_to_run(call, false).is_none())
+                .collect();
+            assert_eq!(found, runs, "{calls:?}");
+        }
     }
 }

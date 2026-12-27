@@ -1,3 +1,4 @@
+import { requestSignIn } from "@sigo/connectors/headless";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
@@ -10,8 +11,8 @@ import { resolveEnvironmentSession } from "../environment/environment-context.ts
 import {
   leaveForSignIn,
   offerSignInAnswer,
-  requestSignIn,
   signedInText,
+  signInReturnAddress,
   signInProblem,
   takeReturnedSignIn,
   type ConnectorSignIn,
@@ -115,7 +116,11 @@ function FinishHere({
   const [problem, setProblem] = useState<string>();
   const again = useMutation({
     async mutationFn(signIn: ConnectorSignIn) {
-      const requested = await requestSignIn(signInClient(signIn), signIn, false);
+      const requested = await requestSignIn(
+        signInClient(signIn),
+        signIn,
+        signInReturnAddress(false),
+      );
       if (requested.kind === "page") leaveForSignIn(signIn, requested.page);
       else void navigate(startOf(signIn));
     },

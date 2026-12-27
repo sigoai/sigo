@@ -124,6 +124,22 @@ pub(crate) enum PolicyDecision {
     },
 }
 
+/// Whether the owner's approval of a card with this rule covers a tool that may do `effect`.
+pub(crate) fn approval_covers(rule: &str, effect: ToolEffect) -> bool {
+    match effect {
+        ToolEffect::Read => true,
+        ToolEffect::SecretRead => rule == "secret_read",
+        // Cards from before ADR-0110 say `own_write_approval`.
+        ToolEffect::OwnWrite => {
+            matches!(
+                rule,
+                "tainted_write" | "own_write_approval" | "external_send"
+            )
+        }
+        ToolEffect::ExternalSend => rule == "external_send",
+    }
+}
+
 pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }

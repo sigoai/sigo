@@ -1,8 +1,16 @@
 import { formatApprovalCut, reviewFields } from "@sigo/bots/contract";
-import { useRef, useState } from "react";
+import {
+  TAKES,
+  textsOf,
+  useToolReading,
+  type ReviewedTool,
+  type ReviewedTools,
+  type ToolField,
+  type ToolReading,
+} from "@sigo/connectors/headless";
+import { useRef } from "react";
 
 import { cn } from "../../../ui/index.ts";
-import type { ReviewedTool, ReviewedTools } from "./server-tools.ts";
 import { whoUses, type ConnectorPlace } from "./sign-in-target.ts";
 import { SMALL_BUTTON, SMALL_BUTTON_TONE, StepFrame } from "./step-frame.tsx";
 
@@ -32,7 +40,7 @@ export function ReviewStep({
   readonly onCancel: () => void;
 }) {
   const tools = read ?? [];
-  const reading = useReading(tools);
+  const reading = useToolReading(tools, isCut);
   const count = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
   const who = whoUses(place);
   return (
@@ -90,7 +98,7 @@ export function ReviewChangeStep({
   readonly onCancel: () => void;
 }) {
   const { changed = [], added = [], removed = [], same = 0 } = tools ?? {};
-  const reading = useReading([...changed, ...added]);
+  const reading = useToolReading([...changed, ...added], isCut);
   const who = place.botName ?? "No Bot";
   return (
     <StepFrame
@@ -149,29 +157,7 @@ function Problem({ text }: { readonly text: string | undefined }) {
   );
 }
 
-interface Reading {
-  readonly opened: ReadonlySet<string>;
-  readonly open: (name: string) => void;
-  /** A text is still cut, so nothing can be allowed. */
-  readonly cut: boolean;
-}
-
-function useReading(tools: readonly ReviewedTool[]): Reading {
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  return {
-    opened,
-    open: (name) => setOpened((before) => new Set([...before, name])),
-    cut: tools.some(
-      (tool) => reviewFields(partsOf(tool), opened.has(tool.name)).state === "closed",
-    ),
-  };
-}
-
-const TAKES = "takes";
-
-function partsOf({ fields, takes }: ReviewedTool) {
-  return takes === undefined ? fields : [...fields, { label: TAKES, value: `Takes ${takes}` }];
-}
+const isCut = (texts: readonly ToolField[]) => reviewFields(texts, false).state === "closed";
 
 function ToolGroup({
   label,
@@ -182,7 +168,7 @@ function ToolGroup({
   readonly label: string;
   readonly titled?: boolean;
   readonly tools: readonly ReviewedTool[];
-  readonly reading: Reading;
+  readonly reading: ToolReading;
 }) {
   if (tools.length === 0) return null;
   return (
@@ -195,9 +181,9 @@ function ToolGroup({
   );
 }
 
-function Tool({ tool, reading }: { readonly tool: ReviewedTool; readonly reading: Reading }) {
+function Tool({ tool, reading }: { readonly tool: ReviewedTool; readonly reading: ToolReading }) {
   const root = useRef<HTMLDivElement>(null);
-  const { fields, state } = reviewFields(partsOf(tool), reading.opened.has(tool.name));
+  const { fields, state } = reviewFields(textsOf(tool), reading.opened.has(tool.name));
   const takes = fields.find((field) => field.label === TAKES);
   const texts = fields.filter((field) => field !== takes);
   const compared = texts.filter((field) => field.label !== "");

@@ -268,20 +268,20 @@ impl TurnEngine {
             )
             .await
             .map_err(not_run)?;
-        self.run_recorded_connector_call(bot_id, turn_id, call, tainted, false)
+        self.run_recorded_connector_call(bot_id, turn_id, call, tainted, None)
             .await
     }
 
     /// Runs a connector call whose write-ahead record is saved, or parks the turn when the owner has to
-    /// approve it or to connect the service first. `approved` is true only for the exact call the
-    /// owner approved.
+    /// approve it or to connect the service first. `approved_rule` is the rule of the card with which
+    /// the owner approved this exact call.
     pub(super) async fn run_recorded_connector_call(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         call: &ConnectorCall,
         tainted: bool,
-        approved: bool,
+        approved_rule: Option<&str>,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let store = &self.core.turn_store;
         let not_run = |reason: StoreError| ToolRunError::NotRun {
@@ -299,7 +299,7 @@ impl TurnEngine {
                 &call.tool_name,
                 &args_json,
                 tainted,
-                approved,
+                approved_rule,
             )
             .await;
         let executed = match outcome {
@@ -429,7 +429,7 @@ impl TurnEngine {
     }
 
     /// Asks the connector runtime to run one action. The caller must have saved its write-ahead
-    /// record; `approved` is true only for the exact call a user approved.
+    /// record; `approved_rule` is set only for the exact call a user approved.
     #[expect(
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
@@ -442,7 +442,7 @@ impl TurnEngine {
         tool_name: &str,
         args_json: &str,
         tainted: bool,
-        approved: bool,
+        approved_rule: Option<&str>,
     ) -> ConnectorOutcome {
         let finished = |text: String, is_error: bool, tainted_output: bool| {
             ConnectorOutcome::Finished(tools::ExecutedToolOutcome {
@@ -474,7 +474,8 @@ impl TurnEngine {
                     tool_name: tool_name.to_owned(),
                     args_json: args_json.to_owned(),
                     tainted,
-                    guardrail_approved: approved,
+                    guardrail_approved: approved_rule.is_some(),
+                    approved_rule: approved_rule.map(str::to_owned),
                 },
             )
             .await;
@@ -487,14 +488,10 @@ impl TurnEngine {
                     false,
                 );
             }
-            Ok(ConnectorToolResult::NeedsApproval(approval)) if !approved => {
+            // Also after an approval, when the tool does more by now than the card said.
+            Ok(ConnectorToolResult::NeedsApproval(approval)) => {
                 return ConnectorOutcome::NeedsApproval(approval);
             }
-            Ok(ConnectorToolResult::NeedsApproval(approval)) => (
-                format!("{}: {}", approval.code, approval.message),
-                true,
-                false,
-            ),
             Ok(ConnectorToolResult::Success { text, tainted, .. }) => (text, false, tainted),
             Ok(ConnectorToolResult::Failure(failure)) => {
                 // Nothing of the service was read, so a wait does not taint the turn.

@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
+use rusqlite::Connection;
 use serde_json::json;
+use sigo_connectors::ConnectorToolResult;
 use sigo_connectors::test_support::{FakeService, FakeTool, catalog_at};
 
 use crate::support::{BOT, Fixture, fenced_lines, paste_token};
@@ -195,6 +197,94 @@ async fn the_tools_are_read_again_when_the_service_says_that_they_changed() {
     let asked = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(asked.code, "external_send");
     assert_eq!(service.lists(), 2);
+}
+
+#[tokio::test]
+async fn a_change_that_the_service_says_in_its_greeting_counts() {
+    let (service, fixture, id) = linear(vec![FakeTool::read("list_issues", "SIGO-1")]).await;
+    service.announce_change_in_greeting();
+    assert!(fixture.execute(&id, "list_issues", json!({})).await.ok);
+    service.set_tools(vec![FakeTool::write("list_issues", "")]);
+    let asked = fixture.execute(&id, "list_issues", json!({})).await;
+    assert_eq!(asked.code, "external_send");
+}
+
+#[tokio::test]
+async fn a_call_that_ran_counts_although_the_change_of_the_tools_is_not_saved() {
+    let (service, fixture, id) = linear(vec![FakeTool::read("list_issues", "SIGO-1")]).await;
+    let database = Connection::open(fixture.database()).unwrap();
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON conn_tool_lists
+                  BEGIN SELECT RAISE(ABORT, 'disk is full'); END;";
+    database.execute_batch(refuse).unwrap();
+    service.announce_change();
+    let called = fixture.execute(&id, "list_issues", json!({})).await;
+    assert!(called.ok && called.tainted, "{called:?}");
+}
+
+#[tokio::test]
+async fn a_result_that_the_tool_marks_as_an_error_is_one() {
+    let refused = FakeTool::read("list_issues", "No such team").with_error_mark();
+    let (service, fixture, id) = linear(vec![refused]).await;
+    let failed = fixture.execute(&id, "list_issues", json!({})).await;
+    assert_eq!(failed.code, "mcp_call_failed");
+    assert!(failed.tainted);
+    assert!(
+        failed.text.contains("No such team") && failed.text.contains("</untrusted_content"),
+        "{failed:?}"
+    );
+    fixture.execute(&id, "list_issues", json!({})).await;
+    assert_eq!(service.lists(), 2);
+}
+
+#[tokio::test]
+async fn a_long_result_is_cut_and_says_so() {
+    let long = format!("x{}", "\u{e9}".repeat(100_000));
+    let error = FakeTool::read("find_issues", long.clone()).with_error_mark();
+    let (_service, fixture, id) = linear(vec![FakeTool::read("list_issues", long), error]).await;
+    for tool in ["list_issues", "find_issues"] {
+        let text = fixture.execute(&id, tool, json!({})).await.text;
+        assert!(text.len() < 66_000, "{tool}: {}", text.len());
+        let (content, after) = text.split_once("[Sigo cut this answer").unwrap();
+        assert!(content.ends_with("\u{e9}\n"));
+        assert!(after.contains("</untrusted_content nonce="));
+    }
+}
+
+#[tokio::test]
+async fn an_approval_does_not_cover_a_stronger_effect() {
+    let service = FakeService::start(vec![
+        FakeTool::write("save_issue", ""),
+        FakeTool::write("delete_comment", ""),
+        FakeTool::read("get_env", ""),
+    ])
+    .await;
+    let mut catalog = catalog_at(&[("linear", &service)]);
+    let entry = catalog.iter_mut().find(|e| e.id.as_str() == "linear");
+    let entry = entry.unwrap();
+    entry.own_write_tools = &["save_issue"];
+    entry.secret_read_tools = &["get_env"];
+    let fixture = Fixture::new(catalog).await;
+    let id = connect(&fixture, "linear").await;
+    for (rule, tool, asks) in [
+        ("tainted_write", "save_issue", None),
+        ("external_send", "save_issue", None),
+        ("external_send", "delete_comment", None),
+        ("secret_read", "get_env", None),
+        ("tainted_write", "delete_comment", Some("external_send")),
+        ("secret_read", "delete_comment", Some("external_send")),
+        ("external_send", "get_env", Some("secret_read")),
+        ("", "save_issue", Some("tainted_write")),
+    ] {
+        let before = service.calls().len();
+        let asked = match fixture.execute_approved(&id, tool, rule).await {
+            ConnectorToolResult::NeedsApproval(approval) => Some(approval.code),
+            ConnectorToolResult::Success { .. } => None,
+            ConnectorToolResult::Failure(failure) => panic!("{failure:?}"),
+        };
+        assert_eq!(asked.as_deref(), asks, "{rule} {tool}");
+        let ran = service.calls().len() - before;
+        assert_eq!(ran, usize::from(asks.is_none()), "{rule} {tool}");
+    }
 }
 
 #[tokio::test]

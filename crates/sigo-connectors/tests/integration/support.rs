@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::Value;
 use sigo_connectors::{
     AccessStanding, AccountService, AccountServicePort, ActivityLease, ActivityPort,
-    AddedServerPlan, CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState,
-    MissingAccess, PlanPort, ToolSearch, WantedAccess, WorkbenchCall,
+    AddedServerPlan, CatalogEntry, Config, ConnectorToolInput, ConnectorToolResult,
+    ConnectorsError, ConnectorsRpc, ConnectorsServiceState, ConversationKind, MissingAccess,
+    PlanPort, ToolSearch, WantedAccess, WorkbenchCall,
 };
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -494,6 +495,28 @@ impl Fixture {
             guardrail_approved: Some(false),
         })
         .await
+    }
+
+    /// Runs a tool for [`BOT`] in a tainted turn, after the owner approved a card with this rule.
+    pub(crate) async fn execute_approved(
+        &self,
+        connection_id: &str,
+        tool: &str,
+        rule: &str,
+    ) -> ConnectorToolResult {
+        let input = ConnectorToolInput {
+            bot_id: BOT.parse().unwrap(),
+            connection_id: connection_id.parse().unwrap(),
+            tool_name: tool.to_owned(),
+            args_json: "{}".to_owned(),
+            tainted: true,
+            guardrail_approved: true,
+            approved_rule: Some(rule.to_owned()),
+        };
+        self.state
+            .execute_tool(ConversationKind::Owner, input)
+            .await
+            .unwrap()
     }
 
     pub(crate) async fn execute_request(

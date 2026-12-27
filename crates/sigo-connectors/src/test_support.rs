@@ -67,6 +67,14 @@ impl FakeTool {
         self
     }
 
+    /// Marks what every call of the tool answers as an error of the tool.
+    pub fn with_error_mark(mut self) -> Self {
+        if let Reply::Result(result) = &mut self.reply {
+            result["isError"] = json!(true);
+        }
+        self
+    }
+
     /// Replaces the description the service gives.
     pub fn described(mut self, description: &str) -> Self {
         self.definition["description"] = json!(description);
@@ -138,8 +146,8 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     lists: usize,
-    /// Whether the next answer to a call says that the tools changed.
-    announce: bool,
+    /// The method whose next answer says that the tools changed.
+    announce: Option<&'static str>,
     sign_in: Option<AuthorizationServer>,
     device: Option<DeviceSignInServer>,
     /// Answers every request with this status, content type and body instead.
@@ -451,7 +459,12 @@ impl FakeService {
 
     /// Says beside the answer to the next call that the list of tools changed.
     pub fn announce_change(&self) {
-        self.state.lock_unpoisoned().announce = true;
+        self.state.lock_unpoisoned().announce = Some("tools/call");
+    }
+
+    /// Says it beside the answer to the next greeting.
+    pub fn announce_change_in_greeting(&self) {
+        self.state.lock_unpoisoned().announce = Some("initialize");
     }
 
     /// Every call of a tool that the service has, oldest first.
@@ -702,7 +715,8 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
         Reply::Result(result) => reply["result"] = result,
         Reply::Error(message) => reply["error"] = json!({ "code": -32603, "message": message }),
     }
-    if is_tool_call(request) && std::mem::take(&mut state.announce) {
+    let announced = state.announce.take_if(|at| message["method"] == *at);
+    if announced.is_some() {
         let changed = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
         return HttpReply::Answer {
             status: "200 OK",

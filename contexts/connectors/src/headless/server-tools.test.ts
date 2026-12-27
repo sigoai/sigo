@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { McpFrozenManifest, McpFrozenTool } from "@sigo/connectors/contract";
 import { VECTORS_DIRECTORY } from "@sigo/golden-vectors/io";
 import { expect, test } from "vitest";
 import { z } from "zod";
 
+import type { McpFrozenManifest, McpFrozenTool } from "../contract.ts";
 import { DROPPED, DROPPED_PREFIX, reviewChange, reviewTool } from "./server-tools.ts";
 
 const schema = (properties: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({

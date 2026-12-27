@@ -1,11 +1,6 @@
-import type { BrowserSignInPhase, SignInProblem } from "../use-browser-sign-in.ts";
-import {
-  atStart,
-  keptOn,
-  whoUses,
-  type ConnectorPlace,
-  type SignInTarget,
-} from "./sign-in-target.ts";
+import { atStart, type BrowserSignInPhase, type SignInProblem } from "@sigo/connectors/headless";
+
+import { keptOn, whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
 import { StepFrame, type StepFrameProps } from "./step-frame.tsx";
 
 /** A `SignInTarget`, or a server that was added by its address and has no mark. */
@@ -131,6 +126,7 @@ function endedBecause(problem: SignInProblem, name: string, place: ConnectorPlac
       return `${name} did not finish the sign-in. Nothing was changed. If it happens again, try later.`;
     case "explained":
     case "unsupported":
+    case "needsToken":
       return problem.text;
     case "offline":
       return place.host

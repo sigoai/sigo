@@ -22,6 +22,10 @@ use crate::turns::taint::{canonical_json, compute_tool_args_hash};
 /// The kind of a card that asks for a connection.
 pub(crate) const CONNECTOR_CARD_KIND: &str = "connector";
 
+fn payload_text<'a>(card: &'a DecisionCardState, key: &str) -> Option<&'a str> {
+    card.payload.get(key)?.as_str()
+}
+
 fn decision(card: &DecisionCardState) -> Option<&str> {
     card.answer.as_ref()?.get("decision")?.as_str()
 }
@@ -60,15 +64,20 @@ pub(super) fn others_wait(
 }
 
 impl BotDurableState {
-    /// Whether the owner approved exactly this call. The approval outlives a wait for a connection.
-    pub(crate) fn owner_approved(&self, turn_id: &TurnId, call_id: &ToolCallId) -> bool {
+    /// The rule of the card with which the owner approved exactly this call, or `None` without an
+    /// approval. It outlives a wait for a connection. A call that asked twice has the later one.
+    pub(crate) fn approved_rule(&self, turn_id: &TurnId, call_id: &ToolCallId) -> Option<&str> {
         let signal_key = format!("gate:{turn_id}:{call_id}");
-        self.cards.iter().any(|card| {
+        let call = self.tool_call(&self.bot_id, call_id);
+        let latest = call.and_then(|call| call.card_id.as_ref());
+        let approved = self.cards.iter().filter(|card| {
             card.kind == "guardrail"
                 && card.status == CardStatus::Answered
                 && decision(card) == Some("approve")
-                && card.payload.get("signalKey").and_then(Value::as_str) == Some(&signal_key)
-        })
+                && payload_text(card, "signalKey") == Some(&signal_key)
+        });
+        let card = approved.max_by_key(|card| (latest == Some(&card.id), card.created_at))?;
+        Some(payload_text(card, "ruleId").unwrap_or_default())
     }
 
     /// Whether `turn_id` waited for this connection before and the owner did not want it.

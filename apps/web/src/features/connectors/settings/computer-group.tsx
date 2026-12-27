@@ -1,4 +1,5 @@
 import {
+  atStart,
   CONNECTION_STATE_COPY,
   connectionStateOf,
   formatGrantLevelLabel,
@@ -21,7 +22,6 @@ import { openBeside } from "../../account/page-location.ts";
 import { botLink } from "../../bots/bot-links.ts";
 import { computerLink } from "../../environment/computer-links.ts";
 import { AccountAndState } from "../connector-row.tsx";
-import { atStart } from "../dialog/sign-in-target.ts";
 import {
   LoadingRows,
   NoteButton,

@@ -1,5 +1,6 @@
 // Must stay the first import: modules below read globalThis.crypto while they load.
 import "./src/install-crypto.ts";
+import "./src/install-to-sorted.ts";
 import "react-native-gesture-handler";
 import { registerRootComponent } from "expo";
 

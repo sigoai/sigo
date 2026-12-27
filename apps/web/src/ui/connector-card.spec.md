@@ -12,6 +12,10 @@ A turn of a Bot waits for a service: its sign-in expired, nobody connected it, o
 - One button that does it, and `Not now` as plain text at the end.
 - A sign-in in the browser waits in the card. A code, a token or an address needs the dialog of [Connectors](../features/connectors/dialog/connector-dialog.tsx), which opens over it.
 
+## Variants
+
+None. `reconnect`, `connect` and `turnOn` differ in their words and their button.
+
 ## States
 
 - `open`: the button of the step. `problem` says why the last try changed nothing.
