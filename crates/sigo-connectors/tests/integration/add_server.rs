@@ -97,7 +97,7 @@ async fn a_server_that_says_how_to_sign_in_is_used_only_after_the_review() {
     );
 
     // Not even with an approval of the call itself.
-    assert_eq!(fixture.tools(BOT).await.len(), 0);
+    assert_eq!(fixture.find(BOT, "page").await.len(), 0);
     let early = fixture
         .execute_request(ExecuteConnectorToolRequest {
             bot_id: BOT.to_owned(),

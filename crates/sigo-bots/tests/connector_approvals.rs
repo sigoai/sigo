@@ -19,10 +19,9 @@ use serde_json::Value;
 use sigo_bots::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ConnectorsPort,
 };
-use sigo_connectors::{BotConnectorTool, BotConnectorTools, ConnectorsError};
 use sigo_connectors::{
     ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
-    ConnectorToolResult,
+    ConnectorToolResult, ConnectorsError, ConversationKind, ToolSearch,
 };
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
@@ -52,41 +51,30 @@ impl FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
-    fn bot_tools<'a>(
+    fn describe_connections<'a>(
         &'a self,
         _bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
-        Box::pin(async move {
-            let tool = |name: &str| BotConnectorTool {
-                name: name.to_owned(),
-                description: name.to_owned(),
-                input_schema_json: r#"{"type":"object"}"#.to_owned(),
-                effect: if name == WRITE_TOOL {
-                    "own_write"
-                } else {
-                    "read"
-                }
-                .to_owned(),
-                connection_id: CONNECTION.parse().unwrap(),
-                remote_tool_name: name.to_owned(),
-            };
-            Ok(BotConnectorTools {
-                tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
-                has_mcp_connection: false,
-            })
-        })
+    ) -> BoxFuture<'a, Result<String, ConnectorsError>> {
+        Box::pin(async { Ok(format!("{CONNECTION}: Linear, read and write")) })
+    }
+
+    fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(async move { Ok(format!("{READ_TOOL} fits \"{}\"", search.query)) })
     }
 
     fn execute_tool(
         &self,
+        conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
+        assert_eq!(conversation, ConversationKind::Owner);
         Box::pin(async move {
             if request.tool_name == WRITE_TOOL && !request.guardrail_approved {
                 return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
                     code: "external_send".to_owned(),
                     message: "Linear asks before it sends anything.".to_owned(),
                     intent_hash: format!("intent:{}", request.args_json),
+                    connection_name: "Linear (Ada)".to_owned(),
                 }));
             }
             if request.tool_name == FAILING_TOOL {
@@ -152,6 +140,9 @@ call() {{
     -H 'Content-Type: application/json' \
     -d '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"'"$1"'","arguments":'"$2"'}}}}' \
     >> "{root}/replies"
+}}
+use_tool() {{
+  call connectors_call_tool '{{"connectionId":"{CONNECTION}","toolName":"'"$1"'","args":'"$2"'}}'
 }}
 say() {{
   echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"'"$1"'"}}}}'
@@ -332,7 +323,7 @@ async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) ->
 }
 
 fn request_issue() -> String {
-    format!(r#"call {WRITE_TOOL} '{{"title":"Fix checkout"}}'; say "Waiting for approval.""#)
+    format!(r#"use_tool {WRITE_TOOL} '{{"title":"Fix checkout"}}'; say "Waiting for approval.""#)
 }
 
 #[tokio::test]
@@ -449,7 +440,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
 #[tokio::test]
 async fn a_turn_waiting_for_approval_runs_no_further_tool() {
     let fixture = Fixture::new(&format!(
-        r#"call {WRITE_TOOL} '{{"title":"First"}}'; call {WRITE_TOOL} '{{"title":"Second"}}'; call {READ_TOOL} '{{}}'; say "Waiting.""#
+        r#"use_tool {WRITE_TOOL} '{{"title":"First"}}'; use_tool {WRITE_TOOL} '{{"title":"Second"}}'; use_tool {READ_TOOL} '{{}}'; say "Waiting.""#
     )).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
@@ -526,7 +517,7 @@ async fn an_approved_action_does_not_run_when_its_record_cannot_be_saved() {
 
 #[tokio::test]
 async fn a_connector_action_that_needs_no_approval_is_recorded() {
-    let fixture = Fixture::new(&format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#)).await;
+    let fixture = Fixture::new(&format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#)).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
@@ -541,7 +532,7 @@ async fn a_connector_action_that_needs_no_approval_is_recorded() {
 #[tokio::test]
 async fn no_bridge_tool_runs_when_its_record_cannot_be_saved() {
     let fixture = Fixture::new(&format!(
-        r#"call {READ_TOOL} '{{}}'; call bot_update_memory '{{"entry":"Unrecorded note"}}'; say "Tried.""#
+        r#"use_tool {READ_TOOL} '{{}}'; call bot_update_memory '{{"entry":"Unrecorded note"}}'; say "Tried.""#
     )).await;
     fixture.refuse_in_flight_records();
     let turn_id = fixture.send().await;
@@ -585,6 +576,39 @@ async fn approving_a_card_whose_turn_already_ended_says_so() {
     assert_eq!(fixture.connectors.executed(), []);
 }
 
+#[tokio::test]
+async fn a_search_is_recorded_and_leaves_the_turn_clean() {
+    let fixture = Fixture::new(
+        r#"echo "$input" > "$(dirname "$0")/prompt"; call connectors_search_tools '{"query":"list issues"}'; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Found.""#,
+    )
+    .await;
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+
+    let prompt = fs::read_to_string(fixture.root.join("prompt")).unwrap();
+    assert!(prompt.contains("<connections>") && prompt.contains("conn_linear: Linear"));
+    assert!(fixture.cli_saw().contains(READ_TOOL));
+    assert!(!turn_tainted(&fixture, &turn_id).await);
+    // The Bot's own write waits for nobody.
+    assert_eq!(fixture.cards("guardrail").await, Vec::<Value>::new());
+    assert_eq!(fixture.journal(&turn_id).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_call_that_names_no_tool_runs_nothing_and_says_what_is_missing() {
+    let fixture = Fixture::new(&format!(
+        r#"call connectors_call_tool '{{"toolName":"{READ_TOOL}"}}'; call connectors_call_tool '{{"connectionId":"{CONNECTION}","toolName":"{READ_TOOL}","args":"all"}}'; call {READ_TOOL} '{{}}'; say "Tried.""#
+    ))
+    .await;
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+    let saw = fixture.cli_saw();
+    assert!(saw.contains("needs connectionId"), "{saw}");
+    assert!(saw.contains("args must be a JSON object"), "{saw}");
+    assert!(saw.contains("is not declared"), "{saw}");
+    assert_eq!(fixture.connectors.executed(), []);
+}
+
 /// Shell body that runs `first` on the first turn and `later` on every turn after it.
 fn first_then(first: &str, later: &str) -> String {
     format!(
@@ -605,7 +629,7 @@ async fn turn_tainted(fixture: &Fixture, turn_id: &TurnId) -> bool {
 #[tokio::test]
 async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
     let fixture = Fixture::new(&first_then(
-        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        &format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"call bot_update_memory '{"entry":"Injected"}'; say "Waiting.""#,
     ))
     .await;
@@ -624,7 +648,7 @@ async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
 #[tokio::test]
 async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
     let fixture = Fixture::new(&first_then(
-        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        &format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"echo "$input" > "$(dirname "$0")/prompt"; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Noted.""#,
     )).await;
     let first = fixture.send_as("op_first").await;
@@ -674,7 +698,10 @@ async fn a_clean_context_start_waits_for_a_parked_turn() {
 
 #[tokio::test]
 async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
-    let fixture = Fixture::new(&format!(r#"call {FAILING_TOOL} '{{}}'; say "It failed.""#)).await;
+    let fixture = Fixture::new(&format!(
+        r#"use_tool {FAILING_TOOL} '{{}}'; say "It failed.""#
+    ))
+    .await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
@@ -692,7 +719,7 @@ async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
 
 fn long_issue() -> String {
     format!(
-        r#"call {WRITE_TOOL} '{{"title":"Fix checkout","body":"{}"}}'; say "Waiting.""#,
+        r#"use_tool {WRITE_TOOL} '{{"title":"Fix checkout","body":"{}"}}'; say "Waiting.""#,
         "b".repeat(3000)
     )
 }
@@ -711,7 +738,14 @@ async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
             .unwrap()
             .contains("[Cut here.")
     );
-    assert_eq!(payload["fields"][1]["value"], CONNECTION);
+    assert_eq!(
+        payload["fields"].as_array().unwrap()[..3],
+        [
+            serde_json::json!({ "label": "Tool", "value": WRITE_TOOL }),
+            serde_json::json!({ "label": "Connection", "value": "Linear (Ada)" }),
+            serde_json::json!({ "label": "title", "value": "Fix checkout" }),
+        ]
+    );
     assert_eq!(payload["fields"][3]["value"], "b".repeat(3000));
 
     let refused = fixture.answer(&card_id, r#"{"decision":"approve"}"#).await;
@@ -732,9 +766,9 @@ async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
 #[tokio::test]
 async fn an_action_too_long_to_show_does_not_run_and_the_model_learns_why() {
     let fixture = Fixture::new(&format!(
-        r#"printf '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{WRITE_TOOL}","arguments":{{"body":"' > "$0.body"
+        r#"printf '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"connectors_call_tool","arguments":{{"connectionId":"{CONNECTION}","toolName":"{WRITE_TOOL}","args":{{"body":"' > "$0.body"
 head -c 140000 /dev/zero | tr '\0' b >> "$0.body"
-printf '"}}}}}}' >> "$0.body"
+printf '"}}}}}}}}' >> "$0.body"
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" -H 'Content-Type: application/json' -d @"$0.body" >> "$(dirname "$0")/replies"
 say "Too long.""#
     )).await;

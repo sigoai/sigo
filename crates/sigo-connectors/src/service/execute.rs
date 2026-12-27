@@ -6,10 +6,11 @@ use super::credentials::SignedInError;
 use super::{
     CatalogEntry, ConnectionKind, ConnectionStatus, ConnectorHttpError, ConnectorsError,
     ConnectorsServiceState, ConversationKind, FenceNonce, GrantLevel, McpFrozenManifest,
-    McpLiveTool, McpManifestDiff, PolicyDecision, PolicyInput, SecretString, StoredConnection,
+    McpListing, McpManifestDiff, PolicyDecision, PolicyInput, SecretString, StoredConnection,
     ToolEffect, Value, diff_mcp_manifest, evaluate_connector_tool_access,
     format_untrusted_mcp_output, invalid_request, json, refuse_connection, wrap_untrusted_content,
 };
+use crate::http::McpSession;
 
 /// A Bot's tool invocation on an authorized Connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,8 @@ pub struct ConnectorApproval {
     pub code: String,
     pub message: String,
     pub intent_hash: String,
+    /// The connection in words for the owner: the service, and the account when it is known.
+    pub connection_name: String,
 }
 
 #[derive(Debug, Clone)]
@@ -92,40 +95,11 @@ impl ConnectorsServiceState {
             Err(refusal) => return Ok((*refusal).into()),
         };
 
-        // The live list decides what the tool is now, so a tool that changed is never called under
-        // what it used to be.
-        let (http, server_url) = (&self.http, &target.server_url);
-        let listed = self
-            .signed_in(&connection, |token| async move {
-                http.list_tools(server_url, token.as_ref().map(SecretString::expose_secret))
-                    .await
-            })
-            .await;
-        let listing = match listed {
-            Ok(listing) => listing,
-            Err(error) => {
-                return remote_failure(
-                    &connection.id,
-                    service,
-                    "mcp_unreachable",
-                    "The remote MCP server could not list its tools.",
-                    &format!("mcp:{}:error:tools/list", connection.id),
-                    error,
-                );
-            }
-        };
-        let session_id = listing.session_id.clone();
-        let effect = match self
-            .current_effect(
-                &connection.id,
-                service,
-                &target,
-                listing.tools,
-                &req.tool_name,
-            )
+        let Callable { effect, session } = match self
+            .callable(&connection, service, &target, &req.tool_name)
             .await?
         {
-            Ok(effect) => effect,
+            Ok(callable) => callable,
             Err(refusal) => return Ok((*refusal).into()),
         };
 
@@ -145,7 +119,12 @@ impl ConnectorsServiceState {
         match decision {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { code, reason } => {
-                return Ok(after_remote_contact(denied(code, reason)).into());
+                let refused = denied(code, reason);
+                return Ok(match session {
+                    Some(_) => after_remote_contact(refused),
+                    None => refused,
+                }
+                .into());
             }
             PolicyDecision::ParkForDecision {
                 rule_code,
@@ -156,24 +135,37 @@ impl ConnectorsServiceState {
                     code: rule_code.to_owned(),
                     message: detail,
                     intent_hash,
+                    connection_name: match &*connection.external_account_label {
+                        "" => service.clone(),
+                        account => format!("{service} ({account})"),
+                    },
                 }));
             }
         }
 
         let nonce = FenceNonce::generate()?;
-        let (session_id, tool_name, args) = (session_id.as_ref(), &req.tool_name, &args);
+        let (http, server_url) = (&self.http, &target.server_url);
+        let (session, tool_name, args) = (session.as_ref(), &req.tool_name, &args);
         let called = self
             .signed_in(&connection, |token| async move {
                 http.call_tool(
                     server_url,
                     token.as_ref().map(SecretString::expose_secret),
-                    session_id,
+                    session,
                     tool_name,
                     args,
                 )
                 .await
             })
             .await;
+        // A call that fails may have named a tool that the server took away or changed.
+        let outdated = match &called {
+            Ok(result) => result.tools_changed,
+            Err(error) => matches!(error, SignedInError::Http(_)),
+        };
+        if outdated {
+            self.store.outdate_tool_list(&connection.id).await?;
+        }
         match called {
             Ok(result) => Ok(ConnectorToolResult::Success {
                 text: format_untrusted_mcp_output(nonce, service, &req.tool_name, &result.text),
@@ -188,7 +180,8 @@ impl ConnectorsServiceState {
                 &format!("{service} returned an error."),
                 &format!("mcp:{service}:error:{}", req.tool_name),
                 error,
-            ),
+            )
+            .map(Into::into),
         }
     }
 
@@ -222,35 +215,62 @@ impl ConnectorsServiceState {
         })
     }
 
-    /// What the tool may do according to the list the server just sent, or why it may not run.
-    async fn current_effect(
+    /// What the tool may do according to the list of its server, or why it may not run.
+    ///
+    /// The list that a catalog server sent a short while ago is enough. The tools of an added server
+    /// are read again before each call, so one that changed never runs before the owner looked.
+    async fn callable(
         &self,
-        connection_id: &ConnectionId,
+        connection: &StoredConnection,
         service: &str,
         target: &RemoteTarget,
-        live: Vec<McpLiveTool>,
         tool_name: &str,
-    ) -> Result<Result<ToolEffect, Refusal>, ConnectorsError> {
-        let now_ms = self.clock.now().0;
-        let unknown_tool = || {
-            Box::new(after_remote_contact(denied(
-                "unknown_tool",
-                format!("{service} has no tool \"{tool_name}\"."),
-            )))
-        };
-        match &target.tools {
+    ) -> Result<Result<Callable, Refusal>, ConnectorsError> {
+        let listed = match &target.tools {
             ToolRule::Catalog(entry) => {
-                let effect = live
-                    .iter()
-                    .find(|tool| tool.name == tool_name)
-                    .map(|tool| entry.tool_effect(tool));
-                self.store
-                    .save_tool_list(connection_id, live, now_ms)
-                    .await?;
-                Ok(effect.ok_or_else(unknown_tool))
+                let stored = self.store.tool_list(&connection.id).await?;
+                if let Some(list) = stored.filter(|list| self.is_current(list))
+                    && let Some(tool) = list.tools.iter().find(|tool| tool.name == tool_name)
+                {
+                    return Ok(Ok(Callable {
+                        effect: entry.tool_effect(tool),
+                        session: None,
+                    }));
+                }
+                // One that is not in the list may be new.
+                self.list_catalog_tools(connection, entry).await
             }
+            ToolRule::Frozen(_) => {
+                let (http, server_url) = (&self.http, &target.server_url);
+                self.signed_in(connection, |token| async move {
+                    http.list_tools(server_url, token.as_ref().map(SecretString::expose_secret))
+                        .await
+                })
+                .await
+            }
+        };
+        let McpListing { session, tools, .. } = match listed {
+            Ok(listing) => listing,
+            Err(error) => {
+                return remote_failure(
+                    &connection.id,
+                    service,
+                    "mcp_unreachable",
+                    "The remote MCP server could not list its tools.",
+                    &format!("mcp:{}:error:tools/list", connection.id),
+                    error,
+                )
+                .map(|failure| Err(Box::new(failure)));
+            }
+        };
+        let effect = match &target.tools {
+            ToolRule::Catalog(entry) => tools
+                .iter()
+                .find(|tool| tool.name == tool_name)
+                .map(|tool| entry.tool_effect(tool)),
             ToolRule::Frozen(manifest) => {
-                let (compared, diff) = diff_mcp_manifest(manifest, &live, now_ms);
+                let now_ms = self.clock.now().0;
+                let (compared, diff) = diff_mcp_manifest(manifest, &tools, now_ms);
                 if diff.has_drift || manifest.has_drift {
                     self.store
                         .save_manifest_check(compared.clone(), now_ms)
@@ -265,15 +285,31 @@ impl ConnectorsServiceState {
                         ),
                     )))));
                 }
-                Ok(compared
+                compared
                     .tools
                     .iter()
                     .find(|tool| tool.name == tool_name)
                     .map(|tool| ToolEffect::parse(&tool.effect))
-                    .ok_or_else(unknown_tool))
             }
-        }
+        };
+        Ok(match effect {
+            Some(effect) => Ok(Callable {
+                effect,
+                session: Some(session),
+            }),
+            None => Err(Box::new(after_remote_contact(denied(
+                "unknown_tool",
+                format!("{service} has no tool \"{tool_name}\"."),
+            )))),
+        })
     }
+}
+
+/// A tool that its server has.
+struct Callable {
+    effect: ToolEffect,
+    /// The session in which the server just listed its tools.
+    session: Option<McpSession>,
 }
 
 fn parse_args(args_json: &str) -> Result<Value, ConnectorsError> {
@@ -324,20 +360,23 @@ fn remote_failure(
     message: &str,
     source: &str,
     error: SignedInError,
-) -> Result<ConnectorToolResult, ConnectorsError> {
+) -> Result<ConnectorToolFailure, ConnectorsError> {
     let (code, message, detail) = match error {
-        SignedInError::NotFound => return Ok(connection_gone(connection_id).into()),
+        SignedInError::NotFound => return Ok(connection_gone(connection_id)),
         SignedInError::Ended(reason) => {
-            return Ok(after_remote_contact(denied("connection_reauth_required", reason)).into());
+            return Ok(after_remote_contact(denied(
+                "connection_reauth_required",
+                reason,
+            )));
         }
         // Said by the authorization server, so nothing of the service's text is in it.
         SignedInError::NotRefreshed(reason) => {
-            return Ok(failed("sign_in_not_renewed", reason).into());
+            return Ok(failed("sign_in_not_renewed", reason));
         }
         SignedInError::Internal(error) => return Err(error),
         // Rejected on this computer before any request was sent.
         SignedInError::Http(error) if error.is_local() => {
-            return Ok(failed(code, error.to_string()).into());
+            return Ok(failed(code, error.to_string()));
         }
         // Only a `403` comes here: the sign-in works, and does not allow this.
         SignedInError::Http(error @ ConnectorHttpError::AuthFailed { .. }) => (
@@ -352,8 +391,7 @@ fn remote_failure(
     Ok(ConnectorToolFailure {
         text: wrap_untrusted_content(nonce, &capped, source),
         ..after_remote_contact(failed(code, message))
-    }
-    .into())
+    })
 }
 
 impl From<ConnectorToolFailure> for ConnectorToolResult {

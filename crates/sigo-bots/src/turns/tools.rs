@@ -10,6 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::compaction::truncate_tool_output;
+use super::connector_calls::SEARCH_TOOLS;
 use super::provider::BrainToolSpec;
 use super::store::ToolExecutionResult;
 use super::taint::ToolEffect;
@@ -194,7 +195,8 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "bot_read_terminals"
         | "read_skill"
         | "list_routines"
-        | "connectors_open_settings_card" => Some(ToolEffect::Read),
+        | "connectors_open_settings_card"
+        | SEARCH_TOOLS => Some(ToolEffect::Read),
         "bot_create_task"
         | "bot_dispatch_task"
         | "bot_present_result"

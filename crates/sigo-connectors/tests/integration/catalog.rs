@@ -69,22 +69,20 @@ async fn a_bot_calls_a_read_tool_of_github_after_the_owner_pastes_a_token() {
     assert_eq!(connected.grant.unwrap().level, "write");
     assert!(!format!("{:?}", fixture.list().await).contains("gh-token"));
 
-    let tools = fixture.tools(BOT).await;
-    let tool = tools
-        .iter()
-        .find(|tool| tool.name == "github_list_issues")
-        .unwrap();
-    assert_eq!(tool.effect, "read");
-    assert_eq!(tool.connection_id.as_str(), connection.id);
-    assert!(tool.description.contains("<untrusted_content"));
-    assert!(fixture.tools("bot_beta").await.is_empty());
+    let [tool] = &fixture.find(BOT, "list issues").await[..] else {
+        panic!("one tool");
+    };
+    assert_eq!(tool["toolName"], "list_issues");
+    assert_eq!(tool["service"], "GitHub");
+    assert_eq!(tool["effect"], "read");
+    assert_eq!(tool["connectionId"], *connection.id);
+    assert_eq!(
+        fixture.find("bot_beta", "list issues").await,
+        Vec::<serde_json::Value>::new()
+    );
 
     let called = fixture
-        .execute(
-            tool.connection_id.as_str(),
-            &tool.remote_tool_name,
-            json!({ "repo": "app" }),
-        )
+        .execute(&connection.id, "list_issues", json!({ "repo": "app" }))
         .await;
     assert!(called.ok, "{called:?}");
     assert!(called.tainted);
@@ -131,13 +129,11 @@ async fn a_tool_that_the_catalog_does_not_name_asks_before_it_writes() {
     assert_eq!(tainted.code, "tainted_write");
 
     // The tools follow the server without a review.
-    let names: Vec<String> = fixture
-        .tools(BOT)
-        .await
-        .into_iter()
-        .map(|t| t.name)
-        .collect();
-    assert_eq!(names, ["github_create_issue", "github_star_repository"]);
+    assert_eq!(
+        fixture.find_names(BOT, "repository").await,
+        ["star_repository"]
+    );
+    assert_eq!(fixture.find_names(BOT, "list issues").await, [""; 0]);
     let gone = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(gone.code, "unknown_tool");
 }
@@ -168,7 +164,10 @@ async fn a_bot_without_a_grant_never_reaches_the_service() {
             ("denied", code)
         );
     }
-    assert!(fixture.tools(BOT).await.is_empty());
+    assert_eq!(
+        fixture.find(BOT, "issue").await,
+        Vec::<serde_json::Value>::new()
+    );
     assert_eq!(service.calls().len(), before);
 }
 
@@ -281,7 +280,12 @@ async fn linear_says_whose_account_it_is_inside_the_user() {
         .unwrap();
     assert_eq!(connected.external_account_label, "Ada");
     assert_eq!(connected.external_account_id, "linear:u-1");
-    assert_eq!(fixture.tools(BOT).await.len(), 150);
+    assert!(
+        fixture
+            .search(BOT, "runs")
+            .await
+            .starts_with("150 tools match")
+    );
 }
 
 /// The shapes that the services answered on 2026-12-26, with made-up values.

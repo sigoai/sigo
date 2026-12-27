@@ -934,7 +934,8 @@ async fn spawn_mock_remote_mcp(desc: Arc<Mutex<String>>) -> (String, tokio::task
 
 /// Verifies live ephemeral loopback MCP bridge wired to `ConnectorsServiceState`:
 /// - `0600` temp config file & Bearer auth rejection (`401`)
-/// - `tools/list` exposes built-in tools + granted remote MCP server tools (`lookup_release_notes` & `mcp_call_tool`)
+/// - `tools/list` has the built-in tools and two for all connectors, however many tools a service has
+/// - the prompt names the connections, a search finds a tool, and the call of it runs
 /// - `tools/call` executes remote MCP tool, wraps untrusted output, and latches `tainted = 1`
 /// - Subsequent `bot_update_memory` via MCP bridge in the tainted turn is blocked by CapabilityGate (opens guardrail DecisionCard, MEMORY.md untouched!)
 /// - Remote MCP manifest drift immediately blocks `tools/call` with `mcp_manifest_drifted`!
@@ -948,7 +949,9 @@ async fn mcp_bridge_executes_builtin_and_remote_connector_tools_with_taint_and_d
 
     let remote_desc = Arc::new(Mutex::new("Look up release notes by version".to_owned()));
     let (remote_mcp_url, remote_task) = spawn_mock_remote_mcp(Arc::clone(&remote_desc)).await;
-    let github = FakeService::start(vec![FakeTool::read("list_issues", "#42 is open")]).await;
+    let tools = (1..150).map(|n| FakeTool::read(&format!("other_{n}"), ""));
+    let list_issues = FakeTool::read("list_issues", "#42 is open");
+    let github = FakeService::start(tools.chain([list_issues]).collect()).await;
     github.accept_only(&["pasted-token"]);
 
     let claude_script = format!(
@@ -960,7 +963,11 @@ n_file="$trace_dir/mcp.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-cat >/dev/null
+cat > "$trace_dir/prompt_$n.txt"
+
+# The first prompt names the connections; a resumed session has them already.
+github=$(sed -n 's/.*"connectionId":"\([^"]*\)".*"service":"GitHub".*/\1/p' "$trace_dir/prompt_1.txt")
+added=$(sed -n 's/.*"connectionId":"\([^"]*\)".*"service":"127.0.0.1".*/\1/p' "$trace_dir/prompt_1.txt")
 
 # Verify 401 on wrong token
 bad_code=$(/usr/bin/curl -sS -o /dev/null -w '%{{http_code}}' -X POST "$SIGO_MCP_URL" \
@@ -975,11 +982,16 @@ echo "$bad_code" > "$trace_dir/bad_auth_$n.txt"
   -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
   -d '{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}' > "$trace_dir/list_$n.json"
 
+/usr/bin/curl -sS -X POST "$SIGO_MCP_URL" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
+  -d '{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"connectors_search_tools","arguments":{{"query":"list issues"}}}}}}' > "$trace_dir/search_$n.json"
+
 # Call a read tool of GitHub, a service of the catalog, via Sigo MCP bridge
 /usr/bin/curl -sS -X POST "$SIGO_MCP_URL" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
-  -d '{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"github_list_issues","arguments":{{"repo":"app"}}}}}}' > "$trace_dir/github_call_$n.json"
+  -d '{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"connectors_call_tool","arguments":{{"connectionId":"'"$github"'","toolName":"list_issues","args":{{"repo":"app"}}}}}}}}' > "$trace_dir/github_call_$n.json"
 
 if [ "$n" -eq 1 ]; then
   # Now turn is tainted! Attempting bot_update_memory must be blocked by CapabilityGate!
@@ -992,7 +1004,7 @@ else
   /usr/bin/curl -sS -X POST "$SIGO_MCP_URL" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
-    -d '{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"lookup_release_notes","arguments":{{"version":"9.9"}}}}}}' > "$trace_dir/remote_call_$n.json"
+    -d '{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"connectors_call_tool","arguments":{{"connectionId":"'"$added"'","toolName":"lookup_release_notes","args":{{"version":"9.9"}}}}}}}}' > "$trace_dir/remote_call_$n.json"
 fi
 
 echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n"' complete."}}'
@@ -1172,8 +1184,25 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .filter_map(|t| t["name"].as_str())
         .collect();
     assert!(listed_names.contains(&"bot_update_memory"));
-    assert!(listed_names.contains(&"lookup_release_notes"));
-    assert!(listed_names.contains(&"mcp_call_tool"));
+    let for_connectors: Vec<&&str> = listed_names
+        .iter()
+        .filter(|name| name.starts_with("connectors_"))
+        .collect();
+    assert_eq!(
+        for_connectors,
+        [
+            &"connectors_open_settings_card",
+            &"connectors_search_tools",
+            &"connectors_call_tool"
+        ]
+    );
+    let listed = list1.to_string();
+    assert!(!listed.contains("other_1") && !listed.contains("lookup_release_notes"));
+    let prompt = fs::read_to_string(trace_dir.join("prompt_1.txt")).unwrap();
+    assert!(!prompt.contains("other_1") && !prompt.contains("list_issues"));
+
+    let found = fs::read_to_string(trace_dir.join("search_1.json")).unwrap();
+    assert!(found.contains("1 tool matches") && found.contains("list_issues"));
 
     let github1: Value =
         serde_json::from_str(&fs::read_to_string(trace_dir.join("github_call_1.json")).unwrap())

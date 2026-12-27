@@ -23,6 +23,7 @@ use sigo_rpc::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, CredentialId};
+use sigo_types::secret::SecretString;
 use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -440,4 +441,63 @@ pub(crate) fn start_rpc(
     );
     let client = BotsServiceClient::new(RpcClient::new(client_session.clone()));
     (client, client_session, revocation, dispatch)
+}
+
+/// A Bot brain behind an HTTP endpoint that speaks `protocol`.
+pub(crate) struct HttpModelAccess {
+    pub protocol: &'static str,
+    pub base_url: String,
+}
+
+impl ModelAccessPort for HttpModelAccess {
+    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+
+    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        Box::pin(async move {
+            ModelReadiness {
+                state: "ready".to_owned(),
+                ..Default::default()
+            }
+        })
+    }
+
+    fn resolve_model_target<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            Ok(ResolvedModelTarget::HttpApi {
+                credential_id: "cred_1".parse().unwrap(),
+                provider: "custom".to_owned(),
+                protocol: self.protocol.to_owned(),
+                base_url: self.base_url.clone(),
+                api_key: SecretString::new("test-key".to_owned()),
+                model_id: "test-model".parse().unwrap(),
+            })
+        })
+    }
+
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _cli_kind: &'a str,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+
+    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }

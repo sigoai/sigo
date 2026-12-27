@@ -46,7 +46,10 @@ async fn disconnecting_ends_the_sign_in_at_the_service_and_for_every_bot() {
 
     let left = fixture.list().await;
     assert_eq!((left.connections, left.grants), (Vec::new(), Vec::new()));
-    assert!(fixture.tools(BOT).await.is_empty());
+    assert_eq!(
+        fixture.find(BOT, "issues").await,
+        Vec::<serde_json::Value>::new()
+    );
     let refused = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(refused.code, "connection_not_found");
     assert_eq!(service.calls(), []);
