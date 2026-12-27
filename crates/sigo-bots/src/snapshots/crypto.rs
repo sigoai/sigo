@@ -3,6 +3,7 @@
 //!
 //! Wire format matches `contexts/cloud-environments/src/domain/snapshot-crypto.ts` byte-for-byte:
 //! `base64url_no_pad( version_u8(1) || iv[12] || ciphertext || tag[16] )` using `aws-lc-rs`.
+use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, MigrationId, SnapshotKeyId};
 
 use std::fmt::Write as _;
@@ -71,6 +72,11 @@ const IV_BYTES: usize = 12;
 const KEY_BYTES: usize = 32;
 const TAG_BYTES: usize = 16;
 
+/// The Service stores the unpadded base64url string, including the version, IV and GCM tag.
+/// MAX_READ_SNAPSHOT_BYTES in contexts/cloud-environments/src/contract/core.ts.
+pub(super) const MAX_READ_SNAPSHOT_JSON_BYTES: usize =
+    10 * 1024 * 1024 * 3 / 4 - (1 + IV_BYTES + TAG_BYTES);
+
 /// A 256-bit AES-GCM key and its opaque identifier.
 #[derive(Debug, Clone)]
 pub struct SnapshotKeyMaterial {
@@ -86,12 +92,11 @@ pub struct SnapshotKeyMaterial {
 pub struct StoredSnapshotKey {
     pub material: SnapshotKeyMaterial,
     pub revocation_epoch: i64,
-    /// Whether the Service holds every snapshot under this key.
+    /// Whether the Service holds every snapshot in the current format under this key.
     pub published: bool,
 }
 
-/// `snapshot-key.json`. A file of an earlier version has no epoch and was never marked published;
-/// an earlier version ignores both fields.
+/// A missing epoch defaults to zero. A missing snapshot version requires republication.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotKeyFile {
@@ -101,6 +106,8 @@ struct SnapshotKeyFile {
     revocation_epoch: i64,
     #[serde(default)]
     published: bool,
+    #[serde(default)]
+    snapshot_version: u32,
 }
 
 /// Borrowed `snapshot-key.json` contents, built only when the key file is written.
@@ -111,6 +118,7 @@ struct SnapshotKeyFileRef<'a> {
     key_base64_url: &'a str,
     revocation_epoch: i64,
     published: bool,
+    snapshot_version: u32,
 }
 
 /// Returns `true` when `raw` is a valid 43-character base64url encoding of 32 bytes.
@@ -200,7 +208,7 @@ async fn read_snapshot_key(
             key_base64_url: parsed.key_base64_url,
         },
         revocation_epoch: parsed.revocation_epoch,
-        published: parsed.published,
+        published: parsed.published && parsed.snapshot_version == BOT_CONVERSATION_PROTOCOL_VERSION,
     }))
 }
 
@@ -214,6 +222,7 @@ pub(crate) async fn write_snapshot_key(
         key_base64_url: key.material.key_base64_url.expose_secret(),
         revocation_epoch: key.revocation_epoch,
         published: key.published,
+        snapshot_version: BOT_CONVERSATION_PROTOCOL_VERSION,
     })
     .map(Zeroizing::new)
     .map_err(|source| SnapshotCryptoError::Json {

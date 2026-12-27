@@ -454,11 +454,19 @@ impl RuntimeRelay for Host {
 }
 
 async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
+    open_publisher_with_window(computer, revocations, 1).await
+}
+
+async fn open_publisher_with_window(
+    computer: &Computer,
+    revocations: &Revocations,
+    hot_window_size: usize,
+) -> BotSnapshotPublisher {
     BotSnapshotPublisher::open(
         computer.dir.clone(),
         Arc::clone(&computer.bots),
         SnapshotPublisherConfig {
-            hot_window_size: 1,
+            hot_window_size,
             archive_page_size: 1,
             debounce_ms: 10,
         },
@@ -788,15 +796,8 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 }
 
-#[tokio::test]
-async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
-    use sigo_protocol::bots::v1::{GetBotRequest, GetOutsideConversationRequest};
-    let source = Computer::new(&"env-source".parse().unwrap()).await;
-    let target = Computer::new(&"env-target".parse().unwrap()).await;
-    let bot = source.create_bot().await;
-    let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 6);
-    let outside = json!({
+fn outside_conversation(bot: &BotId) -> Value {
+    json!({
         "id": "group_1", "title": "Engineering", "sourceLabel": "#eng", "ended": true,
         "accessLevel": "answer_only", "lastActivityAt": 110, "readSeq": 0,
         "items": [{
@@ -807,7 +808,135 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         "context": {
             "compactedThroughSeq": 1, "summary": "A greeting", "constraints": [], "tainted": true
         }
-    });
+    })
+}
+
+#[tokio::test]
+async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_import() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+    let before = target.bundle(&bot).await;
+    bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
+
+    let mut wrong_owner = bundle.clone();
+    wrong_owner["core"]["bot"]["ownerConversationId"] = json!("group_1");
+    let mut missing_source = bundle.clone();
+    missing_source["core"]["outsideConversations"][0]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("source");
+    let mut trusted_source = bundle.clone();
+    trusted_source["core"]["outsideConversations"][0]["items"][0]["source"] =
+        json!({"kind": "trusted_device"});
+    let mut missing_speaker = bundle;
+    missing_speaker["core"]["outsideConversations"][0]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("speaker");
+    for invalid in [wrong_owner, missing_source, trusted_source, missing_speaker] {
+        assert_eq!(
+            target.import(&invalid, &bot).await.unwrap_err(),
+            "invalid_bundle"
+        );
+        assert_eq!(target.bundle(&bot).await, before);
+    }
+}
+
+#[tokio::test]
+async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_owner() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    let owner_items = bundle["core"]["items"].clone();
+    let mut outside = Vec::new();
+    for group in 1..=5 {
+        let mut conversation = outside_conversation(&bot);
+        let id = format!("group_{group}");
+        conversation["id"] = json!(id);
+        let mut items = Vec::new();
+        for seq in 1..=80 {
+            let mut item = conversation["items"][0].clone();
+            item["id"] = json!(format!("item_{group}_{seq}"));
+            item["conversationId"] = json!(id);
+            item["seq"] = json!(seq);
+            item["text"] = json!("x".repeat(32_000));
+            items.push(item);
+        }
+        conversation["items"] = Value::Array(items);
+        outside.push(conversation);
+    }
+    bundle["core"]["outsideConversations"] = Value::Array(outside);
+    // The history is larger than a single RPC import. Seed the local Bot through the
+    // migration service so the publisher sees the same history as a long-running Bot.
+    let request = target.import_request(&bundle, &bot);
+    import_bot_migration(
+        &target.bots,
+        super::migration::ImportMigration {
+            migration_id: request.migration_id.parse().unwrap(),
+            bot_id: bot.clone(),
+            source_environment_id: request.source_environment_id.parse().unwrap(),
+            target_runtime: request.target_runtime,
+            ciphertext: request.ciphertext,
+            content_hash: request.content_hash,
+            key: request.key_base64_url.into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&target, &Revocations::default(), 80).await;
+    *service.reject.lock_unpoisoned() = Some("migration-snapshot");
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    assert!(
+        !crate::load_or_create_snapshot_key(&target.dir, 0)
+            .await
+            .unwrap()
+            .published
+    );
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let ciphertext = read["ciphertext"].as_str().unwrap();
+    assert!(
+        ciphertext.len() <= 10 * 1024 * 1024,
+        "encoded bytes: {}",
+        ciphertext.len()
+    );
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        ciphertext,
+    )
+    .unwrap();
+    // The destination appends its own migration receipt to the original history.
+    let owner = snapshot["items"].as_array().unwrap();
+    assert!(owner.starts_with(owner_items.as_array().unwrap()));
+    assert_eq!(owner.last().unwrap()["kind"], "activity_summary");
+    let windows = snapshot["outsideConversations"].as_array().unwrap();
+    assert_eq!(windows.len(), 5);
+    for window in windows {
+        let items = window["items"].as_array().unwrap();
+        assert!(items.len() >= 48);
+        for (index, item) in items.iter().rev().enumerate() {
+            assert_eq!(item["seq"], 80 - index);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
+    use sigo_protocol::bots::v1::{GetBotRequest, GetOutsideConversationRequest};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 6);
+    let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
     let moved = target.bundle(&bot).await;

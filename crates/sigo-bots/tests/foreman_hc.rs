@@ -1010,8 +1010,8 @@ fn an_outside_turn_does_not_hold_up_a_wake_or_delivery() {
             agent.event("stopped").await;
             let db = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
             db.execute(
-                "INSERT INTO bot_conversations (id, bot_id, kind, access_level)
-                    VALUES ('room', ?1, 'outside', 'answer_only')",
+                "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_activity_at)
+                    VALUES ('room', ?1, 'outside', 'answer_only', 'Engineering', '#eng', 1)",
                 [&office.bot],
             )
             .unwrap();

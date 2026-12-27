@@ -105,7 +105,9 @@ impl BotCore {
                 .unwrap_or_else(|| {
                     serde_json::json!(sigo_types::id::ConversationId::owner(bot_id))
                 });
-            payload["conversationId"] = conversation_id;
+            if let Some(fields) = payload.as_object_mut() {
+                fields.insert("conversationId".to_owned(), conversation_id);
+            }
         }
         if let Ok(event_json) = serde_json::to_string(&payload) {
             let _ = self.events_tx.send(StreamEventEnvelope {

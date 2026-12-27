@@ -9,8 +9,8 @@ use std::time::Duration;
 use common::{FakeActivity, clock, open_state};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotRequest, MarkBotReadRequest,
-    SaveBotDocumentRequest, SendBotMessageRequest,
+    BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotRequest,
+    MarkBotReadRequest, OutsideConversation, SaveBotDocumentRequest, SendBotMessageRequest,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -76,8 +76,11 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         .unwrap();
     let bot = fetched.bot.expect("bot");
     assert_eq!(bot.owner_conversation_id, bot_id);
-    assert!(fetched.outside_conversations.is_empty());
-    assert!(!fetched.items.is_empty());
+    assert_eq!(
+        fetched.outside_conversations,
+        Vec::<OutsideConversation>::new()
+    );
+    assert_ne!(fetched.items, Vec::<BotConversationItem>::new());
     assert!(
         fetched
             .items

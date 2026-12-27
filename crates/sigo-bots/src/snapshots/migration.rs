@@ -513,20 +513,33 @@ pub(super) async fn export_bot_migration(
     })
 }
 
+fn valid_outside_speaker(item: &Value, source_label: &str) -> bool {
+    if item.get("kind").and_then(Value::as_str) != Some("user_message") {
+        return true;
+    }
+    let Some(speaker) = item.get("speaker").and_then(Value::as_str) else {
+        return false;
+    };
+    matches!(
+        item.get("source").cloned().and_then(|source| serde_json::from_value(source).ok()),
+        Some(crate::MessageSource::Untrusted { label })
+            if label == source_label && label.encode_utf16().count() <= 160
+    ) && !speaker.trim().is_empty()
+}
+
 fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<(), MigrationError> {
     let Some(outside) = &core.outside_conversations else {
         return Err(MigrationError::BundleMismatch);
     };
-    let mut ids = std::collections::HashSet::from([ConversationId::owner(bot)]);
+    let owner = ConversationId::owner(bot);
+    let mut ids = std::collections::HashSet::from([owner.clone()]);
     let belongs = |item: &Value, id: &ConversationId| {
         item["botId"].as_str() == Some(bot.as_str())
             && item["conversationId"].as_str() == Some(id.as_str())
     };
-    if core.context.is_none()
-        || core
-            .items
-            .iter()
-            .any(|item| !belongs(item, &ConversationId::owner(bot)))
+    if core.bot.get("ownerConversationId").and_then(Value::as_str) != Some(owner.as_str())
+        || core.context.is_none()
+        || core.items.iter().any(|item| !belongs(item, &owner))
     {
         return Err(MigrationError::BundleMismatch);
     }
@@ -536,10 +549,10 @@ fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<()
             || !matches!(conversation.access_level.as_str(), "answer_only" | "read")
             || conversation.title.trim().is_empty()
             || conversation.source_label.trim().is_empty()
-            || conversation
-                .items
-                .iter()
-                .any(|item| !belongs(item, &conversation.id))
+            || conversation.items.iter().any(|item| {
+                !belongs(item, &conversation.id)
+                    || !valid_outside_speaker(item, &conversation.source_label)
+            })
         {
             return Err(MigrationError::BundleMismatch);
         }
