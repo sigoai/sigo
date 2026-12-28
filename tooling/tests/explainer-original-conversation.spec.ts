@@ -27,6 +27,7 @@ import {
   writeCodexFixture,
 } from "./explainer-original-fixture.ts";
 import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
+import { openPlace } from "./web-shell-page.ts";
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
@@ -151,11 +152,11 @@ test("Claude Code delivers to original conversation without interrupting or wipi
           catalog.searchParams.set("service", service.origin.origin);
           await signInAs(page, service, fixture.browserAccountSession);
           await page.goto(catalog.href);
+          await openPlace(page, "Terminals");
           await page.locator(`a[href^="/computers/${environmentId}"]`).first().click();
-          await expect(page.getByRole("button", { name: /^Inbox/ })).toBeVisible({
-            timeout: 30_000,
-          });
-          await expect(page.getByText("Loading Inbox…")).toHaveCount(0, { timeout: 30_000 });
+          await expect(
+            page.locator('[data-slot="computer-surface"][data-connected="true"]'),
+          ).toBeVisible({ timeout: 30_000 });
 
           const explainerUrl = new URL(`/computers/${environmentId}`, webOrigin);
           explainerUrl.searchParams.set("service", service.origin.origin);

@@ -133,6 +133,20 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
   expect((page()?.x ?? 0) + (page()?.width ?? 0)).toBe((shell?.x ?? 0) + (shell?.width ?? 0));
 });
 
+test("a page behind the terminals keeps its size, so coming back moves nothing on it", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const sizes = () => app.texts().find((text) => /^\d+x\d+/.test(text));
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  const inFront = sizes();
+  expect(inFront).toMatch(/^\d+x\d+$/);
+  await app.press("id:btn-stage-workbench");
+  await app.waitUntil(() => app.shows("Stage active"));
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  expect(sizes()).toBe(inFront);
+});
+
 test("the navigation stays with its numbers while the list beside it is hidden", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
   const count = "id:navigation-workspaces-count";

@@ -582,6 +582,7 @@ impl EnvironmentProjectionHub {
         let mut selection_rx = self.inner.core_state.subscribe_selection_changes();
         let mut core_events = streams.subscribe_events();
         let mut active_watchers: HashMap<CoreId, tokio::task::JoinHandle<()>> = HashMap::new();
+        let mut sources_changed = false;
 
         loop {
             if shutdown.is_cancelled() {
@@ -689,12 +690,14 @@ impl EnvironmentProjectionHub {
             // events, or explicit selection change. No periodic rescans while a healthy core is
             // watched. When no core is watched, OS filesystem events on the candidate socket
             // roots wake discovery; only when no watcher can be installed do we fall back to the
-            // bounded reconnect retry (preserving older-core reconnect behavior).
+            // bounded reconnect retry (preserving older-core reconnect behavior). A core changes its
+            // files in one burst before it answers, so a change is looked at a second time.
             let has_active_watchers = !active_watchers.is_empty();
             let mut source_watch = (!has_active_watchers)
                 .then(|| start_source_watch(self.inner.core_state.source_roots()))
                 .flatten();
-            let retry_allowed = !has_active_watchers && source_watch.is_none();
+            let retry_allowed = !has_active_watchers && (source_watch.is_none() || sources_changed);
+            sources_changed = false;
             let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
                 () = shutdown.cancelled() => break,
@@ -707,7 +710,7 @@ impl EnvironmentProjectionHub {
                         }
                         None => std::future::pending::<()>().await,
                     }
-                } => {}
+                } => sources_changed = true,
                 () = retry, if retry_allowed => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {

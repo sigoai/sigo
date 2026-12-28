@@ -1,4 +1,4 @@
-import { mount, signal, Storage, Text, View } from "nsh";
+import { mount, signal, Storage, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
   ComputerSnapshot,
@@ -16,6 +16,7 @@ import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
 import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 import { Button } from "../ui/index.ts";
+import { WebSurfaceView } from "../web-surface/index.ts";
 import {
   fixtureShellSignals,
   makeFixtureComputerSnapshot,
@@ -112,6 +113,9 @@ function createMountCounter() {
   };
 }
 
+/** Every size that the page got, also while it is hidden: WebKit lays it out again for each. */
+const pageSizes = signal<readonly string[]>([]);
+
 const nextWorkbenchMountId = createMountCounter();
 
 function MockWorkbenchStage(props: { readonly hidden: () => boolean }) {
@@ -135,7 +139,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
     defaultSize={{ width: boot.width, height: 900 }}
   >
     {() => (
@@ -299,6 +303,9 @@ mount(() => (
               label="W 819"
               onPress={() => windowWidth.set(819)}
             />
+            <Text testID="page-sizes" class="text-(--text-label) text-fg-muted">
+              {() => pageSizes().join(" ")}
+            </Text>
           </View>
         ) : null}
 
@@ -321,6 +328,20 @@ mount(() => (
           slots={{
             mainStage: {
               workbench: ({ hidden }) => <MockWorkbenchStage hidden={hidden} />,
+              webSurface: ({ active, headerInset }) => (
+                <View
+                  class="flex-1"
+                  onLayout={({ bounds: { size } }) =>
+                    pageSizes.set([...untracked(pageSizes), `${size.width}x${size.height}`])
+                  }
+                >
+                  <WebSurfaceView
+                    webSurface={webSurfaceSnap}
+                    active={active}
+                    headerInset={headerInset}
+                  />
+                </View>
+              ),
             },
             rightRail: {
               content: () => <Text class="p-4 text-(--text-body) text-fg">Files</Text>,

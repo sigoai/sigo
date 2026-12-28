@@ -1,4 +1,4 @@
-import { computed, effect, mount, setColorScheme, signal } from "nsh";
+import { computed, effect, mount, setColorScheme, signal, untracked } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
@@ -91,7 +91,9 @@ function openMainWindow() {
 Application.on("reopen", openMainWindow);
 effect(() => {
   const open = computerSnapshot().windowOpen;
-  if (open !== mainWindowOpen()) {
+  // Only a change on the native side counts. Right after the person closed the window it still says
+  // open, and following that would open the window again.
+  if (open !== untracked(mainWindowOpen)) {
     mainWindowOpen.set(open);
   }
 });
@@ -140,7 +142,8 @@ mount(() => (
         reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot.window().windowTitle}
-      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
+      // Over the navigation: the three buttons of macOS 27 take 60px, and its list may start at 72px.
+      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
       minSize={{ width: 640, height: 420 }}

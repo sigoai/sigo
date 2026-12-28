@@ -19,6 +19,7 @@ import { coreRpc } from "./core-fixture.ts";
 import { approvePublicationConsent } from "./explainer-original-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
+import { openPlace } from "./web-shell-page.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EVIDENCE_DIR = join(REPO_ROOT, ".scratch", "ticket", "SIGO-922");
@@ -373,8 +374,11 @@ test("delivers merged comments with prompt-injection isolation, private answers,
         catalog.searchParams.set("service", service.origin.origin);
         await signInAs(page, service, fixture.browserAccountSession);
         await page.goto(catalog.href);
+        await openPlace(page, "Terminals");
         await page.locator(`a[href^="/computers/${environmentId}"]`).first().click();
-        await expect(page.getByRole("button", { name: /^Inbox/ })).toBeVisible({ timeout: 30_000 });
+        await expect(
+          page.locator('[data-slot="computer-surface"][data-connected="true"]'),
+        ).toBeVisible({ timeout: 30_000 });
 
         const explainerUrl = new URL(`/computers/${environmentId}`, webOrigin);
         explainerUrl.searchParams.set("service", service.origin.origin);

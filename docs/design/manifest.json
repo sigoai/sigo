@@ -1296,8 +1296,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "A computer that is away keeps its last agents under its own name, below the groups, and agents without a tab have no group",
-          "reason": "Those agents cannot be opened or answered until their computer is back. The computer does not say which agents have no tab.",
+          "what": "A computer that is away keeps its last agents under its own name, below the groups, and an agent without a tab has a row only while it needs the person",
+          "reason": "Those agents cannot be opened or answered until their computer is back. Agents without a tab are looked after on the computer; one that waits for the person counts everywhere (decision 0227).",
           "ticket": "SIGO-1427"
         },
         {

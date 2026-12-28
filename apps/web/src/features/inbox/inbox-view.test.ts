@@ -49,6 +49,21 @@ const titles = (view: ReturnType<typeof accountInboxView>) =>
       .map(({ group, rows }) => [group, rows.map((row) => row.entry.title)]),
   );
 
+test("an agent that no tab shows has a row while it needs the person, and none while it works", () => {
+  const view = accountInboxView(
+    [
+      computer("mac", [
+        entry("mac", "asks", { detached: true }),
+        entry("mac", "works", { detached: true, group: "active", state: "in_progress" }),
+      ]),
+    ],
+    new Set(["mac"]),
+    NOW,
+  );
+  expect(titles(view)).toEqual({ attention: ["asks"] });
+  expect(view.waiting.map(({ title }) => title)).toEqual(["asks"]);
+});
+
 test("agents of every connected computer share the groups, pinned ones first", () => {
   const view = accountInboxView(
     [

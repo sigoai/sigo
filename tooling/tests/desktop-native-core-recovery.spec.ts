@@ -339,15 +339,11 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     daemon = runHostDaemon(daemonEnv, 20_000, false, sigoBin);
     await daemon.origin;
 
-    await expect
-      .poll(
-        async () => {
-          const state = await comp.coreState();
-          return `${state.current.source.kind}:${state.current.source.sockets.join(",")}`;
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(`selected:${coreB.socketPath}`);
+    // Desktop notices the new Host daemon a moment after it starts; until then every call is refused.
+    await expect(async () => {
+      const { source } = (await comp.coreState()).current;
+      expect(source).toMatchObject({ kind: "selected", sockets: [coreB.socketPath] });
+    }).toPass({ timeout: 15_000 });
   });
 
   test("DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals", async () => {
