@@ -1,7 +1,7 @@
 import { markTaskUpdatesReadOptimistically } from "@sigo/tasks/client";
 import { ALL_TASKS_VIEW, type SubTaskProgress } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button, EmptyPage } from "../../ui/index.ts";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
@@ -59,8 +59,7 @@ export function TaskUpdatesView({
   const now = useTaskListClock(fixedNow);
   const listed = useTaskUpdateList(session);
   const updates = useTaskUpdates(session);
-  // The virtual list measures its rows again when their identity changes.
-  const items = useMemo(() => updateRows(listed), [listed]);
+  const items = updateRows(listed);
   const { items: statuses } = useWorkspaceTaskStatuses(session);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const memberNameById = new Map(members.map(({ accountId, name }) => [accountId, name]));

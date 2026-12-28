@@ -63,7 +63,7 @@ export function TaskActivityView({
         <h2 className="m-0 text-body leading-5 font-semibold text-fg">Activity</h2>
         {/* Stands beside the title, so that nothing moves when it goes. Most often it is not seen. */}
         {loading && (
-          <span className="text-label text-fg-subtle transition-opacity delay-500 starting:opacity-0">
+          <span className="text-label text-fg-subtle transition-opacity delay-(--duration-surface) starting:opacity-0">
             Loading comments…
           </span>
         )}

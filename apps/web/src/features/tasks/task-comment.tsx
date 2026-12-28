@@ -1,18 +1,18 @@
-import type { TaskComment, TaskCommentReaction } from "@sigo/tasks/contract";
+import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { TaskComment } from "@sigo/tasks/contract";
 import { Check } from "lucide-react";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
-import { PersonMark } from "./task-activity-people.tsx";
-import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
+import { commentAuthor, PersonMark } from "./task-activity-people.tsx";
 import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
-import { TaskCommentMenu, type TaskCommentActions } from "./task-comment-menu.tsx";
+import { TaskCommentMenu } from "./task-comment-menu.tsx";
 import { ReactToTaskComment, TaskCommentReactions } from "./task-comment-reactions.tsx";
+import type { PointedComment, TaskCommentReader } from "./task-comment-thread.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
-import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
 
 const MORE = "[data-slot=task-comment-more]";
 const AGO = new Intl.RelativeTimeFormat("en", { numeric: "always" });
@@ -31,52 +31,35 @@ function formatAgo(time: number, now: number): string {
 /** One comment of a Task, or the place of a deleted one that has replies (TaskActivity board). */
 export function TaskCommentArticle({
   comment,
-  author,
-  isReply,
-  waits,
-  now,
-  actions,
-  reactions,
-  myAccountId,
-  nameOf,
-  onReact,
-  lit,
-  whole,
-  taskId,
-  drafts,
-  editing,
-  canSave,
+  thread,
+  reader,
+  pointed,
   settledBy,
 }: {
   readonly comment: TaskComment;
-  readonly author: { readonly name: string; readonly former: boolean };
-  readonly isReply: boolean;
-  /** It is on this device only, until the Service can be reached. */
-  readonly waits: boolean;
-  readonly now: number;
-  readonly actions: TaskCommentActions;
-  /** To this comment, oldest first. */
-  readonly reactions: readonly TaskCommentReaction[];
-  readonly myAccountId: string | null;
-  readonly nameOf: (reaction: TaskCommentReaction) => string;
-  /** Adds the reader's reaction or takes it back. Without it the reader cannot react. */
-  readonly onReact: ((emoji: string, reacted: boolean) => void) | undefined;
-  /** The page has just led here. */
-  readonly lit: boolean;
-  /** A link leads here, so the text is not cut. */
-  readonly whole: boolean;
-  readonly taskId: string;
-  readonly drafts: TaskCommentDraftStore;
-  readonly editing: TaskCommentEditing;
-  readonly canSave: boolean;
+  readonly thread: TaskDiscussionThread;
+  readonly reader: TaskCommentReader;
+  /** The page leads to this comment. */
+  readonly pointed: PointedComment | undefined;
   /** It is the conclusion of its thread, which this person resolved. */
   readonly settledBy?: string | undefined;
 }) {
+  const { roster, accountId, now, editing, drafts } = reader;
+  const author = commentAuthor(comment, roster, accountId);
+  const isReply = comment.id !== thread.id;
+  // It is on this device only, until the Service can be reached.
+  const waits = reader.isOffline && thread.unsentIds.includes(comment.id);
+  const reactions = thread.reactions.filter(({ commentId }) => commentId === comment.id);
+  const lit = pointed?.lit;
+  // Without it the reader cannot react.
+  const onReact = reader.canPost
+    ? (emoji: string, reacted: boolean) => reader.onReact(comment, emoji, reacted)
+    : undefined;
   const article = useRef<HTMLElement>(null);
   const { body, via, createdAt, editedAt } = comment;
   const edit = editing.stateOf(comment.id);
   const mine = new Set(
-    reactions.filter(({ accountId }) => accountId === myAccountId).map(({ emoji }) => emoji),
+    reactions.filter((reaction) => reaction.accountId === accountId).map(({ emoji }) => emoji),
   );
   const time = (
     <time
@@ -154,7 +137,7 @@ export function TaskCommentArticle({
           {!edit && (
             <span className="flex flex-none gap-0.5">
               {onReact && <ReactToTaskComment author={author.name} mine={mine} onReact={onReact} />}
-              <TaskCommentMenu author={author.name} actions={actions} />
+              <TaskCommentMenu author={author.name} actions={reader.actionsFor(comment, thread)} />
             </span>
           )}
           {editedAt !== null && (
@@ -170,20 +153,23 @@ export function TaskCommentArticle({
         {edit ? (
           <TaskCommentEditField
             comment={comment}
-            taskId={taskId}
+            taskId={thread.taskId}
             drafts={drafts}
-            canSave={canSave}
+            canSave={reader.canPost}
             autoFocus={edit === "asked"}
             onSave={(markdown) => editing.save(comment, markdown)}
             onClose={closeEdit}
           />
         ) : (
-          <CommentBody markdown={body} whole={whole} />
+          <CommentBody markdown={body} whole={pointed?.whole ?? false} />
         )}
         <TaskCommentReactions
           reactions={reactions}
-          myAccountId={myAccountId}
-          nameOf={nameOf}
+          myAccountId={accountId}
+          nameOf={(by) =>
+            commentAuthor({ authorId: by.accountId, authorName: by.accountName }, roster, accountId)
+              .name
+          }
           onReact={onReact}
         />
       </div>

@@ -1,3 +1,4 @@
+import { MOTION_DURATION } from "@sigo/design-tokens";
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   useEffect,
@@ -12,8 +13,8 @@ import { parseCommentAddress } from "./comment-address.ts";
 import { findComment, focusComment, holdInView } from "./comment-place.ts";
 import type { PointedComment } from "./task-comment-thread.tsx";
 
-/** As long as the light of a comment in comments.css. */
-const LIT_MS = 2_000;
+/** The light of a comment in comments.css lasts as long. */
+const LIT_MS = MOTION_DURATION.pulse.value;
 
 interface Target {
   readonly id: string;

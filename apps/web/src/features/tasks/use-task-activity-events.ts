@@ -1,3 +1,4 @@
+import { queryKeys } from "@sigo/state/react";
 import { listTaskEvents } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow } from "@sigo/tasks/contract";
 import { useQuery } from "@tanstack/react-query";
@@ -24,7 +25,14 @@ export function useTaskActivityEvents(
   const { serviceOrigin, workspace, session, syncStatus, isOffline } = useWorkspaceTasksSession();
   const enabled = override === undefined && !isOffline;
   const { data, isError, refetch } = useQuery({
-    queryKey: ["service", serviceOrigin, "workspaces", workspace.id, "tasks", task.id, "events"],
+    queryKey: queryKeys.service(
+      serviceOrigin,
+      "workspaces",
+      workspace.id,
+      "tasks",
+      task.id,
+      "events",
+    ),
     queryFn: () => listTaskEvents(session, task.id),
     enabled,
     // The Task may have changed while its page was closed.

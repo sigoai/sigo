@@ -9,7 +9,7 @@ import {
 } from "../comments/comment-references.ts";
 import { formatCommentAddress } from "./comment-address.ts";
 import type { TaskActivityRoster } from "./task-activity-people.tsx";
-import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
+import { TaskActivityGlyph, TaskActivityRow } from "./task-activity-row.tsx";
 
 type MentionedIn = Extract<TaskEventPayload, { mentionedIn: unknown }>["mentionedIn"];
 
@@ -50,17 +50,15 @@ export function TaskMentionedRow({
     (event.actorAccountId !== null && roster.get(event.actorAccountId)) ||
     (event.actorName ?? "Former member");
   return (
-    <li
-      data-slot="task-activity-row"
-      data-event-kind={event.kind}
-      className="flex items-start gap-2.5 py-1.25"
+    <TaskActivityRow
+      event={event}
+      now={now}
+      mark={
+        <TaskActivityGlyph>
+          <Link2 className="size-3.5" strokeWidth={1.5} />
+        </TaskActivityGlyph>
+      }
     >
-      <span
-        aria-hidden="true"
-        className="grid size-4.5 flex-none place-items-center text-fg-subtle"
-      >
-        <Link2 className="size-3.5" strokeWidth={1.5} />
-      </span>
       <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-subtle">
         Mentioned in {tasks ? <SourceTask tasks={tasks} source={source} /> : source.identifier} by{" "}
         <span className="text-fg-muted">{author}</span>
@@ -71,9 +69,6 @@ export function TaskMentionedRow({
           </>
         )}
       </span>
-      <span className="flex-none text-label leading-5 text-fg-subtle tabular-nums">
-        {formatTaskUpdatedTime(event.createdAt, now)}
-      </span>
-    </li>
+    </TaskActivityRow>
   );
 }

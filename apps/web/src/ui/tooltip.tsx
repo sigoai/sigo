@@ -28,7 +28,7 @@ function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimiti
 }
 
 type TooltipContentProps = React.ComponentProps<typeof TooltipPrimitive.Content> & {
-  color?: "default" | "inverted";
+  color?: keyof typeof tooltipColorMap;
   showArrow?: boolean;
   arrowClassName?: string;
 };
@@ -41,6 +41,11 @@ const tooltipColorMap = {
   inverted: {
     content: "bg-fg text-surface-canvas border-transparent",
     arrow: "bg-fg fill-fg",
+  },
+  // For content that reads like a small popover, with its own quiet text.
+  popover: {
+    content: "bg-surface-popover text-fg-on-popover border-line-overlay",
+    arrow: "bg-surface-popover fill-surface-popover",
   },
 } as const;
 

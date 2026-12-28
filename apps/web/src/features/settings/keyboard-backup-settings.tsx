@@ -21,7 +21,7 @@ import {
   COMPACT_CONFIRM_CLASS,
   SettingsRow,
 } from "../../ui/index.ts";
-import { downloadFile } from "../../ui/lib/csv.ts";
+import { downloadFile } from "../../ui/lib/download-file.ts";
 import {
   createKeyboardPreferencesBackup,
   keyboardPreferenceSaveError,

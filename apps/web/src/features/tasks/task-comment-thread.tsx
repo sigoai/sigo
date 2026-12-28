@@ -125,25 +125,9 @@ export function TaskCommentThread({
         {comment.id === firstNewId && comment.id !== thread.id && <NewLine />}
         <TaskCommentArticle
           comment={comment}
-          author={commentAuthor(comment, reader.roster, reader.accountId)}
-          isReply={comment.id !== thread.id}
-          waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
-          now={reader.now}
-          actions={reader.actionsFor(comment, thread)}
-          reactions={thread.reactions.filter(({ commentId }) => commentId === comment.id)}
-          myAccountId={reader.accountId}
-          nameOf={({ accountId, accountName }) =>
-            nameOf({ authorId: accountId, authorName: accountName })
-          }
-          onReact={
-            reader.canPost ? (emoji, reacted) => reader.onReact(comment, emoji, reacted) : undefined
-          }
-          lit={pointed?.id === comment.id && pointed.lit}
-          whole={pointed?.id === comment.id && pointed.whole}
-          taskId={thread.taskId}
-          drafts={reader.drafts}
-          editing={reader.editing}
-          canSave={reader.canPost}
+          thread={thread}
+          reader={reader}
+          pointed={pointed?.id === comment.id ? pointed : undefined}
           settledBy={comment === conclusion ? (resolver ?? undefined) : undefined}
         />
       </Fragment>
