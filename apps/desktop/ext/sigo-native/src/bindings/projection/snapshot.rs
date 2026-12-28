@@ -505,7 +505,6 @@ pub struct SidebarBotsSliceVm {
     pub paused_bots: Vec<SidebarBotItemSliceVm>,
     pub hidden_bot_ids: Vec<JsId<BotId>>,
     pub new_bot_route: String,
-    pub has_workspaces_entry: bool,
     pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
     pub footer_attention_dot: bool,

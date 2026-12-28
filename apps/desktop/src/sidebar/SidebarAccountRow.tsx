@@ -36,7 +36,9 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
   );
   const notice = computed(() => props.computerNotice() || deviceNotice());
   const explainers = computed(() => Boolean(props.bots()?.explainer.explainerEntryVisible));
-  const workspaces = computed(() => Boolean(props.bots()?.hasWorkspacesEntry));
+  const mentionWaits = computed(() => Boolean(props.bots()?.mentionWaiting));
+  // The list is read at sign-in. A mention proves a Workspace that was joined since.
+  const workspaces = computed(() => mentionWaits() || (props.bots()?.workspaces.length ?? 0) > 0);
 
   const openSettings = () =>
     props.actions.openSettings(
@@ -178,7 +180,7 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
               "/?workspaces",
               "sidebar-workspaces",
               props.onOpenWorkspaces,
-              () => Boolean(props.bots()?.mentionWaiting),
+              mentionWaits,
             )
           : null
       }

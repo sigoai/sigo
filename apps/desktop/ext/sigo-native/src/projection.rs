@@ -474,7 +474,6 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
-            has_workspaces_entry: s.has_workspaces_entry,
             mention_waiting: s.mention_waiting,
             workspaces: s
                 .workspaces
