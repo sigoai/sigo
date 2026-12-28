@@ -218,7 +218,7 @@ mod bots_projection_tests {
         assert!(!out.signed_in);
         assert_eq!(out.active_bots, Vec::<SidebarBotItemSlice>::new());
         assert_eq!(out.paused_bots, Vec::<SidebarBotItemSlice>::new());
-        assert!(out.workspaces.is_empty());
+        assert_eq!(out.workspaces.len(), 0);
         assert!(!out.explainer_entry_visible);
         assert_eq!(proj.sidebar_inbox().entries, Vec::<InboxEntrySlice>::new());
 
@@ -230,7 +230,7 @@ mod bots_projection_tests {
         assert_eq!(signed.paused_bots.len(), 1);
         assert_eq!(signed.paused_bots[0].bot_id.as_str(), "bot-2");
         assert!(signed.active_bots[1].quota_exhausted);
-        assert!(!signed.workspaces.is_empty());
+        assert_eq!(signed.workspaces.len(), 1);
         assert!(!signed.explainer_entry_visible);
 
         // The sidebar row, the palette entry, and New Bot open routes the Web surface parses.

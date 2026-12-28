@@ -88,7 +88,6 @@ export function makeSettingsSidebarBots(): SidebarBotsSliceVm {
     pausedBots: [],
     hiddenBotIds: [],
     newBotRoute: "/?bot=new&env=env-local",
-    // oxlint-disable-next-line sigo/terminology -- matches SidebarBotsSliceVm contract field from SIGO-1106
     mentionWaiting: false,
     // oxlint-disable-next-line sigo/terminology -- matches SidebarBotsSliceVm contract field from SIGO-1106
     workspaces: [],
