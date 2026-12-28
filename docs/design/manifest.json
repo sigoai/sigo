@@ -15350,7 +15350,7 @@
     {
       "board": "DeskBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "desktop",
       "target": {},
@@ -15423,11 +15423,24 @@
     {
       "board": "WebBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkPair|larkPaired"
+          },
+          "what": "Step 4 shows its name and no code yet",
+          "reason": "Pairing is built after the connection and the steps in the console.",
+          "ticket": "SIGO-1414"
+        }
+      ]
     },
     {
       "board": "WebBotChatApps",
@@ -15435,8 +15448,21 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "The row of a missing group permission is not shown",
+          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15500,7 +15526,7 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "ios",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "ios",
       "target": {},
@@ -15578,7 +15604,7 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "android",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "android",
       "target": {},

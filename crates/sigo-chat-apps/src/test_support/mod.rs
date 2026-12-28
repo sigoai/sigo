@@ -1,7 +1,9 @@
 //! Local stand-ins for the chat apps, and the places in the core where a test can stop it.
 
+mod lark;
 mod telegram;
 
+pub use lark::{APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET};
 pub use telegram::{Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 
 use std::{sync::Arc, time::Duration};
@@ -25,6 +27,10 @@ pub enum Boundary {
     Enqueued,
     Sent(usize),
     Confirmed(usize),
+    /// An event of the long connection is dealt with, and Lark does not know it yet.
+    Confirming,
+    /// Lark was sent the confirmation.
+    Acknowledged,
 }
 
 type Pause = (Boundary, oneshot::Sender<()>);

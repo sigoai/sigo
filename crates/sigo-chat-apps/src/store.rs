@@ -57,6 +57,28 @@ fn sealed_row(row: &Row<'_>) -> rusqlite::Result<SealedRow> {
     ))
 }
 
+fn account_query() -> String {
+    format!(
+        "SELECT id, bot_id, owner IS NOT NULL, credential_envelope IS NOT NULL,
+             connection_state, connection_problem, {} FROM chatapp_accounts",
+        Identity::COLUMNS
+    )
+}
+
+/// A row of [`account_query`].
+fn account_row(row: &Row<'_>) -> rusqlite::Result<Account> {
+    let identity = Identity::read(row, 6)?;
+    let paired = row.get(2)?;
+    let state = ConnectionState::read(row, 4, identity.app())?;
+    Ok(Account {
+        id: row.get(0)?,
+        bot: sigo_store::row_id(row, 1)?,
+        status: Status::of(identity.app(), row.get(3)?, state, paired),
+        identity,
+        paired,
+    })
+}
+
 impl Store {
     pub(crate) async fn open(sqlite: SqliteStore, dir: &Path, environment: String) -> Result<Self> {
         let dir = dir.to_path_buf();
@@ -90,7 +112,8 @@ impl Store {
         })
     }
 
-    /// Accounts that should be connected: paired ones, and those with an open pairing link.
+    /// Accounts that should be connected: paired ones, those with an open pairing link, and on
+    /// Lark all of them.
     pub(crate) async fn active(&self, now: i64) -> Result<Vec<SavedAccount>> {
         let rows = self
             .sqlite
@@ -98,7 +121,7 @@ impl Store {
                 let mut query = db.prepare(&format!(
                     "SELECT id, bot_id, credential_envelope, {} FROM chatapp_accounts
                      WHERE credential_envelope IS NOT NULL AND connection_state IN ('connecting', 'connected')
-                       AND (owner IS NOT NULL OR pairing_expires_ms > ?1)",
+                       AND (owner IS NOT NULL OR pairing_expires_ms > ?1 OR app = 'lark')",
                     Identity::COLUMNS
                 ))?;
                 Ok(query
@@ -167,28 +190,24 @@ impl Store {
             .sqlite
             .read_async(move |db| {
                 let mut query = db.prepare(&format!(
-                    "SELECT id, owner IS NOT NULL, credential_envelope IS NOT NULL,
-                         connection_state, connection_problem, {}
-                     FROM chatapp_accounts WHERE bot_id = ?1
-                     ORDER BY CASE app WHEN 'telegram' THEN 0 ELSE 1 END",
-                    Identity::COLUMNS
+                    "{} WHERE bot_id = ?1 ORDER BY CASE app WHEN 'telegram' THEN 0 ELSE 1 END",
+                    account_query()
                 ))?;
                 Ok(query
-                    .query_map([bot.as_str()], |row| {
-                        let identity = Identity::read(row, 5)?;
-                        let paired = row.get(1)?;
-                        let state = ConnectionState::read(row, 3, identity.app())?;
-                        Ok(Account {
-                            id: row.get(0)?,
-                            bot: bot.clone(),
-                            status: Status::of(row.get(2)?, state, paired),
-                            identity,
-                            paired,
-                        })
-                    })?
+                    .query_map([bot.as_str()], account_row)?
                     .collect::<rusqlite::Result<Vec<_>>>()?)
             })
             .await?)
+    }
+
+    pub(crate) async fn account(&self, id: String) -> Result<Account> {
+        self.sqlite
+            .read_async(move |db| {
+                let query = format!("{} WHERE id = ?1", account_query());
+                Ok(db.query_row(&query, [id], account_row).optional()?)
+            })
+            .await?
+            .ok_or(Error::Missing)
     }
 
     /// Adds the account, or replaces the credential of the same account.
@@ -250,7 +269,7 @@ impl Store {
                 bot: bot.clone(),
                 identity: identity.clone(),
                 paired,
-                status: Status::of(true, ConnectionState::Connecting(None), paired),
+                status: Status::of(app, true, ConnectionState::Connecting(None), paired),
             },
             SavedAccount {
                 id,
@@ -260,6 +279,21 @@ impl Store {
                 sealed,
             },
         ))
+    }
+
+    /// The account's name on the chat app, once that is known.
+    pub(crate) async fn rename_account(&self, connection: &Connection, name: String) -> Result<()> {
+        let id = connection.id.clone();
+        let sealed = connection.sealed.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_accounts SET name = ?2 WHERE id = ?1 AND credential_envelope = ?3",
+                    params![id, name, sealed],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn state(

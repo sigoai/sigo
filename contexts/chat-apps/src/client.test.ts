@@ -2,6 +2,7 @@ import {
   ChatAccountStatus,
   ChatAppsService,
   LarkRegion,
+  LarkVersionState,
   createDaemonRpcServer,
   createDaemonRpcSession,
 } from "@sigo/daemon-protocol";
@@ -10,6 +11,7 @@ import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel"
 import { expect, it } from "vitest";
 
 import {
+  checkLarkSetup,
   getPairingLink,
   listChatAccounts,
   removeChatAccount,
@@ -97,7 +99,7 @@ it("reads an account of each chat app with what only that one has", async () => 
         name: "Ada for Payments",
         status: ChatAccountStatus.CREDENTIAL_NEEDED,
         groups: [],
-        app: { case: "lark", value: { region: LarkRegion.FEISHU } },
+        app: { case: "lark", value: { region: LarkRegion.FEISHU, appId: "cli_sample" } },
       },
     ],
   }));
@@ -115,9 +117,53 @@ it("refuses an account whose status its chat app does not have", async () => {
         name: "Ada for Payments",
         status: ChatAccountStatus.USED_ELSEWHERE_WEBHOOK,
         groups: [],
-        app: { case: "lark", value: { region: LarkRegion.LARK } },
+        app: { case: "lark", value: { region: LarkRegion.LARK, appId: "cli_sample" } },
       },
     ],
   }));
   await expect(listChatAccounts(rpc, "bot")).rejects.toThrow("Invalid option");
+});
+
+it("sends the App Secret once and reads back only what is left to do", async () => {
+  const account = {
+    id: "b",
+    botId: "bot",
+    name: "Ada for Lark",
+    status: ChatAccountStatus.SETUP_UNFINISHED,
+    groups: [],
+  };
+  const inputs: unknown[] = [];
+  const lark = { region: LarkRegion.LARK, appId: "cli_sample" };
+  const rpc = createFakeRpcClient(({ method, input }) => {
+    inputs.push(input);
+    if (method === "ConnectChatAccount")
+      return { account: { ...account, app: { case: "lark", value: lark } } };
+    const setup = {
+      permissions: { missing: ["im:chat:read"] },
+      version: {
+        state: LarkVersionState.PUBLISHED,
+        name: "1.0.0",
+        missingEvents: ["im.message.receive_v1"],
+      },
+    };
+    return { account: { ...account, app: { case: "lark", value: { ...lark, setup } } } };
+  });
+  const connected = await connectChatAccount(rpc, "bot", {
+    app: "lark",
+    region: "lark",
+    appId: "cli_sample",
+    appSecret: "fixture",
+  });
+  expect(inputs[0]).toMatchObject({
+    credential: { case: "lark", value: { ...lark, appSecret: "fixture" } },
+  });
+  // Nothing was read yet, which is not the same as nothing being there.
+  expect(connected).toMatchObject({ app: "lark", status: "setup_unfinished" });
+  expect(connected).not.toHaveProperty("setup");
+  expect(await checkLarkSetup(rpc, "bot", "b")).toMatchObject({
+    setup: {
+      missingPermissions: ["im:chat:read"],
+      version: { state: "published", name: "1.0.0", missingEvents: ["im.message.receive_v1"] },
+    },
+  });
 });

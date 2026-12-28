@@ -9,8 +9,10 @@ pub mod test_support;
 
 mod account;
 mod groups;
+mod http;
 mod ids;
 mod inbox;
+mod lark;
 pub mod migration;
 mod notices;
 mod outbox;
@@ -21,12 +23,13 @@ mod telegram;
 
 pub use account::App;
 pub use groups::{Admission, GroupAccess, GroupHost, GroupRequest, GroupTurn, Proposal};
+pub use lark::Lark;
 pub use notices::{DecisionNotice, NoticeSource};
 pub use platform::Clients;
 pub use telegram::Telegram;
 
-use account::{Account, ConnectionState};
-use platform::{Credential, Platform};
+use account::{Account, ConnectionState, Status};
+use platform::{Credential, Platform, Verified};
 use sigo_store::{Migration, SchemaPlan, SqliteStore};
 use sigo_types::{
     BoxFuture,
@@ -93,6 +96,8 @@ pub enum Error {
     ModelNotIsolated,
     Paused,
     Rejected,
+    /// The chat app does not let the account in, and its credential is not the reason.
+    TurnedOff,
     Duplicate,
     Missing,
 }
@@ -138,6 +143,10 @@ impl From<Error> for DomainError {
                 ErrorKind::InvalidArgument,
                 "The chat app refused this credential. Copy it again.",
             ),
+            Error::TurnedOff => (
+                ErrorKind::PermissionDenied,
+                "The chat app does not let this account in. Check there that it is turned on.",
+            ),
             Error::Duplicate => (
                 ErrorKind::AlreadyExists,
                 "Remove the existing chat account first.",
@@ -159,6 +168,7 @@ pub struct Lifecycle {
 }
 
 struct Worker {
+    connection: Arc<Connection>,
     cancel: CancellationToken,
     task: JoinHandle<()>,
 }
@@ -188,6 +198,8 @@ impl Connection {
 struct Context {
     store: Store,
     groups: Mutex<()>,
+    /// What the last check of each Lark account found, as long as it is connected here.
+    setups: std::sync::Mutex<HashMap<String, lark::Setup>>,
     clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
@@ -217,6 +229,7 @@ impl ChatApps {
         let context = Arc::new(Context {
             store,
             groups: Mutex::new(()),
+            setups: std::sync::Mutex::default(),
             clients,
             clock,
             host,
@@ -227,9 +240,8 @@ impl ChatApps {
         });
         let mut workers = HashMap::new();
         for saved in context.store.active(context.clock.now().0).await? {
-            if let Some(connection) = context.connect(saved)? {
-                workers.insert(connection.id.clone(), context.start(connection));
-            }
+            let connection = context.connect(saved)?;
+            workers.insert(connection.id.clone(), context.start(connection));
         }
         Ok(Self {
             context,
@@ -237,11 +249,12 @@ impl ChatApps {
         })
     }
 
-    async fn stop_worker(workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
+    async fn stop_worker(&self, workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
         if let Some(worker) = workers.remove(id) {
             worker.cancel.cancel();
             worker.task.await.map_err(|_| Error::Storage)?;
         }
+        self.context.keep_setup(id, None);
         Ok(())
     }
 
@@ -249,13 +262,23 @@ impl ChatApps {
         if !self.context.host.bot_exists(&bot).await {
             return Err(Error::Missing);
         }
-        let (identity, secret) = credential.verify(&self.context.clients).await?;
+        let Verified {
+            identity,
+            secret,
+            socket,
+        } = credential.verify(&self.context.clients).await?;
+        let connects = identity.app().connects_unpaired();
         let mut workers = self.workers.lock().await;
-        let (account, saved) = self.context.store.save(bot, identity, secret).await?;
-        Self::stop_worker(&mut workers, &account.id).await?;
-        if account.paired
-            && let Some(connection) = self.context.connect(saved)?
-        {
+        let (mut account, saved) = self.context.store.save(bot, identity, secret).await?;
+        self.stop_worker(&mut workers, &account.id).await?;
+        if account.paired || connects {
+            let connection = self.context.connect(saved)?;
+            if let (Platform::Lark(session), Some(socket)) = (&connection.platform, socket) {
+                session.adopt(socket).await;
+                let state = ConnectionState::Connected;
+                self.context.set_state(&connection, state).await?;
+                account.status = Status::of(connection.app, true, state, account.paired);
+            }
             workers.insert(account.id.clone(), self.context.start(connection));
         }
         self.context.host.changed();
@@ -266,11 +289,11 @@ impl ChatApps {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.stopped(id.clone()).await?;
-        let connection = self.context.connect(saved)?.ok_or(Error::Missing)?;
+        let connection = self.context.connect(saved)?;
         if !self.context.host.bot_exists(&connection.bot).await {
             return Err(Error::Missing);
         }
-        Self::stop_worker(&mut workers, &id).await?;
+        self.stop_worker(&mut workers, &id).await?;
         if let Err(error) = connection.platform.take_over().await {
             if matches!(error, Error::Rejected) {
                 self.context
@@ -297,7 +320,7 @@ impl ChatApps {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.unpaired(id.clone()).await?;
-        let connection = self.context.connect(saved)?.ok_or(Error::Missing)?;
+        let connection = self.context.connect(saved)?;
         let offer = connection.platform.pairing_offer()?;
         let expires_at_ms = self
             .context
@@ -308,7 +331,7 @@ impl ChatApps {
                 self.context.clock.now().0,
             )
             .await?;
-        Self::stop_worker(&mut workers, &id).await?;
+        self.stop_worker(&mut workers, &id).await?;
         workers.insert(id, self.context.start(connection));
         self.context.host.changed();
         Ok(PairingLink {
@@ -317,10 +340,24 @@ impl ChatApps {
         })
     }
 
+    /// Reads the setup of a Lark account again, if it is connected and still has to be paired.
+    async fn check_lark_setup(&self, id: uuid::Uuid) -> Result<Account> {
+        let id = id.to_string();
+        let connection = {
+            let workers = self.workers.lock().await;
+            let running = workers.get(&id).filter(|worker| !worker.task.is_finished());
+            running.map(|worker| Arc::clone(&worker.connection))
+        };
+        if let Some(connection) = connection {
+            self.context.check_setup(&connection).await?;
+        }
+        self.context.store.account(id).await
+    }
+
     async fn remove(&self, id: uuid::Uuid) -> Result<()> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        Self::stop_worker(&mut workers, &id).await?;
+        self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
         self.context.store.remove(id).await?;
         self.context.host.changed();
@@ -329,10 +366,10 @@ impl ChatApps {
 }
 
 impl Context {
-    fn connect(&self, saved: SavedAccount) -> Result<Option<Connection>> {
+    fn connect(&self, saved: SavedAccount) -> Result<Connection> {
         let app = saved.identity.app();
         let platform = Platform::open(&self.clients, &saved.identity, saved.credential)?;
-        Ok(platform.map(|platform| Connection {
+        Ok(Connection {
             id: saved.id,
             bot: saved.bot,
             app,
@@ -341,10 +378,51 @@ impl Context {
             stored: Notify::new(),
             wake: Notify::new(),
             send_after: Mutex::new(Instant::now()),
-        }))
+        })
+    }
+
+    fn setup(&self, account: &str) -> Option<lark::Setup> {
+        self.setups.lock().ok()?.get(account).cloned()
+    }
+
+    /// Whether this is other than before.
+    fn keep_setup(&self, account: &str, setup: Option<lark::Setup>) -> bool {
+        let Ok(mut setups) = self.setups.lock() else {
+            return false;
+        };
+        match setup {
+            Some(setup) => {
+                setups.insert(account.to_owned(), setup.clone()).as_ref() != Some(&setup)
+            }
+            None => setups.remove(account).is_some(),
+        }
+    }
+
+    async fn check_setup(&self, connection: &Connection) -> Result<()> {
+        let Platform::Lark(session) = &connection.platform else {
+            return Err(Error::Missing);
+        };
+        if self.store.owner(connection.id.clone()).await?.is_some() {
+            return Ok(());
+        }
+        let setup = session.check().await;
+        let name = session.learn_name().await;
+        // The account can be gone by now, or have another credential.
+        self.store.current(connection).await?;
+        let mut changed = self.keep_setup(&connection.id, Some(setup));
+        if let Some(name) = name {
+            self.store.rename_account(connection, name).await?;
+            changed = true;
+        }
+        if changed {
+            self.host.changed();
+        }
+        Ok(())
     }
 
     fn start(self: &Arc<Self>, connection: Connection) -> Worker {
+        let connection = Arc::new(connection);
+        let running = Arc::clone(&connection);
         let context = Arc::clone(self);
         let cancel = self.stop.child_token();
         let stop = cancel.clone();
@@ -354,22 +432,26 @@ impl Context {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                () = context.run(connection) => {}
+                () = context.run(&running) => {}
             }
         });
-        Worker { cancel, task }
+        Worker {
+            connection,
+            cancel,
+            task,
+        }
     }
 
-    async fn run(&self, connection: Connection) {
+    async fn run(&self, connection: &Connection) {
         let result = tokio::select! {
             biased;
-            result = self.watch_account(&connection) => result,
-            result = self.work(&connection) => result,
-            result = self.deliver(&connection) => result,
-            result = connection.platform.receive(self, &connection) => result,
+            result = self.watch_account(connection) => result,
+            result = self.work(connection) => result,
+            result = self.deliver(connection) => result,
+            result = connection.platform.receive(self, connection) => result,
         };
         if matches!(result, Err(Error::Rejected)) {
-            let _ = self.set_state(&connection, ConnectionState::Rejected).await;
+            let _ = self.set_state(connection, ConnectionState::Rejected).await;
         }
         self.host.changed();
     }
@@ -381,7 +463,9 @@ impl Context {
             tokio::select! {
                 result = changed.changed() => if result.is_err() { return Ok(()); },
                 () = self.wait_for_expiry(deadline) => {
-                    if self.store.expire_pairing(connection, self.clock.now().0).await? {
+                    if self.store.expire_pairing(connection, self.clock.now().0).await?
+                        && !connection.app.connects_unpaired()
+                    {
                         return Ok(());
                     }
                 }
@@ -411,8 +495,20 @@ pub struct AccountPresence {
     pub bot: BotId,
     pub app: App,
     pub paired_at_ms: Option<i64>,
-    pub pairing_expires_ms: Option<i64>,
-    pub active: bool,
+    pairing_expires_ms: Option<i64>,
+    active: bool,
+}
+
+impl AccountPresence {
+    /// Whether the account has a connection to keep, which takes a running Runtime.
+    pub fn needs_connection(&self, now_ms: i64) -> bool {
+        self.active
+            && (self.app.connects_unpaired()
+                || self.paired_at_ms.is_some()
+                || self
+                    .pairing_expires_ms
+                    .is_some_and(|expiry| expiry > now_ms))
+    }
 }
 
 pub async fn presence(

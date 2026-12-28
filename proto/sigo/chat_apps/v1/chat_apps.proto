@@ -20,6 +20,11 @@ service ChatAppsService {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // Reads from Lark how far the setup of the app has come. Without a connection it answers with
+  // what was read last.
+  rpc CheckLarkSetup(CheckLarkSetupRequest) returns (CheckLarkSetupResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
   // Ends another receiver of the account's messages, after the owner confirmed it: a Telegram
   // webhook.
   rpc UseHere(UseHereRequest) returns (UseHereResponse) {
@@ -36,7 +41,8 @@ service ChatAppsService {
   }
 }
 
-// One vocabulary for every chat app. The last two occur on Telegram only.
+// One vocabulary for every chat app. The two of USED_ELSEWHERE occur on Telegram only, and those
+// after them on Lark only.
 enum ChatAccountStatus {
   CHAT_ACCOUNT_STATUS_UNSPECIFIED = 0;
   CHAT_ACCOUNT_STATUS_NOT_PAIRED = 1;
@@ -46,6 +52,10 @@ enum ChatAccountStatus {
   CHAT_ACCOUNT_STATUS_CREDENTIAL_REJECTED = 5;
   CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_WEBHOOK = 6;
   CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_POLLING = 7;
+  // Connected, with something left to do in Lark before it can be paired.
+  CHAT_ACCOUNT_STATUS_SETUP_UNFINISHED = 8;
+  CHAT_ACCOUNT_STATUS_WAITING_FOR_APPROVAL = 9;
+  CHAT_ACCOUNT_STATUS_TURNED_OFF = 10;
 }
 
 message ChatAccount {
@@ -67,6 +77,36 @@ message TelegramAccount {
 
 message LarkAccount {
   LarkRegion region = 1;
+  // Names the app's pages in the console. It is no secret.
+  string app_id = 2;
+  // What was read of the app. Absent until the first check, and for a paired account.
+  LarkSetup setup = 3;
+}
+
+// An absent part is one that Lark did not let Sigo read.
+message LarkSetup {
+  LarkPermissions permissions = 1;
+  LarkVersion version = 2;
+}
+
+message LarkPermissions {
+  repeated string missing = 1;
+}
+
+message LarkVersion {
+  LarkVersionState state = 1;
+  // Absent with LARK_VERSION_STATE_NONE.
+  string name = 2;
+  // Of a published version.
+  repeated string missing_events = 3;
+}
+
+enum LarkVersionState {
+  LARK_VERSION_STATE_UNSPECIFIED = 0;
+  LARK_VERSION_STATE_NONE = 1;
+  LARK_VERSION_STATE_WAITING = 2;
+  LARK_VERSION_STATE_REFUSED = 3;
+  LARK_VERSION_STATE_PUBLISHED = 4;
 }
 
 // Lark and Feishu are one chat app at two addresses.
@@ -113,11 +153,26 @@ message ConnectChatAccountRequest {
   string bot_id = 1;
   oneof credential {
     TelegramCredential telegram = 2;
+    LarkCredential lark = 3;
   }
 }
 
 message TelegramCredential {
   string token = 1;
+}
+
+message LarkCredential {
+  LarkRegion region = 1;
+  string app_id = 2;
+  string app_secret = 3;
+}
+
+message CheckLarkSetupRequest {
+  string account_id = 1;
+}
+
+message CheckLarkSetupResponse {
+  ChatAccount account = 1;
 }
 
 message ConnectChatAccountResponse {

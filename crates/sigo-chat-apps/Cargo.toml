@@ -7,16 +7,20 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-test-support = ["tokio/io-util", "tokio/net"]
+test-support = ["tokio/io-util", "tokio/net", "tokio-tungstenite/handshake"]
 
 [dependencies]
 aws-lc-rs.workspace = true
 base64.workspace = true
+futures-util = { workspace = true, features = ["sink", "std"] }
 markdown.workspace = true
+prost.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
 rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { workspace = true, features = ["derive"] }
 sha2.workspace = true
+# The connector takes our own root certificates, as in sigo-service-client.
+tokio-tungstenite = { workspace = true, features = ["connect", "__rustls-tls"] }
 tokio-util.workspace = true
 unicode-segmentation.workspace = true
 url.workspace = true
