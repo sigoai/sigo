@@ -175,11 +175,21 @@ export function handlePostTaskComment(
     comment.via,
     comment.createdAt,
   );
+  syncCommentReferences(ctx, comment.id, comment.body);
   emitComment(ctx, comment);
   followTask(ctx, thread.taskId, ctx.actorAccountId);
   recordCommentNews(ctx, comment, recordTaskCommentMentions(ctx, comment).memberIds);
   announceUpdates();
   return { comment };
+}
+
+/** Keeps the uploads that a comment refers to, for as long as people can read it (ADR-0112). */
+export function syncCommentReferences(
+  ctx: Pick<WorkspaceMutationContext, "syncTextReferences">,
+  id: string,
+  body: string | null,
+): void {
+  ctx.syncTextReferences({ entityType: "task_comment", entityId: id, markdown: body ?? "" });
 }
 
 export function emitThread(ctx: WorkspaceMutationContext, thread: TaskCommentThread): void {
@@ -260,6 +270,7 @@ export function emitPurgedTaskDiscussion(ctx: WorkspaceSystemTxContext, taskId: 
   const drop = (collection: string, rows: readonly Record<string, unknown>[]) => {
     for (const row of rows) {
       const { id } = idSchema.parse(row);
+      if (collection === TASK_COMMENTS_COLLECTION) syncCommentReferences(ctx, id, null);
       ctx.emitChange({ collection, op: "delete", entityId: id, payload: null });
     }
   };

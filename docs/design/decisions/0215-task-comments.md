@@ -29,6 +29,7 @@ date: 2026-12-27
 - The composer is the editor of the description, for one person: `/`, `@`, `#`, pasted images, dropped files. It is one line high and grows. `⌘Enter` posts, Enter makes a new line, Esc leaves the field and keeps the text.
 - `Comment`, `Reply` and `Save` are gray: the one filled button of the page stays the next step. While a composer has the focus, `⌘Enter` belongs to it, and the next step does not show the key (rule A7).
 - Every composer keeps its draft on this device: one for the Task, one for each thread, one for each comment being edited.
+- Files stand in rows under the text, images too, and never between the lines. Posting waits for them and says so. An upload goes on when the Task is left, and its file waits in the draft. In a comment, today's image types open large in the page; everything else is only ever saved.
 - A posted comment is there in the same frame, with no spinner. Offline it reads `Sends when you are online` in the place of the time.
 - A comment the service refuses goes back into its field, before anything typed since, with the reason under it. There is no failed comment in the list and no `Retry`: Sigo has already tried again whenever that could help, and `Comment` sends it once more. When the Task itself was deleted, its page shows the text with `Copy text`.
 

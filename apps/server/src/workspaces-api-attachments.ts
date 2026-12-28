@@ -1,7 +1,7 @@
 import { WebCors, type AccountService } from "@sigo/accounts/server";
 import {
   COLLAB_ATTACHMENT_MAX_BYTES,
-  isAllowedCollabAttachmentMimeType,
+  isInlineAttachmentType,
   workspaceAttachmentPath,
   workspaceAttachmentR2Key,
   type WorkspaceAttachmentRouteMatch,
@@ -17,146 +17,89 @@ import {
   WORKSPACES_RATE_LIMIT,
 } from "./workspaces-api-shared.ts";
 
-// Workspace image attachments: bounded upload parsing (multipart or raw body) into R2 and authenticated reads.
+// Workspace attachments: any member, also a Guest, uploads a file of any type into R2 and reads those of the Workspace.
+// The bytes and the declared type come from people, so only today's image types are ever shown inline (ADR-0112).
 
-function sanitizeAttachmentFilename(raw: string | null | undefined, contentType: string): string {
-  const trimmed = (raw ?? "").trim();
-  let decoded = trimmed;
-  if (trimmed.length > 0) {
-    try {
-      decoded = decodeURIComponent(trimmed);
-    } catch {
-      decoded = trimmed;
-    }
+const DOWNLOAD_TYPE = "application/octet-stream";
+
+/** Characters that break a header, or turn a name around so that it looks like another type of file. */
+const UNSAFE_NAME_CHARACTERS = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu;
+
+function sanitizeAttachmentFilename(raw: string): string {
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    // It was sent as it is.
   }
   const base = decoded
+    .replace(UNSAFE_NAME_CHARACTERS, "")
     .replace(/^.*[\\/]/, "")
-    .replace(/[\r\n\0]/g, "")
     .trim();
-  if (base.length > 0) return base.slice(0, 128);
-  const ext = (contentType.split("/")[1] ?? "png").replace(/[^a-z0-9]/gi, "").toLowerCase();
-  return `image.${ext || "png"}`;
+  // A cut can leave half a character at the end, which no header can carry.
+  return base.slice(0, 128).replace(/[\uD800-\uDBFF]$/, "") || "file";
 }
 
-async function readAttachmentUploadBody(request: Request): Promise<
-  | {
-      readonly ok: true;
-      readonly bytes: Uint8Array;
-      readonly contentType: string;
-      readonly filename: string;
-    }
-  | {
-      readonly ok: false;
-      readonly status: 400 | 413;
-      readonly error: string;
-      readonly message: string;
-    }
-> {
-  const headerContentType = (request.headers.get("Content-Type") ?? "").trim();
-  const normalizedHeaderType = (headerContentType.split(";")[0] ?? "").trim().toLowerCase();
+/** RFC 6266 and RFC 8187: the plain name for old readers, the real one for the others. */
+function downloadDisposition(filename: string): string {
+  const plain = filename.replace(/[^\x20-\x7e]|["\\%]/g, "_");
+  const encoded = encodeURIComponent(filename).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
 
-  if (normalizedHeaderType === "multipart/form-data") {
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_attachment",
-        message: "Malformed multipart attachment upload.",
-      };
-    }
-    const entry = form.get("file");
-    if (!entry || typeof entry === "string") {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_attachment",
-        message: "Attachment file is required.",
-      };
-    }
-    const fileBlob = entry as Blob & { readonly name?: string };
-    const mime = (fileBlob.type.split(";")[0] ?? "").trim().toLowerCase();
-    if (!isAllowedCollabAttachmentMimeType(mime)) {
-      return {
-        ok: false,
-        status: 400,
-        error: "unsupported_media_type",
-        message: "Only PNG, JPEG, GIF, WebP, and AVIF images are supported.",
-      };
-    }
-    if (fileBlob.size === 0) {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_attachment",
-        message: "Attachment file is empty.",
-      };
-    }
-    if (fileBlob.size > COLLAB_ATTACHMENT_MAX_BYTES) {
-      return {
-        ok: false,
-        status: 413,
-        error: "attachment_too_large",
-        message: "Image attachment exceeds the 10 MB limit.",
-      };
-    }
-    const bytes = new Uint8Array(await fileBlob.arrayBuffer());
+type AttachmentUpload =
+  | { readonly byteLength: number; readonly body: ReadableStream; readonly contentType: string }
+  | { readonly status: 400 | 411 | 413; readonly error: string; readonly message: string };
+
+/** The size is known before a byte is read, and `FixedLengthStream` lets no other size through. */
+function readAttachmentUpload(request: Request): AttachmentUpload {
+  const length = request.headers.get("Content-Length");
+  if (length === null || !/^\d+$/.test(length)) {
     return {
-      ok: true,
-      bytes,
-      contentType: mime,
-      filename: sanitizeAttachmentFilename(
-        fileBlob.name || request.headers.get("X-Filename"),
-        mime,
-      ),
+      status: 411,
+      error: "length_required",
+      message: "An attachment upload has to say its size.",
     };
   }
-
-  if (!isAllowedCollabAttachmentMimeType(normalizedHeaderType)) {
+  const byteLength = Number(length);
+  if (byteLength > COLLAB_ATTACHMENT_MAX_BYTES) {
     return {
-      ok: false,
-      status: 400,
-      error: "unsupported_media_type",
-      message: "Only PNG, JPEG, GIF, WebP, and AVIF images are supported.",
-    };
-  }
-
-  const contentLength = Number.parseInt(request.headers.get("Content-Length") ?? "", 10);
-  if (Number.isFinite(contentLength) && contentLength > COLLAB_ATTACHMENT_MAX_BYTES) {
-    return {
-      ok: false,
       status: 413,
       error: "attachment_too_large",
-      message: "Image attachment exceeds the 10 MB limit.",
+      message: "An attachment can have up to 25 MB.",
     };
   }
-
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength === 0) {
-    return {
-      ok: false,
-      status: 400,
-      error: "invalid_attachment",
-      message: "Attachment body is empty.",
-    };
+  if (byteLength === 0 || !request.body) {
+    return { status: 400, error: "invalid_attachment", message: "Attachment body is empty." };
   }
-  if (bytes.byteLength > COLLAB_ATTACHMENT_MAX_BYTES) {
-    return {
-      ok: false,
-      status: 413,
-      error: "attachment_too_large",
-      message: "Image attachment exceeds the 10 MB limit.",
-    };
-  }
-
+  const declared = (request.headers.get("Content-Type") ?? "").split(";")[0] ?? "";
   return {
-    ok: true,
-    bytes,
-    contentType: normalizedHeaderType,
-    filename: sanitizeAttachmentFilename(request.headers.get("X-Filename"), normalizedHeaderType),
+    byteLength,
+    body: request.body.pipeThrough(new FixedLengthStream(byteLength)),
+    contentType: isInlineAttachmentType(declared) ? declared.trim().toLowerCase() : DOWNLOAD_TYPE,
   };
+}
+
+function attachmentHeaders(object: R2ObjectBody): Headers {
+  const stored = object.httpMetadata?.contentType ?? "";
+  const headers = new Headers({
+    "Cache-Control": "private, max-age=3600",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (isInlineAttachmentType(stored)) {
+    headers.set("Content-Type", stored);
+  } else {
+    headers.set("Content-Type", DOWNLOAD_TYPE);
+    headers.set(
+      "Content-Disposition",
+      downloadDisposition(object.customMetadata?.["filename"] ?? "file"),
+    );
+  }
+  return headers;
 }
 
 export async function handleWorkspaceAttachmentApi(
@@ -195,35 +138,21 @@ export async function handleWorkspaceAttachmentApi(
   }
 
   if (route.mode === "upload" && request.method === "POST") {
-    if (member.role === "guest") {
+    const upload = readAttachmentUpload(request);
+    if ("error" in upload) {
+      const { status, error, message } = upload;
       return cors.apply(
         request,
-        Response.json(
-          { error: "guest_read_only", message: "Guests have read-only access." },
-          { status: 403, headers: { "Cache-Control": "no-store" } },
-        ),
+        Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } }),
       );
     }
 
-    const parsed = await readAttachmentUploadBody(request);
-    if (!parsed.ok) {
-      return cors.apply(
-        request,
-        Response.json(
-          { error: parsed.error, message: parsed.message },
-          { status: parsed.status, headers: { "Cache-Control": "no-store" } },
-        ),
-      );
-    }
-
+    const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
     const attachmentId = crypto.randomUUID();
     const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
-    await cloudStorage.put(r2Key, parsed.bytes, {
-      httpMetadata: { contentType: parsed.contentType },
-      customMetadata: {
-        filename: parsed.filename,
-        uploadedBy: accountId,
-      },
+    await cloudStorage.put(r2Key, upload.body, {
+      httpMetadata: { contentType: upload.contentType },
+      customMetadata: { filename, uploadedBy: accountId },
     });
     if (workspaceStore) {
       await workspaceStore
@@ -241,9 +170,9 @@ export async function handleWorkspaceAttachmentApi(
           id: attachmentId,
           workspaceId: route.workspaceId,
           url: workspaceAttachmentPath(route.workspaceId, attachmentId),
-          contentType: parsed.contentType,
-          byteLength: parsed.bytes.byteLength,
-          filename: parsed.filename,
+          contentType: upload.contentType,
+          byteLength: upload.byteLength,
+          filename,
         },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       ),
@@ -256,11 +185,7 @@ export async function handleWorkspaceAttachmentApi(
     if (!object) {
       return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Attachment not found."));
     }
-    const headers = new Headers();
-    headers.set("Content-Type", object.httpMetadata?.contentType ?? "application/octet-stream");
-    headers.set("Cache-Control", "private, max-age=3600");
-    headers.set("X-Content-Type-Options", "nosniff");
-    return cors.apply(request, new Response(object.body, { status: 200, headers }));
+    return cors.apply(request, new Response(object.body, { headers: attachmentHeaders(object) }));
   }
 
   return cors.apply(request, new Response(null, { status: 405 }));

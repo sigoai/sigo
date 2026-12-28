@@ -87,6 +87,13 @@ export interface WorkspaceRosterMemberInfo {
   readonly name: string | null;
 }
 
+/** An entity whose Markdown lives in its own module, and what it says now: nothing once it is gone. */
+export interface WorkspaceReferencingText {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly markdown: string;
+}
+
 export interface WorkspaceMutationContext {
   readonly workspaceId: string;
   readonly workspaceKey: string;
@@ -110,6 +117,8 @@ export interface WorkspaceMutationContext {
    * content that must not reach anybody again. Call it before emitting what is left of the entity.
    */
   redactEntityHistory(redaction: SyncEntityRedaction): void;
+  /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
+  syncTextReferences(text: WorkspaceReferencingText): void;
   /** Queues an entity lifecycle hook to fire after the current SQLite transaction commits. */
   emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
   /** Schedules a named alarm persisted in `ws_alarms` (synced with DO alarm after commit). */
@@ -146,6 +155,8 @@ export interface WorkspaceSystemTxContext {
   nextCounter(name: string): number;
   /** Clears Project associations through the owning modules inside this transaction. */
   clearProjectReferences(projectId: string): void;
+  /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
+  syncTextReferences(text: WorkspaceReferencingText): void;
   /** Replaces retained mutation acknowledgements for a purged logical operation. */
   redactMutationResult(
     mutationType: string,
@@ -297,6 +308,13 @@ export interface WorkspaceContentModule {
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
+    | undefined;
+  /** Keeps what a text of another module refers to, in the transaction that writes the text. */
+  readonly onSyncTextReferences?:
+    | ((
+        ctx: { readonly tx: SqliteExecutor; readonly workspaceId: string; readonly now: number },
+        text: WorkspaceReferencingText,
+      ) => void)
     | undefined;
   readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
 }

@@ -62,8 +62,8 @@ export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 /** Revision body size above which markdown is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
-/** Maximum size in bytes for a single Workspace description image attachment (10 MB). */
-export const COLLAB_ATTACHMENT_MAX_BYTES: number = 10 * 1024 * 1024;
+/** Maximum size in bytes of one Workspace attachment, of any type (25 MB, ADR-0112). */
+export const COLLAB_ATTACHMENT_MAX_BYTES: number = 25 * 1024 * 1024;
 
 /** Weekly interval between `collab_attachment_refs` mark-and-sweep alarms (7 days, ADR-0069). */
 export const COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS: number = 7 * 24 * 60 * 60 * 1000;
@@ -74,8 +74,8 @@ export const COLLAB_ATTACHMENT_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 /** Grace period after upload so newly uploaded images awaiting `BodySettled` are never marked unreferenced. */
 export const COLLAB_ATTACHMENT_UPLOAD_GRACE_MS: number = 10 * 60 * 1000;
 
-/** Allowed raster image MIME types for Workspace description attachments (SVG excluded to prevent script execution). */
-export const COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES: readonly [
+/** The raster images that are shown in the page. Everything else, SVG too, is only ever a download. */
+export const INLINE_ATTACHMENT_TYPES: readonly [
   "image/png",
   "image/jpeg",
   "image/gif",
@@ -453,7 +453,8 @@ export {
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
   getCollabSizeStatus,
-  isAllowedCollabAttachmentMimeType,
+  isInlineAttachmentType,
+  readAttachmentPath,
   isValidWorkspaceAttachmentId,
   isWithinCollabSizeLimit,
   measureYjsStateBytes,

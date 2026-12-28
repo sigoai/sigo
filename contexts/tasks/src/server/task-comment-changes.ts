@@ -28,6 +28,7 @@ import {
   readTaskComment,
   requireLiveTask,
   requireThread,
+  syncCommentReferences,
   writeThreadResolution,
 } from "./task-comment-store.ts";
 import { recordEditNews, watchTaskUpdates } from "./task-updates.ts";
@@ -59,6 +60,7 @@ export function handleEditTaskComment(
   if (comment.body === body) return { comment };
   const announceUpdates = watchTaskUpdates(ctx, taskId);
   ctx.tx.run("UPDATE task_comments SET body = ?, edited_at = ? WHERE id = ?", body, ctx.now, id);
+  syncCommentReferences(ctx, id, body);
   const edited = { ...comment, body, editedAt: ctx.now };
   emitComment(ctx, edited);
   recordEditNews(ctx, edited, recordTaskCommentMentions(ctx, edited).memberIds);
@@ -85,6 +87,7 @@ export function handleDeleteTaskComment(
     ctx.actorAccountId,
     id,
   );
+  syncCommentReferences(ctx, id, null);
   const place: TaskComment = { ...comment, body: null, deletedAt: ctx.now };
   ctx.redactEntityHistory({
     collection: TASK_COMMENTS_COLLECTION,
@@ -146,6 +149,7 @@ export function handleRestoreTaskComment(
   announceMentionedTasks(ctx, id);
 
   const comment = requireComment(ctx.tx, id);
+  syncCommentReferences(ctx, id, comment.body);
   if (threadWasGone) {
     emitThread(ctx, thread);
     emitFirstComment(ctx, thread.id);

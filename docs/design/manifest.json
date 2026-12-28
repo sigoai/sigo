@@ -7812,16 +7812,6 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
-        },
-        {
-          "state": {
-            "state": "comments|comment-writing",
-            "platform": "desktop",
-            "width": "wide"
-          },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
         }
       ]
     },
@@ -7869,16 +7859,6 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
-        },
-        {
-          "state": {
-            "state": "comment-arrived",
-            "platform": "desktop",
-            "width": "wide"
-          },
           "what": "`new comments` stands 12px above the end of the page.",
           "reason": "The board places it on top of the next step card, which the page does not have yet.",
           "ticket": "SIGO-647"
@@ -7908,16 +7888,6 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
-        },
-        {
-          "state": {
-            "state": "comments-unread",
-            "platform": "desktop",
-            "width": "wide"
-          },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
         }
       ]
     },
@@ -7944,16 +7914,6 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
-        },
-        {
-          "state": {
-            "state": "comments|comment-writing",
-            "platform": "web",
-            "width": "wide"
-          },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
         }
       ]
     },
@@ -8001,16 +7961,6 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
-        },
-        {
-          "state": {
-            "state": "comment-arrived",
-            "platform": "web",
-            "width": "wide"
-          },
           "what": "`new comments` stands 12px above the end of the page.",
           "reason": "The board places it on top of the next step card, which the page does not have yet.",
           "ticket": "SIGO-647"
@@ -8040,16 +7990,6 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
-        },
-        {
-          "state": {
-            "state": "comments-unread",
-            "platform": "web",
-            "width": "wide"
-          },
-          "what": "No `Attach a file` in the Activity.",
-          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
-          "ticket": "SIGO-1369"
         }
       ]
     },
@@ -10397,14 +10337,6 @@
           "state": {
             "state": "writing"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "writing"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         },
@@ -10414,6 +10346,13 @@
           },
           "what": "The bullets of a list stand 3px further left and are larger.",
           "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
         }
       ]
     },
@@ -10429,14 +10368,6 @@
       "fixture": "gallery:task-activity-replying",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "replying"
-          },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "replying"
@@ -10458,14 +10389,6 @@
       "fixture": "gallery:task-activity-refused",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "refused"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "refused"
@@ -10526,14 +10449,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "editing"
@@ -10643,18 +10558,23 @@
           "state": {
             "state": "mentioning"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "mentioning"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10668,17 +10588,6 @@
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
       "exceptions": []
-    },
-    {
-      "board": "TaskActivity",
-      "state": {
-        "state": "attachments"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
-      },
-      "status": "not-started"
     },
     {
       "board": "TaskActivity",
@@ -10718,14 +10627,6 @@
           "state": {
             "state": "writing"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "writing"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         },
@@ -10735,6 +10636,13 @@
           },
           "what": "The bullets of a list stand 3px further left and are larger.",
           "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
         }
       ]
     },
@@ -10750,14 +10658,6 @@
       "fixture": "gallery:task-activity-replying",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "replying"
-          },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "replying"
@@ -10779,14 +10679,6 @@
       "fixture": "gallery:task-activity-refused",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "refused"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "refused"
@@ -10847,14 +10739,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
         {
           "state": {
             "state": "editing"
@@ -10964,18 +10848,23 @@
           "state": {
             "state": "mentioning"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "mentioning"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10989,17 +10878,6 @@
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
       "exceptions": []
-    },
-    {
-      "board": "TaskActivity",
-      "state": {
-        "state": "attachments"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
-      },
-      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceStatuses",

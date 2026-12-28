@@ -264,6 +264,7 @@ describe("Document soft-delete room lifecycle, 30-day purge, and attachment swee
         headers: {
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "image/png",
+          "Content-Length": String(SAMPLE_PNG.length),
           "X-Filename": filename,
         },
         body: SAMPLE_PNG,

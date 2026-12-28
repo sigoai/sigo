@@ -41,6 +41,9 @@ export function createHookContext(
           clearProjectReferences: (projectId) => {
             for (const mod of runtime.modules) mod.onClearProjectReferences?.(txCtx, projectId);
           },
+          syncTextReferences: (text) => {
+            for (const mod of runtime.modules) mod.onSyncTextReferences?.(txCtx, text);
+          },
           emitLifecycleEvent: (event) => {
             lifecycleEvents.push(event);
             if (event.kind === "entity_purged") {

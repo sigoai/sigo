@@ -684,9 +684,9 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         );
         return performance.now() - start;
       });
-      await expect(
-        ownerPage.getByRole("heading", { name: /^Mentions you/, level: 2 }),
-      ).toHaveText(`Mentions you${String(PERFORMANCE_UPDATES / 10)}`);
+      await expect(ownerPage.getByRole("heading", { name: /^Mentions you/, level: 2 })).toHaveText(
+        `Mentions you${String(PERFORMANCE_UPDATES / 10)}`,
+      );
       await taskViewTab(ownerPage, "All tasks").click();
       await expect(ownerPage.getByText("7000 open", { exact: true })).toBeVisible();
       expect.soft(updatesMs, "Updates opens within 50 ms").toBeLessThanOrEqual(50);

@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -47,12 +48,17 @@ async function startDesktopTask(root: string, stops: Stops) {
   const github = fakeGitHub();
   const site = await startAccountSite({ github });
   stops.unshift(() => site.dispose());
+  const downloads = join(root, "downloads");
+  mkdirSync(downloads);
   const launch = () =>
     launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
       daemon: true,
-      env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
+      env: {
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
+        SIGO_AUTOMATION_DOWNLOADS: downloads,
+      },
     });
   const desktop = await launch();
   stops.unshift(() => desktop.close());
@@ -86,7 +92,7 @@ async function startDesktopTask(root: string, stops: Stops) {
     route: `/?workspaces=${workspace.id}&task=PAY-1`,
     title: "PAY-1",
   };
-  return { desktop, launch, page, service, mutate };
+  return { desktop, launch, page, service, mutate, downloads };
 }
 
 test("writes a Task comment with native keys and an input method @desktop-native", async () => {
@@ -290,6 +296,66 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       )
       .toBe(true);
     await client.windowScreenshot({ path: test.info().outputPath("task-comment-link.png") });
+  } finally {
+    await cleanUp(...stops);
+  }
+});
+
+test("attaches files to a comment, and saves one marked as downloaded @desktop-native", async () => {
+  skipWithoutDesktop();
+  const root = mkdtempSync("/tmp/sigo-task-comments-");
+  const stops: Stops = [() => rmSync(root, { recursive: true, force: true })];
+  try {
+    const { desktop, page, downloads } = await startDesktopTask(root, stops);
+    const { client } = desktop;
+    const read = (expression: string) => client.webviewEval(expression);
+    await client.webviewOpenTab(page);
+    await expect(async () => {
+      expect(await read(`${EDITOR} !== null`)).toBe(true);
+    }).toPass({ timeout: 30_000 });
+
+    await read(`(async () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 520, height: 264 });
+      canvas.getContext("2d").fillRect(20, 20, 200, 40);
+      const image = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      const data = new DataTransfer();
+      data.items.add(new File([image], "ipad.png", { type: "image/png" }));
+      data.items.add(new File(["trace"], "trace.command", { type: "text/x-sh" }));
+      ${EDITOR}.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    })()`);
+    const rows = `[...document.querySelectorAll('[aria-label="Attached files"] li')]`;
+    await expect
+      .poll(() => read(`${rows}.map((row) => row.textContent)`))
+      .toEqual(["ipad.png", "trace.command5 B"]);
+    const click = async (element: string) => {
+      const place = z.object({ x: z.number(), y: z.number() }).parse(
+        await read(`(() => {
+          const element = ${element};
+          element.scrollIntoView({ block: "nearest" });
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return { x: left + width / 2, y: top + height / 2 };
+        })()`),
+      );
+      expect(await client.call("test.window.clickWebPage", place)).toEqual({ clicked: true });
+    };
+    await click(
+      `[...document.querySelectorAll('[data-slot="comment-composer"] button')].find((item) => item.textContent.startsWith("Comment"))`,
+    );
+    const file = `document.querySelector('[data-slot="comment-file"]')`;
+    await expect.poll(() => read(`${file} !== null`)).toBe(true);
+    await expect
+      .poll(() => read(`document.querySelector('[data-slot="comment-image"] img')?.naturalWidth`))
+      .toBe(520);
+    await client.windowScreenshot({ path: test.info().outputPath("task-comment-files.png") });
+
+    const saved = join(downloads, "trace.command");
+    await click(file);
+    await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8")).toBe("trace");
+    // macOS asks before it runs what came from somebody else.
+    const mark = () => execFileSync("/usr/bin/xattr", ["-l", saved], { encoding: "utf8" });
+    await expect.poll(mark).toMatch(/com\.apple\.quarantine: 0083;[0-9a-f]+;Sigo;/);
+    // The page is still there.
+    expect(await read(`${file} !== null`)).toBe(true);
   } finally {
     await cleanUp(...stops);
   }

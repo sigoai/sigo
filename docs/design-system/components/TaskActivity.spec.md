@@ -17,6 +17,7 @@ What happened to a Task and what people said about it, in one list, with the fie
 - In code the field is [`CommentComposer`](../../../apps/web/src/features/comments/comment-composer.tsx) and the text is [`CommentBody`](../../../apps/web/src/features/comments/comment-body.tsx). They take a label and Markdown. What `@` and `#` offer comes from [`CommentReferencesContext`](../../../apps/web/src/features/comments/comment-references.ts), so Documents and Explainers can use them too.
 - Mention: a chip at 14px on `fill-regular`, 4px at its sides. A person is `@Mei`; a Task is its key, with its title and status on hover, and leads there. A deleted Task is struck through with `Deleted`, a person who left is `fg-subtle`.
 - List for `@` and `#`: 240px for people, 300px for Tasks, rows of 28px, under the caret or over it. The keys and the pointer move one selection. Enter and Esc belong to the list while it is open.
+- Files: rows of 32px under the text of the field, each with its size or `Uploading 64%` and a button to remove it. In a comment they stand under the body, outside the cut: an image as a 260 by 132px tile that opens large, any other file as a row of the same width that saves it. The tile has its size before the image arrives. In Markdown they are the last lines, one link or image each, so a draft, an edit and the CLI carry them.
 - The tools of a comment, React and More, show under the pointer or the focus and stay reachable with the keyboard.
 
 ## Variants
@@ -28,6 +29,8 @@ What happened to a Task and what people said about it, in one list, with the fie
 ## States
 
 - `state`: open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked
+
+A field that waits for an upload says so when somebody posts, and keeps the text. A file that is too large, empty or added offline is left out, with the reason under the field. An image that cannot be loaded is a file row.
 
 `offline` has `Sends when you are online` in the place of the time. `refused` has the text back in its field. `linked` fades after a moment. `long` is cut after eight lines.
 
@@ -52,12 +55,13 @@ Lines that arrive above a comment do not move it, and lines above the field do n
 - `fg-subtle`: events, times, `via`, placeholders, a folded thread
 - `fg-disabled`: a button that has nothing to send
 - `fill-faint`: field, file, reaction
-- `fill-regular`: chips, code, buttons
+- `fill-regular`: files in the field, chips, code, buttons
 - `fill-selected`: the comment under the pointer or opened from a link, your own reaction
 - `fill-strong`: highlighted menu row
+- `surface-pane-dim`, `line-hair`: the tile of an image
 - `line`, `line-well`, `line-control`: the `New` line, edges of fields and files, the place of a deleted comment
 - `line-focus`: ring of the field with the focus
-- `danger`: why a comment was not posted
+- `danger`: why a comment was not posted, a file that was not uploaded
 - `accent`: caret
 - `surface-popover`, `fg-on-popover`, `line-overlay`, `line-overlay-divider`, `elevation-overlay`: menus and the notice
 - `radius-row`, `radius-inner`, `radius-capsule`, `radius-card`: rows and fields, chips, buttons, menus
@@ -67,6 +71,7 @@ Lines that arrive above a comment do not move it, and lines above the field do n
 - A comment is an `article` named by its author. The field is a multiline `textbox`; people come up in a `listbox` that leaves the focus in the field.
 - A link in the part of a long text that is cut off unfolds the text when it gets the focus.
 - `⌘Enter` posts, Enter makes a new line, Esc closes the list first and then leaves the field with its text. An Enter that ends IME composition does nothing else.
+- An upload is a `progressbar` named by its file. `Attach a file` leaves the focus in the text, and so does removing a file.
 - A reaction is a toggle button whose name lists the people, the reader last as `You`. Emoji are what people wrote, not icons.
 - `React` opens a row of six emoji and `All emoji`. The left and right arrows move in it, and an emoji that the reader has added has a line around it; choosing it again takes it back.
 - `New` is a `separator` with a full name. New comments are announced politely and never move the focus.

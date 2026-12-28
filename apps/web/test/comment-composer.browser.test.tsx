@@ -238,3 +238,23 @@ test("cuts a comment after eight lines, and shows all of it on request", async (
   screen.getByRole("link", { name: "last" }).focus();
   await expect.poll(() => cut?.getBoundingClientRect().height).toBe(13 * 22);
 });
+
+test("a press beside an empty field reaches what was pressed, though the field then shrinks", async () => {
+  const onPress = vi.fn();
+  render(
+    <div style={{ height: 300, overflowY: "auto" }}>
+      <div style={{ height: 230 }} />
+      <button type="button" style={{ display: "block", height: 20 }} onClick={onPress}>
+        Above
+      </button>
+      <Page />
+    </div>,
+  );
+  field().focus();
+  await vi.waitFor(() => expect(button()).not.toBeNull());
+  const scroller = field().closest("[style*=overflow]")!;
+  scroller.scrollTop = scroller.scrollHeight;
+  await userEvent.click(screen.getByRole("button", { name: "Above" }));
+  expect(onPress).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(button()).toBeNull());
+});

@@ -42,6 +42,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 ### Attachments of a comment are counted (P4)
 
 - The weekly sweep reads known tables only and would delete the images of a comment after 30 days. The comment transaction writes its references through `syncEntityAttachmentRefs`, for posting, editing, deleting and restoring.
+- The kernel offers the transaction to every module as `syncTextReferences`, so `tasks` does not know the tables of `collab`. The files of a comment are the last lines of its Markdown, which is why there is no collection for them.
 - Attachments accept any file up to 25 MB. Everything except the image types of today is served as a download with `nosniff`, never inline.
 
 ### A mention is a link in the text, and a row in the store (P2)

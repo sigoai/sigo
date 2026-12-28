@@ -59,7 +59,9 @@ export function holdInView(element: HTMLElement, ms: number): () => void {
   }
 
   place();
-  for (const content of scroller.children) observer.observe(content);
+  // The column of the page stays as high as the window while its sections grow out of it.
+  for (const content of scroller.querySelectorAll(":scope > *, :scope > * > *"))
+    observer.observe(content);
   observer.observe(scroller);
   for (const type of TAKES_OVER)
     window.addEventListener(type, release, { capture: true, passive: true });

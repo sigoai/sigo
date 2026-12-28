@@ -24,7 +24,9 @@ const HIDDEN =
 const JOINERS =
   /(?<=^|[\p{ASCII}\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])[\u200c\u200d]+/gu;
 
-const plain = (text: string): string => text.replace(HIDDEN, "").replace(JOINERS, "");
+/** A text without the characters that draw nothing or turn it around. */
+export const withoutHiddenCharacters = (text: string): string =>
+  text.replace(HIDDEN, "").replace(JOINERS, "");
 
 /** Addresses in a text: with a scheme, an email, or a host name such as `example.com/path`. */
 const ADDRESS =
@@ -62,7 +64,7 @@ function textOf(node: Node): string {
 }
 
 function clean(node: Node): void {
-  if (node.type === "text") node.value = plain(node.value ?? "");
+  if (node.type === "text") node.value = withoutHiddenCharacters(node.value ?? "");
   node.children?.forEach(clean);
 }
 
