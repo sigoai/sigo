@@ -9,7 +9,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { openFirstPage } from "./web-shell-page.ts";
+import { openFirstPage, workspacePageRow } from "./web-shell-page.ts";
 
 // Somebody mentions the person: the red dot on Workspaces and the card on its page (decision 0215, ADR-0112).
 
@@ -38,7 +38,7 @@ function sender(
 }
 
 async function openTasks(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await expect(rows(page).first()).toBeVisible();
 }
 

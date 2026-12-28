@@ -4,6 +4,7 @@ import { CREATE_TASK_MUTATION, createTaskResultSchema } from "../../contexts/tas
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function chooseOrdering(page: Page, name: string) {
   await page.getByRole("button", { name: "Display", exact: true }).click();
@@ -43,9 +44,9 @@ async function verifyListDrag(browser: Browser, platform: ProjectPlatform) {
     const second = await create("Check Apple Pay fallback", "status_next_up");
     const third = await create("Fix Safari checkout", "status_in_progress");
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const observer = await fixture.openOwner();
-    await observer.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(observer, "Tasks").click();
     await chooseOrdering(page, "Manual");
     await chooseOrdering(observer, "Manual");
     const list = page.getByRole("region", { name: "Task groups" });

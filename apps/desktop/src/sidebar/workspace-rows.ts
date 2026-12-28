@@ -80,16 +80,19 @@ export function buildWorkspaceRows(options: {
       page: workspacePageAt(route),
       workspaceId,
     };
-    const pages = WORKSPACE_PAGES.map((page): WorkspaceRowVm => ({
-      key: pageKey(workspaceId, page),
-      kind: "page",
-      name: page,
-      tile: null,
-      waits: false,
-      expanded: null,
-      page: workspacePageAt(workspacePageRoute(workspaceId, page)),
-      workspaceId,
-    }));
+    // Not every Service has Explainers.
+    const pages = WORKSPACE_PAGES.filter((page) => page !== "Explainers" || options.explainers).map(
+      (page): WorkspaceRowVm => ({
+        key: pageKey(workspaceId, page),
+        kind: "page",
+        name: page,
+        tile: null,
+        waits: false,
+        expanded: null,
+        page: workspacePageAt(workspacePageRoute(workspaceId, page)),
+        workspaceId,
+      }),
+    );
     return expanded ? [row].concat(pages) : [row];
   });
   const explainers: WorkspaceRowVm = {

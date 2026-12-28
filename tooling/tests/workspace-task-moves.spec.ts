@@ -15,6 +15,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -85,7 +86,7 @@ function dragHandle(page: Page, name: string) {
 }
 
 async function openTask(page: Page, name: string) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
 }

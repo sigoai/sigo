@@ -4,6 +4,7 @@ import { CREATE_TASK_MUTATION, createTaskResultSchema } from "../../contexts/tas
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { taskViewTab } from "./task-toolbar.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const widths = ["wide", "narrow"] as const;
@@ -90,7 +91,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     const page = await fixture.openMember();
     const shot = (state: string) =>
       captureProjectDesign(page, platform, "DeskTaskList", { tab: "tasks", state }, widths);
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const taskRow = (identifier: string) =>
       page.locator('[data-slot="task-row"]').filter({
         has: page.locator(`a[href="#${identifier}"]`),

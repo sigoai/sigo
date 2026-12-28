@@ -4,6 +4,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -31,7 +32,7 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     });
     await mutate("tasks.create", { id: "attach-label", title: "Other request" });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
+    await workspacePageRow(page, "Tasks").press("Enter");
     const linked = page.getByRole("link", { name: /Refund request/ });
     const other = page.getByRole("link", { name: /Other request/ });
     const picker = page.getByRole("dialog", { name: "Labels", exact: true });
@@ -198,7 +199,7 @@ test("reports a deleted label add after offline replay", async ({ browser }) => 
       payload: { id: "offline-task", title: "Fix Safari pay click" },
     });
     const page = await fixture.openOwner();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const task = page.getByRole("link", { name: /Fix Safari pay click/ });
     const picker = page.getByRole("dialog", { name: "Labels", exact: true });
     const notice = page.locator('[data-slot="task-toast"]');

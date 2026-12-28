@@ -24,11 +24,9 @@ import {
   useWorkspaceTasksSession,
 } from "./workspace-tasks-sync-context.tsx";
 
-// Workspace top-bar controls (DeskWorkspaceBar: Tasks tab, quiet offline pending count, + New Task CTA)
+// Workspace top-bar controls (DeskWorkspaceBar: quiet offline pending count, + New Task CTA)
 // and Workspace card body (TaskListView, TaskDetailView, TaskDeletedView, NewTaskDialog) wired to
 // WorkspaceTasksSyncProvider (SIGO-653 / SIGO-654).
-
-export { WorkspaceTabsPill, type WorkspaceTab } from "../workspaces/workspace-tabs-pill.tsx";
 
 const STATUS_PRESENTATION = {
   error: { prefix: "Sync stopped", icon: CloudAlert },

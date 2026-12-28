@@ -40,6 +40,7 @@ import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rai
 import { CloseNotice } from "./close-notice.tsx";
 import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
+import { ListFoldedContext } from "./list-folded.ts";
 import { Navigation } from "./navigation/navigation.tsx";
 import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
 import { placePageOf, type PlacePage } from "./navigation/place-pages.ts";
@@ -315,7 +316,7 @@ function ShellFrame({
                 className="window-scene-slot outline-none"
                 inert={sidebar === "over"}
               >
-                {children}
+                <ListFoldedContext value={sidebar !== "inline"}>{children}</ListFoldedContext>
               </div>
               {rail.available && (
                 <BrowserRightRailChrome

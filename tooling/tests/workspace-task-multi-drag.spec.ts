@@ -12,6 +12,7 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function setDisplay(page: Page, option: string, value: string) {
   await page.getByRole("button", { name: "Display", exact: true }).click();
@@ -58,7 +59,7 @@ async function verifyMultiDrag(
       assignee: { kind: "member", accountId: fixture.owner.accountId },
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     await setDisplay(page, "Ordering", "Manual");
     if (grouping === "Assignee") {
