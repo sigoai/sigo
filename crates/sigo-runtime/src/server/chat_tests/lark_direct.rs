@@ -532,23 +532,34 @@ async fn a_path_from_lark_requires_a_trusted_device() {
     std::fs::remove_dir_all(checkout).unwrap();
 }
 
+/// Somebody presses a button. Returns what Lark is told, for only them to see.
+async fn press(lark: &FakeLark, person: &str, message: &str, value: Value) -> Option<Value> {
+    let press = json!({"operator": {"open_id": person}, "token": "c-1",
+        "action": {"tag": "button", "value": value},
+        "context": {"open_message_id": message, "open_chat_id": "oc_ou_owner"}});
+    let event = lark.push("card.action.trigger", press).await;
+    lark.wait_until_confirmed().await;
+    let confirmed = lark.confirmations().await;
+    let confirmed = confirmed.iter().find(|c| c["event"] == *event).unwrap();
+    assert_eq!(confirmed["code"], 200);
+    let data = STANDARD.decode(confirmed["data"].as_str()?).unwrap();
+    Some(serde_json::from_slice(&data).unwrap())
+}
+
+fn toast(words: &str) -> Value {
+    json!({"toast": {"type": "info", "content": words}})
+}
+
 #[tokio::test]
 async fn a_button_that_nobody_knows_says_so_to_whoever_pressed_it() {
     let paired = Setup::paired(None).await;
-    let press = json!({"operator": {"open_id": OWNER}, "token": "c-1",
-        "action": {"tag": "button", "value": {"action": "gone"}},
-        "context": {"open_message_id": "om_old", "open_chat_id": "oc_ou_owner"}});
-    let event = paired.lark().push("card.action.trigger", press).await;
-    paired.lark().wait_until_confirmed().await;
-    let confirmed = paired.lark().confirmations().await;
-    let confirmed = confirmed.iter().find(|c| c["event"] == *event).unwrap();
-    let data = STANDARD
-        .decode(confirmed["data"].as_str().unwrap())
-        .unwrap();
+    let app = paired.lark();
     assert_eq!(
-        serde_json::from_slice::<Value>(&data).unwrap(),
-        json!({"toast": {"type": "info", "content": "This button no longer works. Open Sigo."}})
+        press(app, OWNER, "om_old", json!({"action": "gone"})).await,
+        Some(toast("This button no longer works. Open Sigo."))
     );
+    // A button that opens a link does its work in Lark.
+    assert_eq!(press(app, OWNER, "om_old", json!({})).await, None);
     paired.end().await;
 }
 

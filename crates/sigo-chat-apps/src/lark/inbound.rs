@@ -12,7 +12,24 @@ use crate::{
 pub(super) enum Event {
     Message(Box<Received>),
     /// Somebody pressed a button on a card.
-    Press,
+    Press(Box<Press>),
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the first button that does something asks who pressed it"
+    )
+)]
+pub(super) struct Press {
+    /// Who pressed, in Lark's own words. Nothing in `value` can stand in for it.
+    pub operator: PersonId,
+    /// The message that has the card.
+    pub message: MessageId,
+    /// What Sigo put into the button. It has been in the hands of clients, so it says which button
+    /// it was, and proves nothing.
+    pub value: Value,
 }
 
 pub(super) struct Received {
@@ -78,6 +95,24 @@ struct Mention {
     name: String,
 }
 
+#[derive(Deserialize)]
+struct PressEvent {
+    operator: Ids,
+    action: Action,
+    context: Pressed,
+}
+
+#[derive(Deserialize)]
+struct Action {
+    #[serde(default)]
+    value: Value,
+}
+
+#[derive(Deserialize)]
+struct Pressed {
+    open_message_id: String,
+}
+
 /// Ids go into addresses, so they hold nothing that means something there.
 fn is_id(id: &str) -> bool {
     (1..=128).contains(&id.len())
@@ -93,9 +128,21 @@ pub(super) fn read(payload: &[u8]) -> Option<Event> {
             let message = direct(serde_json::from_value(event).ok()?)?;
             Some(Event::Message(Box::new(message)))
         }
-        "card.action.trigger" => Some(Event::Press),
+        "card.action.trigger" => {
+            let press = pressed(serde_json::from_value(event).ok()?)?;
+            Some(Event::Press(Box::new(press)))
+        }
         _ => None,
     }
+}
+
+fn pressed(event: PressEvent) -> Option<Press> {
+    let (operator, message) = (event.operator.open_id, event.context.open_message_id);
+    (is_id(&operator) && is_id(&message)).then(|| Press {
+        operator: PersonId::new(operator),
+        message: MessageId::new(message),
+        value: event.action.value,
+    })
 }
 
 /// Groups come with SIGO-1420. Until then the Bot is in none.
@@ -239,6 +286,35 @@ mod tests {
             "chat_type": "p2p", "message_type": kind, "content": content.to_string(),
             "mentions": mentions});
         text(kind, &serde_json::from_value(message).unwrap())
+    }
+
+    #[test]
+    fn a_press_says_who_pressed_which_button_of_which_message() {
+        let press = |event: Value| {
+            let payload = json!({"header": {"event_type": "card.action.trigger"}, "event": event});
+            match read(payload.to_string().as_bytes()) {
+                Some(Event::Press(press)) => Some(press),
+                _ => None,
+            }
+        };
+        let whole = json!({"operator": {"open_id": "ou_1", "union_id": "on_1"}, "token": "c-1",
+            "action": {"tag": "button", "value": {"action": "stop"}},
+            "context": {"open_message_id": "om_1", "open_chat_id": "oc_1"}});
+        let read = press(whole.clone()).unwrap();
+        assert_eq!(read.operator, PersonId::new("ou_1"));
+        assert_eq!(read.message, MessageId::new("om_1"));
+        assert_eq!(read.value, json!({"action": "stop"}));
+        // A button that only opens a link has no value.
+        let mut link = whole.clone();
+        link["action"] = json!({"tag": "button"});
+        assert_eq!(press(link).unwrap().value, Value::Null);
+        for (part, name) in [("operator", "open_id"), ("context", "open_message_id")] {
+            for wrong in [json!("../om_1"), Value::Null] {
+                let mut event = whole.clone();
+                event[part][name] = wrong;
+                assert!(press(event).is_none());
+            }
+        }
     }
 
     #[test]

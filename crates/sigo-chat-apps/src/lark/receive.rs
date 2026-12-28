@@ -72,7 +72,12 @@ impl Session {
                     Err(_) => Outcome::Failed,
                 }
             }
-            Some(inbound::Event::Press) => Outcome::Answered(press::answer()),
+            Some(inbound::Event::Press(press)) => {
+                match press::answer(context, connection, &press).await {
+                    Some(answer) => Outcome::Answered(answer),
+                    None => Outcome::Done,
+                }
+            }
             None => Outcome::Done,
         }
     }
