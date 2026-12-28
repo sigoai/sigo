@@ -28,6 +28,7 @@ use sigo_protocol::runtime::v1::{
     runtime_internal_service,
 };
 use sigo_protocol::skills::v1::skills_service;
+use sigo_protocol::tasks::v1::tasks_service;
 use sigo_protocol::{
     METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
     METHOD_TERMINAL_RECORDS,
@@ -1316,10 +1317,14 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
     };
     let denied = (StatusCode::PermissionDenied, "permission_denied");
     let decisions = [
-        bots_service::methods::ACCEPT_DELIVERY,
-        bots_service::methods::REQUEST_DELIVERY_CHANGES,
-        bots_service::methods::CANCEL_LOCAL_TASK,
-        bots_service::methods::EDIT_LOCAL_TASK,
+        tasks_service::methods::ANSWER_AGENT_REQUEST,
+        tasks_service::methods::DECIDE_AGENT_GUARDRAIL,
+        tasks_service::methods::LEND_TERMINAL,
+        tasks_service::methods::TAKE_BACK_TERMINAL,
+        tasks_service::methods::ACCEPT_DELIVERY,
+        tasks_service::methods::REQUEST_DELIVERY_CHANGES,
+        tasks_service::methods::CANCEL_LOCAL_TASK,
+        tasks_service::methods::EDIT_LOCAL_TASK,
         // What a Bot takes for the word of its owner.
         bots_service::methods::SEND_BOT_MESSAGE,
         bots_service::methods::ANSWER_DECISION_CARD,
@@ -1345,7 +1350,7 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
         let daemon = daemon_that_places_callers_in(context.clone());
         let (local, _session) = daemon.connect(Caller::UnixOwner).await;
         // What a call gets that goes on to the Runtime, which cannot start here.
-        let forwarded = call(&local, bots_service::methods::LIST_LOCAL_TASKS).await;
+        let forwarded = call(&local, tasks_service::methods::LIST_LOCAL_TASKS).await;
         assert_ne!(forwarded.1, "permission_denied");
         assert_ne!(forwarded.1, "caller_identity_unavailable");
         for method in decisions {
@@ -1371,6 +1376,7 @@ async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_b
     let daemon = Daemon::start(false);
     let runtime_methods = [
         bots_service::methods::LIST_BOTS,
+        tasks_service::methods::LIST_LOCAL_TASKS,
         live_preview_service::methods::OPEN_LIVE_PREVIEW,
         live_preview_service::methods::WAKE_LIVE_PREVIEW,
         live_preview_service::methods::RENEW_LIVE_PREVIEW,

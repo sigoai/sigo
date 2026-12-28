@@ -10,7 +10,9 @@ use super::state::fence;
 use crate::attempt_machine::{AttemptTerminal, TaskOutcome};
 use crate::attempts::{Attempts, AttemptsError};
 use crate::local_tasks::LocalTaskWork;
-pub use sigo_attempts::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
+pub use sigo_attempts::terminals::{
+    AttemptTerminalsPort, BotsTerminal, TerminalAssignee, TerminalCallError,
+};
 
 const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
 

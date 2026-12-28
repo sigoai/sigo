@@ -1,5 +1,6 @@
 import {
   BotsService,
+  TasksService,
   DaemonRpcError,
   DOMAIN_CODES,
   LivePreviewService,
@@ -420,7 +421,7 @@ describe("BotsService client", () => {
       server.handleUnary(BotsService.method.updateBotPolicy, async (req) => ({
         bot: { ...summary, autonomyLevel: req.autonomyLevel || summary.autonomyLevel },
       }));
-      server.handleUnary(BotsService.method.getBotInbox, async () => ({
+      server.handleUnary(TasksService.method.getBotInbox, async () => ({
         environmentId: "env-local",
         revision: 9,
         localTasks: {

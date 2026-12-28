@@ -1,4 +1,4 @@
-//! What the agents of a Bot do right now. The Host daemon reads and types in their terminals.
+//! The Host daemon reads and types in the terminals of Attempts for their Task Assignees.
 
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, ChatRequestId, ChatSendId, CliSessionId, TerminalRef};
@@ -31,12 +31,17 @@ pub enum TerminalCallError {
     Unknown,
 }
 
-/// The terminal of an Attempt, for the Bot that reads and types there.
+/// The Task's current Assignee, including the name used to attribute a Bot's answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalAssignee {
+    Person,
+    Bot { id: BotId, name: String },
+}
+
+/// The terminal of an Attempt, independent of who supervises it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotsTerminal {
-    pub bot_id: Option<BotId>,
-    /// Shown as the one who answered.
-    pub bot_name: String,
+    pub assignee: TerminalAssignee,
     pub terminal: AttemptTerminal,
     /// The conversation that was lent with a Lent terminal. The Host daemon reads and types in no
     /// other, and calls a Lent terminal without one gone.
@@ -51,8 +56,10 @@ impl BotsTerminal {
         conversation: Option<CliSessionId>,
     ) -> Self {
         Self {
-            bot_id: Some(bot.clone()),
-            bot_name: bot_name.to_owned(),
+            assignee: TerminalAssignee::Bot {
+                id: bot.clone(),
+                name: bot_name.to_owned(),
+            },
             terminal: terminal.clone(),
             conversation,
         }
@@ -67,11 +74,17 @@ impl BotsTerminal {
         match assignee {
             sigo_tasks::LocalAssignee::Bot(bot) => Self::new(bot, bot_name, terminal, conversation),
             sigo_tasks::LocalAssignee::Person => Self {
-                bot_id: None,
-                bot_name: String::new(),
+                assignee: TerminalAssignee::Person,
                 terminal: terminal.clone(),
                 conversation,
             },
+        }
+    }
+
+    pub fn bot_name(&self) -> Option<&str> {
+        match &self.assignee {
+            TerminalAssignee::Bot { name, .. } => Some(name),
+            TerminalAssignee::Person => None,
         }
     }
 
@@ -80,7 +93,7 @@ impl BotsTerminal {
     }
 }
 
-/// The terminals of Attempts, as the Host daemon reads them and types into them for a Bot.
+/// The terminals of Attempts, as the Host daemon reads them and types into them for the Assignee.
 pub trait AttemptTerminalsPort: Send + Sync + 'static {
     /// The status now and after every change. It ends when the terminal or the connection is gone;
     /// `look` then tells which.

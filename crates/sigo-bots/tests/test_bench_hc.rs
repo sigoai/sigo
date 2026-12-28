@@ -51,7 +51,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             common::SavedSocket(None),
         )
         .await;
-        let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+        let (bots, tasks, _session, _revocation, _dispatch) = start_rpc(&state);
         let bot_id = create_bot(&bots).await;
 
         bench.brain_replies(
@@ -91,7 +91,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
         .await;
         assert_eq!(terminal["state"], "live");
         let request = ListLocalTasksRequest { bot_id };
-        let listed = bots.list_local_tasks(&request, RpcCallOptions::default());
+        let listed = tasks.list_local_tasks(&request, RpcCallOptions::default());
         let task = listed.await.unwrap().tasks.remove(0);
         assert_eq!(
             task.state(),
@@ -168,7 +168,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         common::SavedSocket(None),
     )
     .await;
-    let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+    let (bots, tasks, _session, _revocation, _dispatch) = start_rpc(&state);
     let bot_id = create_bot(&bots).await;
     let reply = bench.brain_replies(
         &Reply::when("Resize the button")
@@ -203,7 +203,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
     })
     .await;
     let request = ListLocalTasksRequest { bot_id };
-    let listed = bots.list_local_tasks(&request, RpcCallOptions::default());
+    let listed = tasks.list_local_tasks(&request, RpcCallOptions::default());
     let tasks = listed.await.unwrap().tasks.len();
     let mut events = reply.events().into_iter();
     let called = events.find(|it| it["event"] == "called");
@@ -306,7 +306,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     common::SavedSocket(None),
                 )
                 .await;
-                let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+                let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
                 let bot_id = create_bot(&bots).await;
                 let mut events = state.subscribe_events();
                 bots.send_bot_message(
@@ -378,7 +378,7 @@ fn the_brain_replies_as_scripted() {
             common::SavedSocket(None),
         )
         .await;
-        let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+        let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
         let bot_id = create_bot(&bots).await;
         // The first reply waits for words that come second.
         let second = bench.brain_replies(&Reply::when("And now?").say("Nothing more."));

@@ -1,4 +1,4 @@
-//! What a person reads and decides about Local Tasks through `BotsService`.
+//! What a person reads and decides about Local Tasks through `TasksService`.
 
 mod common;
 
@@ -25,6 +25,7 @@ use uuid::Uuid;
 struct Bench {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: BotId,
     database: std::path::PathBuf,
     _session: sigo_channel::session::MuxSession,
@@ -48,7 +49,7 @@ impl Bench {
             common::SavedSocket(None),
         )
         .await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         let bot = client
             .create_bot(
                 &CreateBotRequest {
@@ -79,6 +80,7 @@ impl Bench {
         let bench = Self {
             state,
             client,
+            tasks: task_rpc,
             bot,
             database: dir.join("bots.sqlite"),
             _session: session,
@@ -131,7 +133,7 @@ impl Bench {
             bot_id: self.bot.to_string(),
         };
         let mut tasks = self
-            .client
+            .tasks
             .list_local_tasks(&request, RpcCallOptions::default())
             .await
             .unwrap()
@@ -146,7 +148,7 @@ impl Bench {
             revision,
             operation_id: operation.to_owned(),
         };
-        self.client
+        self.tasks
             .accept_delivery(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -159,7 +161,7 @@ impl Bench {
             feedback: "Add a test.".to_owned(),
             operation_id: operation.to_owned(),
         };
-        self.client
+        self.tasks
             .request_delivery_changes(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -248,7 +250,7 @@ async fn a_canceled_task_has_no_open_decision() {
         operation_id: "click".to_owned(),
     };
     let canceled = bench
-        .client
+        .tasks
         .cancel_local_task(&request, RpcCallOptions::default())
         .await
         .unwrap()
@@ -307,7 +309,7 @@ async fn an_edit_names_the_version_it_was_made_on() {
             description: "- [ ] Safari works\n- [ ] Chrome works".to_owned(),
         };
         bench
-            .client
+            .tasks
             .edit_local_task(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -337,7 +339,7 @@ async fn unusable_requests_are_refused() {
         operation_id: "click".to_owned(),
     };
     let error = bench
-        .client
+        .tasks
         .accept_delivery(&missing, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -349,7 +351,7 @@ async fn unusable_requests_are_refused() {
         ..AnswerTaskFailureRequest::default()
     };
     let error = bench
-        .client
+        .tasks
         .answer_task_failure(&nameless, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -361,7 +363,7 @@ async fn unusable_requests_are_refused() {
         operation_id: "click".to_owned(),
     };
     let error = bench
-        .client
+        .tasks
         .correct_agent_answer(&nameless, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -378,7 +380,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
             discard_token: "any".to_owned(),
         };
         bench
-            .client
+            .tasks
             .discard_kept_worktree(&request, RpcCallOptions::default())
             .await
             .map(drop)

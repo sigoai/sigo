@@ -306,7 +306,7 @@ async fn answer(
     press: &Press<'_>,
 ) -> Pressed {
     let by_bot = |device: &str| {
-        if device == terminal.bot_name {
+        if Some(device) == terminal.bot_name() {
             Pressed::Sent
         } else {
             Pressed::Gone

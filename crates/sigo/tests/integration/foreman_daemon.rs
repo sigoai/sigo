@@ -24,11 +24,13 @@ use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
     SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse, attempt_terminal::Place,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxControlHolderKind,
     InboxEntry, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
     inbox_service::methods as inbox_methods,
 };
+use sigo_protocol::terminals::v1::{AssigneeBot, LocalTaskAssignee, local_task_assignee::Target};
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 
 use crate::bot_durable_turns_sigkill::use_codex_brain;
@@ -104,7 +106,7 @@ pub(crate) async fn task(
         bot_id: bot.to_owned(),
     };
     eventually(what, async || {
-        let method = bots_methods::LIST_LOCAL_TASKS;
+        let method = tasks_methods::LIST_LOCAL_TASKS;
         let mut listed: ListLocalTasksResponse = local
             .rpc()
             .unary(method, &request, RpcCallOptions::default())
@@ -143,7 +145,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
 
         let accept = bench.root().join("accept.json");
         let accept_by_agent = format!(
-            "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/AcceptDelivery < '{}'",
+            "'{SIGO}' --json api --yes sigo.tasks.v1.TasksService/AcceptDelivery < '{}'",
             accept.display()
         );
         let agent = bench.next_agent([
@@ -219,7 +221,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
             revision: presented.revisions[0].number,
             operation_id: "by-owner".to_owned(),
         };
-        let method = bots_methods::ACCEPT_DELIVERY;
+        let method = tasks_methods::ACCEPT_DELIVERY;
         let accepted: AcceptDeliveryResponse = local
             .rpc()
             .unary(method, &request, RpcCallOptions::default())
@@ -421,8 +423,7 @@ pub(crate) async fn dispatch(
     agent.event("started").await;
     let task = task(local, &bot, "the Task", |_| true).await;
     let terminal = AttemptTerminal {
-        bot_id: bot,
-        bot_name: "Iris".to_owned(),
+        assignee: Some(LocalTaskAssignee::bot(bot, "Iris".to_owned())),
         place: Some(Place::AttemptId(task.attempts[0].id.clone())),
     };
     (agent, terminal)
@@ -581,7 +582,8 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
         only_the_runtime_reaches_the_terminals_of_attempts,
         async |bench| {
             let (daemon, local) = as_runtime(&bench).await;
-            let (_agent, terminal) = dispatch(&bench, &local, [Step::Stop]).await;
+            let (agent, terminal) = dispatch(&bench, &local, [Step::Stop, Step::Stop]).await;
+            agent.event("stopped").await;
             let runtime = connect(&bench.root().join("stand-in")).await;
             let look = async |client: &CliDaemonClient, terminal: &AttemptTerminal| {
                 let service = AttemptTerminalServiceClient::new(client.rpc().clone());
@@ -594,9 +596,33 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
             look(&runtime, &terminal).await.unwrap();
             let refused = look(&local, &terminal).await.unwrap_err();
             assert_eq!(status_code(&refused), StatusCode::PermissionDenied as i32);
+            // The terminal stays with its Attempt after supervision passes to the owner.
+            let personal = AttemptTerminal {
+                assignee: Some(LocalTaskAssignee {
+                    target: Some(Target::Person(Default::default())),
+                }),
+                ..terminal.clone()
+            };
+            look(&runtime, &personal).await.unwrap();
+            let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
+            let attempt = Attempt {
+                service: &service,
+                terminal: personal,
+            };
+            assert_eq!(attempt.send("Use blue.").await, None);
+            assert_eq!(agent.event("message").await["text"], "Use blue.");
+            let unassigned = AttemptTerminal {
+                assignee: None,
+                ..terminal.clone()
+            };
+            let refused = look(&runtime, &unassigned).await.unwrap_err();
+            assert_eq!(status_code(&refused), StatusCode::InvalidArgument as i32);
             // Another Bot does not reach it either.
             let other = AttemptTerminal {
-                bot_id: "bot_000000000000".to_owned(),
+                assignee: Some(LocalTaskAssignee::bot(
+                    "bot_000000000000".to_owned(),
+                    "Other".to_owned(),
+                )),
                 ..terminal
             };
             let refused = look(&runtime, &other).await.unwrap_err();
@@ -641,7 +667,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let bot = create_bot(&local).await;
             let lend = bench.root().join("lend.json");
             let lend_by_agent = format!(
-                "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/LendTerminal < '{}'",
+                "'{SIGO}' --json api --yes sigo.tasks.v1.TasksService/LendTerminal < '{}'",
                 lend.display()
             );
             let agent = bench.next_agent([
@@ -688,7 +714,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let checked: CheckLendableResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::CHECK_LENDABLE,
+                    tasks_methods::CHECK_LENDABLE,
                     &CheckLendableRequest {
                         terminal: Some(terminal.clone()),
                     },
@@ -727,7 +753,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let lent: LendTerminalResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::LEND_TERMINAL,
+                    tasks_methods::LEND_TERMINAL,
                     &click,
                     RpcCallOptions::default(),
                 )
@@ -745,12 +771,18 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             };
             task(&local, &bot, "the Task with its agent", given).await;
             let entry = listed(&local, "the loan in Agents", |entry| entry.loan.is_some()).await;
-            assert_eq!(entry.loan.unwrap().bot_name, "Iris");
+            assert_eq!(
+                entry.loan.unwrap().assignee.unwrap().target,
+                Some(Target::Bot(AssigneeBot {
+                    id: bot.clone(),
+                    name: "Iris".to_owned()
+                }))
+            );
 
             let back: TakeBackTerminalResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::TAKE_BACK_TERMINAL,
+                    tasks_methods::TAKE_BACK_TERMINAL,
                     &TakeBackTerminalRequest {
                         terminal: Some(terminal),
                         operation_id: "back".to_owned(),
@@ -775,7 +807,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 let inbox: sigo_protocol::bots::v1::GetBotInboxResponse = local
                     .rpc()
                     .unary(
-                        bots_methods::GET_BOT_INBOX,
+                        tasks_methods::GET_BOT_INBOX,
                         &sigo_protocol::bots::v1::GetBotInboxRequest::default(),
                         RpcCallOptions::default(),
                     )

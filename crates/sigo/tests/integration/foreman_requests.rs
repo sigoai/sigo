@@ -12,6 +12,7 @@ use sigo_protocol::bots::v1::{
     LocalTaskState, UpdateBotPolicyRequest, UpdateBotPolicyResponse,
     bots_service::methods as bots_methods,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_rpc::RpcCallOptions;
 
 use crate::foreman_daemon::{SIGO, connect, dispatch, task};
@@ -58,7 +59,7 @@ async fn owner_picks(
             text: String::new(),
         }],
     };
-    let method = bots_methods::ANSWER_AGENT_REQUEST;
+    let method = tasks_methods::ANSWER_AGENT_REQUEST;
     let _: AnswerAgentRequestResponse = local
         .rpc()
         .unary(method, &answer, RpcCallOptions::default())
@@ -87,13 +88,13 @@ fn a_bot_answers_its_agent_and_the_owner_corrects_it() {
                 Step::Stop,
             ];
             let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let bot_id = terminal.assignee.unwrap().into_bot().unwrap().id;
             assert_eq!(agent.event("answered").await["label"], "Blue");
-            let (answered, given) =
-                request(&local, &terminal.bot_id, AgentRequestState::Answered).await;
+            let (answered, given) = request(&local, &bot_id, AgentRequestState::Answered).await;
             assert!(given.answered_by_bot);
             assert_eq!(given.answer, "Blue");
             agent.event("quiet").await;
-            let off = json!({ "botId": terminal.bot_id, "hasGuardrails": true, "guardrails": [] });
+            let off = json!({ "botId": bot_id, "hasGuardrails": true, "guardrails": [] });
             std::fs::write(&policy, off.to_string()).unwrap();
             agent.wake();
             let refused = agent.event("ran").await;
@@ -107,7 +108,7 @@ fn a_bot_answers_its_agent_and_the_owner_corrects_it() {
                 text: "Make it green.".to_owned(),
                 operation_id: "correct".to_owned(),
             };
-            let method = bots_methods::CORRECT_AGENT_ANSWER;
+            let method = tasks_methods::CORRECT_AGENT_ANSWER;
             let _: CorrectAgentAnswerResponse = local
                 .rpc()
                 .unary(method, &correct, RpcCallOptions::default())
@@ -137,8 +138,9 @@ fn a_report_is_let_through_alone_and_wakes_nobody() {
             // The brain has no answer for a request, so this fails when the Bot is woken by one.
             let steps = [Step::Quiet, report("; echo done"), report(""), Step::Quiet];
             let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let bot_id = terminal.assignee.unwrap().into_bot().unwrap().id;
             let policy = UpdateBotPolicyRequest {
-                bot_id: terminal.bot_id.clone(),
+                bot_id: bot_id.clone(),
                 autonomy_level: "ask_everything".to_owned(),
                 ..UpdateBotPolicyRequest::default()
             };
@@ -153,7 +155,7 @@ fn a_report_is_let_through_alone_and_wakes_nobody() {
 
             // With another command behind it, it is a request like any other.
             let waits = AgentRequestState::WaitsForOwner;
-            let (asking, chained) = request(&local, &terminal.bot_id, waits).await;
+            let (asking, chained) = request(&local, &bot_id, waits).await;
             assert!(
                 chained.command.ends_with("; echo done"),
                 "{}",
@@ -167,7 +169,7 @@ fn a_report_is_let_through_alone_and_wakes_nobody() {
             // Alone it goes through, and the owner sees nothing of it.
             assert_eq!(agent.nth_event("answered", 2).await["label"], "Yes");
             agent.nth_event("quiet", 2).await;
-            let now = task(&local, &terminal.bot_id, "the Task", |_| true).await;
+            let now = task(&local, &bot_id, "the Task", |_| true).await;
             assert_eq!(now.state(), LocalTaskState::Working);
             assert!(now.agent_requests.is_empty(), "{:?}", now.agent_requests);
             local.close();
@@ -191,11 +193,12 @@ fn a_bot_waits_while_somebody_types_and_gives_no_lasting_permission() {
                 Step::Quiet,
             ];
             let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let bot_id = terminal.assignee.unwrap().into_bot().unwrap().id;
             judge.event("prompted").await;
             let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
             bench.hc(&["keys", &address, "down", "down", "G", "r"]);
             judge.wake();
-            request(&local, &terminal.bot_id, AgentRequestState::Sending).await;
+            request(&local, &bot_id, AgentRequestState::Sending).await;
             tokio::time::sleep(Duration::from_secs(3)).await;
             let answered = |event: &Value| event["event"] == "answered";
             assert!(!agent.events().iter().any(answered), "{:?}", agent.events());
@@ -204,7 +207,7 @@ fn a_bot_waits_while_somebody_types_and_gives_no_lasting_permission() {
 
             // The Bot takes the option that allows more than this one time, and code stops it.
             let waits = AgentRequestState::WaitsForOwner;
-            let (asking, _) = request(&local, &terminal.bot_id, waits).await;
+            let (asking, _) = request(&local, &bot_id, waits).await;
             assert_eq!(asking.state(), LocalTaskState::NeedsYou);
             assert!(
                 asking
@@ -220,7 +223,7 @@ fn a_bot_waits_while_somebody_types_and_gives_no_lasting_permission() {
             assert_eq!(given["label"], "Yes");
             assert_eq!(given["keys"], json!(["1"]));
             eventually("the agent at work", async || {
-                let now = task(&local, &terminal.bot_id, "the Task", |_| true).await;
+                let now = task(&local, &bot_id, "the Task", |_| true).await;
                 (now.state() == LocalTaskState::Working).then_some(())
             })
             .await;

@@ -40,15 +40,16 @@ pub enum CarrierServicePolicy {
     Deny,
 }
 
-/// Exhaustive classification of all 31 daemon RPC services registered in `DescriptorRegistry`
+/// Exhaustive classification of all 32 daemon RPC services registered in `DescriptorRegistry`
 /// (ADR-0087 §5). Any unlisted service defaults to [`CarrierServicePolicy::Deny`].
 pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
-    // 11 Allowed services (Web surface non-terminal features).
+    // 12 Allowed services (Web surface non-terminal features).
     (
         "sigo.chat_apps.v1.ChatAppsService",
         CarrierServicePolicy::Allow,
     ),
     ("sigo.bots.v1.BotsService", CarrierServicePolicy::Allow),
+    ("sigo.tasks.v1.TasksService", CarrierServicePolicy::Allow),
     (
         "sigo.bots.v1.BotSnapshotsService",
         CarrierServicePolicy::Allow,
@@ -760,8 +761,8 @@ mod tests {
             stale.is_empty(),
             "Stale RPC services in CARRIER_SERVICE_TABLE not found in DescriptorRegistry: {stale:?}"
         );
-        assert_eq!(registered_services.len(), 31);
-        assert_eq!(allow_count, 11);
+        assert_eq!(registered_services.len(), 32);
+        assert_eq!(allow_count, 12);
         assert_eq!(confirm_count, 1);
         assert_eq!(deny_count, 19);
     }

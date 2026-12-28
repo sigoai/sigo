@@ -10,10 +10,10 @@ use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, ChecklistCheck, ChecklistFinding,
     LocalTaskState, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
     RequestDeliveryChangesRequest, RequestDeliveryChangesResponse, TaskAttempt, TaskAttemptOrigin,
-    TaskAttemptState, bots_service::methods as bots_methods, checklist_check::Basis,
-    delivery_evidence::Changes, local_task::Branch,
+    TaskAttemptState, checklist_check::Basis, delivery_evidence::Changes, local_task::Branch,
     read_delivery_change_response::Result as Change,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_rpc::RpcCallOptions;
 
 use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
@@ -61,7 +61,7 @@ async fn patch(local: &CliDaemonClient, task: &str, attempt: &str, path: &str) -
     let read: ReadDeliveryChangeResponse = local
         .rpc()
         .unary(
-            bots_methods::READ_DELIVERY_CHANGE,
+            tasks_methods::READ_DELIVERY_CHANGE,
             &request,
             RpcCallOptions::default(),
         )
@@ -256,7 +256,7 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
             let _: RequestDeliveryChangesResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::REQUEST_DELIVERY_CHANGES,
+                    tasks_methods::REQUEST_DELIVERY_CHANGES,
                     &request,
                     RpcCallOptions::default(),
                 )
@@ -298,7 +298,7 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
             let _: AcceptDeliveryResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::ACCEPT_DELIVERY,
+                    tasks_methods::ACCEPT_DELIVERY,
                     &request,
                     RpcCallOptions::default(),
                 )

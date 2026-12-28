@@ -212,7 +212,10 @@ fn a_loan_alone_is_kept_and_its_end_reaches_the_host_daemon() {
         loans: vec![RuntimeTerminalLoan {
             core_id: "core".to_owned(),
             terminal_id: "term".to_owned(),
-            bot_name: "Iris".to_owned(),
+            assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+                "bot-1".to_owned(),
+                "Iris".to_owned(),
+            )),
             bot_answers: true,
             ..RuntimeTerminalLoan::default()
         }],

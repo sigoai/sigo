@@ -243,7 +243,7 @@ impl AttemptTerminalsPort for Desk {
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
             }
-            self.answered_by(&request, &terminal.bot_name);
+            self.answered_by(&request, terminal.bot_name().unwrap());
             self.may_die(Dies::AfterTyping).await;
             Ok(())
         })
@@ -334,6 +334,7 @@ fn judges(when: &str, answer: Value) -> Reply {
 struct Office {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: String,
     desk: Arc<Desk>,
     clock: Arc<FakeClock>,
@@ -363,10 +364,11 @@ impl Office {
             common::SavedSocket(None),
         )
         .await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, tasks, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks,
             bot,
             desk,
             clock,
@@ -446,7 +448,7 @@ impl Office {
         let request = ListLocalTasksRequest {
             bot_id: self.bot.clone(),
         };
-        let listed = self.client.list_local_tasks(&request, options()).await;
+        let listed = self.tasks.list_local_tasks(&request, options()).await;
         listed.unwrap().tasks.pop().unwrap()
     }
 
@@ -471,7 +473,7 @@ impl Office {
             operation_id: format!("answer-{}", request.id),
         };
         let answered = self
-            .client
+            .tasks
             .answer_agent_request(&request, RpcCallOptions::default());
         answered.await.unwrap().task.unwrap()
     }
@@ -530,7 +532,7 @@ fn the_bot_answers_and_the_owner_corrects_it() {
             text: "Use /sign-in.".to_owned(),
             operation_id: "correct".to_owned(),
         };
-        let corrected = office.client.correct_agent_answer(&correct, options());
+        let corrected = office.tasks.correct_agent_answer(&correct, options());
         corrected.await.unwrap();
         let sent = eventually("the correction", async || {
             office.desk.sent.lock().unwrap().first().cloned()
@@ -576,7 +578,7 @@ fn a_message_that_waits_for_the_owner_says_why() {
             text: "Use /sign-in.".to_owned(),
             operation_id: "correct".to_owned(),
         };
-        let corrected = office.client.correct_agent_answer(&correct, options());
+        let corrected = office.tasks.correct_agent_answer(&correct, options());
         corrected.await.unwrap();
         let shown = waits(Some(MessageWaitReason::UnsentText)).await;
         assert!(shown.bot_terminal.is_some(), "{shown:?}");
@@ -638,9 +640,9 @@ fn a_guardrail_never_reaches_the_bot() {
             }],
             operation_id: "sneak".to_owned(),
         };
-        let refused = office.client.answer_agent_request(&as_answer, options());
+        let refused = office.tasks.answer_agent_request(&as_answer, options());
         refused.await.unwrap_err();
-        let decided = office.client.decide_agent_guardrail(&decide, options());
+        let decided = office.tasks.decide_agent_guardrail(&decide, options());
         decided.await.unwrap();
         let expected = ("p1".to_owned(), option(1), String::new());
         assert_eq!(office.desk.typed_once().await, expected);
@@ -655,11 +657,11 @@ fn a_guardrail_never_reaches_the_bot() {
             operation_id: "unseen".to_owned(),
             ..decide.clone()
         };
-        let refused = office.client.decide_agent_guardrail(&unseen, options());
+        let refused = office.tasks.decide_agent_guardrail(&unseen, options());
         refused.await.unwrap_err();
 
         // What asks for a sign-in is one too, and the same operation decides nothing twice.
-        let again = office.client.decide_agent_guardrail(&decide, options());
+        let again = office.tasks.decide_agent_guardrail(&decide, options());
         again.await.unwrap();
         office.desk.shows(permission("p2", "gh auth login"));
         let shown = eventually("the sign-in", async || {
@@ -673,7 +675,7 @@ fn a_guardrail_never_reaches_the_bot() {
             operation_id: "decline".to_owned(),
             ..decide
         };
-        let declined = office.client.decide_agent_guardrail(&decline, options());
+        let declined = office.tasks.decide_agent_guardrail(&decline, options());
         declined.await.unwrap();
         eventually("the refusal", async || (office.typed() == 2).then_some(())).await;
         assert_eq!(office.desk.typed()[1].1, option(3));
@@ -848,7 +850,7 @@ fn an_answer_counts_only_for_the_words_that_the_owner_read() {
                 }],
                 operation_id: "yes".to_owned(),
             };
-            let refused = office.client.answer_agent_request(&old, options()).await;
+            let refused = office.tasks.answer_agent_request(&old, options()).await;
             settle().await;
             assert_eq!(office.desk.typed(), []);
             refused.unwrap_err();
@@ -862,7 +864,7 @@ fn an_answer_counts_only_for_the_words_that_the_owner_read() {
                 approve: true,
                 operation_id: "approve".to_owned(),
             };
-            let decided = office.client.decide_agent_guardrail(&approve, options());
+            let decided = office.tasks.decide_agent_guardrail(&approve, options());
             decided.await.unwrap();
             assert_eq!(office.desk.typed_once().await.1, option(1));
             office.stop().await;
@@ -1255,7 +1257,7 @@ impl Office {
             outcome: AttemptReportOutcome::Done.into(),
             summary: "Fixed it".to_owned(),
         };
-        let reported = self.client.report_attempt(&request, options()).await;
+        let reported = self.tasks.report_attempt(&request, options()).await;
         reported.map(|_| ()).map_err(|error| format!("{error:?}"))
     }
 
@@ -1455,7 +1457,7 @@ fn a_plain_question_that_the_bot_does_not_settle_reaches_the_owner() {
                 }],
                 operation_id: "answer".to_owned(),
             };
-            let answered = office.client.answer_agent_request(&answer, options());
+            let answered = office.tasks.answer_agent_request(&answer, options());
             answered.await.unwrap();
             eventually("the owner to be done", async || {
                 (office.task().await.state() == LocalTaskState::Working && office.sent().len() > 1)
@@ -1730,7 +1732,7 @@ fn a_report_counts_although_its_terminal_ends_meanwhile() {
                 summary: "Fixed it".to_owned(),
             };
             office.desk.reads_slowly.send_replace(true);
-            let report = office.client.report_attempt(&request, options());
+            let report = office.tasks.report_attempt(&request, options());
             let ending = async {
                 let read = async || (office.desk.reads_slowly.receiver_count() > 0).then_some(());
                 eventually("the evidence to be read", read).await;

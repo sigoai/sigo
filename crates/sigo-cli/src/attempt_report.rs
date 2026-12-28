@@ -9,7 +9,8 @@ use std::time::Duration;
 use clap::Args;
 use serde::Serialize;
 use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
-use sigo_protocol::bots::v1::{AttemptReportOutcome, BotsServiceClient, ReportAttemptRequest};
+use sigo_protocol::bots::v1::{AttemptReportOutcome, ReportAttemptRequest};
+use sigo_protocol::tasks::v1::TasksServiceClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::{DomainError, ErrorKind};
 
@@ -97,7 +98,7 @@ async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), Cl
         deadline_ms: REPORT_DEADLINE_MS,
         ..Default::default()
     };
-    let reported = BotsServiceClient::new(daemon.rpc().clone())
+    let reported = TasksServiceClient::new(daemon.rpc().clone())
         .report_attempt(request, options)
         .await;
     daemon.close();

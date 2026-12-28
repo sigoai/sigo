@@ -1,4 +1,4 @@
-//! Generated Protobuf `sigo.bots.v1.BotsService` RPC adapter for the Bots aggregate.
+//! RPC adapters for Bots and the Local Tasks and Attempts in this Runtime.
 use sigo_types::id::BotId;
 
 use std::sync::Arc;
@@ -27,6 +27,7 @@ use sigo_protocol::bots::v1::{
     TakeBackTerminalResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
     UpdateBotResponse, read_delivery_change_response::Result as ShownChange,
 };
+use sigo_protocol::tasks::v1::TasksService;
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
@@ -68,7 +69,16 @@ impl BotsRpc {
     }
 }
 
-impl BotsRpc {
+/// Task and Attempt calls share the Runtime's activity lease and storage with the Bot adapter.
+pub struct TasksRpc {
+    state: Arc<BotsServiceState>,
+}
+
+impl TasksRpc {
+    pub fn new(state: Arc<BotsServiceState>) -> Self {
+        Self { state }
+    }
+
     /// The Local Tasks, and what keeps the Runtime awake while they are used.
     fn local_tasks(&self) -> Result<(&LocalTaskWork, ActivityLease), Trailer> {
         let lease = self.state.activity.acquire_lease();
@@ -357,7 +367,12 @@ where
         let _lease = self.state.activity.acquire_lease();
         self.state.update_policy(&request).await
     }
+}
 
+impl<A: RpcAuthorizer> TasksService<A> for TasksRpc
+where
+    A::WorkbenchCtx: WorkbenchCall,
+{
     async fn get_bot_inbox(
         &self,
         _caller: A::WorkbenchCtx,

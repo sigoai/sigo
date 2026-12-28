@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use sigo_bots::{BotSnapshotsRpc, BotSnapshotsServiceState, BotsRpc};
+use sigo_bots::{BotSnapshotsRpc, BotSnapshotsServiceState, BotsRpc, TasksRpc};
 use sigo_connectors::{ConnectorsRpc, ConnectorsServiceState};
 use sigo_model_access::{ModelAccessRpc, ModelAccessServiceState};
 use sigo_protocol::bots::v1::{
@@ -36,6 +36,7 @@ use crate::namespace::Namespace;
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::state_publisher::{RuntimeStatePublisher, next_bot_event};
 use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
+use sigo_protocol::tasks::v1::{TasksServiceServer, tasks_service};
 
 struct RuntimeInternalRpc {
     bots: Namespace<BotsServices>,
@@ -348,6 +349,10 @@ pub(super) fn router(
     router = match bots_services {
         Namespace::Ready(bots) => router
             .with_service(notifying(
+                TasksServiceServer::new(TasksRpc::new(Arc::clone(&bots.state))),
+                state_publisher,
+            ))
+            .with_service(notifying(
                 BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots.state))),
                 state_publisher,
             ))
@@ -358,6 +363,7 @@ pub(super) fn router(
                 state_publisher,
             )),
         Namespace::Drifted(drift) => router
+            .with_service(DriftedService::new(tasks_service::SERVICE_NAME, drift))
             .with_service(DriftedService::new(bots_service::SERVICE_NAME, drift))
             .with_service(DriftedService::new(
                 bot_snapshots_service::SERVICE_NAME,

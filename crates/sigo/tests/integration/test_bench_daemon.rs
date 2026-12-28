@@ -23,6 +23,7 @@ use sigo_protocol::chat::v1::{
     ChatQuestionAnswer, ChatRequest, ChatRequestKind, ChatServiceAnswerRequest,
     ChatServiceAnswerResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_protocol::terminals::v1::{
     GetInboxRequest, GetInboxResponse, TerminalRef, inbox_service::methods as inbox_methods,
 };
@@ -246,7 +247,7 @@ async fn list_tasks(client: &RpcClient, bot: &BotId) -> ListLocalTasksResponse {
         bot_id: bot.to_string(),
     };
     let listed = client.unary(
-        bots_methods::LIST_LOCAL_TASKS,
+        tasks_methods::LIST_LOCAL_TASKS,
         &request,
         RpcCallOptions::default(),
     );

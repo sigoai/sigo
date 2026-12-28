@@ -33,6 +33,7 @@ use uuid::Uuid;
 struct Foreman {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: BotId,
     _session: sigo_channel::session::MuxSession,
     _revocation: tokio::sync::watch::Sender<bool>,
@@ -59,7 +60,7 @@ impl Foreman {
 
     async fn with_driver(bench: &TestBench, driver: &str) -> Self {
         let state = serve(bench).await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         let request = CreateBotRequest {
             name: "Foreman".to_owned(),
             preset: "blank".to_owned(),
@@ -95,6 +96,7 @@ impl Foreman {
         Self {
             state,
             client,
+            tasks: task_rpc,
             bot,
             _session: session,
             _revocation: revocation,
@@ -108,10 +110,11 @@ impl Foreman {
         tokio::time::sleep(Duration::from_millis(200)).await;
         between();
         let state = serve(bench).await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks: task_rpc,
             bot: self.bot,
             _session: session,
             _revocation: revocation,
@@ -142,7 +145,7 @@ impl Foreman {
             bot_id: self.bot.to_string(),
         };
         let listed = self
-            .client
+            .tasks
             .list_local_tasks(&request, RpcCallOptions::default());
         listed.await.unwrap().tasks.remove(0)
     }
@@ -198,7 +201,7 @@ impl Foreman {
             summary: summary.to_owned(),
         };
         let reported = self
-            .client
+            .tasks
             .report_attempt(&request, RpcCallOptions::default());
         reported.await.map(|_| ())
     }
@@ -209,7 +212,7 @@ impl Foreman {
             operation_id: "cancel".to_owned(),
         };
         let canceled = self
-            .client
+            .tasks
             .cancel_local_task(&request, RpcCallOptions::default());
         canceled.await.unwrap().task.unwrap()
     }
@@ -648,7 +651,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
                 operation_id: "accept".to_owned(),
             };
             let accepted = foreman
-                .client
+                .tasks
                 .accept_delivery(&request, RpcCallOptions::default())
                 .await
                 .unwrap();

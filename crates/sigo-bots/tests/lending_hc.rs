@@ -263,7 +263,7 @@ impl AttemptTerminalsPort for Desk {
         request: ChatRequestId,
         answers: Vec<RequestAnswer>,
     ) -> BoxFuture<'_, Result<(), TerminalCallError>> {
-        let device = terminal.bot_name.clone();
+        let device = terminal.bot_name().unwrap().to_owned();
         let reached = self.reach(terminal);
         let options = answers.into_iter().flat_map(|answer| answer.options);
         self.pressed.lock().unwrap().push(options.collect());
@@ -363,6 +363,7 @@ fn drafts() -> Reply {
 struct Office {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: String,
     desk: Arc<Desk>,
     clock: Arc<FakeClock>,
@@ -407,10 +408,11 @@ impl Office {
             common::SavedSocket(None),
         )
         .await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, tasks, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks,
             bot,
             desk,
             clock,
@@ -440,7 +442,7 @@ impl Office {
     }
 
     async fn lend(&self, request: &LendTerminalRequest) -> Result<LocalTask, RpcError> {
-        let lent = self.client.lend_terminal(request, options()).await;
+        let lent = self.tasks.lend_terminal(request, options()).await;
         lent.map(|response| response.task.unwrap())
     }
 
@@ -449,7 +451,7 @@ impl Office {
             terminal: Some(terminal("term")),
             operation_id: operation.to_owned(),
         };
-        let taken = self.client.take_back_terminal(&request, options()).await;
+        let taken = self.tasks.take_back_terminal(&request, options()).await;
         taken.unwrap().task
     }
 
@@ -457,7 +459,7 @@ impl Office {
         let request = CheckLendableRequest {
             terminal: Some(terminal("term")),
         };
-        let checked = self.client.check_lendable(&request, options()).await;
+        let checked = self.tasks.check_lendable(&request, options()).await;
         checked.unwrap()
     }
 
@@ -465,7 +467,7 @@ impl Office {
         let request = ListLocalTasksRequest {
             bot_id: self.bot.clone(),
         };
-        let listed = self.client.list_local_tasks(&request, options()).await;
+        let listed = self.tasks.list_local_tasks(&request, options()).await;
         listed.unwrap()
     }
 
@@ -504,7 +506,7 @@ impl Office {
     /// What the owner is asked under `Needs you`, besides the terminals themselves.
     async fn waiting(&self) -> Vec<LocalTaskWait> {
         let inbox = self
-            .client
+            .tasks
             .get_bot_inbox(&GetBotInboxRequest::default(), options())
             .await;
         let tasks = inbox.unwrap().local_tasks.unwrap_or_default();
@@ -635,7 +637,7 @@ fn an_edited_task_is_given_again() {
             title: "Add a dark mode".to_owned(),
             description: "- [ ] It is tested on Chrome".to_owned(),
         };
-        let edited = office.client.edit_local_task(&edit, options()).await;
+        let edited = office.tasks.edit_local_task(&edit, options()).await;
         edited.unwrap();
         office.giving(&lent.id, Giving::WaitsForAgent).await;
         settle().await;
@@ -697,7 +699,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
             assert!(!back.lent.unwrap().in_use);
             assert!(back.bot_id.is_empty());
             let personal = office
-                .client
+                .tasks
                 .list_local_tasks(&ListLocalTasksRequest::default(), options())
                 .await
                 .unwrap();
@@ -715,7 +717,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
                 operation_id: "correct".to_owned(),
             };
             office
-                .client
+                .tasks
                 .correct_agent_answer(&correct, options())
                 .await
                 .unwrap();
@@ -811,7 +813,10 @@ fn a_repeated_click_lends_once_and_a_refusal_leaves_nothing() {
             assert_eq!(known.reason(), CannotLendReason::AlreadyLent);
             let loan = known.loan.unwrap();
             assert_eq!(
-                (loan.bot_name.as_str(), loan.lent_on.as_str()),
+                (
+                    loan.assignee.unwrap().into_bot().unwrap().name.as_str(),
+                    loan.lent_on.as_str()
+                ),
                 ("Iris", "iPhone")
             );
             office.lend(&office.click("another")).await.unwrap_err();
@@ -874,7 +879,7 @@ fn a_canceled_task_returns_the_terminal_and_an_ended_one_is_lost() {
                 task_id: first.id.clone(),
                 operation_id: "cancel".to_owned(),
             };
-            let canceled = office.client.cancel_local_task(&cancel, options()).await;
+            let canceled = office.tasks.cancel_local_task(&cancel, options()).await;
             assert!(!canceled.unwrap().task.unwrap().lent.unwrap().in_use);
             assert_eq!(office.state.terminal_loans().await.unwrap(), []);
 
@@ -1066,7 +1071,7 @@ fn a_bot_only_proposes_and_the_owner_lends() {
             bot_id: office.bot.clone(),
             proposal_id: open.id,
         };
-        let dismissed = office.client.dismiss_lend_proposal(&dismiss, options());
+        let dismissed = office.tasks.dismiss_lend_proposal(&dismiss, options());
         dismissed.await.unwrap();
         assert_eq!(office.list().await.lend_proposals, []);
 
@@ -1122,7 +1127,7 @@ fn a_lent_agent_gets_its_task_once_although_sigo_dies_while_it_types() {
                     operation_id: format!("cancel-{click}"),
                 };
                 office
-                    .client
+                    .tasks
                     .cancel_local_task(&cancel, options())
                     .await
                     .unwrap();
@@ -1249,7 +1254,7 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
                 summary: "Added it".to_owned(),
             };
             office.desk.reads_slowly.send_replace(true);
-            let report = office.client.report_attempt(&request, options());
+            let report = office.tasks.report_attempt(&request, options());
             let ending = async {
                 let read = async || (office.desk.reads_slowly.receiver_count() > 0).then_some(());
                 eventually("the evidence to be read", read).await;
@@ -1290,7 +1295,7 @@ fn the_original_report_still_counts_after_take_back() {
             let back = office.take_back("back").await.unwrap();
             assert_eq!(back.attempts[0].id, lent.attempts[0].id);
             office
-                .client
+                .tasks
                 .report_attempt(&request, options())
                 .await
                 .unwrap();
@@ -1319,7 +1324,7 @@ fn taking_back_during_a_check_presents_the_unverified_result_once() {
                 summary: "Added it".to_owned(),
             };
             office
-                .client
+                .tasks
                 .report_attempt(&request, options())
                 .await
                 .unwrap();
@@ -1365,7 +1370,7 @@ fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
             };
-            let reported = office.client.report_attempt(&request, options()).await;
+            let reported = office.tasks.report_attempt(&request, options()).await;
             reported.unwrap();
             eventually("the Review", async || {
                 let revisions = office.task(&lent.id).await.revisions;

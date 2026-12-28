@@ -9,7 +9,7 @@ use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     CheckLendableRequest, CheckLendableResponse, LendTerminalRequest, LendTerminalResponse,
     LentTerminalRef, LocalTask, LocalTaskState, RequestDeliveryChangesRequest,
-    RequestDeliveryChangesResponse, TaskAttemptState, bots_service::methods as bots_methods,
+    RequestDeliveryChangesResponse, TaskAttemptState,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatRefusalCode, ChatUnavailableReason};
@@ -20,6 +20,7 @@ use sigo_protocol::runtime::v1::{
     AttemptTerminal, AttemptTerminalServiceClient, ExamineTerminalRequest, LentAgent,
     attempt_terminal::Place,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_rpc::{RpcCallOptions, StatusCode};
 
 use crate::foreman_daemon::{
@@ -121,12 +122,14 @@ fn a_bot_writes_to_the_lent_conversation_and_to_nothing_else_there() {
             let in_conversation = |conversation_id: &str| Attempt {
                 service: &service,
                 terminal: AttemptTerminal {
-                    bot_name: "Iris".to_owned(),
+                    assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+                        "bot-1".to_owned(),
+                        "Iris".to_owned(),
+                    )),
                     place: Some(Place::Lent(LentAgent {
                         terminal: Some(lent.clone()),
                         conversation_id: conversation_id.to_owned(),
                     })),
-                    ..AttemptTerminal::default()
                 },
             };
             let is_away = async |attempt: &Attempt<'_>| match attempt.look().await.unwrap().phase {
@@ -228,7 +231,7 @@ async fn lend(
         let checked: CheckLendableResponse = local
             .rpc()
             .unary(
-                bots_methods::CHECK_LENDABLE,
+                tasks_methods::CHECK_LENDABLE,
                 &check,
                 RpcCallOptions::default(),
             )
@@ -237,7 +240,7 @@ async fn lend(
         checked.reason.is_none().then_some(())
     })
     .await;
-    let method = bots_methods::LEND_TERMINAL;
+    let method = tasks_methods::LEND_TERMINAL;
     let lent: LendTerminalResponse = local
         .rpc()
         .unary(method, &request, RpcCallOptions::default())
@@ -253,7 +256,7 @@ async fn ask_for_changes(local: &CliDaemonClient, task: &LocalTask, feedback: &s
         feedback: feedback.to_owned(),
         operation_id: "changes".to_owned(),
     };
-    let method = bots_methods::REQUEST_DELIVERY_CHANGES;
+    let method = tasks_methods::REQUEST_DELIVERY_CHANGES;
     let _: RequestDeliveryChangesResponse = local
         .rpc()
         .unary(method, &request, RpcCallOptions::default())

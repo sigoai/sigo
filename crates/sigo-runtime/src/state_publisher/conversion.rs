@@ -103,8 +103,10 @@ fn shown_loan(loan: &ShownLoan) -> RuntimeTerminalLoan {
     RuntimeTerminalLoan {
         core_id: loan.terminal.core_id.to_string(),
         terminal_id: loan.terminal.terminal_id.to_string(),
-        bot_id: loan.bot_id.to_string(),
-        bot_name: loan.bot_name.clone(),
+        assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+            loan.bot_id.to_string(),
+            loan.bot_name.clone(),
+        )),
         avatar_seed: loan.avatar_seed,
         avatar_tone: loan.avatar_tone,
         task_id: loan.task_id.to_string(),

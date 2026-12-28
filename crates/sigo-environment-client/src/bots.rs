@@ -18,7 +18,8 @@ use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::RpcResponseStreamPort;
 
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
-pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
+pub(crate) const TASKS_GET_INBOX_PATH: &str =
+    sigo_protocol::tasks::v1::tasks_service::methods::GET_BOT_INBOX;
 pub(crate) const BOTS_DELETE_PATH: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 
 /// Visual avatar seed and accent tone (`1..=5`) for a Bot dot-matrix avatar.
@@ -96,7 +97,7 @@ pub struct LocalTaskInboxEntryInfo {
     pub since: i64,
 }
 
-/// Response from `BotsService/GetBotInbox`.
+/// Response from `TasksService/GetBotInbox`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotInboxInfo {
@@ -272,10 +273,12 @@ impl EnvironmentClient {
         Ok(Box::new(RpcBotsStream::new(stream)))
     }
 
-    /// Executes `BotsService/GetBotInbox` (read-only; retries once after silent reconnect on drop).
+    /// Executes `TasksService/GetBotInbox` (read-only; retries once after silent reconnect on drop).
     pub async fn get_bot_inbox(&self) -> Result<BotInboxInfo, EnvironmentClientError> {
         let req = encode_get_bot_inbox_request();
-        let bytes = self.unary_rpc_bytes(BOTS_GET_INBOX_PATH, req, true).await?;
+        let bytes = self
+            .unary_rpc_bytes(TASKS_GET_INBOX_PATH, req, true)
+            .await?;
         decode_get_bot_inbox_response(&bytes)
     }
 }

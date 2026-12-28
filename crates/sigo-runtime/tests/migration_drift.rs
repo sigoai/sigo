@@ -24,6 +24,7 @@ use sigo_protocol::runtime::v1::{
 };
 use sigo_protocol::runtime_state::read_runtime_state;
 use sigo_protocol::skills::v1::{ListSkillsRequest, SkillsServiceClient};
+use sigo_protocol::tasks::v1::TasksServiceClient;
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
@@ -160,7 +161,7 @@ impl Runtime {
                 .list_connectors(&ListConnectorsRequest::default(), options)
                 .await
                 .map(|_| ()),
-            "tasks" => BotsServiceClient::new(rpc)
+            "tasks" => TasksServiceClient::new(rpc)
                 .list_local_tasks(
                     &ListLocalTasksRequest {
                         bot_id: "bot_any".to_owned(),
@@ -283,7 +284,7 @@ async fn drifted_bots_answer_every_call_and_never_run() {
     let options = RpcCallOptions::default;
     let bots = BotsServiceClient::new(runtime.rpc.clone());
     assert_drift(
-        &bots
+        &TasksServiceClient::new(runtime.rpc.clone())
             .get_bot_inbox(&GetBotInboxRequest::default(), options())
             .await
             .unwrap_err(),

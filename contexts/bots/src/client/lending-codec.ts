@@ -66,6 +66,10 @@ export function decodeLentWork(proto: ProtoLentWork): LentWork {
 }
 
 export function decodeLendable(proto: CheckLendableResponse): TerminalLendable {
+  const assignee = proto.loan?.assignee?.target;
+  if (proto.loan && (assignee?.case !== "bot" || !assignee.value.id)) {
+    throw new BotConversationError("invalid_response");
+  }
   return {
     reason: proto.reason === undefined ? null : (REASONS.get(proto.reason) ?? "other"),
     agentName: proto.agentName,
@@ -77,9 +81,10 @@ export function decodeLendable(proto: CheckLendableResponse): TerminalLendable {
       modelReady,
       avatar: botAvatarSchema.parse({ seed: avatar?.seed, tone: avatar?.tone }),
     })),
-    loan: proto.loan
-      ? { botName: proto.loan.botName, since: proto.loan.since, lentOn: proto.loan.lentOn }
-      : null,
+    loan:
+      proto.loan && assignee?.case === "bot"
+        ? { botName: assignee.value.name, since: proto.loan.since, lentOn: proto.loan.lentOn }
+        : null,
   };
 }
 

@@ -1,6 +1,7 @@
 import {
   isModelNotReady,
   listBots,
+  listLocalTasks,
   openLivePreview,
   sendBotMessage,
   wakeLivePreview,
@@ -14,6 +15,7 @@ import {
   DOMAIN_CODES,
   LivePreviewService,
   StatusCode,
+  TasksService,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -207,6 +209,19 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
     const key = await syncMobileSnapshotKey(lease, target.rpc);
     expect(key).toBe("A".repeat(43));
     expect(saveSnapshotKeyMock).toHaveBeenCalledWith(lease, "A".repeat(43));
+  });
+
+  it("lists Local Tasks through the mobile target on TasksService", async () => {
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(TasksService.method.listLocalTasks, ({ botId }) => {
+        expect(botId).toBe("bot-1");
+        return { tasks: [], lendProposals: [] };
+      });
+    });
+    cleanups.push(() => rpc.dispose());
+    relayForMock.mockReturnValue(fakeEnvironmentConnection({ rpc }));
+    const target = mobileBotTarget(service, environmentId);
+    expect(await listLocalTasks(target.rpc, "bot-1")).toEqual({ tasks: [], proposals: [] });
   });
 
   it("opens and wakes Live Preview over BotsService and builds the authenticated Relay redeem URL", async () => {

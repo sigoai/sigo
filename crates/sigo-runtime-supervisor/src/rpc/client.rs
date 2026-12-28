@@ -261,11 +261,12 @@ impl State {
             .loans
             .iter()
             .filter_map(|loan| {
+                let bot = loan.assignee.clone()?.into_bot()?;
                 Some(TerminalLoan {
                     core_id: loan.core_id.parse().ok()?,
                     terminal_id: loan.terminal_id.parse().ok()?,
-                    bot_id: loan.bot_id.parse().ok()?,
-                    bot_name: loan.bot_name.clone(),
+                    bot_id: bot.id.parse().ok()?,
+                    bot_name: bot.name,
                     avatar_seed: loan.avatar_seed,
                     avatar_tone: loan.avatar_tone,
                     task_id: loan.task_id.parse().ok()?,

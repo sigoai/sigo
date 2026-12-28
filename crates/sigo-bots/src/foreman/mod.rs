@@ -29,7 +29,9 @@ pub(crate) use self::offer::{propose_terminals, read_terminals};
 pub(crate) use self::requests::{Asked, AskedKind, BotPolicy, Record, Records};
 pub(crate) use self::result::read_result;
 pub(crate) use self::terminals::describe_agents;
-pub use self::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
+pub use self::terminals::{
+    AttemptTerminalsPort, BotsTerminal, TerminalAssignee, TerminalCallError,
+};
 pub(crate) use self::tools::{
     ForemanError, create_task_in, new_task, place_question, read_outside_tasks, run_tool,
     tool_specs,

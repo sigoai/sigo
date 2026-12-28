@@ -43,7 +43,7 @@ pub use attempts::{
     AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect,
     Supervisor, TaskPort,
 };
-pub use bots_rpc::BotsRpc;
+pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
 pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
@@ -56,7 +56,7 @@ pub use foreman::{
     AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
     AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow, Patience,
     RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest,
-    ShownRequestKind, TerminalCallError, TerminalFacts,
+    ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
 };
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;

@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package sigo.tasks.v1;
+
+import "sigo/bots/v1/bots.proto";
+import "sigo/rpc/v1/rpc.proto";
+
+// Local Tasks and the Attempts that work on them (ADR-0114).
+service TasksService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  rpc GetBotInbox(sigo.bots.v1.GetBotInboxRequest) returns (sigo.bots.v1.GetBotInboxResponse);
+  // The Local Tasks a Bot works, newest first, with the work on each (ADR-0103, ADR-0104).
+  rpc ListLocalTasks(sigo.bots.v1.ListLocalTasksRequest) returns (sigo.bots.v1.ListLocalTasksResponse);
+  rpc EditLocalTask(sigo.bots.v1.EditLocalTaskRequest) returns (sigo.bots.v1.EditLocalTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Accepts one Delivery revision, which closes the Task. Fails when a newer one was presented.
+  rpc AcceptDelivery(sigo.bots.v1.AcceptDeliveryRequest) returns (sigo.bots.v1.AcceptDeliveryResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Starts a new Attempt in the terminal that delivered the revision.
+  rpc RequestDeliveryChanges(sigo.bots.v1.RequestDeliveryChangesRequest) returns (sigo.bots.v1.RequestDeliveryChangesResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Closes the Task without a result and ends the work on it.
+  rpc CancelLocalTask(sigo.bots.v1.CancelLocalTaskRequest) returns (sigo.bots.v1.CancelLocalTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Decides about an Attempt that failed: starts the work again, or tells the Bot what to do, which
+  // may then start it once more.
+  rpc AnswerTaskFailure(sigo.bots.v1.AnswerTaskFailureRequest) returns (sigo.bots.v1.AnswerTaskFailureResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Answers a question or a permission request of an agent that waits for the owner.
+  rpc AnswerAgentRequest(sigo.bots.v1.AnswerAgentRequestRequest) returns (sigo.bots.v1.AnswerAgentRequestResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Lets an agent do what a Guardrail stopped, this one time, or refuses it.
+  rpc DecideAgentGuardrail(sigo.bots.v1.DecideAgentGuardrailRequest) returns (sigo.bots.v1.DecideAgentGuardrailResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Tells the agent that an answer of the Bot was wrong. Once for each answer.
+  rpc CorrectAgentAnswer(sigo.bots.v1.CorrectAgentAnswerRequest) returns (sigo.bots.v1.CorrectAgentAnswerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The change of one file in the result of an Attempt, read from its repository.
+  rpc ReadDeliveryChange(sigo.bots.v1.ReadDeliveryChangeRequest) returns (sigo.bots.v1.ReadDeliveryChangeResponse);
+  // Creates a Task for the same Bot that goes on with what an accepted Task left in a Worktree, and
+  // starts an agent on it there. The first Review shows the leftover changes too.
+  rpc OpenFollowUpTask(sigo.bots.v1.OpenFollowUpTaskRequest) returns (sigo.bots.v1.OpenFollowUpTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Deletes a Worktree that an accepted Task left. Fails with "version_conflict" when something in
+  // it changed since the notice was read; the Task then has a new notice.
+  rpc DiscardKeptWorktree(sigo.bots.v1.DiscardKeptWorktreeRequest) returns (sigo.bots.v1.DiscardKeptWorktreeResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Whether this terminal can be lent to a Bot now, and what the person should know first.
+  rpc CheckLendable(sigo.bots.v1.CheckLendableRequest) returns (sigo.bots.v1.CheckLendableResponse);
+  // Lends the terminal of a running agent to a Bot (ADR-0104). A Bot can only propose one.
+  rpc LendTerminal(sigo.bots.v1.LendTerminalRequest) returns (sigo.bots.v1.LendTerminalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Ends the loan. The agent goes on, and the Bot types nothing more there.
+  rpc TakeBackTerminal(sigo.bots.v1.TakeBackTerminalRequest) returns (sigo.bots.v1.TakeBackTerminalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The person wants none of the terminals that a Bot proposed.
+  rpc DismissLendProposal(sigo.bots.v1.DismissLendProposalRequest) returns (sigo.bots.v1.DismissLendProposalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The agent working an Attempt says that it is done or gave up. The token in the request is the
+  // only proof of which Attempt it works, and it is accepted once.
+  rpc ReportAttempt(sigo.bots.v1.ReportAttemptRequest) returns (sigo.bots.v1.ReportAttemptResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+}

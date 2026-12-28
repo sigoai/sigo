@@ -503,9 +503,15 @@ pub(crate) fn map_inbox_entry_detail(
         loan: entry
             .loan
             .map(|loan| {
+                let bot = loan
+                    .assignee
+                    .and_then(|assignee| assignee.into_bot())
+                    .ok_or_else(|| {
+                        CallError::invalid_response("A Lent terminal needs a Bot Assignee.")
+                    })?;
                 Ok::<_, EnvironmentClientError>(InboxLoanInfo {
-                    bot_id: loan.bot_id.parse()?,
-                    bot_name: loan.bot_name,
+                    bot_id: bot.id.parse()?,
+                    bot_name: bot.name,
                     avatar: BotAvatarInfo {
                         seed: loan.avatar_seed,
                         tone: loan.avatar_tone,

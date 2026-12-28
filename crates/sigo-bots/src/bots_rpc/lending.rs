@@ -124,11 +124,12 @@ impl BotsServiceState {
         };
         let loan = loan.map(|(loan, id)| TerminalLoan {
             terminal: Some(lent_ref(&loan.terminal.0)),
-            bot_name: bots
-                .iter()
-                .find(|bot| bot.id == id)
-                .map_or_else(String::new, |bot| bot.name.clone()),
-            bot_id: id.to_string(),
+            assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+                id.to_string(),
+                bots.iter()
+                    .find(|bot| bot.id == id)
+                    .map_or_else(String::new, |bot| bot.name.clone()),
+            )),
             task_id: loan.task.to_string(),
             since: loan.lent_at_ms,
             lent_on: loan.lent_on,

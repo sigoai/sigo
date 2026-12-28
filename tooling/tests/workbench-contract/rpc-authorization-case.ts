@@ -5,6 +5,8 @@ import {
   AgentService,
   BotSnapshotsService,
   BotsService,
+  TasksService,
+  ChatAppsService,
   ChatService,
   ConnectorsService,
   ConversationsService,
@@ -71,6 +73,8 @@ const WORKBENCH: Policy = { "untrusted-device": SESSION_REQUIRED };
 
 const RUNTIME_SERVICES = [
   BotsService,
+  TasksService,
+  ChatAppsService,
   BotSnapshotsService,
   LivePreviewService,
   ModelAccessService,

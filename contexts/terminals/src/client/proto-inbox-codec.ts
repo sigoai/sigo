@@ -179,6 +179,8 @@ export function mapPermissionPromptFromProto(
 /** Decode a Protobuf `InboxEntry` into a schema-validated contract `InboxEntry`. */
 export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
   const mark = entry.mark;
+  const assignee = entry.loan?.assignee?.target;
+  const bot = assignee?.case === "bot" ? assignee.value : undefined;
   const permission = mapPermissionPromptFromProto(entry.permission);
   return inboxEntrySchema.parse({
     reference: mapRefFromProto(entry.reference),
@@ -206,8 +208,8 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
     ...(permission && { permission }),
     ...(entry.loan && {
       loan: {
-        botId: entry.loan.botId,
-        botName: entry.loan.botName,
+        botId: bot?.id,
+        botName: bot?.name,
         avatar: {
           seed: entry.loan.avatarSeed,
           tone: Math.min(Math.max(entry.loan.avatarTone, 1), 5),
