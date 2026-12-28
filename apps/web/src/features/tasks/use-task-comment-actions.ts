@@ -2,7 +2,8 @@ import {
   deleteTaskCommentOptimistically,
   restoreTaskCommentOptimistically,
   setTaskCommentThreadResolutionOptimistically,
-  taskCommentThreadsCollectionDescriptor,
+  withTaskDiscussion,
+  type TaskDiscussion,
   type TaskDiscussionThread,
 } from "@sigo/tasks/client";
 import { formatTaskIdentifier, type TaskComment, type TaskRow } from "@sigo/tasks/contract";
@@ -58,9 +59,13 @@ export function useTaskCommentActions(
   }
 
   /** The conclusion that comes back settles its thread as before, unless it was settled otherwise since. */
-  function concludeAgain({ id, resolution: before }: TaskDiscussionThread, conclusionId: string) {
+  function concludeAgain(
+    { id, resolution: before }: TaskDiscussionThread,
+    conclusionId: string,
+    discussion: TaskDiscussion,
+  ) {
     if (before?.conclusionId !== conclusionId || currentAccountId === null) return;
-    const now = session.getCollection(taskCommentThreadsCollectionDescriptor).get(id)?.resolution;
+    const now = discussion.getState().threads.find((thread) => thread.id === id)?.resolution;
     if (!now || now.conclusionId !== null) return;
     const settled = setTaskCommentThreadResolutionOptimistically(session, {
       threadId: id,
@@ -75,11 +80,14 @@ export function useTaskCommentActions(
     const deleted = deleteTaskCommentOptimistically(session, thread, comment.id);
     // A refusal is reported through `onMutationRejected`.
     void deleted.confirmed.catch(() => undefined);
-    recordWorkspaceUndo(deleted.mutationId, "Comment deleted", () => {
-      const restored = restoreTaskCommentOptimistically(session, thread, comment);
-      void restored.confirmed.catch(() => undefined);
-      concludeAgain(thread, comment.id);
-    });
+    // By then another page may be open.
+    recordWorkspaceUndo(deleted.mutationId, "Comment deleted", () =>
+      withTaskDiscussion(session, task.id, (discussion) => {
+        const restored = restoreTaskCommentOptimistically(session, thread, comment);
+        void restored.confirmed.catch(() => undefined);
+        concludeAgain(thread, comment.id, discussion);
+      }),
+    );
   }
 
   return (comment, thread) => {

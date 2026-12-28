@@ -79,6 +79,7 @@ it("starts a thread on a Task and replies to it, and sends both to every replica
 
   const opening = {
     id: "why",
+    taskId: "task",
     threadId: "why",
     body: "Why now?",
     authorId: "ada",
@@ -242,7 +243,7 @@ it("turns each old comment into a thread of one, with its text, author and time"
     { id: "c1", taskId: "task", resolution: null },
     { id: "c2", taskId: "task", resolution: null },
   ]);
-  const plain = { via: null, editedAt: null, deletedAt: null };
+  const plain = { taskId: "task", via: null, editedAt: null, deletedAt: null };
   expect(await f.rows("task_comments")).toEqual([
     {
       ...plain,
@@ -269,6 +270,7 @@ it("turns each old comment into a thread of one, with its text, author and time"
 it("keeps the opening comment first, whatever a device's clock says", () => {
   const comment = (id: string, threadId: string, createdAt: number): TaskComment => ({
     id,
+    taskId: "task",
     threadId,
     body: id,
     authorId: "ada",

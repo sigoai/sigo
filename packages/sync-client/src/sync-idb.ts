@@ -1,12 +1,7 @@
 import type { IDBPDatabase } from "idb";
 
-import type { SyncRole } from "./protocol.ts";
-import {
-  createDeferredStorage,
-  readFirstViewRows,
-  type SyncDeferredStorage,
-  type SyncDeltaInput,
-} from "./sync-idb-deferred.ts";
+import type { SyncChangeRecord, SyncRole } from "./protocol.ts";
+import { createDeferredStorage, readFirstViewRows } from "./sync-idb-deferred.ts";
 import {
   deleteWithFactory,
   openWithFactory,
@@ -22,8 +17,8 @@ import {
   OUTBOX_STORE,
   ROWS_STORE,
   extractItemId,
-  partitionKeys,
   isPlainRecord,
+  partitionKey,
   readStoredText,
   recordSchema,
   rowPrimaryKey,
@@ -32,7 +27,8 @@ import {
   storedRowRecordSchema,
 } from "./sync-idb-schema.ts";
 import { joinSnapshot, readSnapshotRecords, writeSnapshot } from "./sync-idb-snapshot.ts";
-import { createSupersededRows } from "./sync-idb-superseded.ts";
+import { removeSupersededRows } from "./sync-idb-superseded.ts";
+import type { SyncPartitionStorage } from "./sync-partition-storage.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
 // IndexedDB persistence for the local replica, cursor, outbox, and multi-tab leader lease.
@@ -46,15 +42,12 @@ export {
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
 
-export type { SyncDeferredRows, SyncDeferredStorage, SyncDeltaInput } from "./sync-idb-deferred.ts";
 export type { SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 
 export interface SyncPersistedState {
   readonly seq: number;
   /** Collections included in the snapshot before overlaying any later deltas. */
   readonly snapshotCollections?: readonly string[] | undefined;
-  /** Those of `snapshotCollections` whose rows come from `deferred`, not from `collections`. */
-  readonly deferredCollections?: readonly string[] | undefined;
   readonly scopeKey: string;
   readonly role?: SyncRole | null | undefined;
   readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
@@ -62,8 +55,15 @@ export interface SyncPersistedState {
   readonly invalidRows?: readonly SyncRowError[] | undefined;
 }
 
+export interface SyncDeltaInput {
+  readonly seq: number;
+  readonly change: SyncChangeRecord;
+  /** The partition of the row. Null for a deletion, and in a collection that has none. */
+  readonly partition: string | null;
+}
+
 export interface SyncIndexedDbStore {
-  readonly deferred: SyncDeferredStorage;
+  readonly partitions: SyncPartitionStorage;
   readonly dbName: string;
   readonly outboxStorage: SyncOutboxStorageAdapter;
   loadInitialState(): Promise<SyncPersistedState | null>;
@@ -174,11 +174,10 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const superseded = createSupersededRows(getDb);
-  const { clear: clearSnapshot, ...deferred } = createDeferredStorage(getDb, superseded);
+  const { clear: clearSnapshot, ...partitions } = createDeferredStorage(getDb);
 
   return {
-    deferred,
+    partitions,
     dbName,
     outboxStorage: createOutboxStorage(getDb),
     async loadInitialState(): Promise<SyncPersistedState | null> {
@@ -195,8 +194,6 @@ export function createIndexedDbSyncStorage(
         readFirstViewRows(rowsStore, deferred && snapshot.collections),
       ]);
       await tx.done;
-      superseded.reset();
-      if (deferred) superseded.expectMore();
 
       if (!parsedState.success) {
         if (rawState === undefined) return null;
@@ -209,11 +206,7 @@ export function createIndexedDbSyncStorage(
         };
       }
 
-      const { rows: collections, invalid: invalidRows } = joinSnapshot(
-        snapshot,
-        records,
-        (...chunk) => superseded.locateLater(...chunk),
-      );
+      const { rows: collections, invalid: invalidRows } = joinSnapshot(snapshot, records);
       const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
       if (rawRows.length > 0) {
@@ -240,7 +233,6 @@ export function createIndexedDbSyncStorage(
             );
             continue;
           }
-          superseded.add(parsedRow.data.pk);
           let map = mapsByCollection.get(parsedRow.data.collection);
           if (!map) {
             map = new Map<string, Record<string, unknown>>();
@@ -261,7 +253,6 @@ export function createIndexedDbSyncStorage(
       return {
         seq: parsedState.data.seq,
         snapshotCollections: [...snapshotCollections, ...(deferred ?? [])],
-        ...(deferred && { deferredCollections: deferred }),
         scopeKey: parsedState.data.scopeKey,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
         collections,
@@ -280,10 +271,7 @@ export function createIndexedDbSyncStorage(
         input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
 
       await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
-      superseded.reset();
-      const { snapshot, written } = writeSnapshot(metaStore, input.collections, (...chunk) =>
-        superseded.locate(...chunk),
-      );
+      const { snapshot, written } = writeSnapshot(metaStore, input.collections);
       await Promise.all([
         written,
         metaStore.put({
@@ -298,7 +286,7 @@ export function createIndexedDbSyncStorage(
       await tx.done;
     },
 
-    removeSuperseded: () => superseded.remove(),
+    removeSuperseded: async () => removeSupersededRows(await getDb()),
 
     async saveDelta(input): Promise<void> {
       const payload =
@@ -320,7 +308,9 @@ export function createIndexedDbSyncStorage(
         id: change.entityId,
         op: payload === null ? "delete" : "upsert",
         item: payload === null ? null : payload.data,
-        partitions: payload === null ? [] : partitionKeys(change.collection, input.partitions),
+        partitions:
+          input.partition === null ? [] : [partitionKey(change.collection, input.partition)],
+        waiting: 1,
       });
 
       const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
@@ -334,7 +324,6 @@ export function createIndexedDbSyncStorage(
         updatedAt: now(),
       });
       await tx.done;
-      superseded.add(pk);
     },
 
     async saveMetadata(input): Promise<void> {

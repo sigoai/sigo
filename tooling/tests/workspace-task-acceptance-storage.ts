@@ -93,8 +93,9 @@ export async function measureStoredReplica(
     const bytes = (value: unknown) => new Blob([JSON.stringify(value)]).size;
     let comments = 0;
     let deferredBytes = 0;
-    for (let index = 0; index < Number(field(deferred, "chunks")); index += 1) {
+    for (let index = 0; ; index += 1) {
       const chunk = await read(`deferred:${String(index)}`);
+      if (chunk === undefined) break;
       deferredBytes += bytes(chunk);
       const items = field(chunk, "items");
       if (field(chunk, "collection") === "task_comments" && Array.isArray(items))

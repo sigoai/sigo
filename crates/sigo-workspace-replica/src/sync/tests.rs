@@ -56,8 +56,8 @@ fn valid_row(collection: &str) -> Value {
             "id": "comment-1", "taskId": "task-1", "resolution": null
         }),
         "task_comments" => json!({
-            "id": "comment-1", "threadId": "comment-1", "body": "Done", "authorId": "acct-1",
-            "authorName": "Ada", "via": null, "createdAt": 1, "editedAt": null, "deletedAt": null
+            "id": "comment-1", "taskId": "task-1", "threadId": "comment-1", "body": "Done",
+            "authorId": "acct-1", "authorName": "Ada", "via": null, "createdAt": 1, "editedAt": null, "deletedAt": null
         }),
         "documents" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "shortId": "660a1cdcc11b",

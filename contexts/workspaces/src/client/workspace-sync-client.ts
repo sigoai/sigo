@@ -1,4 +1,5 @@
 import {
+  definePartitionedSyncCollection,
   defineSyncCollection,
   openSyncSession,
   type SyncMutationRejection,
@@ -32,6 +33,7 @@ export type {
   WorkspaceSyncConnectWebSocket,
   WorkspaceSyncOutboxPort,
   WorkspaceSyncPartition,
+  WorkspaceSyncPartitionedCollectionDescriptor,
   WorkspaceSyncProgress,
   WorkspaceSyncSession,
   WorkspaceSyncStatus,
@@ -55,7 +57,10 @@ export {
 } from "./workspace-sync-outbox.ts";
 export type { WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 
-export { defineSyncCollection as defineWorkspaceCollection };
+export {
+  definePartitionedSyncCollection as definePartitionedWorkspaceCollection,
+  defineSyncCollection as defineWorkspaceCollection,
+};
 
 const OUTDATED_CHANGE_MESSAGE =
   "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.";
@@ -92,7 +97,7 @@ export function openWorkspaceSyncSession(
           role: normalizeRole(role),
         });
       },
-      deferred: storage.deferred,
+      partitions: storage.partitions,
       saveDelta: (input) => storage.saveDelta(input),
       clear: () => storage.clear(),
     },

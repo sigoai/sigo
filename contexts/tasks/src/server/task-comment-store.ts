@@ -27,9 +27,13 @@ import type { TaskEventContext } from "./task-write-attribution.ts";
 const THREAD_COLUMNS =
   "id, task_id, resolved_by, resolved_by_name, resolved_at, conclusion_id AS conclusionId";
 // The text of a deleted comment stays here until it is forgotten, but no client receives it.
-const COMMENT_COLUMNS = `id, thread_id AS threadId, CASE WHEN deleted_at IS NULL THEN body END AS body,
+const COMMENT_COLUMNS = `id, task_id AS taskId, thread_id AS threadId, CASE WHEN deleted_at IS NULL THEN body END AS body,
   author_id AS authorId, author_name AS authorName, via, created_at AS createdAt,
   edited_at AS editedAt, deleted_at AS deletedAt`;
+
+// Threads come first, so that a snapshot reads the comments by Task without sorting them.
+const COMMENTS_WITH_TASK = `(SELECT id AS opening_id, task_id FROM task_comment_threads)
+  CROSS JOIN task_comments ON thread_id = opening_id`;
 
 /** A thread is there for people while one of its comments is. */
 const THREAD_IS_SHOWN = `EXISTS (
@@ -87,8 +91,7 @@ export function readTaskComments(tx: SqliteExecutor): TaskComment[] {
   return tx
     .all(
       `SELECT ${COMMENT_COLUMNS}
-       FROM (SELECT id AS opening_id, task_id FROM task_comment_threads)
-       CROSS JOIN task_comments ON thread_id = opening_id
+       FROM ${COMMENTS_WITH_TASK}
        WHERE ${COMMENT_IS_SHOWN}
        ORDER BY task_id`,
     )
@@ -105,9 +108,8 @@ export function readTaskDiscussion(tx: SqliteExecutor, taskId: string): TaskComm
     .map((raw) => storedThreadSchema.parse(raw));
   const comments = tx
     .all(
-      `SELECT ${COMMENT_COLUMNS} FROM task_comments
-       WHERE thread_id IN (SELECT id FROM task_comment_threads WHERE task_id = ?)
-         AND ${COMMENT_IS_SHOWN}`,
+      `SELECT ${COMMENT_COLUMNS} FROM ${COMMENTS_WITH_TASK}
+       WHERE task_id = ? AND ${COMMENT_IS_SHOWN}`,
       taskId,
     )
     .map(parseComment);
@@ -148,6 +150,7 @@ export function handlePostTaskComment(
 
   const comment = {
     id: input.id,
+    taskId: thread.taskId,
     threadId: thread.id,
     body: input.body,
     authorId: ctx.actorAccountId,
@@ -203,7 +206,12 @@ export function hasLiveComment(tx: SqliteExecutor, threadId: string): boolean {
 
 /** One comment as clients may see it, whether its thread is there or not. */
 export function readTaskComment(tx: SqliteExecutor, id: string): TaskComment | undefined {
-  const raw = tx.get(`SELECT ${COMMENT_COLUMNS} FROM task_comments WHERE id = ?`, id);
+  const raw = tx.get(
+    `SELECT ${COMMENT_COLUMNS} FROM task_comments
+     JOIN (SELECT id AS opening_id, task_id FROM task_comment_threads) ON opening_id = thread_id
+     WHERE id = ?`,
+    id,
+  );
   return raw && parseComment(raw);
 }
 

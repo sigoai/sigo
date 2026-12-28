@@ -60,6 +60,7 @@ function isOnScreen(element: Element) {
 function arrive(session: WorkspaceSyncSession, comment: TaskComment) {
   if (comment.id === comment.threadId)
     session
+      .getPartition(TASK.id)
       .getCollection(taskCommentThreadsCollectionDescriptor)
       .applyOptimisticUpsert(`t:${comment.id}`, {
         id: comment.id,
@@ -67,6 +68,7 @@ function arrive(session: WorkspaceSyncSession, comment: TaskComment) {
         resolution: null,
       });
   session
+    .getPartition(TASK.id)
     .getCollection(taskCommentsCollectionDescriptor)
     .applyOptimisticUpsert(`c:${comment.id}`, comment);
 }

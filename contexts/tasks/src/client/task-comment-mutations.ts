@@ -37,13 +37,15 @@ export function postTaskCommentOptimistically(
   const now = Date.now();
   const id = input.id ?? uuidv7(now);
   const threadId = input.threadId ?? id;
-  // The last word stands last, also when the clock of this device runs behind the Service's.
+  // The last word stands last, also when the clock of this device runs behind the Service's. A comment
+  // of a Task that is not open waits for the Service to know its place.
   const latest = createTaskDiscussion(session, taskId)
     .getState()
-    .filter((thread) => input.threadId === undefined || thread.id === threadId)
+    .threads.filter((thread) => input.threadId === undefined || thread.id === threadId)
     .flatMap(({ comments }) => comments.map(({ createdAt }) => createdAt + 1));
   const comment: TaskComment = {
     id,
+    taskId,
     threadId,
     body,
     authorId,

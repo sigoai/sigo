@@ -100,6 +100,7 @@ export type SetTaskCommentThreadResolutionResult = z.infer<
 
 export const taskCommentSchema: z.ZodObject<{
   id: z.ZodString;
+  taskId: z.ZodString;
   threadId: z.ZodString;
   body: z.ZodNullable<z.ZodString>;
   authorId: z.ZodString;
@@ -111,6 +112,8 @@ export const taskCommentSchema: z.ZodObject<{
 }> = z
   .object({
     id: taskCommentIdSchema,
+    /** The Task of its thread. A device stores the comment of a Task that is not open by it. */
+    taskId: taskIdSchema,
     threadId: taskCommentIdSchema,
     /** Markdown. Null exactly when the comment is deleted: its text leaves every replica. */
     body: z.string().nullable(),
@@ -139,7 +142,7 @@ export function isTaskComment(raw: unknown): raw is TaskComment {
   if (typeof raw !== "object" || raw === null) return false;
   const row = raw as Partial<Record<keyof TaskComment, unknown>>;
   return (
-    [row.id, row.threadId].every(
+    [row.id, row.taskId, row.threadId].every(
       (id) => typeof id === "string" && id.length > 0 && id.length <= 64,
     ) &&
     typeof row.authorId === "string" &&

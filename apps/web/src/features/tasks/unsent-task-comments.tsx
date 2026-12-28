@@ -5,24 +5,18 @@ import { useState } from "react";
 import { Button } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
-import { taskOfCommentTarget } from "./task-comment-place.ts";
-import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.ts";
-
-type Session = WorkspaceTasksContextValue["session"];
 
 /** What was written on a Task that has no field for it any more (DeskTaskDetail `deleted-comment`). */
 export function UnsentTaskComments({
-  session,
   drafts,
   taskId,
 }: {
-  readonly session: Session;
   readonly drafts: TaskCommentDraftStore;
   readonly taskId: string;
 }) {
   const all = useStore(drafts, (state) => state);
   return Object.entries(all)
-    .filter(([target, draft]) => (draft.taskId ?? taskOfCommentTarget(session, target)) === taskId)
+    .filter(([, draft]) => draft.taskId === taskId)
     .map(([target, { text }]) => <UnsentTaskComment key={target} target={target} text={text} />);
 }
 

@@ -68,6 +68,7 @@ const CREATED: TaskEvent = {
 function said(author: string, body: string, ago: number, via: string | null = null): TaskComment {
   return {
     id: `${author}-${ago}`,
+    taskId: TASK.id,
     threadId: "",
     body,
     authorId: author,

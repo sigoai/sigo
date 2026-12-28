@@ -101,7 +101,10 @@ export function deleteTaskCommentOptimistically(
   return change(session, DELETE_TASK_COMMENT_MUTATION, { id }, gone);
 }
 
-/** Brings a comment back to where it stood in `before`, the thread as it was when it was deleted. */
+/**
+ * Brings a comment back to where it stood in `before`, the thread as it was when it was deleted. Its Task
+ * has to be open.
+ */
 export function restoreTaskCommentOptimistically(
   session: WorkspaceSyncSession,
   before: TaskCommentThreadView,
@@ -114,18 +117,19 @@ export function restoreTaskCommentOptimistically(
       ? { ...before.resolution, conclusionId: null }
       : before.resolution;
   const thread: TaskCommentThread = { id, taskId, resolution };
+  const discussion = session.getPartition(taskId);
   const first = before.comments[0];
   const back: TaskComment[] = [];
   // Its first comment may have been deleted since, but its place comes back with any comment.
   if (
     first &&
     first.id !== comment.id &&
-    !session.getCollection(taskCommentsCollectionDescriptor).get(first.id)
+    !discussion.getCollection(taskCommentsCollectionDescriptor).get(first.id)
   )
     back.push({ ...first, body: null, deletedAt: first.deletedAt ?? Date.now() });
   back.push(comment);
   return change(session, RESTORE_TASK_COMMENT_MUTATION, { id: comment.id }, [
-    ...(session.getCollection(taskCommentThreadsCollectionDescriptor).get(id)
+    ...(discussion.getCollection(taskCommentThreadsCollectionDescriptor).get(id)
       ? []
       : [{ collection: TASK_COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]),
     ...back.map((item) => ({

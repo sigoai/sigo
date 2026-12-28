@@ -70,10 +70,12 @@ function problemOf(rejection: WorkspaceMutationRejection, target: string): strin
   return `${isEdit ? "Not saved" : "Not posted"}. ${reason} ${STILL_HERE}`;
 }
 
-/** The text of a refused change and the field it came from, or null for every other change. */
+/**
+ * The text of a refused change and the field it came from, or null for every other change. The refusal of
+ * a reply or an edit may not name the Task.
+ */
 export function refusedTaskComment(
   rejection: WorkspaceMutationRejection,
-  taskOf: (target: string) => string | undefined = () => undefined,
 ): ReturnedTaskComment | null {
   const written = writtenIn(rejection);
   if (!written) return null;
@@ -82,11 +84,18 @@ export function refusedTaskComment(
   return {
     ...written,
     mutationId: rejection.mutationId,
-    taskId: target.startsWith("task:")
-      ? target.slice("task:".length)
-      : (gone?.taskId ?? taskOf(target) ?? null),
+    taskId: target.startsWith("task:") ? target.slice("task:".length) : (gone?.taskId ?? null),
     problem: problemOf(rejection, target),
   };
+}
+
+async function refusedCommentOfTask(
+  session: WorkspaceSyncSession,
+  rejection: WorkspaceMutationRejection,
+): Promise<ReturnedTaskComment | null> {
+  const comment = refusedTaskComment(rejection);
+  if (!comment || comment.taskId !== null) return comment;
+  return { ...comment, taskId: (await taskOfCommentTarget(session, comment.target)) ?? null };
 }
 
 /** Tabs share the outbox and the drafts, so one of them moves the texts at a time. */
@@ -105,9 +114,7 @@ export async function giveBackRefusedComments(
   return oneTabAtATime(session.workspaceId, async () => {
     const moved: WorkspaceMutationRejection[] = [];
     for (const rejection of (await session.listArchivedMutations?.()) ?? []) {
-      const comment = refusedTaskComment(rejection, (target) =>
-        taskOfCommentTarget(session, target),
-      );
+      const comment = await refusedCommentOfTask(session, rejection);
       // Signing out or leaving has just removed the drafts from this device.
       if (isOver()) break;
       if (!comment) continue;
@@ -123,10 +130,9 @@ export async function giveBackRefusedComments(
 function noticeOf(
   session: WorkspaceSyncSession,
   rejection: WorkspaceMutationRejection,
+  comment: ReturnedTaskComment,
   onCopied: () => void,
-): Omit<TaskToastNotice, "id"> | null {
-  const comment = refusedTaskComment(rejection, (target) => taskOfCommentTarget(session, target));
-  if (!comment) return null;
+): Omit<TaskToastNotice, "id"> {
   const aboutTaskId = comment.taskId ?? undefined;
   const isEdit = comment.target.startsWith("comment:");
   const message = isEdit ? "Your edit was not saved" : "Your comment was not posted";
@@ -168,12 +174,16 @@ export function useRefusedTaskComments(
   showToast: (notice: Omit<TaskToastNotice, "id">) => void,
 ): void {
   const tell = useEffectEvent(
-    (from: WorkspaceSyncSession, rejection: WorkspaceMutationRejection) => {
-      const notice = noticeOf(from, rejection, () =>
-        showToast({ kind: "info", message: "Comment copied", undoable: false }),
-      );
-      if (notice) showToast(notice);
-    },
+    (
+      from: WorkspaceSyncSession,
+      rejection: WorkspaceMutationRejection,
+      comment: ReturnedTaskComment,
+    ) =>
+      showToast(
+        noticeOf(from, rejection, comment, () =>
+          showToast({ kind: "info", message: "Comment copied", undoable: false }),
+        ),
+      ),
   );
   const giveBack = useEffectEvent((from: WorkspaceSyncSession) =>
     giveBackRefusedComments(from, drafts).catch(() => {
@@ -185,16 +195,20 @@ export function useRefusedTaskComments(
   useEffect(() => {
     if (!session) return;
     let over = false;
+    const tellOf = async (rejection: WorkspaceMutationRejection) => {
+      const comment = await refusedCommentOfTask(session, rejection);
+      if (comment && !over) tell(session, rejection, comment);
+    };
     // What the last run of Sigo could not finish, and what an older version wrote.
     void session.localReady
       .then(() => (over ? [] : giveBack(session)))
-      .then((moved) => {
-        for (const rejection of moved) if (!over) tell(session, rejection);
+      .then(async (moved) => {
+        for (const rejection of moved) await tellOf(rejection);
       });
     const stop = session.onMutationRejected((rejection) => {
       if (!TASK_COMMENT_TEXT_MUTATIONS.has(rejection.type)) return;
       void giveBack(session);
-      tell(session, rejection);
+      void tellOf(rejection);
     });
     return () => {
       over = true;

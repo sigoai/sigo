@@ -2,7 +2,7 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import type { TaskComment, TaskCommentThread, TaskEvent } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, vi } from "vitest";
@@ -53,9 +53,20 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
       comments[0] && { resolutions: { [comments[0].id]: initial.resolution } }),
   });
   onTestFinished(() => session.session.close());
-  const override: typeof session.session = initial.synced
-    ? { ...session.session, getStatus: () => "synced" }
-    : session.session;
+  let hasEverything = false;
+  const listeners = new Set<() => void>();
+  const override: typeof session.session = {
+    ...session.session,
+    getStatus: () => (hasEverything ? "synced" : session.session.getStatus()),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      const stop = session.session.subscribe(listener);
+      return () => {
+        listeners.delete(listener);
+        stop();
+      };
+    },
+  };
   const client = createTestQueryClient();
   const page = (props: TaskPageProps) => (
     <QueryClientProvider client={client}>
@@ -80,6 +91,12 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
     </QueryClientProvider>
   );
   const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
+  // The connection comes after the page.
+  if (initial.synced)
+    act(() => {
+      hasEverything = true;
+      for (const listener of listeners) listener();
+    });
   return {
     ...session,
     /** Leaves the page and comes back to it. */

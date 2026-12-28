@@ -91,11 +91,7 @@ export function TaskDeletedView({
           </p>
         </div>
         {session && (
-          <UnsentTaskComments
-            session={session.session}
-            drafts={session.commentDrafts}
-            taskId={deletedInfo.taskId}
-          />
+          <UnsentTaskComments drafts={session.commentDrafts} taskId={deletedInfo.taskId} />
         )}
         {deletedInfo.canRestore ? (
           <button type="button" disabled={restoring} onClick={onRestore} className={BUTTON_CLASS}>

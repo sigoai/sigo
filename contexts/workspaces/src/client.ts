@@ -1,5 +1,6 @@
 export { createWorkspaceHttpClient } from "./client/workspace-http-client.ts";
 export {
+  definePartitionedWorkspaceCollection,
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
   isOutdatedWorkspaceChange,
@@ -18,6 +19,7 @@ export {
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncOutboxPort,
   type WorkspaceSyncPartition,
+  type WorkspaceSyncPartitionedCollectionDescriptor,
   type WorkspaceSyncPersistedState,
   type WorkspaceSyncProgress,
   type WorkspaceSyncSession,

@@ -1,6 +1,8 @@
 import {
   createTaskDiscussion,
   setTaskCommentThreadResolutionOptimistically,
+  withTaskDiscussion,
+  type TaskDiscussion,
   type TaskDiscussionThread,
 } from "@sigo/tasks/client";
 import type { TaskComment, TaskCommentThread } from "@sigo/tasks/contract";
@@ -40,28 +42,29 @@ export function useTaskThreadResolution(
     resolution: { readonly conclusionId: string | null } | null,
     label: string,
   ) {
-    const read = () =>
-      createTaskDiscussion(session, taskId)
-        .getState()
-        .find((thread) => thread.id === id);
+    const read = (discussion: TaskDiscussion) =>
+      discussion.getState().threads.find((thread) => thread.id === id);
     const mutationId = send(id, resolution);
     if (mutationId === undefined) return;
-    const left = read();
-    recordWorkspaceUndo(mutationId, label, () => {
-      const now = read();
-      const known = new Set(left?.comments.map((comment) => comment.id));
-      if (
-        !left ||
-        !now ||
-        !sameResolution(now.resolution, left.resolution) ||
-        now.comments.some((comment) => !known.has(comment.id))
-      ) {
-        // Undoing it now would hide a new reply, or take back what somebody else decided.
-        showInfoToast("Not undone", "The thread has changed since.");
-        return;
-      }
-      send(id, before && { conclusionId: before.conclusionId });
-    });
+    const left = read(createTaskDiscussion(session, taskId));
+    // By then another page may be open.
+    recordWorkspaceUndo(mutationId, label, () =>
+      withTaskDiscussion(session, taskId, (discussion) => {
+        const now = read(discussion);
+        const known = new Set(left?.comments.map((comment) => comment.id));
+        if (
+          !left ||
+          !now ||
+          !sameResolution(now.resolution, left.resolution) ||
+          now.comments.some((comment) => !known.has(comment.id))
+        ) {
+          // Undoing it now would hide a new reply, or take back what somebody else decided.
+          showInfoToast("Not undone", "The thread has changed since.");
+          return;
+        }
+        send(id, before && { conclusionId: before.conclusionId });
+      }),
+    );
   }
 
   return (comment, thread) => {

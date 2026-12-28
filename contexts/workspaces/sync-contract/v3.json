@@ -563,6 +563,11 @@
           "minLength": 1,
           "type": "string"
         },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
         "threadId": {
           "maxLength": 64,
           "minLength": 1,
@@ -577,6 +582,7 @@
       },
       "required": [
         "id",
+        "taskId",
         "threadId",
         "body",
         "authorId",
@@ -9899,6 +9905,11 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
               "threadId": {
                 "maxLength": 64,
                 "minLength": 1,
@@ -9913,6 +9924,7 @@
             },
             "required": [
               "id",
+              "taskId",
               "threadId",
               "body",
               "authorId",
@@ -10822,6 +10834,11 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
               "threadId": {
                 "maxLength": 64,
                 "minLength": 1,
@@ -10836,6 +10853,7 @@
             },
             "required": [
               "id",
+              "taskId",
               "threadId",
               "body",
               "authorId",
@@ -11200,6 +11218,11 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
               "threadId": {
                 "maxLength": 64,
                 "minLength": 1,
@@ -11214,6 +11237,7 @@
             },
             "required": [
               "id",
+              "taskId",
               "threadId",
               "body",
               "authorId",

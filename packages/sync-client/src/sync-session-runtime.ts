@@ -13,9 +13,10 @@ import type {
   SyncStoragePort,
   SyncWebSocket,
 } from "./sync-client-types.ts";
-import type { InternalCollectionState, SyncCollectionReload } from "./sync-collections.ts";
+import type { InternalCollectionState } from "./sync-collections.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
+import type { SyncMemoryPartitions } from "./sync-partition-storage.ts";
 import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
 import { connectLeaderSocket, scheduleReconnect } from "./sync-session-connection.ts";
 import { failProtocol, reportProtocolError } from "./sync-session-errors.ts";
@@ -27,6 +28,7 @@ import {
   probeAccessRevocation,
 } from "./sync-session-lifecycle.ts";
 import { drainOutbox, sendOverSocket } from "./sync-session-outbox.ts";
+import type { HeldPartition } from "./sync-session-partition.ts";
 import { handleTabMessage } from "./sync-session-tabs.ts";
 import { requireUpgrade, type SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { TabSyncMessage, SyncTabCoordinator } from "./tab-coordinator.ts";
@@ -86,15 +88,10 @@ export interface SyncSessionRuntime {
   snapshotTotal: number;
   snapshotLoaded: number;
 
-  /** Whether this session holds every row, and who waits for that. */
-  complete: boolean;
-  readonly completeWaiters: Set<() => void>;
-  /** The stored rows that are being read, by collection, while newer ones may already arrive. */
-  deferredReloads: ReadonlyMap<string, SyncCollectionReload>;
-  /** Partitions whose rows are here while others still load. */
-  readonly knownPartitions: Set<string>;
-  /** Rows that a page waits for. The background load lets them go first. */
-  urgentRead: Promise<unknown>;
+  /** The partitions whose rows this session holds, and keeps live. */
+  readonly partitions: Map<string, HeldPartition>;
+  /** All rows with partitions, on a device that cannot store them. */
+  memoryPartitions: SyncMemoryPartitions | null;
 
   /** Set while stored rows wait to leave the device. */
   removalTimer: ReturnType<typeof setTimeout> | null;
@@ -186,11 +183,8 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     snapshotKey: "",
     snapshotTotal: 0,
     snapshotLoaded: 0,
-    complete: false,
-    completeWaiters: new Set(),
-    deferredReloads: new Map(),
-    knownPartitions: new Set(),
-    urgentRead: Promise.resolve(),
+    partitions: new Map(),
+    memoryPartitions: null,
     removalTimer: null,
     storageQueue: Promise.resolve(),
     sessionListeners: new Set(),

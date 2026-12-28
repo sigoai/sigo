@@ -26,7 +26,9 @@ export {
 export {
   createTaskDiscussion,
   discussionOfLinkedTask,
+  withTaskDiscussion,
   type TaskDiscussion,
+  type TaskDiscussionState,
   type TaskDiscussionThread,
 } from "./client/task-discussion.ts";
 export {

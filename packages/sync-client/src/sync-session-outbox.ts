@@ -145,9 +145,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         if (runtime.closed || runtime.revoked) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
-        for (const change of changes) {
-          await storeDelta(runtime, change.seq, change);
-        }
+        await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
         if (runtime.closed || runtime.revoked) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);
         if (ack.seq > runtime.seq) {

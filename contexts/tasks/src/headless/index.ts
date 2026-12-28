@@ -4,15 +4,14 @@ import {
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import {
   createTaskDiscussion,
   taskStatusesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
-  type TaskDiscussion,
-  type TaskDiscussionThread,
+  type TaskDiscussionState,
 } from "../client.ts";
 import {
   DEFAULT_TASK_STATUSES,
@@ -84,30 +83,15 @@ export function useWorkspaceTaskStatuses(
 }
 
 /**
- * The comment threads of one Task, oldest first. Comments of other Tasks do not change the result, and
- * a thread that did not change stays the same object.
+ * What was said about one Task, oldest thread first. The Task is open for as long as this is used, and a
+ * thread that did not change stays the same object.
  */
 export function useTaskDiscussion(
   session: WorkspaceSyncSession,
   taskId: string,
-): {
-  readonly threads: readonly TaskDiscussionThread[];
-  /** Nothing that was said before is missing. Until then, comments that come in are not new. */
-  readonly known: boolean;
-} {
+): TaskDiscussionState {
   const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
-  const [knownDiscussion, setKnownDiscussion] = useState<TaskDiscussion>();
-  useEffect(() => {
-    let current = true;
-    void discussion.load().then(() => {
-      if (current) setKnownDiscussion(discussion);
-    });
-    return () => {
-      current = false;
-    };
-  }, [discussion]);
-  const threads = useStore(discussion, (state) => state);
-  return { threads, known: knownDiscussion === discussion };
+  return useStore(discussion, (state) => state);
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

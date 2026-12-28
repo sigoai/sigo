@@ -80,6 +80,7 @@ it("lets only the author edit a comment, and says when it was", async () => {
   const edited = await f.send("bea", "editComment", { id: "because", body: "  Two asked. " });
   const row = {
     id: "because",
+    taskId: "task",
     threadId: "why",
     body: "Two asked.",
     authorId: "bea",

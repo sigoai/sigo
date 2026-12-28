@@ -24,7 +24,7 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("project_events", &["actorAccountId", "actorName", "createdAt", "fromValue", "id", "kind", "projectId", "toValue"]),
     ("projects", &["createdAt", "icon", "id", "leadAccountId", "name", "repositories", "status", "summary", "targetDate", "updatedAt"]),
     ("task_comment_threads", &["id", "resolution", "taskId"]),
-    ("task_comments", &["authorId", "authorName", "body", "createdAt", "deletedAt", "editedAt", "id", "threadId", "via"]),
+    ("task_comments", &["authorId", "authorName", "body", "createdAt", "deletedAt", "editedAt", "id", "taskId", "threadId", "via"]),
     ("task_completions", &["actorAccountId", "actorName", "createdAt", "id", "taskId"]),
     ("task_label_groups", &["id", "name", "nameKey", "selection"]),
     ("task_labels", &["archivedAt", "color", "createdAt", "createdBy", "deletedAt", "description", "groupId", "id", "mergedIntoId", "name", "nameKey", "updatedAt", "updatedBy"]),

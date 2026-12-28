@@ -6,7 +6,10 @@ import {
   META_STATE_KEY,
   META_STORE,
   invalidRecord,
+  ROWS_STORE,
   isPlainRecord,
+  rowKeyOf,
+  rowsOfRecord,
   storedDeferredChunkSchema,
   type StoredSnapshot,
 } from "./sync-idb-schema.ts";
@@ -27,19 +30,18 @@ function snapshotKey(index: number): string {
   return `${META_SNAPSHOT_PREFIX}${String(index)}`;
 }
 
-/** Writes the rows, reports where each part went, and returns what the state record says about them. */
+/** Writes the rows and returns what the state record says about them. */
 export function writeSnapshot(
   store: RecordWriter,
   collections: Rows,
-  onChunk: (key: string, collection: string, items: readonly unknown[]) => void = () => undefined,
 ): { readonly snapshot: StoredSnapshot; readonly written: Promise<unknown> } {
   const writes: Promise<unknown>[] = [];
   for (const [collection, rows] of Object.entries(collections)) {
     for (let start = 0; start < rows.length; start += ROWS_PER_RECORD) {
-      const key = snapshotKey(writes.length);
       const items = rows.slice(start, start + ROWS_PER_RECORD);
-      onChunk(key, collection, items);
-      writes.push(store.put({ key, collection, items }));
+      writes.push(
+        store.put({ key: snapshotKey(writes.length), ...rowsOfRecord(collection, items) }),
+      );
     }
   }
   return {
@@ -59,12 +61,11 @@ export function readSnapshotRecords(
 export function joinSnapshot(
   { collections }: StoredSnapshot,
   records: readonly unknown[],
-  onChunk: (key: string, collection: string, items: readonly unknown[]) => void,
 ): { readonly rows: Record<string, Record<string, unknown>[]>; readonly invalid: SyncRowError[] } {
   const rows: Record<string, Record<string, unknown>[]> = {};
   const invalid: SyncRowError[] = [];
   for (const name of collections) rows[name] = [];
-  for (const [index, record] of records.entries()) {
+  for (const record of records) {
     const parsed = storedDeferredChunkSchema.safeParse(record);
     if (!parsed.success) {
       invalid.push(new SyncRowError(null, null, parsed.error));
@@ -76,28 +77,29 @@ export function joinSnapshot(
       if (isPlainRecord(item)) list.push(item);
       else invalid.push(invalidRecord(collection, null, item));
     }
-    onChunk(snapshotKey(index), collection, items);
   }
   return { rows, invalid };
 }
 
-/** Version 1 kept the whole first view in one record. Deferred rows had no partitions and load again. */
+/** Version 1 kept the whole first view in one record, with the rows that later changes replaced. */
 export async function convertSnapshotRecord(
   transaction: IDBPTransaction<unknown, string[], "versionchange">,
 ): Promise<void> {
   const store = transaction.objectStore(META_STORE);
-  const [old, state]: unknown[] = await Promise.all([
-    store.get(META_SNAPSHOT_KEY),
-    store.get(META_STATE_KEY),
+  const [old, state, changes] = await Promise.all([
+    store.get(META_SNAPSHOT_KEY) as Promise<unknown>,
+    store.get(META_STATE_KEY) as Promise<unknown>,
+    transaction.objectStore(ROWS_STORE).getAllKeys(),
   ]);
+  const replaced = new Set<unknown>(changes);
   const collections = isPlainRecord(old) ? old["collections"] : undefined;
   if (!isPlainRecord(collections) || !isPlainRecord(state)) return;
   const rows: Rows = {};
   for (const [name, items] of Object.entries(collections)) {
     // Left out, a collection that cannot be read makes the client ask for the whole snapshot.
-    if (Array.isArray(items) && items.every(isPlainRecord)) rows[name] = items;
+    if (Array.isArray(items) && items.every(isPlainRecord))
+      rows[name] = items.filter((item) => !replaced.has(rowKeyOf(name, item)));
   }
-  const { deferred: _deferred, ...kept } = state;
   const { snapshot, written } = writeSnapshot(store, rows);
-  await Promise.all([written, store.delete(META_SNAPSHOT_KEY), store.put({ ...kept, snapshot })]);
+  await Promise.all([written, store.delete(META_SNAPSHOT_KEY), store.put({ ...state, snapshot })]);
 }

@@ -1369,7 +1369,7 @@ fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
     parse_replica_entity(
         TASK_COMMENTS_COLLECTION,
         json!({
-            "id": id, "threadId": thread_id, "body": format!("Text of {id}"),
+            "id": id, "taskId": "task-1", "threadId": thread_id, "body": format!("Text of {id}"),
             "authorId": "acct-bea", "authorName": "Bea", "via": "Codex",
             "createdAt": created_at, "editedAt": null, "deletedAt": null
         }),

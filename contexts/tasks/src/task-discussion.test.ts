@@ -1,6 +1,7 @@
 import {
   openWorkspaceSyncSession,
   type OpenWorkspaceSyncSessionOptions,
+  type WorkspaceSyncSession,
 } from "@sigo/workspaces/client";
 import { expect, it, onTestFinished, vi } from "vitest";
 
@@ -13,8 +14,9 @@ import {
   postTaskCommentOptimistically,
   restoreTaskCommentOptimistically,
   setTaskCommentThreadResolutionOptimistically,
-  taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
+  withTaskDiscussion,
+  type TaskDiscussionState,
 } from "./client.ts";
 import type { TaskComment } from "./contract.ts";
 
@@ -23,6 +25,7 @@ type Outbox = NonNullable<OpenWorkspaceSyncSessionOptions["outbox"]>;
 function comment(id: string, threadId: string, createdAt: number): TaskComment {
   return {
     id,
+    taskId: threadId === "elsewhere" ? "other" : "task",
     threadId,
     body: `Text of ${id}`,
     authorId: "ada",
@@ -73,10 +76,17 @@ async function openSession(enqueue = NEVER) {
   });
   onTestFinished(() => session.close());
   await session.localReady;
+  // The Task is on the screen.
+  const discussion = createTaskDiscussion(session, "task");
+  onTestFinished(discussion.subscribe(() => undefined));
+  await expect.poll(() => discussion.getState().known).toBe(true);
   return session;
 }
 
-const ids = (threads: ReturnType<ReturnType<typeof createTaskDiscussion>["getState"]>) =>
+const threadsOf = (session: WorkspaceSyncSession) =>
+  createTaskDiscussion(session, "task").getState().threads;
+
+const ids = ({ threads }: TaskDiscussionState) =>
   threads.map(({ comments }) => comments.map(({ id }) => id));
 
 it("reads the threads of one Task, and draws again only what changed", async () => {
@@ -86,7 +96,7 @@ it("reads the threads of one Task, and draws again only what changed", async () 
   const before = discussion.getState();
   expect(ids(before)).toEqual([["first", "answer"], ["second"]]);
 
-  const comments = session.getCollection(taskCommentsCollectionDescriptor);
+  const comments = session.getPartition("task").getCollection(taskCommentsCollectionDescriptor);
   comments.applyOptimisticUpsert("m-1", comment("elsewhere-2", "elsewhere", 40));
   expect(discussion.getState()).toBe(before);
 
@@ -96,8 +106,7 @@ it("reads the threads of one Task, and draws again only what changed", async () 
     ["first", "answer"],
     ["second", "more"],
   ]);
-  expect(after[0]).toBe(before[0]);
-  expect(createTaskDiscussion(session, "quiet").getState()).toEqual([]);
+  expect(after.threads[0]).toBe(before.threads[0]);
 });
 
 it("names the comments that belong to a page from the address of its Task", () => {
@@ -107,8 +116,8 @@ it("names the comments that belong to a page from the address of its Task", () =
       { id: "id-2", identifier: "PAY-2" },
     ],
   };
-  expect(discussionOfLinkedTask(stored, "pay-2")?.partition).toBe("id-2");
-  expect(discussionOfLinkedTask(stored, "id-1")?.partition).toBe("id-1");
+  expect(discussionOfLinkedTask(stored, "pay-2")).toBe("id-2");
+  expect(discussionOfLinkedTask(stored, "id-1")).toBe("id-1");
   expect(discussionOfLinkedTask(stored, "PAY-3")).toBeUndefined();
   expect(discussionOfLinkedTask({}, "PAY-1")).toBeUndefined();
 });
@@ -128,8 +137,12 @@ it("shows a new thread and a reply at once, last, and as not sent yet", async ()
   });
   const opening = postTaskCommentOptimistically(session, { ...author, body: "Another thing" });
 
-  const threads = createTaskDiscussion(session, "task").getState();
-  expect(ids(threads)).toEqual([["first", "answer", reply.id], ["second"], [opening.id]]);
+  const threads = threadsOf(session);
+  expect(ids({ threads, known: true })).toEqual([
+    ["first", "answer", reply.id],
+    ["second"],
+    [opening.id],
+  ]);
   expect(threads.map(({ unsentIds }) => unsentIds)).toEqual([[reply.id], [], [opening.id]]);
   expect(threads[2]?.comments[0]).toMatchObject({
     body: "Another thing",
@@ -170,15 +183,15 @@ it("takes the Service's comment in the place of its own, once", async () => {
     authorName: null,
   });
   await expect(confirmed).resolves.toMatchObject({ id, authorName: "Gus B" });
-  const last = createTaskDiscussion(session, "task").getState().at(-1);
+  const last = threadsOf(session).at(-1);
   expect(last).toMatchObject({ id, unsentIds: [], comments: [{ id, createdAt: 900 }] });
-  expect(session.getCollection(taskCommentThreadsCollectionDescriptor).size).toBe(4);
+  expect(threadsOf(session)).toHaveLength(3);
 });
 
 it("shows an edit at once, with the time of it", async () => {
   const session = await openSession();
   editTaskCommentOptimistically(session, { id: "answer", body: "Better" });
-  const [first] = createTaskDiscussion(session, "task").getState();
+  const [first] = threadsOf(session);
   expect(first?.comments[1]).toMatchObject({ body: "Better", editedAt: expect.any(Number) });
 });
 
@@ -187,15 +200,19 @@ it("takes deleted comments away at once and brings them back where they were", a
   const session = await openSession(enqueue);
   const discussion = createTaskDiscussion(session, "task");
   const threads = () =>
-    discussion.getState().map(({ comments }) => comments.map(({ id, body }) => body ?? `(${id})`));
+    discussion
+      .getState()
+      .threads.map(({ comments }) => comments.map(({ id, body }) => body ?? `(${id})`));
   const remove = (id: string) => {
-    const thread = discussion.getState().find(({ comments }) => comments.some((c) => c.id === id));
+    const thread = discussion
+      .getState()
+      .threads.find(({ comments }) => comments.some((c) => c.id === id));
     const said = thread?.comments.find((c) => c.id === id);
     if (!thread || !said) throw new Error(`${id} is not there.`);
     deleteTaskCommentOptimistically(session, thread, id);
     return () => restoreTaskCommentOptimistically(session, thread, said);
   };
-  const all = discussion.getState();
+  const all = discussion.getState().threads;
 
   const restoreFirst = remove("first");
   expect(threads()).toEqual([["(first)", "Text of answer"], ["Text of second"]]);
@@ -208,7 +225,7 @@ it("takes deleted comments away at once and brings them back where they were", a
   restoreAnswer();
   expect(threads()).toEqual([["(first)", "Text of answer"], ["Text of second"]]);
   restoreFirst();
-  expect(discussion.getState().map(({ comments }) => comments)).toEqual(
+  expect(discussion.getState().threads.map(({ comments }) => comments)).toEqual(
     all.map(({ comments }) => comments),
   );
   expect(enqueue.mock.calls.map(([{ type, payload }]) => ({ type, payload }))).toEqual([
@@ -226,15 +243,15 @@ it("takes deleted comments away at once and brings them back where they were", a
 it("brings a reply back into a thread whose first comment was deleted after it", async () => {
   const session = await openSession();
   const discussion = createTaskDiscussion(session, "task");
-  const [before] = discussion.getState();
+  const [before] = discussion.getState().threads;
   const answer = before?.comments[1];
   if (!before || !answer) throw new Error("The thread is missing.");
   deleteTaskCommentOptimistically(session, before, "answer");
-  const [left] = discussion.getState();
+  const [left] = discussion.getState().threads;
   if (!left) throw new Error("The thread is missing.");
   deleteTaskCommentOptimistically(session, left, "first");
   restoreTaskCommentOptimistically(session, before, answer);
-  expect(discussion.getState()[0]?.comments).toMatchObject([
+  expect(discussion.getState().threads[0]?.comments).toMatchObject([
     { id: "first", body: null },
     { id: "answer", body: "Text of answer" },
   ]);
@@ -242,7 +259,7 @@ it("brings a reply back into a thread whose first comment was deleted after it",
 
 it("takes the conclusion from its thread at once when it is deleted", async () => {
   const session = await openSession();
-  const thread = () => createTaskDiscussion(session, "task").getState()[0];
+  const thread = () => threadsOf(session)[0];
   const settle = { threadId: "first", resolution: { conclusionId: "answer" } };
   const actor = { actorId: "gus", actorName: "Gus" };
   setTaskCommentThreadResolutionOptimistically(session, { ...settle, ...actor });
@@ -254,9 +271,7 @@ it("takes the conclusion from its thread at once when it is deleted", async () =
 });
 
 const resolutionOf = (session: Awaited<ReturnType<typeof openSession>>, id: string) =>
-  createTaskDiscussion(session, "task")
-    .getState()
-    .find((thread) => thread.id === id)?.resolution;
+  threadsOf(session).find((thread) => thread.id === id)?.resolution;
 
 it("resolves a thread at once, and a reply opens it again, before the Service knows", async () => {
   const enqueue = vi.fn<Outbox["enqueue"]>(NEVER);
@@ -309,4 +324,31 @@ it("resolves a thread at once, and a reply opens it again, before the Service kn
       payload: { threadId: "first", resolution },
     })),
   );
+});
+
+it("shows a Task that is opened again as it was, until its comments are read", async () => {
+  const session = await openSession();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const discussion = createTaskDiscussion(session, "other");
+  const isKnown = () => vi.waitFor(() => expect(discussion.getState().known).toBe(true));
+  const leave = discussion.subscribe(() => undefined);
+  await isKnown();
+  leave();
+  vi.advanceTimersByTime(60_000);
+  expect(ids(createTaskDiscussion(session, "other").getState())).toEqual([]);
+
+  onTestFinished(discussion.subscribe(() => undefined));
+  expect(discussion.getState().known).toBe(false);
+  expect(ids(discussion.getState())).toEqual([["elsewhere"]]);
+  await isKnown();
+  expect(ids(discussion.getState())).toEqual([["elsewhere"]]);
+});
+
+it("reads what was said about a Task that no page shows before it acts on it", async () => {
+  const session = await openSession();
+  const found = await new Promise<TaskDiscussionState>((resolve) => {
+    withTaskDiscussion(session, "other", (discussion) => resolve(discussion.getState()));
+  });
+  expect(ids(found)).toEqual([["elsewhere"]]);
 });

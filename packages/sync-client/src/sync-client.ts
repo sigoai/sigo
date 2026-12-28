@@ -3,6 +3,7 @@ import type {
   OpenSyncSessionOptions,
   SyncCollection,
   SyncCollectionDescriptor,
+  SyncCollectionEntry,
   SyncHttpClient,
   SyncSession,
   SyncStoragePort,
@@ -27,7 +28,12 @@ import {
 import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
-import { loadPartition, storeDelta } from "./sync-session-partition.ts";
+import {
+  findPartition,
+  getPartition,
+  releasePartitions,
+  storeDelta,
+} from "./sync-session-partition.ts";
 import { finishRemoval } from "./sync-session-removal.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import {
@@ -59,7 +65,12 @@ export type {
   SyncStoragePort,
   SyncWebSocket,
 } from "./sync-client-types.ts";
-export { defineSyncCollection, type InternalCollectionState } from "./sync-collections.ts";
+export {
+  definePartitionedSyncCollection,
+  defineSyncCollection,
+  type InternalCollectionState,
+  type SyncPartitionedCollectionDescriptor,
+} from "./sync-collections.ts";
 export { getInternalTanStackCollection, isSyncCollectionReady } from "./sync-collection-facade.ts";
 
 /**
@@ -140,12 +151,17 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     rejectReady,
   });
 
-  for (const entry of options.collections) {
-    collectionsByName.set(
-      entry.name,
-      createInternalCollection(dbName, entry, (notify) => runtime.notifyCollection(notify)),
+  const createCollection = (entry: SyncCollectionEntry) => {
+    const collection = createInternalCollection(
+      dbName,
+      entry,
+      (notify) => runtime.notifyCollection(notify),
+      (partition) => runtime.partitions.has(partition),
     );
-  }
+    collectionsByName.set(entry.name, collection);
+    return collection;
+  };
+  for (const entry of options.collections) createCollection(entry);
 
   async function start(): Promise<void> {
     await runtime.hydrateFromStorage(true);
@@ -255,14 +271,9 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     getCollection<T extends Record<string, unknown>>(
       descriptor: SyncCollectionDescriptor<T>,
     ): SyncCollection<T> {
-      let entry = collectionsByName.get(descriptor.name);
-      if (!entry) {
-        entry = createInternalCollection(dbName, descriptor, (notify) =>
-          runtime.notifyCollection(notify),
-        );
-        collectionsByName.set(descriptor.name, entry);
-      }
-      const target = entry;
+      const target = collectionsByName.get(descriptor.name) ?? createCollection(descriptor);
+      if (target.entry.partitionOf)
+        throw new Error(`Collection "${descriptor.name}" is only read by partition.`);
       const createFacade = () =>
         createTypedFacade(target, descriptor, (error) => {
           // Lists are read while rendering, so report after the current read.
@@ -274,7 +285,8 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         ? descriptor.getCachedFacade(target, createFacade)
         : createFacade();
     },
-    loadPartition: (wanted) => loadPartition(runtime, wanted),
+    getPartition: (partition) => getPartition(runtime, partition),
+    findPartition: (descriptor, id) => findPartition(runtime, descriptor, id),
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
         throw new SyncMutationNotQueuedError("Sync session is closed.");
@@ -289,9 +301,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
           const ack = await queued;
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
           runtime.applyMutationAck(input.mutationId, changes);
-          for (const change of changes) {
-            await storeDelta(runtime, change.seq, change);
-          }
+          await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
           if (ack.seq > runtime.seq) {
             runtime.seq = ack.seq;
             runtime.notifySession();
@@ -383,6 +393,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       runtime.mutationWaiters.clear();
       for (const resolve of runtime.idleWaiters) resolve();
       runtime.idleWaiters.clear();
+      releasePartitions(runtime);
 
       if (runtime.activeSocket) {
         try {

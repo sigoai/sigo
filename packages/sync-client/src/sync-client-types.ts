@@ -10,15 +10,16 @@ import type {
   SyncCollection,
   SyncCollectionDescriptor,
   SyncCollectionEntry,
+  SyncPartitionedCollectionDescriptor,
 } from "./sync-collections.ts";
 import type {
-  SyncDeferredStorage,
   SyncDeltaInput,
   SyncIdbFactory,
   SyncPersistedState,
   SyncReplicaOptions,
 } from "./sync-idb.ts";
 import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
+import type { SyncPartitionStorage } from "./sync-partition-storage.ts";
 import type { SyncProtocolError } from "./sync-row-error.ts";
 import type { SyncScope } from "./sync-scope.ts";
 import type { SyncPartition } from "./sync-session-partition.ts";
@@ -71,12 +72,12 @@ export interface SyncProgress {
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
 export interface SyncStoragePort {
   /**
-   * Keeps the deferred collections. Without it they are not stored on this device, and every session
-   * loads them from the Service.
+   * Keeps the collections with partitions. Without it a session keeps their rows in memory, and loads
+   * them from the Service.
    */
-  readonly deferred?: SyncDeferredStorage | undefined;
+  readonly partitions?: SyncPartitionStorage | undefined;
   loadInitialState(): Promise<SyncPersistedState | null>;
-  /** Replaces the replica. Deferred collections are missing from it until they are finished. */
+  /** Replaces the replica. Collections with partitions are missing from it until they are finished. */
   saveSnapshot(input: {
     readonly seq: number;
     readonly scopeKey: string;
@@ -114,10 +115,10 @@ export interface OpenSyncSessionOptions {
   readonly archiveRejectedTypes?: ReadonlySet<string> | undefined;
   readonly collections: readonly SyncCollectionEntry[];
   /**
-   * Names the partition of deferred collections that the first page shows, from the stored rows of the
-   * other collections. Its rows are there with `localReady`.
+   * Names the partition that the first page shows, from the stored rows of the other collections. Its
+   * rows are there with `localReady`.
    */
-  readonly startAt?: ((stored: SyncStoredRows) => SyncPartition | undefined) | undefined;
+  readonly startAt?: ((stored: SyncStoredRows) => string | undefined) | undefined;
   readonly storage?: SyncStoragePort | undefined;
   readonly outbox?: SyncOutboxPort | undefined;
   /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
@@ -153,12 +154,12 @@ export interface SyncSession {
   readonly scopeId: string;
   /**
    * Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works
-   * offline). Deferred collections follow in the background.
+   * offline). Rows with partitions are read when their partition is opened.
    */
   readonly localReady: Promise<void>;
   /**
    * Resolves once the first view can be drawn from the Service's data: the initial snapshot without
-   * its deferred collections, or the delta catch-up. Status `synced` means that nothing is missing.
+   * its deferred collections, or the delta catch-up. Status `synced` means that everything has arrived.
    */
   readonly ready: Promise<void>;
   getStatus(): SyncStatus;
@@ -170,11 +171,13 @@ export interface SyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: SyncCollectionDescriptor<T>,
   ): SyncCollection<T>;
-  /**
-   * Resolves once this session has the rows of one partition of deferred collections. It reads them
-   * from this device before all others. While only the Service has them, it waits for the Service.
-   */
-  loadPartition(wanted: SyncPartition): Promise<void>;
+  /** The rows of one page in the collections with partitions. It is closed until `open`. */
+  getPartition(partition: string): SyncPartition;
+  /** The partition of a row, also of one that is closed. Undefined when this device has no such row. */
+  findPartition<T extends Record<string, unknown>>(
+    descriptor: SyncPartitionedCollectionDescriptor<T>,
+    id: string,
+  ): Promise<string | undefined>;
   mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput>;
   mutateOverHttp(input: SyncMutateInput): Promise<SyncMutateOutput>;
   query(input: SyncQueryInput): Promise<unknown>;

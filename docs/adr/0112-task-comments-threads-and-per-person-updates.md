@@ -22,6 +22,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 - Threads, comments and reactions are synced collections with client-generated ids and optimistic writes through the existing outbox. Opening a Task never waits for its comments, and writing works offline.
 - They are streamed after the Tasks in a snapshot, and the Task list is ready before they arrive.
+- Every comment is synced and stored on the device, but a session holds only those of the Tasks that are open. All of them together in memory cost every page of a large Workspace a pause for garbage collection. The Task is the **partition** of a comment, so a comment carries its `taskId`.
 - The body is Markdown, at most 65,536 characters. It is not a Yjs document: a comment has one author, and the last save wins.
 - A write that is refused for good gives its text back to the draft it came from. It is never dropped with the optimistic row, and there is no state for a failed comment.
 
@@ -72,4 +73,6 @@ The threads change the shape of `task_comments`, so the sync contract is raised 
 
 - `via` is reported by the client. It says how a comment was written and never grants or removes a right.
 - A Workspace with 10,000 Tasks and 50,000 comments of 500 bytes adds about 25 MB to a first replica (an estimate). The first stage measures it against the budgets in Design Decision 0124 before it ships.
+- `@sigo/sync-client` owns the rule, for every collection whose rows each belong to one page. `definePartitionedSyncCollection` names the page of a row, the Service sends the collection as deferred, and only `getPartition` reads it, so asking for all rows does not compile. A partition is read when a page opens it, stays live, and goes 30 seconds after the last page closed it. A change to a closed one is written to the device without loading it. A device that cannot store them keeps them in memory.
+- A later collection that belongs to a discussion, such as reactions, is in the partition of its Task. What a page needs from all Tasks at once, such as a count or `Updates`, comes from its own rows and never from the comments.
 - Mobile has no Task page. It gets comments with that page, and push notifications for mentions are decided there.

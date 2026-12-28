@@ -1,8 +1,4 @@
-import type {
-  WorkspaceSyncPartition,
-  WorkspaceSyncSession,
-  WorkspaceSyncStoredRows,
-} from "@sigo/workspaces/client";
+import type { WorkspaceSyncSession, WorkspaceSyncStoredRows } from "@sigo/workspaces/client";
 
 import { groupTaskCommentThreads, type TaskCommentThreadView } from "../contract/task-comments.ts";
 import { TASKS_COLLECTION } from "../contract/tasks.ts";
@@ -17,16 +13,20 @@ export interface TaskDiscussionThread extends TaskCommentThreadView {
   readonly unsentIds: readonly string[];
 }
 
-/** The threads of one Task, in the shape of a store. */
-export interface TaskDiscussion {
-  getState(): readonly TaskDiscussionThread[];
-  getInitialState(): readonly TaskDiscussionThread[];
-  subscribe(listener: () => void): () => void;
-  /** Resolves once nothing that was said before is missing. Asks for it before other comments. */
-  load(): Promise<void>;
+export interface TaskDiscussionState {
+  readonly threads: readonly TaskDiscussionThread[];
+  /** Nothing that was said before is missing. Until then, comments that come in are not new. */
+  readonly known: boolean;
 }
 
-const NOTHING_SAID: readonly TaskDiscussionThread[] = [];
+/** What was said about one Task, in the shape of a store. It is read and live while somebody subscribes. */
+export interface TaskDiscussion {
+  getState(): TaskDiscussionState;
+  getInitialState(): TaskDiscussionState;
+  subscribe(listener: () => void): () => void;
+}
+
+const NOTHING_SAID: TaskDiscussionState = { threads: [], known: false };
 
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
@@ -41,63 +41,58 @@ function sameThread(a: TaskDiscussionThread, b: TaskDiscussionThread): boolean {
   );
 }
 
-function partitionOfTask(taskId: string): WorkspaceSyncPartition {
-  return {
-    partition: taskId,
-    collections: [taskCommentThreadsCollectionDescriptor, taskCommentsCollectionDescriptor],
-  };
-}
-
 /**
- * The comments to have on this device before a session shows its first page, when that page is a Task.
- * `taskKey` is the identifier or the id of the Task, as an address holds it.
+ * The partition to read before a session shows its first page, when that page is a Task. `taskKey` is the
+ * identifier or the id of the Task, as an address holds it.
  */
 export function discussionOfLinkedTask(
   stored: WorkspaceSyncStoredRows,
   taskKey: string,
-): WorkspaceSyncPartition | undefined {
+): string | undefined {
   const identifier = taskKey.toUpperCase();
   const task = stored[TASKS_COLLECTION]?.find(
     (row) => row["identifier"] === identifier || row["id"] === taskKey,
   );
-  return typeof task?.["id"] === "string" ? partitionOfTask(task["id"]) : undefined;
+  return typeof task?.["id"] === "string" ? task["id"] : undefined;
 }
 
 /**
- * Picks the discussion of one Task out of the comments of the whole Workspace. One pass over the rows
- * is cheaper than an index of all Tasks that every change would have to rebuild, because only the open
- * Task asks. What did not change keeps its identity, so a page draws only what is new.
+ * Joins the comments of one Task into its threads. What did not change keeps its identity, so a page
+ * draws only what is new.
  */
 export function createTaskDiscussion(
   session: WorkspaceSyncSession,
   taskId: string,
 ): TaskDiscussion {
-  const threads = session.getCollection(taskCommentThreadsCollectionDescriptor);
-  const comments = session.getCollection(taskCommentsCollectionDescriptor);
+  const partition = session.getPartition(taskId);
+  const threads = partition.getCollection(taskCommentThreadsCollectionDescriptor);
+  const comments = partition.getCollection(taskCommentsCollectionDescriptor);
   let current = NOTHING_SAID;
   let stale = true;
 
-  function read(): readonly TaskDiscussionThread[] {
-    const ofTask = threads.list().filter((thread) => thread.taskId === taskId);
-    if (ofTask.length === 0) return NOTHING_SAID;
-    const threadIds = new Set(ofTask.map(({ id }) => id));
-    const said = comments.list().filter(({ threadId }) => threadIds.has(threadId));
-    const known = new Map(current.map((thread) => [thread.id, thread]));
-    const next = groupTaskCommentThreads(ofTask, said).map((view) => {
-      const { id, resolution } = view;
+  function readThreads(): readonly TaskDiscussionThread[] {
+    const before = new Map(current.threads.map((thread) => [thread.id, thread]));
+    const next = groupTaskCommentThreads(threads.list(), comments.list()).map((view) => {
       const thread: TaskDiscussionThread = {
-        id,
+        id: view.id,
         taskId,
-        resolution,
+        resolution: view.resolution,
         comments: view.comments,
-        unsentIds: view.comments.flatMap((said) =>
-          comments.isConfirmed(said.id) ? [] : [said.id],
-        ),
+        unsentIds: view.comments.flatMap(({ id }) => (comments.isConfirmed(id) ? [] : [id])),
       };
-      const before = known.get(id);
-      return before && sameThread(before, thread) ? before : thread;
+      const known = before.get(view.id);
+      return known && sameThread(known, thread) ? known : thread;
     });
-    return sameItems(current, next) ? current : next;
+    return sameItems(current.threads, next) ? current.threads : next;
+  }
+
+  function read(): TaskDiscussionState {
+    const known = partition.isLoaded();
+    // A page that was out of sight keeps what it showed until its comments are read again.
+    const isAway = current.known && !known;
+    const said = isAway ? current.threads : readThreads();
+    if (said === current.threads && known === current.known) return current;
+    return { threads: said, known };
   }
 
   let subscribers = 0;
@@ -111,7 +106,6 @@ export function createTaskDiscussion(
   }
 
   return {
-    load: () => session.loadPartition(partitionOfTask(taskId)),
     getState,
     getInitialState: getState,
     subscribe(listener) {
@@ -121,11 +115,30 @@ export function createTaskDiscussion(
       };
       subscribers += 1;
       stale = true;
-      const stops = [threads.subscribe(changed), comments.subscribe(changed)];
+      const close = partition.open(changed);
       return () => {
         subscribers -= 1;
-        for (const stop of stops) stop();
+        close();
       };
     },
   };
+}
+
+/** Does something once everything that was said about a Task is known, also when no page shows it. */
+export function withTaskDiscussion(
+  session: WorkspaceSyncSession,
+  taskId: string,
+  act: (discussion: TaskDiscussion) => void,
+): void {
+  const discussion = createTaskDiscussion(session, taskId);
+  let close: (() => void) | undefined;
+  const check = () => {
+    if (!close || !discussion.getState().known) return;
+    const done = close;
+    close = undefined;
+    act(discussion);
+    done();
+  };
+  close = discussion.subscribe(check);
+  check();
 }

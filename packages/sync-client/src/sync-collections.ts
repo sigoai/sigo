@@ -13,24 +13,18 @@ export type SyncRowParse =
   | { readonly ok: true; readonly id: string; readonly item: Record<string, unknown> }
   | { readonly ok: false; readonly error: z.ZodError };
 
-/** Reads a row that this session already has from any collection. */
-export type SyncRowReader = (
-  collection: string,
-  id: string,
-) => Readonly<Record<string, unknown>> | undefined;
-
 export interface SyncCollectionEntry {
   readonly name: string;
-  readonly partitionOf?:
-    | ((item: Record<string, unknown>, read: SyncRowReader) => string | undefined)
-    | undefined;
+  /**
+   * Names the page that a row belongs to. A session holds the rows of a collection with partitions
+   * only while their partition is open, so nobody can ask such a collection for all of its rows.
+   */
+  readonly partitionOf?: ((item: Record<string, unknown>) => string) | undefined;
   readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
   readonly parseEntry: (raw: unknown) => SyncRowParse;
 }
 
-export interface SyncCollectionDescriptor<
-  T extends Record<string, unknown>,
-> extends SyncCollectionEntry {
+interface SyncTypedCollection<T extends Record<string, unknown>> extends SyncCollectionEntry {
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
   readonly readTyped?: ((item: Record<string, unknown>) => T | undefined) | undefined;
@@ -40,20 +34,57 @@ export interface SyncCollectionDescriptor<
     | undefined;
 }
 
-/** Creates a typed, runtime-validated collection descriptor for `openSyncSession` and `getCollection`. */
-export function defineSyncCollection<T extends Record<string, unknown>>(config: {
+/** A collection that a session holds as a whole. `getCollection` reads it. */
+export interface SyncCollectionDescriptor<
+  T extends Record<string, unknown>,
+> extends SyncTypedCollection<T> {
+  readonly partitionOf?: undefined;
+}
+
+/** A collection that a session holds in parts. Only `getPartition` reads it. */
+export interface SyncPartitionedCollectionDescriptor<
+  T extends Record<string, unknown>,
+> extends SyncTypedCollection<T> {
+  readonly partitionOf: (item: Record<string, unknown>) => string;
+}
+
+export interface SyncCollectionConfig<T extends Record<string, unknown>> {
   readonly name: string;
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
   /** Optional fast structural validator for hot 10k-row snapshot paths; falls back to `schema.safeParse`. */
   readonly fastParse?: ((raw: unknown) => T | undefined) | undefined;
-  /**
-   * Names the part of a deferred collection that a row belongs to, so that `loadPartition` can read
-   * it before the rest. Undefined while a row it depends on has not arrived.
-   */
-  readonly partitionOf?: ((item: T, read: SyncRowReader) => string | undefined) | undefined;
-}): SyncCollectionDescriptor<T> {
-  const { fastParse, partitionOf } = config;
+}
+
+/** Creates a typed, runtime-validated collection descriptor for `openSyncSession` and `getCollection`. */
+export function defineSyncCollection<T extends Record<string, unknown>>(
+  config: SyncCollectionConfig<T>,
+): SyncCollectionDescriptor<T> {
+  return describeCollection(config);
+}
+
+/**
+ * The same for a collection whose rows each belong to one page. The Service must send it as deferred.
+ * Its rows are stored on the device, and `getPartition` reads those of one page.
+ */
+export function definePartitionedSyncCollection<T extends Record<string, unknown>>(
+  config: SyncCollectionConfig<T> & {
+    /** Never changes for a row. */
+    readonly partitionOf: (item: T) => string;
+  },
+): SyncPartitionedCollectionDescriptor<T> {
+  const described = describeCollection(config);
+  return {
+    ...described,
+    partitionOf: (row) =>
+      config.partitionOf(described.readTyped?.(row) ?? config.schema.parse(row)),
+  };
+}
+
+function describeCollection<T extends Record<string, unknown>>(
+  config: SyncCollectionConfig<T>,
+): SyncCollectionDescriptor<T> {
+  const { fastParse } = config;
   const validatedItems = new WeakMap<Record<string, unknown>, T>();
   const facadesByOwner = new WeakMap<object, SyncCollection<T>>();
   return {
@@ -64,12 +95,6 @@ export function defineSyncCollection<T extends Record<string, unknown>>(config: 
       const known = validatedItems.get(item);
       return known !== undefined ? config.getKey(known) : undefined;
     },
-    ...(partitionOf && {
-      partitionOf: (row, read) => {
-        const item = validatedItems.get(row) ?? config.schema.safeParse(row).data;
-        return item && partitionOf(item, read);
-      },
-    }),
     readTyped: (item) => validatedItems.get(item),
     rememberTyped: (item) => {
       validatedItems.set(item, item);
@@ -133,12 +158,18 @@ export interface SyncWriter<T extends Record<string, unknown>> {
 
 export type InternalOptimisticOp = SyncRowOptimisticOp & { readonly id: string };
 
-/** A load of stored rows in parts, while newer changes may already arrive. */
-export interface SyncCollectionReload {
-  /** Adds stored rows, except those that changed since the load began. Returns the first invalid one. */
-  add(items: readonly unknown[]): SyncRowError | undefined;
-  /** Drops the rows that the store no longer has. */
-  finish(): void;
+/**
+ * Ends a read of stored rows. Rows that changed since it began stay as they are, and with `isComplete`
+ * the rows that the store no longer has go. Returns the first invalid row.
+ */
+export type FinishPartitionRead = (
+  items: readonly unknown[],
+  isComplete: boolean,
+) => SyncRowError | undefined;
+
+export interface SyncParsedRow {
+  readonly id: string;
+  readonly item: Record<string, unknown>;
 }
 
 export interface InternalCollectionState {
@@ -156,10 +187,11 @@ export interface InternalCollectionState {
   recomputeKeys(ids: Iterable<string>): void;
   /** Loads every valid cached row and returns the first invalid one, if any. */
   replaceAllSynced(items: readonly Record<string, unknown>[]): SyncRowError | undefined;
-  /** Applies rows in order and throws `SyncRowError` at the first invalid one. */
-  upsertSyncedBatch(items: readonly unknown[]): string[];
-  /** Starts loading stored rows in parts. A later call replaces the load. */
-  beginReload(): SyncCollectionReload;
+  /** Applies rows in order, returns them all, and throws `SyncRowError` at the first invalid one. */
+  upsertSyncedBatch(items: readonly unknown[]): readonly SyncParsedRow[];
+  /** Starts reading the stored rows of a partition. A later read of it, or closing it, ends this one. */
+  beginPartitionRead(partition: string): FinishPartitionRead;
+  dropPartition(partition: string): void;
   pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
   /** Throws `SyncRowError` and leaves the current row in place when the payload is invalid. */
   applySyncedChange(change: SyncChangeRecord): void;

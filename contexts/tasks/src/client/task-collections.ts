@@ -1,7 +1,9 @@
 import {
+  definePartitionedWorkspaceCollection,
   defineWorkspaceCollection,
   type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncCollectionEntry,
+  type WorkspaceSyncPartitionedCollectionDescriptor,
 } from "@sigo/workspaces/client";
 
 import {
@@ -196,24 +198,24 @@ export const taskViewsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<Ta
     getKey: (view) => view.id,
   });
 
-export const taskCommentThreadsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskCommentThread> =
-  defineWorkspaceCollection({
+// What was said about a Task is a partition of its own (ADR-0112): a session holds it only while the
+// Task is open. A collection that is added to a discussion belongs to the same partition.
+
+export const taskCommentThreadsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskCommentThread> =
+  definePartitionedWorkspaceCollection({
     name: TASK_COMMENT_THREADS_COLLECTION,
     schema: taskCommentThreadSchema,
     getKey: (thread) => thread.id,
     partitionOf: (thread) => thread.taskId,
   });
 
-export const taskCommentsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskComment> =
-  defineWorkspaceCollection({
+export const taskCommentsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskComment> =
+  definePartitionedWorkspaceCollection({
     name: TASK_COMMENTS_COLLECTION,
     schema: taskCommentSchema,
     getKey: (comment) => comment.id,
     fastParse: (raw) => (isTaskComment(raw) ? raw : undefined),
-    partitionOf: ({ threadId }, read) => {
-      const taskId = read(TASK_COMMENT_THREADS_COLLECTION, threadId)?.["taskId"];
-      return typeof taskId === "string" ? taskId : undefined;
-    },
+    partitionOf: (comment) => comment.taskId,
   });
 
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */

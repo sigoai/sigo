@@ -1,5 +1,6 @@
 import type {
   SyncPartition as WorkspaceSyncPartition,
+  SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
   SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
@@ -28,6 +29,7 @@ import type {
 
 export type {
   SyncPartition as WorkspaceSyncPartition,
+  SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
   SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
@@ -52,7 +54,7 @@ export type WorkspaceSyncConnectWebSocket = (
 export type WorkspaceSyncProgress = SyncProgress;
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface WorkspaceSyncStoragePort extends Pick<SyncStoragePort, "deferred"> {
+export interface WorkspaceSyncStoragePort extends Pick<SyncStoragePort, "partitions"> {
   loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
   saveSnapshot(input: {
     readonly seq: number;
@@ -60,7 +62,11 @@ export interface WorkspaceSyncStoragePort extends Pick<SyncStoragePort, "deferre
     readonly role?: WorkspaceRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDelta(input: { readonly seq: number; readonly change: WorkspaceChangeRecord }): Promise<void>;
+  saveDelta(input: {
+    readonly seq: number;
+    readonly change: WorkspaceChangeRecord;
+    readonly partition: string | null;
+  }): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -81,12 +87,10 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly getToken: () => string | Promise<string>;
   readonly collections: readonly WorkspaceSyncCollectionEntry[];
   /**
-   * Names the partition of deferred collections that the first page shows, from the stored rows of the
-   * other collections. Its rows are there with `localReady`.
+   * Names the partition that the first page shows, from the stored rows of the other collections. Its
+   * rows are there with `localReady`.
    */
-  readonly startAt?:
-    | ((stored: WorkspaceSyncStoredRows) => WorkspaceSyncPartition | undefined)
-    | undefined;
+  readonly startAt?: ((stored: WorkspaceSyncStoredRows) => string | undefined) | undefined;
   readonly connectWebSocket?: WorkspaceSyncConnectWebSocket | undefined;
   readonly fetch?: typeof globalThis.fetch | undefined;
   readonly storage?: WorkspaceSyncStoragePort | undefined;
@@ -137,11 +141,13 @@ export interface WorkspaceSyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: WorkspaceSyncCollectionDescriptor<T>,
   ): WorkspaceSyncCollection<T>;
-  /**
-   * Resolves once this session has the rows of one partition of deferred collections. It reads them
-   * from this device before all others. While only the Service has them, it waits for the Service.
-   */
-  loadPartition(wanted: WorkspaceSyncPartition): Promise<void>;
+  /** The rows of one page in the collections with partitions. It is closed until `open`. */
+  getPartition(partition: string): WorkspaceSyncPartition;
+  /** The partition of a row, also of one that is closed. Undefined when this device has no such row. */
+  findPartition<T extends Record<string, unknown>>(
+    descriptor: WorkspaceSyncPartitionedCollectionDescriptor<T>,
+    id: string,
+  ): Promise<string | undefined>;
   mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput>;
   mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
   query(input: WorkspaceQueryInput): Promise<unknown>;

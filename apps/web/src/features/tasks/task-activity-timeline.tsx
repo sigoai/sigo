@@ -15,8 +15,8 @@ import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
-// was said, oldest first. Comments are in the replica, so they are there in the first frame. System
-// events come from the Service a moment later and never move a comment that is being read.
+// was said, oldest first. Comments are read from this device when the page opens. System events come from
+// the Service a moment later and never move a comment that is being read.
 
 export interface TaskActivityTimelineProps {
   readonly task: TaskRow;

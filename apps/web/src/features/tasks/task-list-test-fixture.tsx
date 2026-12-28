@@ -146,6 +146,7 @@ export function makeComment(
   overrides: Partial<TaskComment> & { readonly id: string; readonly body: string },
 ): TaskComment {
   return {
+    taskId: "t-1",
     threadId: overrides.id,
     authorId: "acc-mei",
     authorName: "Mei",
@@ -178,6 +179,8 @@ export async function createSeededSession(options: {
     serviceOrigin: "https://api.sigo.sh",
     getToken: () => "test-token",
     collections: TASK_SYNC_COLLECTIONS,
+    // As a page that opens on a Task does it.
+    startAt: () => options.tasks[0]?.id,
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
@@ -201,7 +204,9 @@ export async function createSeededSession(options: {
               taskId: options.tasks[0]?.id,
               resolution: options.resolutions?.[id] ?? null,
             })),
-          [TASK_COMMENTS_COLLECTION]: options.comments ?? [],
+          [TASK_COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
+            Object.assign(comment, { taskId: options.tasks[0]?.id }),
+          ),
         },
       }),
       saveSnapshot: async () => undefined,

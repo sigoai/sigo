@@ -1,5 +1,6 @@
 export * from "./sync-client.ts";
 export type { SyncPartition } from "./sync-session-partition.ts";
+export type { SyncPartitionStorage } from "./sync-partition-storage.ts";
 export type { SyncStoredRows } from "./sync-client-types.ts";
 export type { SyncHttpClient, SyncRpcClient, SyncTransport } from "./sync-client-types.ts";
 export {

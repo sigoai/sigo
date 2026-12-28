@@ -378,6 +378,7 @@ function changeThread(
   resolution: TaskCommentThread["resolution"],
 ) {
   session
+    .getPartition("t-1")
     .getCollection(taskCommentThreadsCollectionDescriptor)
     .applyOptimisticUpsert(crypto.randomUUID(), { id: "c-1", taskId: "t-1", resolution });
 }
@@ -617,8 +618,12 @@ test("shows what was being written in a thread or an edit that somebody deleted"
   expect(activity().queryByText(/was not/)).toBeNull();
 
   for (const id of ["c-1", "c-2"])
-    session.getCollection(taskCommentsCollectionDescriptor).applyOptimisticDelete("gone", id);
+    session
+      .getPartition("t-1")
+      .getCollection(taskCommentsCollectionDescriptor)
+      .applyOptimisticDelete("gone", id);
   session
+    .getPartition("t-1")
     .getCollection(taskCommentThreadsCollectionDescriptor)
     .applyOptimisticDelete("gone", "c-1");
   const edit = await activity().findByRole("region", { name: "Your edit was not saved" });

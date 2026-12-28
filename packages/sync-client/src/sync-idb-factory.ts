@@ -3,6 +3,8 @@ import { deleteDB, openDB, wrap, type IDBPDatabase, type IDBPTransaction } from 
 import {
   BY_COLLECTION_INDEX,
   BY_PARTITION_INDEX,
+  BY_ROW_INDEX,
+  BY_WAITING_INDEX,
   META_STORE,
   OUTBOX_STORE,
   ROWS_STORE,
@@ -56,7 +58,8 @@ export function readGlobalIndexedDb(): SyncIdbFactory | undefined {
   return isIdbFactory(candidate) ? candidate : undefined;
 }
 
-export const SYNC_IDB_VERSION = 2;
+/** Version 2 was never released. */
+export const SYNC_IDB_VERSION = 3;
 
 type UpgradeTransaction = IDBPTransaction<unknown, string[], "versionchange">;
 
@@ -81,6 +84,12 @@ function upgradeSyncDb(
       store.createIndex(BY_PARTITION_INDEX, "partitions", { unique: false, multiEntry: true });
     }
   }
+  const meta = transaction.objectStore(META_STORE);
+  if (!meta.indexNames.contains(BY_ROW_INDEX))
+    meta.createIndex(BY_ROW_INDEX, "rows", { unique: false, multiEntry: true });
+  const rows = transaction.objectStore(ROWS_STORE);
+  if (!rows.indexNames.contains(BY_WAITING_INDEX))
+    rows.createIndex(BY_WAITING_INDEX, "waiting", { unique: false });
   return oldVersion === 1 ? convertSnapshotRecord(transaction) : Promise.resolve();
 }
 

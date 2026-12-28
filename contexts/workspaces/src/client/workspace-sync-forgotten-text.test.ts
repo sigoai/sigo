@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { WorkspaceContentModule } from "../server.ts";
 import { createTestHarness, itemsDescriptor } from "./testing/workspace-sync-harness.ts";
 import {
+  definePartitionedWorkspaceCollection,
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
   type OpenWorkspaceSyncSessionOptions,
@@ -17,10 +18,11 @@ import { createIndexedDbWorkspaceStorage, workspaceSyncDbName } from "./workspac
 
 const ORIGIN = "https://api.test";
 const noteSchema = z.object({ id: z.string(), text: z.string() });
-const notes = defineWorkspaceCollection({
+const notes = definePartitionedWorkspaceCollection({
   name: "notes",
   schema: noteSchema,
   getKey: ({ id }) => id,
+  partitionOf: () => "all",
 });
 const pages = defineWorkspaceCollection({
   name: "pages",
@@ -28,7 +30,7 @@ const pages = defineWorkspaceCollection({
   getKey: ({ id }) => id,
 });
 
-/** The same rows in the first view (`pages`) and behind it (`notes`). */
+/** The same rows in the first view (`pages`) and in a partition that no page has open (`notes`). */
 function createTextModule(collection: "notes" | "pages"): WorkspaceContentModule {
   const table = collection === "notes" ? "nte_rows" : "pge_rows";
   const read: WorkspaceContentModule["readSnapshot"] = (tx) => [
@@ -107,15 +109,15 @@ async function openWorkspace() {
       ...options,
     });
     onTestFinished(() => session.close());
+    const all = session.getPartition("all");
     const texts = () =>
-      [notes, pages].map((descriptor) =>
-        session
-          .getCollection(descriptor)
+      [all.getCollection(notes), session.getCollection(pages)].map((collection) =>
+        collection
           .list()
           .map(({ text }) => text)
           .toSorted(),
       );
-    return { session, texts };
+    return { session, texts, openNotes: () => all.open() };
   };
   return { harness, indexedDB, write, open };
 }
@@ -149,6 +151,7 @@ it("removes deleted and earlier text from the database when the change arrives",
   const { session, texts } = f.open();
   await expect.poll(() => session.getStatus()).toBe("synced");
   await expect.poll(() => stored(f.indexedDB)).toContain("to be deleted");
+  expect(texts()[0]).toEqual([]);
 
   for (const collection of ["notes", "pages"]) {
     await f.write(`${collection}.delete`, { id: "gone" });
@@ -161,8 +164,8 @@ it("removes deleted and earlier text from the database when the change arrives",
   f.harness.setOnline(false);
   const cached = f.open();
   await cached.session.localReady;
+  cached.openNotes();
   await expect.poll(cached.texts).toEqual(AFTER);
-  expect(texts()).toEqual(AFTER);
 });
 
 it("removes it at the next start when the app stopped before", async () => {
@@ -183,10 +186,12 @@ it("removes it at the next start when the app stopped before", async () => {
     const change = { collection, actorAccountId: "alice", createdAt: 1 };
     await storage.saveDelta({
       seq: (seq += 1),
+      partition: null,
       change: { ...change, seq, op: "delete", entityId: "gone", payload: null },
     });
     await storage.saveDelta({
       seq: (seq += 1),
+      partition: collection === "notes" ? "all" : null,
       change: {
         ...change,
         seq,
@@ -201,13 +206,16 @@ it("removes it at the next start when the app stopped before", async () => {
 
   f.harness.setOnline(false);
   const next = f.open();
+  next.openNotes();
   await expect.poll(next.texts).toEqual(AFTER);
   await expect.poll(() => stored(f.indexedDB)).not.toMatch(/to be deleted|first wording/);
 });
 
 it("keeps the replica and the queued changes of a database that version 1 wrote", async () => {
   const f = await openWorkspace();
-  const row = { id: "kept", text: "stays as it is" };
+  const kept = { id: "kept", text: "stays as it is" };
+  const old = { id: "changed", text: "first wording" };
+  const changed = { id: "changed", text: "second wording" };
   await new Promise<void>((resolve) => {
     const request = f.indexedDB.open(workspaceSyncDbName(ORIGIN, "ws"), 1);
     request.addEventListener("upgradeneeded", () => {
@@ -216,7 +224,9 @@ it("keeps the replica and the queued changes of a database that version 1 wrote"
       rows.createIndex("byCollection", "collection");
       request.result.createObjectStore("outbox", { keyPath: "key" });
       meta.put({ key: "state", workspaceId: "ws", workspaceKey: "WS", seq: 4, updatedAt: 1 });
-      meta.put({ key: "snapshot", collections: { items: [], notes: [row], pages: [row] } });
+      meta.put({ key: "snapshot", collections: { items: [], pages: [kept, old] } });
+      const change = { collection: "pages", id: "changed", op: "upsert", item: changed };
+      rows.put({ pk: "pages\0changed", ...change });
     });
     request.addEventListener("success", () => {
       request.result.close();
@@ -226,6 +236,7 @@ it("keeps the replica and the queued changes of a database that version 1 wrote"
   f.harness.setOnline(false);
   const { session, texts } = f.open();
   await session.localReady;
-  expect(texts()).toEqual([["stays as it is"], ["stays as it is"]]);
+  expect(texts()[1]).toEqual(["second wording", "stays as it is"]);
   expect(session.getSeq()).toBe(4);
+  expect(await stored(f.indexedDB)).not.toContain("first wording");
 });

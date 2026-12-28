@@ -36,6 +36,7 @@ describe("createIndexedDbWorkspaceStorage", () => {
 
     await store1.saveDelta({
       seq: 6,
+      partition: null,
       change: {
         seq: 6,
         collection: "tasks",
@@ -48,6 +49,7 @@ describe("createIndexedDbWorkspaceStorage", () => {
     });
     await store1.saveDelta({
       seq: 7,
+      partition: null,
       change: {
         seq: 7,
         collection: "tasks",

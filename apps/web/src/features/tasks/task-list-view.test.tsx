@@ -818,7 +818,7 @@ describe("TaskListView", () => {
         reason: "No",
       });
     });
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(await screen.findByRole("status")).toHaveTextContent(
       "Your comment was not postedOpen PAY-41 to post it again. Your text is still there.",
     );
     // It is not one of the changes whose raw content is offered.

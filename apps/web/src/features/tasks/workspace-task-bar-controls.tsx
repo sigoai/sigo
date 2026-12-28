@@ -338,11 +338,7 @@ function WorkspaceTasksCardLoaded({
                 This Task does not exist in {workspace.name} or has been permanently removed.
               </p>
               {missingTaskId && (
-                <UnsentTaskComments
-                  session={session}
-                  drafts={commentDrafts}
-                  taskId={missingTaskId}
-                />
+                <UnsentTaskComments drafts={commentDrafts} taskId={missingTaskId} />
               )}
               <button
                 type="button"

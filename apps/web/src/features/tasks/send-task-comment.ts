@@ -78,26 +78,29 @@ export function useUnfinishedTaskComments(
     for (const comment of drafts.sending())
       sendTaskComment(to, drafts, { id: accountId, name: null }, comment, { resume: true });
   });
-  const discardDraftsOf = useEffectEvent((posted: (id: string) => boolean) => {
-    for (const [target, { id }] of Object.entries(drafts.getState()))
-      if (posted(id)) drafts.discard(target);
+  // The browser writes drafts to disk some seconds late. When it was killed, the draft of a comment that
+  // was posted can still be there. It goes when the comment of its name is known.
+  const forgetPosted = useEffectEvent(async (from: WorkspaceSyncSession) => {
+    for (const [target, { id }] of Object.entries(drafts.getState())) {
+      const isPosted = await from.findPartition(taskCommentsCollectionDescriptor, id);
+      if (isPosted && drafts.getState()[target]?.id === id) drafts.discard(target);
+    }
   });
-  const hasDrafts = useEffectEvent(() => Object.keys(drafts.getState()).length > 0);
 
   useEffect(() => {
     if (!session || accountId === null) return;
     let over = false;
-    let stop = () => {};
     void session.localReady.then(() => {
       if (over) return;
       resume(session);
-      // The browser writes drafts to disk some seconds late. When it was killed, the draft of a comment that
-      // was posted can still be there. It goes when the comment of its name is known.
-      if (!hasDrafts()) return;
-      const comments = session.getCollection(taskCommentsCollectionDescriptor);
-      const forgetPosted = () => discardDraftsOf((id) => comments.has(id));
-      stop = comments.subscribe(forgetPosted);
-      forgetPosted();
+      void forgetPosted(session);
+    });
+    // The Service may know of one that this device never stored.
+    let isCaughtUp = false;
+    const stop = session.subscribe(() => {
+      if (isCaughtUp || session.getStatus() !== "synced") return;
+      isCaughtUp = true;
+      void forgetPosted(session);
     });
     return () => {
       over = true;
