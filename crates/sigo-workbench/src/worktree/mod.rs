@@ -237,6 +237,7 @@ mod git;
 mod helpers;
 mod removal;
 mod repo;
+mod repository_reads;
 mod rpc;
 mod scratch_support;
 mod service_ops;
@@ -245,9 +246,8 @@ mod worktree_ops;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use repo::{
-    add_new_worktree, project_space_repositories, space_repositories_fingerprint,
-};
+pub(crate) use repo::{add_new_worktree, space_repositories_fingerprint};
+pub(crate) use repository_reads::{RepositoryProjection, RepositoryReads};
 pub use rpc::WorktreeRpcService;
 
 use availability::{probe_local_agent_availability, probe_remote_agent_availability};
