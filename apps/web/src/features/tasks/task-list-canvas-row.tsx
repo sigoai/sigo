@@ -13,7 +13,7 @@ import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { memo } from "react";
 
 import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
-import { ListDragRow, ListGroupDragNote } from "./task-list-drag-feedback.tsx";
+import { ListDragRow, ListGroupDragNote, ListRowPlace } from "./task-list-drag-feedback.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import { taskOccurrence, virtualItemKey, type VirtualListItem } from "./task-list-items.ts";
 import {
@@ -260,8 +260,9 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
     columnId !== undefined &&
     !sortedSource &&
     !moves.plan(moves.dragId, { columnId }).allowed;
+  const Place = move ? ListDragRow : ListRowPlace;
   return (
-    <ListDragRow
+    <Place
       id={id}
       index={index}
       enabled={
@@ -288,6 +289,6 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
           view={view}
         />
       )}
-    </ListDragRow>
+    </Place>
   );
 });

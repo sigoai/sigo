@@ -76,7 +76,7 @@ export function useTaskView(projectId?: string) {
   ];
   const link = projectId === undefined ? viewLink : undefined;
   const linked = linkedFilters(link);
-  const remembered = useRememberedTaskViewId(place);
+  const remembered = useRememberedTaskViewId(linked || link?.viewId ? undefined : place);
   const requested = linked ? ALL_TASKS_VIEW.id : (link?.viewId ?? remembered ?? ALL_TASKS_VIEW.id);
   const found = projectId === undefined ? tabs.find(({ id }) => id === requested) : undefined;
   const open: TaskViewTab = found ?? ALL_TASKS_VIEW;

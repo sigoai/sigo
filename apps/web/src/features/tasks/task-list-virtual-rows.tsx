@@ -98,6 +98,25 @@ export function TaskListVirtualRows({
     );
   }
 
+  const list = (
+    <TaskListCanvas
+      source={canvas}
+      scrollRef={scrollRef}
+      gap={gap}
+      view={view}
+      onScroll={() => {
+        if (pointer.current) updatePlacement(pointer.current);
+      }}
+    >
+      {completedFooter && <ListCompletedFooter {...completedFooter} />}
+      <TaskKeyboardFeedback
+        {...{ name: moves.keyboard.lifted?.name, announcement: moves.keyboard.announcement }}
+      />
+    </TaskListCanvas>
+  );
+  // Nothing can be dragged without somewhere to go, and a list opens sooner without the parts for it.
+  if (!move) return list;
+
   return (
     <DragSurface
       onStart={(id) => {
@@ -134,20 +153,7 @@ export function TaskListVirtualRows({
         );
       }}
     >
-      <TaskListCanvas
-        source={canvas}
-        scrollRef={scrollRef}
-        gap={gap}
-        view={view}
-        onScroll={() => {
-          if (pointer.current) updatePlacement(pointer.current);
-        }}
-      >
-        {completedFooter && <ListCompletedFooter {...completedFooter} />}
-        <TaskKeyboardFeedback
-          {...{ name: moves.keyboard.lifted?.name, announcement: moves.keyboard.announcement }}
-        />
-      </TaskListCanvas>
+      {list}
     </DragSurface>
   );
 }

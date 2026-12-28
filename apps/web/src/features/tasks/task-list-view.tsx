@@ -1,6 +1,7 @@
 import { UPDATES_TASK_VIEW, type TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
+import { useRem } from "../../ui/hooks/use-rem.ts";
 import { TaskListFirstLoad } from "./task-list-first-load.tsx";
 import { TaskListLoaded } from "./task-list-loaded.tsx";
 import { TaskUpdatesView } from "./task-updates-view.tsx";
@@ -40,6 +41,8 @@ export function TaskListView(props: TaskListViewProps) {
 
 function OpenTaskList(props: TaskListViewProps) {
   const view = useTaskView(props.fixedProjectId);
+  // Whoever goes to `Updates` and back does not measure the font again.
+  useRem();
   return view.open.id === UPDATES_TASK_VIEW.id ? (
     <TaskUpdatesView {...props} view={view} />
   ) : (
