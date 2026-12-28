@@ -123,6 +123,7 @@ impl BotsServiceState {
                 profiles: Arc::new(core.bot_store.clone()),
                 state_dir: config.state_dir,
                 terminals: config.attempt_terminals,
+                workspace_work: config.workspace_work,
             }),
             Err(drift) => Err(drift.clone()),
         };

@@ -902,6 +902,7 @@ async fn start_outbox(
             let read = (reader.0)(service);
             Box::pin(async move {
                 read.await
+                    .filter(|credential| credential.receipt_id.is_some())
                     .map(|credential| sigo_explainers::PublicationCredential {
                         account_id: credential.account_id,
                         bearer: credential.bearer,

@@ -18,7 +18,8 @@ pub use attempts::*;
 pub const SCHEMA: &str = concat!(
     include_str!("schema_25.sql"),
     include_str!("terminal_records.sql"),
-    include_str!("workspace.sql")
+    include_str!("workspace.sql"),
+    include_str!("workspace_cancellation.sql")
 );
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Attempt work.

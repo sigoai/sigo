@@ -1,5 +1,6 @@
 list | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
 view | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+start | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
 create | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
 edit | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
 done | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.

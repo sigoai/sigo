@@ -31,9 +31,17 @@ impl HostClient {
                 result = self.transfer_work(&attempts) => match result {
                     Ok(true) => {},
                     Ok(false) => {
+                        let active = match attempts.reconcile_workspace_work(self.as_ref(), None).await {
+                            Ok(active) => active,
+                            Err(error) => {
+                                tracing::warn!(%error, "Workspace work will be checked again");
+                                true
+                            }
+                        };
                         tokio::select! {
                             () = stop.cancelled() => return,
                             _ = changes.changed() => {}
+                            () = tokio::time::sleep(std::time::Duration::from_secs(2)), if active => {}
                         }
                     }
                     Err(error) => {
@@ -93,6 +101,29 @@ fn options() -> RpcCallOptions {
 
 fn unavailable(_: RpcError) -> ServiceError {
     ServiceError::Protocol("The Host could not complete the Runtime request.".into())
+}
+
+impl sigo_bots::WorkspaceWorkObserver for HostClient {
+    fn cancellation<'a>(
+        &'a self,
+        item: &'a sigo_bots::ActiveWorkspaceWork,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let request = sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest {
+                service: item.service.clone(),
+                account_id: item.account.to_string(),
+                workspace_id: item.workspace.to_string(),
+                task_id: item.task.to_string(),
+                work_id: item.work.to_string(),
+            };
+            // An unavailable Host proves nothing about the work.
+            self.0
+                .check_workspace_work(&request, options())
+                .await
+                .ok()?
+                .cancellation_reason
+        })
+    }
 }
 
 impl RuntimeRelay for HostClient {

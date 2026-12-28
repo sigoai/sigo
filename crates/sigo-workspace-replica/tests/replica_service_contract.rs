@@ -116,7 +116,7 @@ impl ReplicaCredentialPort for FakeCredentialPort {
             (service == SERVICE).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
                 account_id: "acct-1".parse().unwrap(),
-                receipt_id: "rcpt-1".parse().unwrap(),
+                receipt_id: Some("rcpt-1".parse().unwrap()),
             })
         })
     }

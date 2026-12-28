@@ -42,21 +42,35 @@ impl RunningRow {
 }
 
 impl Attempts {
-    /// Every running Attempt that can be read. One that cannot does not keep the others from being
-    /// watched.
+    /// All running Attempts, including Workspace work.
     pub async fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
+        self.running_attempts(true).await
+    }
+
+    /// Workspace work follows the terminal itself through TerminalGuard,
+    /// even if the agent leaves its conversation.
+    pub(crate) async fn watched_agents(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
+        self.running_attempts(false).await
+    }
+
+    async fn running_attempts(
+        &self,
+        include_workspace: bool,
+    ) -> Result<Vec<RunningAttempt>, AttemptsError> {
         let rows: Vec<RunningRow> = self
             .sqlite()
-            .read_async(|conn| {
+            .read_async(move |conn| {
                 let mut statement = conn.prepare_cached(
                     "SELECT attempt.task_id, attempt.id, attempt.terminal,
                     terminal.conversation_id
                  FROM attempt_history attempt
                  LEFT JOIN attempt_terminals terminal
                     ON terminal.task_id = attempt.task_id AND terminal.terminal = attempt.terminal
-                 WHERE attempt.status = 'running'",
+                 WHERE attempt.status = 'running' AND (?1 OR NOT EXISTS (
+                    SELECT 1 FROM attempt_workspace_tasks WHERE task_id = attempt.task_id
+                 ))",
                 )?;
-                let rows = statement.query_map([], |row| {
+                let rows = statement.query_map([include_workspace], |row| {
                     Ok(RunningRow {
                         task: row.get(0)?,
                         attempt: row.get(1)?,

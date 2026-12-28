@@ -22,6 +22,7 @@ pub struct EvidenceCapture {
     pub profiles: Arc<dyn SupervisorProfile>,
     pub state_dir: PathBuf,
     pub terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    pub workspace_work: Option<Arc<dyn crate::WorkspaceWorkObserver>>,
 }
 
 impl EvidenceCapture {
@@ -33,6 +34,13 @@ impl EvidenceCapture {
         summary: String,
     ) -> Result<(), AttemptsError> {
         let reporting = self.attempts.reporting(&token).await?;
+        if reporting.workspace
+            && let Some(observer) = &self.workspace_work
+        {
+            self.attempts
+                .reconcile_workspace_work(observer.as_ref(), Some(&reporting.attempt))
+                .await?;
+        }
         let bot_name = match &reporting.assignee {
             sigo_tasks::LocalAssignee::Person => String::new(),
             sigo_tasks::LocalAssignee::Bot(bot) => self

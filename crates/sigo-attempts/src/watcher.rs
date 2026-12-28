@@ -97,7 +97,7 @@ impl TerminalWatcher {
         let mut watched: HashMap<AttemptId, AbortHandle> = HashMap::new();
         loop {
             news.borrow_and_update();
-            match self.attempts.running().await {
+            match self.attempts.watched_agents().await {
                 Ok(running) => {
                     watched.retain(|attempt, watch| {
                         let runs = running.iter().any(|it| it.attempt == *attempt);

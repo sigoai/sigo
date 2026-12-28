@@ -204,36 +204,14 @@ impl WorkspaceReplicaStore {
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
         let mutation_id = mutation_id.to_owned();
-        self.backend.read(move |conn| {
-            if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
-                return Ok(None);
-            }
-            let mut stmt = conn.prepare(
-                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
-                 FROM replica_outbox
-                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
-            )?;
-            let mut rows = stmt.query(params![scope_id, workspace_id.as_str(), mutation_id.as_str()])?;
-            let Some(row) = rows.next()? else {
-                return Ok(None);
-            };
-            let entry = parse_outbox_row(row)?;
-            if let Some(code) = entry.error_code {
-                let message = entry
-                    .result
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-                return Ok(Some(MutationOutcome::Rejected { code, message }));
-            }
-            if let Some(seq) = entry.ack_seq {
-                return Ok(Some(MutationOutcome::Confirmed {
-                    seq,
-                    result: entry.result.unwrap_or(Value::Null),
-                }));
-            }
-            Ok(Some(MutationOutcome::Pending))
-        }).await
+        self.backend
+            .read(move |conn| {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
+                    return Ok(None);
+                }
+                read_outcome(conn, &scope_id, &workspace_id, &mutation_id)
+            })
+            .await
     }
     pub async fn forget(&self, scope: &WorkspaceReplicaScope) -> Result<(), StoreError> {
         let scope_id = scope.scope_key();
@@ -278,6 +256,43 @@ pub(super) fn is_receipt_revoked(
         )
         .optional()?;
     Ok(found.is_some())
+}
+
+pub(super) fn read_outcome(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    mutation_id: &WorkspaceMutationId,
+) -> Result<Option<MutationOutcome>, StoreError> {
+    let mut stmt = conn.prepare(
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
+                 FROM replica_outbox
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+            )?;
+    let mut rows = stmt.query(params![
+        scope_id,
+        workspace_id.as_str(),
+        mutation_id.as_str()
+    ])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let entry = parse_outbox_row(row)?;
+    if let Some(code) = entry.error_code {
+        let message = entry
+            .result
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        return Ok(Some(MutationOutcome::Rejected { code, message }));
+    }
+    if let Some(seq) = entry.ack_seq {
+        return Ok(Some(MutationOutcome::Confirmed {
+            seq,
+            result: entry.result.unwrap_or(Value::Null),
+        }));
+    }
+    Ok(Some(MutationOutcome::Pending))
 }
 
 pub(super) fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, StoreError> {

@@ -40,8 +40,8 @@ pub use attempt_machine::{
     TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 pub use attempts::{
-    AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect,
-    Supervisor, TaskPort, WorkspaceStart, WorkspaceWrite,
+    ActiveWorkspaceWork, AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome,
+    PendingEffect, Supervisor, TaskPort, WorkspaceStart, WorkspaceWorkObserver, WorkspaceWrite,
 };
 pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;

@@ -370,7 +370,7 @@ impl ReplicaCredentialPort for LinkedAccount {
             (service == self.0).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
                 account_id: "acct-1".parse().unwrap(),
-                receipt_id: "receipt-1".parse().unwrap(),
+                receipt_id: Some("receipt-1".parse().unwrap()),
             })
         })
     }

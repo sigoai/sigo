@@ -224,6 +224,7 @@ pub struct Config {
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    pub workspace_work: Option<Arc<dyn sigo_attempts::WorkspaceWorkObserver>>,
     pub patience: Patience,
     pub active_turns_token: CancellationToken,
     pub attempts_token: CancellationToken,
@@ -263,6 +264,7 @@ impl Config {
             sigo_program: None,
             attempt_executor: None,
             attempt_terminals: None,
+            workspace_work: None,
             patience: Patience::default(),
             active_turns_token,
             attempts_token,

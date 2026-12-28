@@ -24,7 +24,9 @@ mod rows;
 mod runner;
 mod workspace;
 mod worktree;
-pub use workspace::{WorkspaceStart, WorkspaceStarted, WorkspaceWrite};
+pub use workspace::{
+    ActiveWorkspaceWork, WorkspaceStart, WorkspaceStarted, WorkspaceWorkObserver, WorkspaceWrite,
+};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

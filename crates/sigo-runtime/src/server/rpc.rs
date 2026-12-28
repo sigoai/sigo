@@ -90,6 +90,11 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                 terminal_id: request.terminal_id.parse().map_err(invalid)?,
             }),
             conversation: request.conversation_id.parse().map_err(invalid)?,
+            active_work: request
+                .active_work_id
+                .map(|id| id.parse())
+                .transpose()
+                .map_err(invalid)?,
         };
         let started = attempts
             .start_workspace(start)

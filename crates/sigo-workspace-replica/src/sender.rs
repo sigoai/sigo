@@ -53,7 +53,9 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             }
             let detail = if code_str == "GUEST_READ_ONLY" {
                 Some("Guests can only view this Workspace.".to_owned())
-            } else if mutation_type.starts_with("projects.") || mutation_type == MOVE_TASK_MUTATION
+            } else if mutation_type.starts_with("projects.")
+                || mutation_type == MOVE_TASK_MUTATION
+                || mutation_type == "tasks.startWork"
             {
                 message
                     .as_deref()

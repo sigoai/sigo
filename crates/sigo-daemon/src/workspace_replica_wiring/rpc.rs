@@ -6,6 +6,31 @@ use sigo_workspace_replica::WorkspaceReplicaManager;
 pub(crate) struct WorkspaceWork(pub WorkspaceReplicaManager);
 
 impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
+    fn check(
+        &self,
+        request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
+    ) -> sigo_types::BoxFuture<'_, Result<Option<String>, sigo_rpc::Trailer>> {
+        Box::pin(async move {
+            let invalid = |_| {
+                sigo_rpc::Trailer::error(
+                    sigo_rpc::StatusCode::InvalidArgument,
+                    sigo_types::error::codes::INVALID_REQUEST,
+                    "Invalid Workspace work identity.",
+                )
+            };
+            self.0
+                .check_work(
+                    &request.service,
+                    &request.account_id.parse().map_err(invalid)?,
+                    &request.workspace_id.parse().map_err(invalid)?,
+                    &request.task_id.parse().map_err(invalid)?,
+                    &request.work_id.parse().map_err(invalid)?,
+                )
+                .await
+                .map_err(|err| sigo_types::error::DomainError::from(err).into())
+        })
+    }
+
     fn queue(
         &self,
         request: sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest,
@@ -84,16 +109,28 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
             .with_detail("next", "Link this computer with sigo computer link.")
             .into());
         };
-        let (Some(terminal), Some(conversation)) = (identity.terminal, identity.conversation)
-        else {
-            return Err(DomainError::new(
+        let terminal = identity.terminal.ok_or_else(|| {
+            DomainError::new(
                 ErrorKind::FailedPrecondition,
                 codes::TERMINAL_UNAVAILABLE,
-                "Sigo could not identify a local agent conversation.",
+                "This shell has no reported agent.",
             )
-            .with_detail("next", "Run sigo task start in a local agent terminal.")
-            .into());
-        };
+            .with_detail(
+                "next",
+                "Run sigo task start in an agent terminal or assign the Task to a Bot.",
+            )
+        })?;
+        let conversation = identity.conversation.ok_or_else(|| {
+            DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::TERMINAL_UNAVAILABLE,
+                "Sigo could not identify this agent's conversation.",
+            )
+            .with_detail(
+                "next",
+                "Open a new agent conversation and run sigo task start again.",
+            )
+        })?;
         let credential = request.credential.ok_or_else(invalid)?;
         if credential.service != service {
             return Err(invalid());
@@ -103,22 +140,31 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
         let row = self
             .replica
             .work_task(&service, &credential.token, &account, &workspace, &task)
-            .await
-            .map_err(DomainError::from)?;
-        let permitted = match &row.assignee {
-            None => true,
-            Some(sigo_workspace_replica::TaskAssignee::Member { account_id }) => {
-                account_id == &account
-            }
-            Some(sigo_workspace_replica::TaskAssignee::Bot { .. }) => false,
-        };
-        if !permitted {
+            .await?;
+        if matches!(
+            row.assignee,
+            Some(sigo_workspace_replica::TaskAssignee::Bot { .. })
+        ) {
             return Err(DomainError::new(
                 ErrorKind::FailedPrecondition,
                 codes::ACCOUNT_MISMATCH,
                 "This Task is assigned to someone else.",
             )
             .with_detail("next", "Ask the Assignee to reassign it first.")
+            .into());
+        }
+        if let Some(work) = &row.work
+            && work.environment_id != environment
+        {
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::TERMINAL_UNAVAILABLE,
+                format!(
+                    "This Task is already being worked on {}.",
+                    work.environment_name
+                ),
+            )
+            .with_detail("next", "Wait for that computer to finish, then try again.")
             .into());
         }
         let started = self
@@ -137,6 +183,7 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
                 core_id: terminal.core_id.to_string(),
                 terminal_id: terminal.terminal_id.to_string(),
                 conversation_id: conversation.id.to_string(),
+                active_work_id: row.work.map(|work| work.id.to_string()),
             })
             .await?;
         Ok(sigo_protocol::workspaces::v1::StartTaskResponse {

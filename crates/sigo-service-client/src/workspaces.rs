@@ -65,6 +65,8 @@ pub struct Workspace {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceMember {
     pub account_id: AccountId,
+    #[serde(default)]
+    pub name: String,
     pub role: WorkspaceRole,
     pub email: Option<String>,
 }

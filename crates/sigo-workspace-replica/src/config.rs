@@ -22,7 +22,8 @@ const DEFAULT_SERVICE_DEADLINE_MS: u64 = 2_500;
 pub struct StoredReplicaCredential {
     pub bearer: SecretString,
     pub account_id: AccountId,
-    pub receipt_id: ReceiptId,
+    /// A process-scoped Personal access token has no Keychain receipt.
+    pub receipt_id: Option<ReceiptId>,
 }
 
 /// Narrow port injected by the host shell to read stored account credentials lazily.

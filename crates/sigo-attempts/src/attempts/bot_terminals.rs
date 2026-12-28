@@ -16,10 +16,12 @@ use herdr_client::error::CoreError;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::{SIGO_BOT_ATTEMPT_LABEL, SIGO_BOT_EARLIER_ATTEMPT_LABEL};
 use herdr_client::session::{CoreEventSubscription, CoreSession};
-use herdr_client::types::{EventsSubscribeParams, Terminal, TerminalListParams, TerminalState};
+use herdr_client::types::{
+    CoreErrorKind, EventsSubscribeParams, Terminal, TerminalListParams, TerminalState,
+};
 use rusqlite::{Connection, OptionalExtension};
 use sigo_store::row_id;
-use sigo_types::id::{CoreId, TaskId};
+use sigo_types::id::{CoreId, TaskId, TerminalId};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -97,10 +99,15 @@ impl Attempts {
                     AttemptTerminal::Bot(terminal) => terminal,
                     AttemptTerminal::Lent(LentTerminal(place)) => {
                         let core_id = place.core_id.clone();
+                        let terminal = if super::workspace::keeps(conn, &task)? {
+                            HeldTerminal::Workspace(place.terminal_id.clone())
+                        } else {
+                            HeldTerminal::Lent
+                        };
                         by_core.entry(core_id).or_default().push(Held {
                             task,
                             attempt: attempt.id.clone(),
-                            label: None,
+                            terminal,
                         });
                         continue;
                     }
@@ -115,7 +122,7 @@ impl Attempts {
                 by_core.entry(core_id).or_default().push(Held {
                     task,
                     attempt: attempt.id.clone(),
-                    label: Some(terminal.label().clone()),
+                    terminal: HeldTerminal::Bot(terminal.label().clone()),
                 });
             }
             Ok(by_core)
@@ -149,8 +156,16 @@ impl Attempts {
 struct Held {
     task: TaskId,
     attempt: AttemptId,
-    /// The Attempt that a Bot terminal was started for. `None` for a Lent terminal.
-    label: Option<AttemptId>,
+    terminal: HeldTerminal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HeldTerminal {
+    Bot(AttemptId),
+    /// The agent watcher follows a Local Task's conversation.
+    Lent,
+    /// Workspace work follows the person's terminal even if its agent exits.
+    Workspace(TerminalId),
 }
 
 fn unfinished_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
@@ -294,13 +309,25 @@ impl TerminalGuard {
         let mut all_known = true;
         let held = held.borrow_and_update().clone();
         for it in held {
-            let Some(label) = &it.label else {
-                self.attempts.note_core(&it.attempt, true);
-                continue;
+            let gone = match &it.terminal {
+                HeldTerminal::Lent => false,
+                HeldTerminal::Bot(label) => !find_terminals(&core, label).await?.iter().any(runs),
+                HeldTerminal::Workspace(terminal) => {
+                    let found = tokio::time::timeout(
+                        CORE_RPC_TIMEOUT,
+                        core.terminal_get(terminal.as_str()),
+                    )
+                    .await
+                    .map_err(|_| Unknown::NoAnswer)?;
+                    match found {
+                        Ok(terminal) => terminal.state == TerminalState::Finished,
+                        Err(CoreError::Rpc(error)) if error.kind == CoreErrorKind::NotFound => true,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
             };
-            let terminals = find_terminals(&core, label).await?;
             self.attempts.note_core(&it.attempt, true);
-            if terminals.iter().any(runs) {
+            if !gone {
                 continue;
             }
             all_known &= self.attempts.lose(&it.task, &it.attempt).await;

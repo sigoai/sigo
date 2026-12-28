@@ -100,7 +100,7 @@ impl Attempts {
                 .into_iter()
                 .find(|(state, _)| state.id == attempt)
                 .ok_or(AttemptsError::ReportTooLate)?;
-            check_unfinished(&state.status)?;
+            check_unfinished(conn, &attempt, &state.status)?;
             let (directory, first) = match &state.terminal {
                 AttemptTerminal::Bot(terminal) => {
                     let label = terminal.label().clone();
@@ -143,7 +143,7 @@ impl Attempts {
                 this.apply_in(tx, &task, EventId::new(id), input, now_ms)
             };
             let state = work.attempt(&attempt).ok_or(AttemptsError::ReportTooLate)?;
-            check_unfinished(&state.status)?;
+            check_unfinished(tx, &attempt, &state.status)?;
             // It was faster than Sigo's look at its terminal.
             if state.status == AttemptStatus::Queued {
                 let id = format!("report-start:{}", attempt.as_str());
@@ -263,7 +263,11 @@ fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), Att
     Ok((task, attempt))
 }
 
-fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {
+fn check_unfinished(
+    conn: &Connection,
+    attempt: &AttemptId,
+    status: &AttemptStatus,
+) -> Result<(), AttemptsError> {
     match status {
         AttemptStatus::Queued | AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. } => {
             Ok(())
@@ -271,8 +275,27 @@ fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {
         AttemptStatus::Ended(AttemptEnd::Delivered(_) | AttemptEnd::GaveUp { .. }) => {
             Err(AttemptsError::AlreadyReported)
         }
-        AttemptStatus::Ended(AttemptEnd::Lost(_) | AttemptEnd::Canceled) => {
+        AttemptStatus::Ended(AttemptEnd::Canceled) => {
+            let reason: Option<String> = conn.query_row(
+                "SELECT cancellation_reason FROM attempt_workspace_requirements r
+                 JOIN attempt_history a ON a.task_id = r.task_id AND a.requirements_version = r.version
+                 WHERE a.id = ?1", [attempt.as_str()], |row| row.get(0),
+            ).optional()?.flatten();
+            if let Some(reason) = reason {
+                return Err(AttemptsError::Task(
+                    sigo_types::error::DomainError::new(
+                        sigo_types::error::ErrorKind::FailedPrecondition,
+                        sigo_types::error::codes::ATTEMPT_REPORT_CLOSED,
+                        format!("This work was canceled. {reason}"),
+                    )
+                    .with_detail(
+                        "next",
+                        "Stop working on this Task and do not report it again.",
+                    ),
+                ));
+            }
             Err(AttemptsError::ReportTooLate)
         }
+        AttemptStatus::Ended(AttemptEnd::Lost(_)) => Err(AttemptsError::ReportTooLate),
     }
 }

@@ -402,6 +402,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 tracker: lifecycle.tracker.clone(),
                 stop: lifecycle.attempts_token.clone(),
             }));
+            bots_config.workspace_work = Some(Arc::<HostClient>::clone(&host));
             if database.chat_apps.ready().is_some() {
                 bots_config.migration = Some(Arc::new(chat_apps::Migration(
                     lifecycle.accounts_changed.clone(),

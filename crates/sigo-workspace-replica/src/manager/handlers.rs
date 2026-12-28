@@ -111,10 +111,19 @@ impl WorkspaceReplicaManager {
         account: &AccountId,
         workspace: &WorkspaceId,
         task: &TaskId,
-    ) -> Result<crate::TaskRow, ReplicaError> {
+    ) -> Result<crate::TaskRow, sigo_types::error::DomainError> {
+        use sigo_types::error::{DomainError, ErrorKind, codes};
+        let refusal = |message: String, next: String| {
+            DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::INVALID_REQUEST,
+                message,
+            )
+            .with_detail("next", next)
+        };
         let (store, credential, guard) = self.prepare_request(service, token).await?;
         if credential.scope.account_id != *account || credential.scope.service != service {
-            return Err(ReplicaError::account_mismatch());
+            return Err(ReplicaError::account_mismatch().into());
         }
         self.ensure_workspace_fresh(&store, &credential, &guard.key, workspace)
             .await?;
@@ -124,7 +133,46 @@ impl WorkspaceReplicaManager {
             .map_err(|err| ReplicaError::failed(err.to_string()))?
             .map_err(|err| map_read_content_error(&err))?;
         if view.workspace.role == sigo_service_client::WorkspaceRole::Guest {
-            return Err(ReplicaError::usage("Guests can only view this Workspace."));
+            return Err(refusal(
+                "Guests can only view this Workspace.".into(),
+                "Ask a Workspace Owner to make you a Member.".into(),
+            ));
+        }
+        let closed = match view.status.map(|s| s.category) {
+            Some(crate::TaskStatusCategory::Completed) => Some("closed"),
+            Some(crate::TaskStatusCategory::Canceled) => Some("canceled"),
+            _ => None,
+        };
+        if let Some(state) = closed {
+            return Err(refusal(
+                format!("This Task is {state}."),
+                "Reopen the Task before starting work.".into(),
+            ));
+        }
+        if let Some(crate::TaskAssignee::Member { account_id }) = &view.task.assignee
+            && account_id != account
+        {
+            let name = match ServiceOrigin::parse(service)
+                .and_then(|origin| ServiceClient::with_timeout(origin, self.inner.service_deadline))
+            {
+                Ok(client) => client
+                    .list_workspace_members(credential.bearer.expose_secret(), workspace)
+                    .await
+                    .ok()
+                    .and_then(|members| {
+                        members
+                            .into_iter()
+                            .find(|member| member.account_id == *account_id)
+                    })
+                    .map(|member| member.name)
+                    .filter(|name| !name.is_empty()),
+                Err(_) => None,
+            }
+            .unwrap_or_else(|| account_id.to_string());
+            return Err(refusal(
+                format!("This Task is assigned to {name}."),
+                format!("Ask {name} to reassign the Task first."),
+            ));
         }
         Ok(view.task)
     }
@@ -146,6 +194,33 @@ impl WorkspaceReplicaManager {
         ) {
             return Err(ReplicaError::usage("Expected a Task work mutation."));
         }
+        let credential = self.work_credential(service, account).await?;
+        let store = self.ensure_store().await?;
+        match store
+            .enqueue(&credential.scope, workspace, mutation)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))?
+        {
+            EnqueueResult::Ok => {
+                self.ensure_workspace_stream(&store, &credential, workspace)
+                    .await;
+                self.ensure_outbox(&store, &credential).await;
+                Ok(())
+            }
+            EnqueueResult::Conflict => Err(ReplicaError::usage(
+                "Mutation ID is already queued for a different write.",
+            )),
+            EnqueueResult::Unavailable | EnqueueResult::Guest => {
+                Err(ReplicaError::unavailable_workspace())
+            }
+        }
+    }
+
+    async fn work_credential(
+        &self,
+        service: &str,
+        account: &AccountId,
+    ) -> Result<crate::sync::ReplicaCredential, ReplicaError> {
         let link = self
             .inner
             .account_link_port
@@ -170,23 +245,27 @@ impl WorkspaceReplicaManager {
         if credential.scope.account_id != *account {
             return Err(ReplicaError::account_mismatch());
         }
+        Ok(credential)
+    }
+
+    /// Keep the stream alive only while the Runtime has work here, including after restart.
+    pub async fn check_work(
+        &self,
+        service: &str,
+        account: &AccountId,
+        workspace: &WorkspaceId,
+        task: &TaskId,
+        work: &sigo_types::id::WorkspaceMutationId,
+    ) -> Result<Option<String>, ReplicaError> {
+        let credential = self.work_credential(service, account).await?;
         let store = self.ensure_store().await?;
-        match store
-            .enqueue(&credential.scope, workspace, mutation)
+        self.ensure_workspace_stream(&store, &credential, workspace)
+            .await;
+        self.ensure_outbox(&store, &credential).await;
+        store
+            .work_cancellation(&credential.scope, workspace, task, work)
             .await
-            .map_err(|err| ReplicaError::failed(err.to_string()))?
-        {
-            EnqueueResult::Ok => {
-                self.ensure_outbox(&store, &credential).await;
-                Ok(())
-            }
-            EnqueueResult::Conflict => Err(ReplicaError::usage(
-                "Mutation ID is already queued for a different write.",
-            )),
-            EnqueueResult::Unavailable | EnqueueResult::Guest => {
-                Err(ReplicaError::unavailable_workspace())
-            }
-        }
+            .map_err(|err| ReplicaError::failed(err.to_string()))
     }
 
     pub(crate) async fn handle_get_task(

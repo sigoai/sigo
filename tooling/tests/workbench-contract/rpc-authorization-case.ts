@@ -114,6 +114,7 @@ const MIGRATED_SERVICES = [
 
 const RUNTIME_INTERNAL_METHODS = [
   "/sigo.runtime.v1.RuntimeHostService/QueueWorkspaceWork",
+  "/sigo.runtime.v1.RuntimeHostService/CheckWorkspaceWork",
   "/sigo.runtime.v1.RuntimeHostService/GetLinkedIdentity",
   "/sigo.runtime.v1.RuntimeHostService/AuthorizeRelayRequest",
   "/sigo.runtime.v1.RuntimeHostService/GetSavedCoreSocket",

@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { created } from "../../apps/server/test/personal-access-tokens.ts";
-import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
+import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import {
   listTaskEventsResultSchema,
   taskContextSchema,
@@ -24,13 +24,16 @@ import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixtu
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 // A reported Codex process holds its own rollout open and invokes the compiled CLI as a child.
-async function agent(root: string, socket: string, env: NodeJS.ProcessEnv) {
-  const sessions = join(root, ".codex", "sessions");
+async function agent(root: string, socket: string, env: NodeJS.ProcessEnv, identifiable = true) {
+  const sessions = join(z.string().parse(env.CODEX_HOME), "sessions");
+  mkdirSync(root, { recursive: true });
   mkdirSync(sessions, { recursive: true });
-  const rollout = join(sessions, "rollout-test.jsonl");
+  const rollout = join(sessions, `rollout-${randomUUID()}.jsonl`);
   writeFileSync(
     rollout,
-    JSON.stringify({ type: "session_meta", payload: { id: randomUUID(), cwd: root } }) + "\n",
+    identifiable
+      ? JSON.stringify({ type: "session_meta", payload: { id: randomUUID(), cwd: root } }) + "\n"
+      : "",
   );
   const script = join(root, "codex");
   const input = join(root, "input");
@@ -61,7 +64,7 @@ while True:
   await expect
     .poll(async () => (await coreRpc(socket, "terminal.get", { terminal: address })).result)
     .toMatchObject({ status: { app: "codex" } });
-  return async (...args: string[]) => {
+  const call = async (...args: string[]) => {
     writeFileSync(input, JSON.stringify(args));
     await expect.poll(() => existsSync(output), { timeout: 40_000 }).toBe(true);
     const result = z
@@ -70,11 +73,10 @@ while True:
     rmSync(output);
     return result;
   };
+  return { address, call };
 }
 
-test("a linked agent starts, resumes and reports Workspace work across a Service outage", async () => {
-  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core (SIGO_TEST_HC).");
-  test.setTimeout(120_000);
+async function setup() {
   const root = mkdtempSync("/tmp/sigo-task-start-");
   const core = await startCore(join(root, "core"), "workspace-work");
   const { service } = await startLocalService({
@@ -82,11 +84,23 @@ test("a linked agent starts, resumes and reports Workspace work across a Service
     persistRoot: join(root, "service"),
   });
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  const dispose = () =>
+    cleanUp(
+      () => daemon?.stop(),
+      () => core.stop(),
+      () => service.dispose(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
   try {
     const db = await service.d1();
     const owner = await createTestAccount(db);
     const workspace = randomUUID();
     await seedWorkspaces(db, owner, [{ id: workspace, name: "Payments", key: "PAY" }]);
+    const member = await createTestAccount(db, { name: "Ada" });
+    await addWorkspaceMember(db, workspace, member);
+    const guestWorkspace = randomUUID();
+    await seedWorkspaces(db, member, [{ id: guestWorkspace, name: "Guest workspace", key: "GUE" }]);
+    await addWorkspaceMember(db, guestWorkspace, owner, { role: "guest" });
     const pat = await created(service, owner.sessionToken, {
       name: "Agent fixture",
       expiresInDays: 7,
@@ -123,25 +137,43 @@ test("a linked agent starts, resumes and reports Workspace work across a Service
     };
     const first = create("Reconcile payments");
     const second = create("Check receipts", "--assignee", "me");
-    const query = async (type: string, taskId: string) => {
-      const response = await service.fetch(`${workspaceSyncRpcBasePath(workspace)}/query`, {
+    const rpc = async (
+      operation: "query" | "mutate",
+      type: string,
+      payload: object,
+      target = workspace,
+      actor = owner,
+    ) => {
+      const response = await service.fetch(`${workspaceSyncRpcBasePath(target)}/${operation}`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${owner.sessionToken}`,
+          Authorization: `Bearer ${actor.sessionToken}`,
           "Content-Type": "application/json",
           [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
         },
-        body: JSON.stringify({ json: { type, payload: { taskId } } }),
+        body: JSON.stringify({
+          json: { type, payload, ...(operation === "mutate" && { mutationId: randomUUID() }) },
+        }),
       });
       expect(response.status).toBe(200);
       return z.object({ json: z.object({ result: z.unknown() }) }).parse(await response.json()).json
         .result;
     };
+    const query = (type: string, taskId: string) => rpc("query", type, { taskId });
+    const mutate = (type: string, payload: object) => rpc("mutate", type, payload);
+    await rpc(
+      "mutate",
+      "tasks.create",
+      { id: randomUUID(), title: "Guest task" },
+      guestWorkspace,
+      member,
+    );
     const task = async (id: string) =>
       taskContextSchema.parse(await query("tasks.getContext", id)).task;
     const events = async (id: string) =>
       listTaskEventsResultSchema.parse(await query("tasks.listEvents", id)).events;
-    const call = await agent(root, core.socketPath, env);
+    const { call, address } = await agent(root, core.socketPath, env);
+
     const start = async (number: string, title: string) => {
       const result = await call("task", "start", number);
       expect(result.code, result.text).toBe(0);
@@ -152,6 +184,112 @@ test("a linked agent starts, resumes and reports Workspace work across a Service
     };
     const report = (token: string, outcome: string) =>
       call("attempt", "report", "--token", token, outcome, "--summary", "Private report");
+
+    const restart = async () => {
+      await daemon?.stop();
+      daemon = runHostDaemon(env, 15_000);
+      await daemon.origin;
+    };
+    const stop = () => daemon?.stop();
+    return {
+      dispose,
+      restart,
+      stop,
+      cli,
+      call,
+      start,
+      report,
+      create,
+      task,
+      events,
+      first,
+      second,
+      member,
+      owner,
+      service,
+      address,
+      core,
+      mutate,
+      env,
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}
+
+function workTest(name: string, run: (work: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
+  test(name, async () => {
+    test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core (SIGO_TEST_HC).");
+    test.setTimeout(120_000);
+    const work = await setup();
+    try {
+      await run(work);
+    } finally {
+      await work.dispose();
+    }
+  });
+}
+
+workTest(
+  "a linked agent starts, resumes and reports Workspace work across a Service outage",
+  async (fixture) => {
+    const {
+      cli,
+      call,
+      start,
+      report,
+      create,
+      task,
+      events,
+      first,
+      second,
+      member,
+      owner,
+      service,
+    } = fixture;
+    const refusal = (
+      result: { code: number | null; text: string },
+      message: string,
+      next: string,
+    ) => {
+      expect(result.code, result.text).toBe(1);
+      expect(JSON.parse(result.text)).toEqual({
+        schemaVersion: 1,
+        type: "error",
+        error: { code: "failed", message, next },
+      });
+    };
+    const shell = cli("task", "start", "PAY-1", "--json");
+    refusal(
+      { code: shell.code, text: shell.stdout },
+      "This shell has no reported agent.",
+      "Run sigo task start in an agent terminal or assign the Task to a Bot.",
+    );
+    const reject = async (number: string, message: string, next: string) =>
+      refusal(await call("task", "start", number, "--json"), message, next);
+    create("Closed", "--status", "Accepted");
+    await reject("PAY-3", "This Task is closed.", "Reopen the Task before starting work.");
+    create("Canceled", "--status", "Canceled");
+    await reject("PAY-4", "This Task is canceled.", "Reopen the Task before starting work.");
+    create("Assigned", "--assignee", member.accountId);
+    await reject("PAY-5", "This Task is assigned to Ada.", "Ask Ada to reassign the Task first.");
+    await reject(
+      "GUE-1",
+      "Guests can only view this Workspace.",
+      "Ask a Workspace Owner to make you a Member.",
+    );
+    const unknown = await agent(
+      join(fixture.env.HOME, "unknown"),
+      fixture.core.socketPath,
+      fixture.env,
+      false,
+    );
+    refusal(
+      await unknown.call("task", "start", "PAY-1", "--json"),
+      "Sigo could not identify this agent's conversation.",
+      "Open a new agent conversation and run sigo task start again.",
+    );
     const old = await start("PAY-1", "Reconcile payments");
     await expect
       .poll(() => task(first))
@@ -167,10 +305,22 @@ test("a linked agent starts, resumes and reports Workspace work across a Service
     expect(cli("task", "edit", "PAY-1", "--title", "Edited").code).toBe(0);
     const fresh = await start("PAY-1", "Reconcile payments");
     expect(fresh).not.toBe(old);
+    const other = await agent(
+      join(fixture.env.HOME, "other"),
+      fixture.core.socketPath,
+      fixture.env,
+    );
+    refusal(
+      await other.call("task", "start", "PAY-1", "--json"),
+      "This Task is already being worked on this computer.",
+      "Return to the original agent terminal or wait for it to finish.",
+    );
     expect((await report(old, "--done")).code).not.toBe(0);
     const busy = await call("task", "start", "PAY-2");
     expect(busy.code).not.toBe(0);
-    expect(busy.text).toMatch(/report.*first/i);
+    expect(busy.text).toBe(
+      "This terminal already has unfinished work. Report the current Task first.\nNext: Use its sigo attempt report command, then start this Task.\n",
+    );
     const selector = await call("task", "start", "PAY-2", "--terminal", "t1");
     expect(selector.code).toBe(2);
     expect(selector.text).toContain("--terminal");
@@ -201,12 +351,123 @@ test("a linked agent starts, resumes and reports Workspace work across a Service
     expect((await task(second)).work).toBeUndefined();
     expect(JSON.stringify(await events(second))).not.toContain("Private report");
     expect(JSON.stringify(await events(first))).not.toContain("Private report");
-  } finally {
-    await cleanUp(
-      () => daemon?.stop(),
-      () => core.stop(),
-      () => service.dispose(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
+  },
+);
+
+workTest(
+  "a restarted daemon accepts the original report and terminal closure releases work",
+  async (work) => {
+    const { start, report, task, events, first, second, address, core, restart } = work;
+    const token = await start("PAY-1", "Reconcile payments");
+    await expect.poll(() => task(first)).toMatchObject({ work: { agentName: "Codex" } });
+    await restart();
+    expect((await report(token, "--done")).code).toBe(0);
+    await expect.poll(() => task(first)).toMatchObject({ statusId: "status_in_review" });
+    await start("PAY-2", "Check receipts");
+    await expect.poll(() => task(second)).toMatchObject({ work: { agentName: "Codex" } });
+    expect(
+      (await coreRpc(core.socketPath, "terminal.kill", { terminal: address })).error,
+    ).toBeUndefined();
+    await expect
+      .poll(async () => (await events(second)).filter((e) => e.kind.startsWith("work_")), {
+        timeout: 15_000,
+      })
+      .toMatchObject([
+        { kind: "work_started" },
+        { kind: "work_ended", payload: { outcome: "lost" } },
+      ]);
+    expect((await task(second)).work).toBeUndefined();
+    expect((await task(second)).statusId).toBe("status_in_progress");
+  },
+);
+
+workTest(
+  "Workspace cancellation invalidates reports and leaves the agent terminal live",
+  async (work) => {
+    const { start, report, task, events, first, second, member, mutate, create, core, address } =
+      work;
+    const cases = [
+      [first, "Reconcile payments", { assignee: null }, "The Task was unassigned."],
+      [
+        second,
+        "Check receipts",
+        { assignee: { kind: "member", accountId: member.accountId } },
+        "The Task was reassigned.",
+      ],
+      [create("Close"), "Close", { statusId: "status_accepted" }, "The Task was closed."],
+      [create("Delete"), "Delete", null, "The Task was deleted."],
+    ] as const;
+    for (const [id, title, patch, reason] of cases) {
+      const token = await start(id, title);
+      await expect.poll(() => task(id)).toMatchObject({ work: { agentName: "Codex" } });
+      await mutate(patch ? "tasks.update" : "tasks.delete", { id, ...patch });
+      if (patch) {
+        await expect
+          .poll(async () => (await events(id)).filter((e) => e.kind.startsWith("work_")))
+          .toMatchObject([
+            { kind: "work_started" },
+            { kind: "work_ended", payload: { outcome: "canceled" } },
+          ]);
+      }
+      if (patch === null) await work.restart();
+      const refused = await report(token, "--done");
+      expect(refused.code).toBe(1);
+      expect(refused.text).toBe(
+        `This work was canceled. ${reason}\nNext: Stop working on this Task and do not report it again.\n`,
+      );
+      expect(
+        (await coreRpc(core.socketPath, "terminal.get", { terminal: address })).result,
+      ).toMatchObject({ state: "live", status: { app: "codex" } });
+    }
+  },
+);
+
+workTest(
+  "an offline start loses to another computer and its report names the winner",
+  async (work) => {
+    const { first, service, start, report, stop, restart, task, mutate, env, call, events } = work;
+    const other = {
+      ...env,
+      SIGO_STATE_DIR: join(env.HOME, "other"),
+      SIGO_COMPUTER_NAME: "Ada's Mac",
+    };
+    const linked = runSigoCapture(other, ["computer", "link"]);
+    expect(linked.code, linked.output).toBe(0);
+    const list = runSigoCapture(other, ["computer", "list", "--json"]);
+    const computers = z
+      .object({ computers: z.array(z.object({ id: z.string(), local: z.boolean() })) })
+      .parse(JSON.parse(list.stdout)).computers;
+    const environmentId = z.string().parse(computers.find((c) => c.local)?.id);
+    let token = "";
+    await service.restart(async () => {
+      token = await start("PAY-1", "Reconcile payments");
+      await stop();
+    });
+    await mutate("tasks.startWork", {
+      taskId: first,
+      environmentId,
+      agentName: "Claude Code",
+      startedAt: Date.now(),
+    });
+    const winner = (await task(first)).work;
+    expect(winner).toMatchObject({ environmentId });
+    await restart();
+    const message = `This Task is already being worked on ${winner?.environmentName}.`;
+    await expect.poll(() => work.cli("task", "view", "PAY-1").stdout).toContain("Claude Code");
+    const refused = await report(token, "--done");
+    expect(refused.code).toBe(1);
+    expect(refused.text).toContain(message);
+    expect(refused.text).toContain("Stop working on this Task and do not report it again.");
+    const again = await call("task", "start", "PAY-1", "--json");
+    expect(again.code).toBe(1);
+    expect(JSON.parse(again.text)).toEqual({
+      schemaVersion: 1,
+      type: "error",
+      error: { code: "failed", message, next: "Wait for that computer to finish, then try again." },
+    });
+    expect((await events(first)).filter((e) => e.kind.startsWith("work_"))).toMatchObject([
+      { kind: "work_started", payload: { work: winner } },
+    ]);
+    await start("PAY-2", "Check receipts");
+  },
+);

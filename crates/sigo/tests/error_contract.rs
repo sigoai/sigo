@@ -426,11 +426,16 @@ impl Fixture {
 
     /// Runs the CLI and renders one fixture line.
     fn run(&self, name: &str, args: &[&str], stdin: &str) -> String {
+        self.run_with_env(name, args, stdin, &[])
+    }
+
+    fn run_with_env(&self, name: &str, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> String {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sigo"));
         command
             .args(args)
             .current_dir(&self.root)
             .env_clear()
+            .envs(env.iter().copied())
             .env(
                 "PATH",
                 concat!(
@@ -850,6 +855,7 @@ async fn task_commands_stop_when_the_sandbox_blocks_the_daemon() {
         for (verb, tail) in [
             ("list", &[][..]),
             ("view", &["PAY-1"]),
+            ("start", &["PAY-1"]),
             ("create", &["Pay", "--no-wait"]),
             ("edit", &["PAY-1", "--title", "Pay"]),
             ("done", &["PAY-1"]),
@@ -872,6 +878,22 @@ async fn task_commands_stop_when_the_sandbox_blocks_the_daemon() {
         daemon.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn task_start_requires_a_local_linked_computer() {
+    let fixture = Fixture::new();
+    let args = ["task", "start", "PAY-1", "--json"];
+    let actual = on_worker(move || {
+        let remote = fixture.run_with_env("remote", &args, "", &[("HC_TERMINAL_ID", "build/t1")]);
+        format!(
+            "{}\n{}\n",
+            remote.trim_end(),
+            fixture.run("unlinked", &args, "").trim_end()
+        )
+    })
+    .await;
+    assert_contract("task-start.txt", &actual);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

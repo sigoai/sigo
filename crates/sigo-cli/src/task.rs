@@ -632,23 +632,44 @@ pub async fn run_start(
     use sigo_types::report_command::{ReportCommand, ReportOutcome};
 
     let state_dir = cli_state_dir();
+    // A routed address can only rule out a caller. The daemon still identifies
+    // the local agent from kernel credentials and never trusts a supplied ID.
+    if std::env::var("HC_TERMINAL_ID").is_ok_and(|id| id.contains('/')) {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "This terminal is on a Remote machine.",
+            "Run sigo task start in an agent terminal on this computer.",
+        ));
+    }
+    let daemon = LocalDaemonClient::connect(&state_dir, std::time::Duration::from_secs(5)).await;
+    if let Err(err) = &daemon
+        && let Some(blocked) = crate::failure::sandbox_blocked(err, "")
+    {
+        return Err(blocked);
+    }
+    if crate::local_state::read_active_account_link(&state_dir)
+        .await
+        .is_none()
+    {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "This computer needs a linked Account.",
+            "Link this computer with sigo computer link.",
+        ));
+    }
+    let daemon = daemon.map_err(|_| {
+        CliError::new(
+            ErrorCode::ComputerOffline,
+            "Sigo is not running on this computer.",
+            "Start the Computer service and retry.",
+        )
+    })?;
     let viewed = read_task_reference(&state_dir, workspace, selector, output.is_json()).await?;
     let request = StartTaskRequest {
         credential: Some(crate::workspace::replica_credential()?),
         workspace_id: viewed.workspace.id.to_string(),
         task_id: viewed.task.id.to_string(),
     };
-    let daemon = LocalDaemonClient::connect(&state_dir, std::time::Duration::from_secs(5))
-        .await
-        .map_err(|err| {
-            crate::failure::sandbox_blocked(&err, "").unwrap_or_else(|| {
-                CliError::new(
-                    ErrorCode::ComputerOffline,
-                    "Sigo is not running on this computer.",
-                    "Start the Computer service and retry.",
-                )
-            })
-        })?;
     let reply = WorkspaceTaskServiceClient::new(daemon.rpc().clone())
         .start_task(
             &request,
@@ -665,7 +686,11 @@ pub async fn run_start(
             .details
             .remove("next")
             .unwrap_or_else(|| "Check the Task and retry from your agent terminal.".into());
-        CliError::new(ErrorCode::Failed, failure.message, next)
+        CliError::new(
+            ErrorCode::Failed,
+            sanitize_display(&failure.message),
+            sanitize_display(&next),
+        )
     })?;
     let command = ReportCommand {
         program: std::env::current_exe()

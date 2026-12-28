@@ -121,7 +121,11 @@ fn not_connected(error: &LocalClientError) -> CliError {
 fn refused(error: RpcError) -> CliError {
     let mut error: DomainError = rpc_failure(error);
     if let Some(next) = error.details.remove("next") {
-        return CliError::new(ErrorCode::Failed, error.message, next);
+        return CliError::new(
+            ErrorCode::Failed,
+            crate::workspace::sanitize_display(&error.message),
+            next,
+        );
     }
     if error.kind == ErrorKind::InvalidArgument {
         return CliError::new(
