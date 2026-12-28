@@ -339,6 +339,9 @@ impl Context {
                 Verdict::work(Work::Stranger { chat: message.chat })
             });
         }
+        // A clock that is ahead must not keep the notices here.
+        let used_at_ms = message.said.sent_at_ms().min(now);
+        self.store.use_chat(connection, used_at_ms).await?;
         Ok(match (message.pairing_code, message.said) {
             (Some(PairingCode::Link(_)), _) => Verdict::Nothing,
             (_, Said::Words(words)) => Verdict::work(Work::Direct(words)),

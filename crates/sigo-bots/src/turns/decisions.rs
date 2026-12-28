@@ -1,4 +1,3 @@
-use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, OperationId, TurnId};
 
@@ -115,15 +114,7 @@ impl TurnEngine {
             .await?
             .filter(|card| card.bot_id == bot_id);
         if let Some(card) = card {
-            if matches!(source, crate::MessageSource::ChatAccount { .. })
-                && (card.kind != "question"
-                    || card
-                        .payload
-                        .get("answerableOn")
-                        .and_then(|access| crate::QuestionAccess::deserialize(access).ok())
-                        != Some(crate::QuestionAccess::Typing)
-                    || card.payload.get("allowFreeText").and_then(Value::as_bool) == Some(false))
-            {
+            if matches!(source, crate::MessageSource::ChatAccount { .. }) && !card.takes_typing() {
                 return Ok(CardAnswer::Rejected {
                     reason: "trusted_device_required",
                     detail: Some("Answer this decision on a trusted device.".to_owned()),

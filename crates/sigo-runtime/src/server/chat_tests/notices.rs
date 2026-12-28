@@ -20,7 +20,8 @@ impl RuntimeRelay for Linked {
     }
 }
 
-async fn linked(telegram: &FakeTelegram, dir: PathBuf) -> (Runtime, tokio::task::JoinHandle<()>) {
+/// A link to an account service, and the service that tells where its Web app is.
+pub(super) async fn link() -> (Arc<dyn RuntimeRelay>, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let discovery = tokio::spawn(async move {
@@ -42,13 +43,19 @@ async fn linked(telegram: &FakeTelegram, dir: PathBuf) -> (Runtime, tokio::task:
                 .unwrap();
         }
     });
+    let relay = Linked(RelayIdentity {
+        environment_id: "01234567-89ab-cdef-0123-456789abcdef".parse().unwrap(),
+        service_origin: ServiceOrigin::parse(&format!("http://{address}")).unwrap(),
+    });
+    (Arc::new(relay), discovery)
+}
+
+async fn linked(telegram: &FakeTelegram, dir: PathBuf) -> (Runtime, tokio::task::JoinHandle<()>) {
+    let (relay, discovery) = link().await;
     let mut lifecycle = RuntimeLifecycle::new();
     lifecycle.telegram = Some(telegram.client());
     lifecycle.clock = Some(Arc::new(FakeClock::new(UnixMs(1_800_000_000_000))));
-    lifecycle.relay = Some(Arc::new(Linked(RelayIdentity {
-        environment_id: "01234567-89ab-cdef-0123-456789abcdef".parse().unwrap(),
-        service_origin: ServiceOrigin::parse(&format!("http://{address}")).unwrap(),
-    })));
+    lifecycle.relay = Some(relay);
     (Runtime::start_with_lifecycle(dir, lifecycle), discovery)
 }
 
@@ -322,27 +329,26 @@ async fn trusted_decisions_return_the_exact_link_without_settling() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[tokio::test]
-async fn mute_suppresses_pending_notices_and_unmute_resumes_without_repeating() {
+pub(super) async fn mute(runtime: &Runtime, bot: &str, muted: bool) {
     use sigo_protocol::routines::v1::{RoutinesServiceClient, SetBotRoutineMuteRequest};
 
+    let request = SetBotRoutineMuteRequest {
+        bot_id: bot.into(),
+        muted,
+    };
+    RoutinesServiceClient::new(runtime.rpc.clone())
+        .set_bot_routine_mute(&request, RpcCallOptions::default())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn mute_suppresses_pending_notices_and_unmute_resumes_without_repeating() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let (runtime, discovery) = linked(&telegram, dir.clone()).await;
     let (bot, _, _) = pair(&runtime, &telegram).await;
-    let mute = |muted| {
-        let client = RoutinesServiceClient::new(runtime.rpc.clone());
-        let request = SetBotRoutineMuteRequest {
-            bot_id: bot.clone(),
-            muted,
-        };
-        async move {
-            client
-                .set_bot_routine_mute(&request, RpcCallOptions::default())
-                .await
-                .unwrap();
-        }
-    };
+    let mute = |muted| mute(&runtime, &bot, muted);
     open(&runtime, &bot, "question", json!({"prompt":"First?"})).await;
     wait_for_replies(&telegram, 1).await;
     mute(true).await;

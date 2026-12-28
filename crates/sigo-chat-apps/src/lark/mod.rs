@@ -10,6 +10,7 @@ mod frame;
 mod inbound;
 mod markdown;
 mod message;
+mod notice;
 mod press;
 mod receive;
 mod setup;
@@ -39,6 +40,7 @@ use crate::{
     Error, Result,
     account::{Identity, Profile, Region},
     ids::AppAccountId,
+    notices::{DecisionNotice, Question},
     platform::{PairingCode, PairingOffer, Part},
 };
 
@@ -83,6 +85,16 @@ pub(crate) fn render(text: &str) -> Vec<Part> {
         .into_iter()
         .map(|message| Part::new(json!(message)))
         .collect()
+}
+
+/// A decision that is settled in Sigo only.
+pub(crate) fn notice(notice: &DecisionNotice, link: Option<&str>) -> Part {
+    Part::new(json!(card::Message::Card(notice::decision(notice, link))))
+}
+
+/// A Question, with its choices for as long as it is open.
+pub(crate) fn question(question: &Question, link: Option<&str>) -> Part {
+    Part::new(json!(card::Message::Card(notice::question(question, link))))
 }
 
 /// Each of the million codes is as likely as any other.

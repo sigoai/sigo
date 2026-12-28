@@ -3,6 +3,7 @@ mod follow_ups;
 mod groups;
 mod inbox;
 mod lark;
+mod lark_decisions;
 mod lark_direct;
 mod notices;
 

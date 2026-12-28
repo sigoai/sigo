@@ -4,8 +4,8 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, FakeLark, Sent, direct_message};
 
-const OWNER: &str = "ou_owner";
-const MESSAGE: &str = "im.message.receive_v1";
+pub(super) const OWNER: &str = "ou_owner";
+pub(super) const MESSAGE: &str = "im.message.receive_v1";
 
 struct Setup {
     lark: FakeLark,
@@ -101,7 +101,7 @@ impl Paired {
     }
 }
 
-async fn code(runtime: &Runtime, account: &str) -> String {
+pub(super) async fn code(runtime: &Runtime, account: &str) -> String {
     let request = GetPairingLinkRequest {
         account_id: account.into(),
     };
@@ -533,7 +533,12 @@ async fn a_path_from_lark_requires_a_trusted_device() {
 }
 
 /// Somebody presses a button. Returns what Lark is told, for only them to see.
-async fn press(lark: &FakeLark, person: &str, message: &str, value: Value) -> Option<Value> {
+pub(super) async fn press(
+    lark: &FakeLark,
+    person: &str,
+    message: &str,
+    value: Value,
+) -> Option<Value> {
     let press = json!({"operator": {"open_id": person}, "token": "c-1",
         "action": {"tag": "button", "value": value},
         "context": {"open_message_id": message, "open_chat_id": "oc_ou_owner"}});
@@ -546,7 +551,7 @@ async fn press(lark: &FakeLark, person: &str, message: &str, value: Value) -> Op
     Some(serde_json::from_slice(&data).unwrap())
 }
 
-fn toast(words: &str) -> Value {
+pub(super) fn toast(words: &str) -> Value {
     json!({"toast": {"type": "info", "content": words}})
 }
 
@@ -571,7 +576,7 @@ async fn an_answer_that_quotes_a_question_settles_that_question() {
         json!({"title": "Color", "prompt": "Which color?", "allowFreeText": true, "options": []});
     let question = notices::open(&paired.runtime, &paired.bot, "question", question).await;
     let sent = app.wait_until_sent(2).await;
-    assert!(sent[1].words().starts_with("Question: "));
+    assert_eq!(sent[1].words(), "Which color?");
     // The Bot learns the id of its message after Lark shows it.
     tokio::time::timeout(PATIENCE, async {
         let db = rusqlite::Connection::open(paired.setup.dir.join("bots.sqlite")).unwrap();

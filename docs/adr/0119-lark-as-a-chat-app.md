@@ -4,7 +4,7 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413), and the pairing and the direct chat (SIGO-1414). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413), the pairing and the direct chat (SIGO-1414), and [Decisions](#decisions-p4) there (SIGO-1417). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
@@ -137,6 +137,15 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **An answer is read and written again before it is sent.** Outside code nothing is left that Lark could take for a tag, so a model cannot mention anybody, and a picture becomes a link. Code, tables and quotes in a list stand between its items, because Lark knows them only at the beginning of a line. A code block is cut only when it does not fit in a card alone, at the end of a line.
 - **The reaction is sent beside the work** and is not tried again.
 - **Lark does not say that a message was forwarded,** so forwarded text counts as the owner's own words. What needs a **Trusted device** still needs one.
+
+### Decisions in practice (SIGO-1417)
+
+- **A press names a choice by its place, and nothing else.** Who pressed comes from Lark, which Question it is comes from the saved id of the message, and what the choice says comes from Bots. So a changed button can at most pick another choice of the same open Question, and only for the paired owner.
+- **Bots decides what typing can answer,** in one rule that both a quoted reply and a press go through. The card never has to be trusted for that.
+- **The answer to a press is the changed card.** The same card is also sent as a change, because the Question can be answered anywhere, and a confirmation can be lost. A message whose Question is still open is marked in the database until its card is changed, so a restart goes on with it. That happens for a muted Bot as well: it tells nobody anything.
+- **A Question that ends without an answer loses its buttons too,** and says `This question is no longer open.`
+- **The chat used last is saved with the account:** the time of the owner's last message or press there. An account that needs somebody to act, such as an app that was turned off, is passed over while another one works. A decision is told once, unless the chat that has it was removed.
+- **Only a Question is changed when it is over.** A `Guardrail`, a `Review` or an error keeps its link, which then shows how it ended. So does what an agent asks about a Task, which has no decision card.
 
 ## What this gives up
 

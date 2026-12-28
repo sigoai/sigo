@@ -373,6 +373,11 @@ impl FakeLark {
         self.fault(path, 400, String::new(), body).await;
     }
 
+    /// Lark works again.
+    pub async fn forget_faults(&self) {
+        self.api.state.lock().await.faults.clear();
+    }
+
     async fn fault(&self, path: &str, status: u16, headers: String, body: Value) {
         self.api.state.lock().await.faults.push_back(Fault {
             path: path.to_owned(),
@@ -540,6 +545,23 @@ impl State {
         done(data)
     }
 
+    /// Replaces a card of the Bot.
+    fn change(&mut self, path: &str, body: &Value) -> Value {
+        let id = path.rsplit('/').next().unwrap();
+        let card: Value = serde_json::from_str(body["content"].as_str().unwrap()).unwrap();
+        if let Some(problem) = card_problem(&card) {
+            return json!({"code": 230_099, "msg": format!("Failed to create card content, ext={problem}; ")});
+        }
+        let message = self.messages.iter_mut().find(|message| message.id == id);
+        match message.filter(|message| message.kind == "interactive") {
+            Some(message) => {
+                message.content = card;
+                json!({"code": 0, "msg": "success", "data": {}})
+            }
+            None => json!({"code": 230_001, "msg": "This message is NOT a card."}),
+        }
+    }
+
     /// The answer to a request that has no fault waiting for it.
     fn answer(&self, address: SocketAddr, path: &str, authorized: bool, body: &Value) -> Value {
         let off = json!({"code": 99_991_662, "msg": "app not in use"});
@@ -694,7 +716,9 @@ impl Api {
             if let Some(fault) = fault.and_then(|index| state.faults.remove(index)) {
                 (fault.status, fault.headers, fault.body)
             } else {
-                let answer = if method == "POST" && authorized && path.starts_with(SEND) {
+                let answer = if method == "PATCH" && authorized && path.starts_with(SEND) {
+                    state.change(path, &body)
+                } else if method == "POST" && authorized && path.starts_with(SEND) {
                     state.message(path, target.split_once('?'), &body, size)
                 } else {
                     state.answer(self.address, path, authorized, &body)

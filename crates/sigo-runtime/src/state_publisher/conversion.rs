@@ -233,7 +233,7 @@ impl From<&Alert> for RuntimeBotPushAlert {
                 })
                 .collect(),
             created_at: alert.created_at,
-            resolved: alert.resolved,
+            resolved: alert.resolved || alert.muted,
             expires_at_ms: alert.expires_at_ms,
         }
     }
@@ -449,7 +449,7 @@ mod tests {
             sigo_chat_apps::NoticeSource::Task
         ));
         let review = decisions[2].decision_notice().unwrap();
-        assert_eq!(review.kind, "Review");
+        assert_eq!(review.kind, sigo_chat_apps::NoticeKind::Review);
         assert_eq!(review.card.as_str(), "task:t1:r3");
         assert!(matches!(review.source, sigo_chat_apps::NoticeSource::Task));
         let shown: Vec<_> = alerts(&task, &iris(false))

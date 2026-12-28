@@ -18,6 +18,8 @@ const PIECE: usize = 24_000;
 /// More than these, and Lark refused the card of its own plugin.
 const TABLES: usize = 3;
 const PREVIEW: usize = 80;
+/// The most characters on a button.
+const LARGEST_LABEL: usize = 100;
 
 /// The content of a message. It is saved before it is sent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,7 +33,9 @@ pub(super) enum Message {
 struct Card<'a> {
     schema: &'static str,
     config: Config<'a>,
-    body: Body<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    header: Option<Header>,
+    body: Body,
 }
 
 #[derive(Serialize)]
@@ -48,14 +52,100 @@ struct Summary<'a> {
 }
 
 #[derive(Serialize)]
-struct Body<'a> {
-    elements: Vec<Element<'a>>,
+struct Body {
+    elements: Vec<Element>,
+}
+
+/// Without a color, since most answers are no alert.
+#[derive(Serialize)]
+struct Header {
+    title: PlainText,
+}
+
+/// Words that are shown as they are. Lark reads neither Markdown nor tags in them.
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "plain_text")]
+pub(super) struct PlainText {
+    content: String,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "tag", rename_all = "snake_case")]
-enum Element<'a> {
-    Markdown { content: &'a str },
+pub(super) enum Element {
+    Markdown {
+        content: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text_size: Option<&'static str>,
+    },
+    Button {
+        text: PlainText,
+        behaviors: [Action; 1],
+    },
+}
+
+/// What a press does.
+#[derive(Serialize)]
+#[serde(tag = "type")]
+pub(super) enum Action {
+    /// Lark tells Sigo, with this value.
+    #[serde(rename = "callback")]
+    Report { value: Value },
+    /// Lark opens the link, and Sigo hears nothing.
+    #[serde(rename = "open_url")]
+    Open { default_url: String },
+}
+
+impl Element {
+    /// Markdown of a model.
+    pub(super) fn markdown(source: &str) -> Self {
+        Self::Markdown {
+            content: joined(&markdown::blocks(source)),
+            text_size: None,
+        }
+    }
+
+    /// A small line below the rest, shown as it is.
+    pub(super) fn note(words: &str) -> Self {
+        Self::Markdown {
+            content: markdown::literal(words),
+            text_size: Some("notation"),
+        }
+    }
+
+    pub(super) fn button(label: &str, action: Action) -> Self {
+        let content = if label.chars().nth(LARGEST_LABEL).is_some() {
+            let start: String = label.chars().take(LARGEST_LABEL - 3).collect();
+            format!("{start}...")
+        } else {
+            label.to_owned()
+        };
+        Self::Button {
+            text: PlainText { content },
+            behaviors: [action],
+        }
+    }
+}
+
+/// A card with a title. `preview` is what a notification shows of it.
+pub(super) fn titled(title: &str, preview: &str, elements: Vec<Element>) -> Value {
+    let title = PlainText {
+        content: title.to_owned(),
+    };
+    card(Some(Header { title }), preview, elements)
+}
+
+fn card(header: Option<Header>, preview: &str, elements: Vec<Element>) -> Value {
+    json!(Card {
+        schema: "2.0",
+        config: Config {
+            update_multi: true,
+            summary: Summary {
+                content: &one_line(preview),
+            },
+        },
+        header,
+        body: Body { elements },
+    })
 }
 
 /// Words that Lark shows as they are. In a text message it knows a mention in any place, and has no
@@ -74,19 +164,13 @@ impl Message {
     }
 
     fn markdown(part: &[Block]) -> Self {
-        let words = joined(part);
-        let preview = preview(part);
-        let card = Card {
-            schema: "2.0",
-            config: Config {
-                update_multi: true,
-                summary: Summary { content: &preview },
-            },
-            body: Body {
-                elements: vec![Element::Markdown { content: &words }],
-            },
-        };
-        Self::Card(json!(card))
+        let first = part.iter().map(|block| block.plain.trim());
+        let first = first.into_iter().find(|words| !words.is_empty());
+        let elements = vec![Element::Markdown {
+            content: joined(part),
+            text_size: None,
+        }];
+        Self::Card(card(None, first.unwrap_or_default(), elements))
     }
 
     /// The type and the content, which is JSON in a string.
@@ -100,19 +184,30 @@ impl Message {
     /// The same words without a card, for when Lark refuses the card.
     pub(super) fn words(&self) -> Option<Self> {
         let Self::Card(card) = self else { return None };
+        let title = card
+            .pointer("/header/title/content")
+            .and_then(Value::as_str);
         let elements = card.pointer("/body/elements")?.as_array()?;
-        let words: Vec<_> = elements
-            .iter()
-            .filter(|element| element["tag"] == "markdown")
-            .filter_map(|element| element["content"].as_str())
+        let words: Vec<_> = title
+            .map(str::to_owned)
+            .into_iter()
+            .chain(elements.iter().filter_map(element_words))
             .collect();
-        let words = markdown::plain(&words.join(
-            "
-
-",
-        ));
-        (!words.is_empty()).then_some(Self::Text(words))
+        (!words.is_empty()).then(|| Self::Text(words.join("\n\n")))
     }
+}
+
+/// What an element says without a card. A link stands beside its button's name.
+fn element_words(element: &Value) -> Option<String> {
+    if element["tag"] == "markdown" {
+        return Some(markdown::plain(element["content"].as_str()?));
+    }
+    let label = element.pointer("/text/content")?.as_str()?;
+    let press = element.pointer("/behaviors/0")?;
+    Some(match press["default_url"].as_str() {
+        Some(link) => format!("{label}: {link}"),
+        None => format!("- {label}"),
+    })
 }
 
 fn joined(part: &[Block]) -> String {
@@ -120,14 +215,8 @@ fn joined(part: &[Block]) -> String {
     texts.join("\n\n")
 }
 
-fn preview(part: &[Block]) -> String {
-    let words = part.iter().map(|block| block.plain.trim());
-    let first = words.into_iter().find(|words| !words.is_empty());
-    let line = first
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+fn one_line(words: &str) -> String {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
     disarm(&line.graphemes(true).take(PREVIEW).collect::<String>())
 }
 

@@ -327,8 +327,9 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
     let lark = json!({
         "id": Uuid::new_v4().to_string(),
         "identity": {"id":"cli_sample","name":"Ada for Payments","profile":{"app":"lark","region":"feishu"}},
-        "pairing": {"owner":"ou_owner","chat":"oc_direct","atMs":1},
-        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "notices": [],
+        "pairing": {"owner":"ou_owner","chat":"oc_direct","atMs":1,"usedAtMs":2},
+        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [],
+        "notices": [{"source":"decision","card":"card-a","version":1,"message":"om_9","waits":true}],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,
             "pausedAt":null, "limitedAt":null, "threads":[], "people":[]}]
@@ -362,6 +363,17 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         }))
     );
     assert_eq!(accounts[1].groups[0].name, "Release");
+    // The buttons in Lark still have to go, and the last used chat stays the last.
+    let kept: (bool, i64) = Connection::open(dir.join("bots.sqlite"))
+        .unwrap()
+        .query_row(
+            "SELECT n.waits, a.used_at_ms FROM chatapp_decision_notices n
+             JOIN chatapp_accounts a ON a.id = n.account_id WHERE n.message = 'om_9'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, (true, 2));
     assert!(
         accounts
             .iter()

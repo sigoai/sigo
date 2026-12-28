@@ -13,6 +13,7 @@ use crate::{
     account::{Identity, Profile},
     ids::{ChatId, EventId, MessageId, ThreadId},
     lark::{self, AppCredential, Lark},
+    notices::{DecisionNotice, Question},
     store::Store,
     telegram::{self, Telegram},
 };
@@ -200,6 +201,30 @@ impl Platform {
         }
     }
 
+    /// What tells the owner of a decision that is settled in Sigo only.
+    pub(crate) fn notice(&self, notice: &DecisionNotice, link: Option<&str>) -> Part {
+        match self {
+            Self::Telegram(_) => {
+                let mut text = format!("{}: {}", notice.kind.label(), notice.summary);
+                if let Some(link) = link {
+                    text.push('\n');
+                    text.push_str(link);
+                }
+                telegram::plain(&text)
+            }
+            Self::Lark(_) => lark::notice(notice, link),
+        }
+    }
+
+    /// A Question as it stands now, in a message that is changed when it is over. `None` where a
+    /// Question is a notice like any other.
+    pub(crate) fn question(&self, question: &Question, link: Option<&str>) -> Option<Part> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(_) => Some(lark::question(question, link)),
+        }
+    }
+
     /// [`Error::Refused`] when the chat app will never take this message.
     pub(crate) async fn send(
         &self,
@@ -210,6 +235,16 @@ impl Platform {
         match self {
             Self::Telegram(session) => session.send(store, account, message).await,
             Self::Lark(session) => session.send(message).await,
+        }
+    }
+
+    /// Puts `part` in the place of a message that the Bot sent. [`Error::Refused`] when that message
+    /// cannot be changed any more.
+    pub(crate) async fn update(&self, message: &MessageId, part: &Part) -> Result<()> {
+        match self {
+            // Nothing that is sent there changes later.
+            Self::Telegram(_) => Ok(()),
+            Self::Lark(session) => session.update(message, part).await,
         }
     }
 

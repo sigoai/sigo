@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Delivered, Error, Result,
-    ids::{ChatId, EventId},
+    ids::{ChatId, EventId, MessageId},
     platform::{Outbound, Part, SendKey},
     store::Owner,
 };
@@ -53,6 +53,24 @@ impl Context {
         }
     }
 
+    /// Changes a message in the direct chat, in turn with what is sent there.
+    pub(crate) async fn change(
+        &self,
+        connection: &Connection,
+        message: &MessageId,
+        part: &Part,
+    ) -> Result<()> {
+        let mut send_after = connection.send_after.lock().await;
+        loop {
+            tokio::time::sleep_until(*send_after).await;
+            self.store.current(connection).await?;
+            match connection.platform.update(message, part).await {
+                Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
+                result => return result,
+            }
+        }
+    }
+
     pub(crate) async fn private_notice(
         &self,
         connection: &Connection,
@@ -91,14 +109,29 @@ impl Context {
     pub(crate) async fn deliver(&self, connection: &Connection) -> Result<()> {
         let mut next_typing = Instant::now();
         let mut notices = self.notices.clone();
+        let mut moved = self.moved.subscribe();
         let mut proposals = self.host.watch_proposals();
         let mut check_notices = true;
         let mut retry = RETRY;
+        // Changing a card is tried again beside the rest, since nothing that is sent waits for it.
+        let mut settle_retry = RETRY;
+        let mut settle_at = None;
         loop {
             if !self.host.bot_exists(&connection.bot).await {
                 return Ok(());
             }
-            if check_notices || notices.has_changed().unwrap_or(false) {
+            let changed = check_notices || notices.has_changed().unwrap_or(false);
+            if changed || settle_at.is_some_and(|at| at <= Instant::now()) {
+                match self.settle_questions(connection).await {
+                    Ok(()) => (settle_at, settle_retry) = (None, RETRY),
+                    Err(Error::Rejected) => return Err(Error::Rejected),
+                    Err(_) => {
+                        settle_at = Some(Instant::now() + settle_retry);
+                        settle_retry = (settle_retry * 2).min(LONGEST_RETRY);
+                    }
+                }
+            }
+            if changed {
                 check_notices = false;
                 let active = notices
                     .borrow_and_update()
@@ -130,6 +163,9 @@ impl Context {
                                 std::future::pending::<()>().await;
                             }
                         } => {},
+                        _ = moved.changed() => check_notices = true,
+                        () = tokio::time::sleep_until(settle_at.unwrap_or_else(Instant::now)),
+                            if settle_at.is_some() => {}
                         changed = notices.changed() => {
                             if changed.is_err() {
                                 return Ok(());

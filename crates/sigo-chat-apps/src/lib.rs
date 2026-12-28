@@ -26,7 +26,9 @@ pub use groups::{
     Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
 };
 pub use lark::Lark;
-pub use notices::{DecisionNotice, NoticeSource};
+pub use notices::{
+    DecisionNotice, NoticeKind, NoticeSource, Question, QuestionKind, QuestionState,
+};
 pub use platform::Clients;
 pub use telegram::Telegram;
 
@@ -71,6 +73,12 @@ pub trait Host: GroupHost + Send + Sync {
         version: u32,
         text: &'a str,
     ) -> BoxFuture<'a, Result<bool>>;
+    /// The Question behind a decision, as it stands now. `None` when it is no Question.
+    fn question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<Question>>>;
     fn decision_link<'a>(
         &'a self,
         bot: &'a BotId,
@@ -223,6 +231,8 @@ struct Context {
     host: Arc<dyn Host>,
     notices: watch::Receiver<Vec<DecisionNotice>>,
     accounts_changed: watch::Receiver<()>,
+    /// Another account may have to take the notices now.
+    moved: watch::Sender<()>,
     tracker: TaskTracker,
     stop: CancellationToken,
 }
@@ -254,6 +264,7 @@ impl ChatApps {
             host,
             notices: lifecycle.notices,
             accounts_changed: lifecycle.accounts_changed,
+            moved: watch::channel(()).0,
             tracker: lifecycle.tracker,
             stop: lifecycle.stop,
         });
@@ -383,6 +394,7 @@ impl ChatApps {
         self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
         self.context.store.remove(id).await?;
+        self.context.moved.send_replace(());
         self.context.host.changed();
         Ok(())
     }
@@ -516,6 +528,7 @@ impl Context {
 
     async fn set_state(&self, connection: &Connection, state: ConnectionState) -> Result<()> {
         self.store.state(connection, state).await?;
+        self.moved.send_replace(());
         self.host.changed();
         Ok(())
     }
@@ -606,6 +619,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 10,
                 name: "pairing_guesses",
                 sql: include_str!("pairing.sql"),
+            },
+            Migration {
+                version: 12,
+                name: "last_used_chat",
+                sql: include_str!("last_used_chat.sql"),
             },
         ],
     }

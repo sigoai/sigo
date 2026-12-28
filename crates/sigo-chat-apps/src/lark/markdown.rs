@@ -95,7 +95,7 @@ fn collect_links(node: &Node, links: &mut HashMap<String, String>) {
 }
 
 /// Every character that could mean something, as an entity.
-fn literal(text: &str) -> String {
+pub(super) fn literal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if "<>&`*_[]()!|~\\#".contains(c) {

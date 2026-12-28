@@ -10,7 +10,7 @@ use sigo_types::id::{
     BotId, CliSessionId, DecisionCardId, OperationId, TaskId, ToolCallId, TurnId, TurnMessageId,
 };
 
-use crate::turns::{reply::TurnReply, taint::ToolEffect};
+use crate::turns::{QuestionAccess, reply::TurnReply, taint::ToolEffect};
 
 pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
     let id = format!("turn_{}", crate::turns::short_hex_12()).parse();
@@ -175,6 +175,46 @@ pub struct DecisionCardView {
     pub expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_at: Option<i64>,
+}
+
+impl DecisionCardView {
+    /// Whether the owner may answer it by typing, wherever they speak. Anything else needs a Trusted
+    /// device.
+    pub fn takes_typing(&self) -> bool {
+        let field = |name: &str| self.payload.get(name);
+        self.kind == "question"
+            && field("proposal").is_none()
+            && field("answerableOn").and_then(|access| QuestionAccess::deserialize(access).ok())
+                == Some(QuestionAccess::Typing)
+            && field("allowFreeText").and_then(Value::as_bool) != Some(false)
+    }
+
+    /// The choices of a Question, without those that ask for words.
+    pub fn choices(&self) -> Vec<&str> {
+        self.options()
+            .filter(|option| option.get("typed").and_then(Value::as_bool) != Some(true))
+            .filter_map(|option| option.get("label")?.as_str())
+            .collect()
+    }
+
+    /// What a Question was answered with, in words.
+    pub fn answer_text(&self) -> Option<&str> {
+        let answer = self.answer.as_ref()?;
+        let words = answer.get("text").or_else(|| answer.get("label"));
+        let key = answer.get("optionKey");
+        words
+            .or_else(|| {
+                self.options()
+                    .find(|option| key.is_some() && option.get("key") == key)?
+                    .get("label")
+            })?
+            .as_str()
+    }
+
+    fn options(&self) -> impl Iterator<Item = &Value> {
+        let options = self.payload.get("options").and_then(Value::as_array);
+        options.into_iter().flatten()
+    }
 }
 
 /// Durable message row in `bot_turn_messages`.

@@ -5,26 +5,42 @@
 
 use serde_json::{Value, json};
 
-use super::inbound::Press;
-use crate::{Connection, Context};
+use super::{inbound::Press, notice};
+use crate::{Connection, Context, notices::Chosen};
+
+/// The button that answers a Question with one of its choices.
+pub(super) const ANSWER: &str = "answer";
+
+const GONE: &str = "This button no longer works. Open Sigo.";
 
 /// Deals with one press. `None` for a button that asks for nothing here, such as one that opens a
 /// link.
-#[expect(
-    clippy::unused_async,
-    reason = "every button that does something waits for the core"
-)]
 pub(super) async fn answer(
-    _context: &Context,
-    _connection: &Connection,
+    context: &Context,
+    connection: &Connection,
     press: &Press,
 ) -> Option<Value> {
     let action = press.value.get("action")?.as_str()?;
     // The value says which button it was. Whether this person may press it is asked of what is
     // saved, by `press.operator` and `press.message`.
-    #[expect(clippy::match_single_binding, reason = "each button adds its arm")]
-    match action {
-        _ => Some(toast("This button no longer works. Open Sigo.")),
+    Some(match action {
+        ANSWER => choose(context, connection, press).await,
+        _ => toast(GONE),
+    })
+}
+
+async fn choose(context: &Context, connection: &Connection, press: &Press) -> Value {
+    let choice = press.value.get("choice").and_then(Value::as_u64);
+    let Some(choice) = choice.and_then(|choice| usize::try_from(choice).ok()) else {
+        return toast(GONE);
+    };
+    let chosen = context.choose(connection, &press.operator, &press.message, choice);
+    match chosen.await {
+        // The buttons go at once, for everybody who sees the card.
+        Ok(Chosen::Now(question)) => notice::replacement(&question),
+        Ok(Chosen::NotOwner) => toast("Only the owner of this Bot can answer this."),
+        Ok(Chosen::NoChoice) => toast(GONE),
+        Err(_) => toast("Sigo could not take your answer. Try again."),
     }
 }
 
