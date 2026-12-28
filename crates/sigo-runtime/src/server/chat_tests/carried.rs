@@ -80,9 +80,10 @@ fn with_earlier_tables(dir: &std::path::Path) -> Connection {
         [],
     )
     .unwrap();
+    let plan = sigo_chat_apps::schema_plan();
     let earlier = SchemaPlan {
-        namespace: "chat-apps",
-        migrations: &sigo_chat_apps::schema_plan().migrations[..6],
+        migrations: &plan.migrations[..6],
+        ..plan
     };
     rehearse_and_apply(&path, &mut db, &earlier).unwrap();
     db

@@ -137,7 +137,7 @@ function Account({
   return (
     <section
       aria-label={account.label}
-      className="flex flex-col gap-2 not-first:mt-5 not-first:border-t not-first:border-line-hair not-first:pt-3"
+      className="flex flex-col gap-2 not-first:mt-2 not-first:border-t not-first:border-line-hair not-first:pt-3"
     >
       <div>
         <div className={BOT_SETTINGS_ROW_CLASS}>
