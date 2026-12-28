@@ -118,7 +118,7 @@ test("scrolling Updates and a discussion keeps every row and comment in place", 
     await list.evaluate((element) => element.scrollTo(0, 0));
 
     // It opens at the first new comment, which it holds in view until the person scrolls.
-    await list.getByRole("link", { name: "Handed over 0", exact: true }).click();
+    await list.getByRole("link", { name: /^PAY-1 / }).click();
     const task = page.getByRole("region", { name: "Task", exact: true });
     await expectStillWhileScrolling(task, "[data-comment-id]", {
       afterwards: async () => {
