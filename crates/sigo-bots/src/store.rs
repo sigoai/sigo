@@ -233,7 +233,7 @@ impl BotStore {
             .write_async(move |conn| {
                 migrate(&path, conn)?;
                 if let Some(dir) = path.parent() {
-                    let unfinished = crate::attempts::has_unfinished_attempts(conn)?;
+                    let unfinished = crate::attempts::needs_recovery(conn)?;
                     sigo_host_state::set_unfinished_attempts(dir, unfinished)?;
                 }
                 Ok(())

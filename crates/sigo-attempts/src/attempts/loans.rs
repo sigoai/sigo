@@ -441,7 +441,7 @@ impl Attempts {
                 "DELETE FROM attempt_message_waits WHERE effect_id = ?1",
                 [id],
             )?;
-            Ok(this.tasks.requirements(tx, &task)?.version == version)
+            Ok(this.requirements_in(tx, &task)?.version == version)
         })
         .await
     }

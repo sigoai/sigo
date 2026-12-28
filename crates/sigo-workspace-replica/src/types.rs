@@ -777,6 +777,17 @@ impl TaskLabel {
     }
 }
 
+/// The shared record of who started work. Private Attempt data stays on the computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskWork {
+    pub id: sigo_types::id::WorkspaceMutationId,
+    pub environment_id: sigo_types::id::EnvironmentId,
+    pub environment_name: String,
+    pub agent_name: String,
+    pub started_at: u64,
+}
+
 /// Full Task row matching `taskRowSchema`.
 ///
 /// NOTE: `deleted_at` MUST always serialize (including `null`) so `crates/sigo-cli/src/completion.rs`'s
@@ -791,6 +802,8 @@ pub struct TaskRow {
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
     pub assignee: Option<TaskAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<TaskWork>,
     pub due_date: Option<String>,
     pub description_markdown: String,
     pub description_source: String,
@@ -818,6 +831,8 @@ pub struct TaskListRow {
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
     pub assignee: Option<TaskAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<TaskWork>,
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
@@ -843,6 +858,7 @@ impl From<TaskRow> for TaskListRow {
             status_id: task.status_id,
             priority: task.priority,
             assignee: task.assignee,
+            work: task.work,
             due_date: task.due_date,
             description_source: task.description_source,
             project_id: task.project_id,

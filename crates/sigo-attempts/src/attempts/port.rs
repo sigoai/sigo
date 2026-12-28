@@ -74,25 +74,40 @@ impl Attempts {
 /// transaction. A place elsewhere queues what it has to send in the same transaction and sends it
 /// afterwards, and answers reads from what this computer last learned.
 pub trait TaskPort: Send + Sync + 'static {
+    /// Record a remote ending in the same transaction as the transition.
+    fn ended(
+        &self,
+        _tx: &Transaction<'_>,
+        _task: &TaskId,
+        _attempt: &AttemptId,
+        _end: &AttemptEnd,
+    ) -> Result<(), super::AttemptsError> {
+        Ok(())
+    }
+
     /// Who supervises the Task when this decision commits.
     fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError>;
 
     /// Change the Task and its supervision in one commit.
     fn assign(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        assignee: &LocalAssignee,
-    ) -> Result<(), LocalTaskError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _assignee: &LocalAssignee,
+    ) -> Result<(), LocalTaskError> {
+        Err(LocalTaskError::Closed)
+    }
 
     /// An interrupted check uses the exact requirements given to the agent.
     fn mark_unverified(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        attempt: &AttemptId,
-        version: RequirementsVersion,
-    ) -> Result<(), DomainError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _attempt: &AttemptId,
+        _version: RequirementsVersion,
+    ) -> Result<(), DomainError> {
+        Err(LocalTaskError::Closed.into())
+    }
 
     /// What the Task asks for now.
     fn requirements(
@@ -112,22 +127,26 @@ pub trait TaskPort: Send + Sync + 'static {
     /// Records the evidence that a later presentation will reference by Attempt.
     fn record_evidence(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        id: &EvidenceId,
-        attempt: &AttemptId,
-        evidence: &Evidence,
-        now_ms: i64,
-    ) -> Result<(), DomainError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _id: &EvidenceId,
+        _attempt: &AttemptId,
+        _evidence: &Evidence,
+        _now_ms: i64,
+    ) -> Result<(), DomainError> {
+        Err(LocalTaskError::Closed.into())
+    }
 
     /// The Task numbers the result, names its reviewer and closes an earlier open review.
     fn present(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        attempt: &AttemptId,
-        now_ms: i64,
-    ) -> Result<DeliveryRevision, DomainError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _attempt: &AttemptId,
+        _now_ms: i64,
+    ) -> Result<DeliveryRevision, DomainError> {
+        Err(LocalTaskError::Closed.into())
+    }
 
     /// The Task's Delivery revisions, including the decisions made on them.
     fn revisions(
@@ -138,11 +157,13 @@ pub trait TaskPort: Send + Sync + 'static {
 
     fn request_changes(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        revision: RevisionNumber,
-        now_ms: i64,
-    ) -> Result<(), DomainError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _revision: RevisionNumber,
+        _now_ms: i64,
+    ) -> Result<(), DomainError> {
+        Err(LocalTaskError::Closed.into())
+    }
 
     /// The decision on the Task, as far as the Attempts on it were told.
     fn decision(&self, conn: &Connection, task: &TaskId) -> Result<TaskOutcome, DomainError>;
@@ -151,11 +172,13 @@ pub trait TaskPort: Send + Sync + 'static {
     /// elsewhere the decision was made there, and this records that the work here ended with it.
     fn close(
         &self,
-        conn: &Transaction<'_>,
-        task: &TaskId,
-        outcome: TaskOutcome,
-        now_ms: i64,
-    ) -> Result<(), DomainError>;
+        _conn: &Transaction<'_>,
+        _task: &TaskId,
+        _outcome: TaskOutcome,
+        _now_ms: i64,
+    ) -> Result<(), DomainError> {
+        Err(LocalTaskError::Closed.into())
+    }
 }
 
 impl TaskPort for LocalTasks {

@@ -56,6 +56,65 @@ impl RuntimeInternalRpc {
 }
 
 impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
+    async fn start_workspace_task(
+        &self,
+        _: RuntimeInternalCtx,
+        request: sigo_protocol::runtime::v1::StartWorkspaceTaskRequest,
+    ) -> Result<sigo_protocol::runtime::v1::StartWorkspaceTaskResponse, Trailer> {
+        let bots = self.bots.ready().ok_or_else(|| {
+            Trailer::error(
+                StatusCode::Unavailable,
+                codes::RUNTIME_UNAVAILABLE,
+                "Sigo cannot open Attempt storage. Check the Computer service and try again.",
+            )
+        })?;
+        let attempts = &bots.state.local_tasks()?.attempts;
+        let invalid = |_| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Invalid Task or agent identity.",
+            )
+        };
+        let start = sigo_bots::WorkspaceStart {
+            service: request.service,
+            account: request.account_id.parse().map_err(invalid)?,
+            workspace: request.workspace_id.parse().map_err(invalid)?,
+            task: request.task_id.parse().map_err(invalid)?,
+            environment: request.environment_id.parse().map_err(invalid)?,
+            agent: request.agent_name,
+            title: request.title,
+            description: request.description,
+            terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
+                core_id: request.core_id.parse().map_err(invalid)?,
+                terminal_id: request.terminal_id.parse().map_err(invalid)?,
+            }),
+            conversation: request.conversation_id.parse().map_err(invalid)?,
+        };
+        let started = attempts
+            .start_workspace(start)
+            .await
+            .map_err(|err| match err {
+                sigo_bots::AttemptsError::TerminalBusy => DomainError::new(
+                    sigo_types::error::ErrorKind::FailedPrecondition,
+                    codes::TERMINAL_UNAVAILABLE,
+                    "This terminal already has unfinished work. Report the current Task first.",
+                )
+                .with_detail(
+                    "next",
+                    "Use its sigo attempt report command, then start this Task.",
+                )
+                .into(),
+                other => Trailer::from(other.into_domain_error()),
+            })?;
+        self.state_publisher.publish_now().await;
+        Ok(sigo_protocol::runtime::v1::StartWorkspaceTaskResponse {
+            title: started.requirements.title.as_str().to_owned(),
+            description: started.requirements.description.as_str().to_owned(),
+            report_token: started.token,
+        })
+    }
+
     async fn wake(
         &self,
         _caller: RuntimeInternalCtx,

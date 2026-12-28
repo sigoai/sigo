@@ -37,6 +37,7 @@ import {
   TerminalService,
   WorkbenchService,
   WorkspaceReplicaService,
+  WorkspaceTaskService,
   WorktreeService,
   type ProtoMethodSpec,
 } from "../../../packages/daemon-protocol/src/index.ts";
@@ -97,6 +98,7 @@ const MIGRATED_SERVICES = [
   ExplainerPublicationService,
   ExplainerService,
   WorkspaceReplicaService,
+  WorkspaceTaskService,
   PeerEnvironmentService,
   PeerEnvironmentTargetService,
   TerminalService,
@@ -111,9 +113,11 @@ const MIGRATED_SERVICES = [
 ] as const;
 
 const RUNTIME_INTERNAL_METHODS = [
+  "/sigo.runtime.v1.RuntimeHostService/QueueWorkspaceWork",
   "/sigo.runtime.v1.RuntimeHostService/GetLinkedIdentity",
   "/sigo.runtime.v1.RuntimeHostService/AuthorizeRelayRequest",
   "/sigo.runtime.v1.RuntimeHostService/GetSavedCoreSocket",
+  "/sigo.runtime.v1.RuntimeInternalService/StartWorkspaceTask",
   "/sigo.runtime.v1.RuntimeInternalService/Wake",
   "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
   "/sigo.runtime.v1.RuntimeInternalService/Drain",
@@ -157,6 +161,7 @@ const notifications = NotificationsService.method;
 
 /** Local-owner RPCs that additionally require a native Unix socket (not loopback WS). */
 const NATIVE_UNIX_ONLY_METHODS = new Set<ProtoMethodSpec>([
+  WorkspaceTaskService.method.startTask,
   conversations.getCallerContext,
   explainerPublication.submitPublication,
   nativeExplainer.execute,
@@ -207,6 +212,7 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [explainerPublication.decidePublicationConsent, WORKBENCH],
   ...allMethods(ExplainerService, LOCAL_OWNER),
   ...allMethods(WorkspaceReplicaService, LOCAL_OWNER),
+  ...allMethods(WorkspaceTaskService, LOCAL_OWNER),
   ...allMethods(PeerEnvironmentService, LOCAL_OWNER),
   ...allMethods(PeerEnvironmentTargetService, TRUSTED_RELAY_DEVICE),
   [terminal.sendInput, LOCAL_OWNER],

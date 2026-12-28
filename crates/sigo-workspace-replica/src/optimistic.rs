@@ -126,6 +126,10 @@ pub fn optimistic_task_rows(
         }
         if mutation.mutation_type != CREATE_TASK_MUTATION
             && mutation.mutation_type != UPDATE_TASK_MUTATION
+            && !matches!(
+                mutation.mutation_type.as_str(),
+                "tasks.startWork" | "tasks.endWork"
+            )
         {
             continue;
         }
@@ -211,6 +215,7 @@ pub fn optimistic_task_rows(
                         status_id,
                         priority,
                         assignee,
+                        work: None,
                         due_date,
                         description_markdown,
                         description_source,

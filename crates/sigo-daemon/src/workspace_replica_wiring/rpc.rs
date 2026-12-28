@@ -1,0 +1,148 @@
+//! Native Workspace Task start and the Runtime's private outbox handoff.
+use std::sync::Arc;
+
+use sigo_workspace_replica::WorkspaceReplicaManager;
+
+pub(crate) struct WorkspaceWork(pub WorkspaceReplicaManager);
+
+impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
+    fn queue(
+        &self,
+        request: sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest,
+    ) -> sigo_types::BoxFuture<'_, Result<(), sigo_rpc::Trailer>> {
+        Box::pin(async move {
+            let invalid = || {
+                sigo_rpc::Trailer::error(
+                    sigo_rpc::StatusCode::InvalidArgument,
+                    sigo_types::error::codes::INVALID_REQUEST,
+                    "Invalid Workspace work mutation.",
+                )
+            };
+            let mutation = sigo_workspace_replica::ReplicaMutation {
+                mutation_id: request.mutation_id.parse().map_err(|_| invalid())?,
+                mutation_type: request.mutation_type,
+                payload: serde_json::from_str(&request.payload_json).map_err(|_| invalid())?,
+            };
+            self.0
+                .queue_work(
+                    &request.service,
+                    &request.account_id.parse().map_err(|_| invalid())?,
+                    &request.workspace_id.parse().map_err(|_| invalid())?,
+                    mutation,
+                )
+                .await
+                .map_err(sigo_types::error::DomainError::from)?;
+            Ok(())
+        })
+    }
+}
+
+pub(crate) struct WorkspaceTasks {
+    pub replica: WorkspaceReplicaManager,
+    pub callers: Arc<crate::conversations_port::ConversationsPort>,
+    pub runtime: sigo_runtime_supervisor::RuntimeSupervisor,
+}
+
+impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::DaemonAuthorizer>
+    for WorkspaceTasks
+{
+    async fn start_task(
+        &self,
+        caller: sigo_access::LocalOwnerCtx,
+        request: sigo_protocol::workspaces::v1::StartTaskRequest,
+    ) -> Result<sigo_protocol::workspaces::v1::StartTaskResponse, sigo_rpc::Trailer> {
+        use sigo_explainers::NativeCallers;
+        use sigo_protocol::runtime::v1::StartWorkspaceTaskRequest;
+        use sigo_rpc::Trailer;
+        use sigo_types::error::{DomainError, ErrorKind, codes};
+
+        if caller.peer().origin != sigo_types::peer::PeerOrigin::UnixSocket {
+            return Err(Trailer::error(
+                sigo_rpc::StatusCode::PermissionDenied,
+                codes::PERMISSION_DENIED,
+                "Start the Task from a local agent terminal.",
+            ));
+        }
+        let invalid = || {
+            Trailer::error(
+                sigo_rpc::StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Choose a Workspace Task with sigo task list.",
+            )
+        };
+        let (identity, _) = self.callers.caller_context(caller.peer()).await;
+        let (Some(service), Some(account), Some(environment)) = (
+            identity.service_origin,
+            identity.account_id,
+            identity.environment_id,
+        ) else {
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::ACCOUNT_MISMATCH,
+                "This computer needs a linked Account.",
+            )
+            .with_detail("next", "Link this computer with sigo computer link.")
+            .into());
+        };
+        let (Some(terminal), Some(conversation)) = (identity.terminal, identity.conversation)
+        else {
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::TERMINAL_UNAVAILABLE,
+                "Sigo could not identify a local agent conversation.",
+            )
+            .with_detail("next", "Run sigo task start in a local agent terminal.")
+            .into());
+        };
+        let credential = request.credential.ok_or_else(invalid)?;
+        if credential.service != service {
+            return Err(invalid());
+        }
+        let workspace = request.workspace_id.parse().map_err(|_| invalid())?;
+        let task = request.task_id.parse().map_err(|_| invalid())?;
+        let row = self
+            .replica
+            .work_task(&service, &credential.token, &account, &workspace, &task)
+            .await
+            .map_err(DomainError::from)?;
+        let permitted = match &row.assignee {
+            None => true,
+            Some(sigo_workspace_replica::TaskAssignee::Member { account_id }) => {
+                account_id == &account
+            }
+            Some(sigo_workspace_replica::TaskAssignee::Bot { .. }) => false,
+        };
+        if !permitted {
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::ACCOUNT_MISMATCH,
+                "This Task is assigned to someone else.",
+            )
+            .with_detail("next", "Ask the Assignee to reassign it first.")
+            .into());
+        }
+        let started = self
+            .runtime
+            .start_workspace_task(StartWorkspaceTaskRequest {
+                service,
+                account_id: account.to_string(),
+                environment_id: environment.to_string(),
+                workspace_id: workspace.to_string(),
+                task_id: task.to_string(),
+                title: row.title,
+                description: row.description_markdown,
+                agent_name: sigo_conversations::agent_name(&conversation.agent)
+                    .ok_or_else(invalid)?
+                    .to_owned(),
+                core_id: terminal.core_id.to_string(),
+                terminal_id: terminal.terminal_id.to_string(),
+                conversation_id: conversation.id.to_string(),
+            })
+            .await?;
+        Ok(sigo_protocol::workspaces::v1::StartTaskResponse {
+            title: started.title,
+            description: started.description,
+            report_token: started.report_token,
+        })
+    }
+}

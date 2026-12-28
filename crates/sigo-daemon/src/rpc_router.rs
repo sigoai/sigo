@@ -105,6 +105,15 @@ impl DaemonRouter {
             access: host.access.clone(),
             allow_remote_writes,
         });
+        let services = services.with_service(
+            sigo_protocol::workspaces::v1::WorkspaceTaskServiceServer::new(
+                crate::workspace_replica_wiring::WorkspaceTasks {
+                    replica: workspace.clone(),
+                    callers: Arc::clone(&conversations),
+                    runtime: host.runtime.clone(),
+                },
+            ),
+        );
         let (services, explainers) = register_conversations(
             services,
             &host,

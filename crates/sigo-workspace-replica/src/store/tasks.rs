@@ -202,7 +202,11 @@ impl WorkspaceReplicaStore {
                     let matching: Vec<OutboxEntry> = overlay
                         .iter()
                         .filter(|entry| {
-                            entry.mutation.payload.get("id").and_then(Value::as_str)
+                            let payload = &entry.mutation.payload;
+                            payload
+                                .get("id")
+                                .or_else(|| payload.get("taskId"))
+                                .and_then(Value::as_str)
                                 == Some(id.as_str())
                         })
                         .cloned()

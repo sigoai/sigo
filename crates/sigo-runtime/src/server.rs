@@ -153,6 +153,7 @@ fn migration_blocked(database: &BotsDatabase) -> Option<DomainError> {
 
 fn start_publishers(
     config: &RuntimeHostConfig,
+    host: &Arc<HostClient>,
     lifecycle: &RuntimeLifecycle,
     bots: Option<&BotsServices>,
     routines: Option<&Arc<RoutinesServiceState>>,
@@ -178,6 +179,14 @@ fn start_publishers(
     follow_connections(lifecycle, connectors, bots, state_publisher.clone());
 
     if let Some(bots) = bots {
+        if let Ok(work) = bots.state.local_tasks() {
+            lifecycle.tracker.spawn(
+                Arc::clone(host).publish_workspace_work(
+                    work.attempts.clone(),
+                    lifecycle.attempts_token.clone(),
+                ),
+            );
+        }
         bots.snapshots.spawn_background_loop_tracked(
             &lifecycle.tracker,
             lifecycle.snapshot_publisher_token.clone(),
@@ -432,6 +441,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     lifecycle.publish_owner_messages(bots_services.ready());
     let (bot_events_notify, state_publisher) = start_publishers(
         &config,
+        &host,
         &lifecycle,
         bots_services.ready(),
         routines_state.ready(),

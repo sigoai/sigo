@@ -4,6 +4,25 @@ package sigo.workspaces.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 
+// Native callers supply only a Task reference. The Host authenticates the agent
+// from the Unix peer and resolves the requirements in its own replica.
+service WorkspaceTaskService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
+}
+
+message StartTaskRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string task_id = 3;
+}
+
+message StartTaskResponse {
+  string title = 1;
+  string description = 2;
+  string report_token = 3;
+}
+
 service WorkspaceReplicaService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
 
@@ -104,6 +123,15 @@ message TaskEntry {
   string manual_order_key = 28;
   repeated string label_ids = 29;
   TaskAssignee assignee = 30;
+  TaskWorkEntry work = 31;
+}
+
+message TaskWorkEntry {
+  string id = 1;
+  string environment_id = 2;
+  string environment_name = 3;
+  string agent_name = 4;
+  int64 started_at = 5 [jstype = JS_NUMBER];
 }
 
 message TaskCommentEntry {

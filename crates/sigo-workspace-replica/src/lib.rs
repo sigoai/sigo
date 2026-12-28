@@ -92,7 +92,7 @@ pub use types::{
     REPLICA_DATABASE_FILE, StoredProjectProjection, TASK_COMMENTS_COLLECTION,
     TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskComment,
     TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
-    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS,
+    TaskStatusRole, TaskStatusRow, TaskWork, UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS,
     WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey,
     default_task_statuses, find_task_status_by_name, format_task_identifier, is_replica_collection,
     is_valid_iso_date, is_valid_workspace_key, parse_task_identifier, resolve_task_status,

@@ -258,20 +258,23 @@ fn is_replica_offline(err: &LocalClientError) -> bool {
     )
 }
 
-pub async fn workspace_request(
-    state_dir: &Path,
-    action: WorkspaceOperation,
-) -> Result<WorkspaceReply, CliError> {
+pub(crate) fn replica_credential() -> Result<ReplicaScopeCredential, CliError> {
     let service = read_service_origin()?;
     let token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
-    let credential = ReplicaScopeCredential {
+    Ok(ReplicaScopeCredential {
         service: service.as_str().to_owned(),
         token: token
             .as_ref()
             .map(|token| token.expose_secret().to_owned())
             .unwrap_or_default(),
-    };
+    })
+}
 
+pub async fn workspace_request(
+    state_dir: &Path,
+    action: WorkspaceOperation,
+) -> Result<WorkspaceReply, CliError> {
+    let credential = replica_credential()?;
     match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {
             let result = call_daemon_replica(&client, credential, &action).await;

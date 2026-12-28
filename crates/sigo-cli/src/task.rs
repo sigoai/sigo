@@ -1,4 +1,4 @@
-//! CLI Task commands: `sigo task list|view|create|edit|close|comment` (ADR-0063, SIGO-837).
+//! CLI Task commands: `sigo task list|view|start|create|edit|close|comment` (ADR-0063, SIGO-837).
 
 use sigo_types::id::WorkspaceMutationId;
 use sigo_types::id::{AccountId, TaskCommentId, TaskId};
@@ -621,6 +621,89 @@ pub async fn run_list(
     Ok(())
 }
 
+pub async fn run_start(
+    selector: &str,
+    workspace: Option<&str>,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
+    use sigo_daemon_client::LocalDaemonClient;
+    use sigo_protocol::workspaces::v1::{StartTaskRequest, WorkspaceTaskServiceClient};
+    use sigo_rpc::RpcCallOptions;
+    use sigo_types::report_command::{ReportCommand, ReportOutcome};
+
+    let state_dir = cli_state_dir();
+    let viewed = read_task_reference(&state_dir, workspace, selector, output.is_json()).await?;
+    let request = StartTaskRequest {
+        credential: Some(crate::workspace::replica_credential()?),
+        workspace_id: viewed.workspace.id.to_string(),
+        task_id: viewed.task.id.to_string(),
+    };
+    let daemon = LocalDaemonClient::connect(&state_dir, std::time::Duration::from_secs(5))
+        .await
+        .map_err(|err| {
+            crate::failure::sandbox_blocked(&err, "").unwrap_or_else(|| {
+                CliError::new(
+                    ErrorCode::ComputerOffline,
+                    "Sigo is not running on this computer.",
+                    "Start the Computer service and retry.",
+                )
+            })
+        })?;
+    let reply = WorkspaceTaskServiceClient::new(daemon.rpc().clone())
+        .start_task(
+            &request,
+            RpcCallOptions {
+                deadline_ms: 30_000,
+                ..Default::default()
+            },
+        )
+        .await;
+    daemon.close();
+    let started = reply.map_err(|err| {
+        let mut failure = crate::failure::rpc_failure(err);
+        let next = failure
+            .details
+            .remove("next")
+            .unwrap_or_else(|| "Check the Task and retry from your agent terminal.".into());
+        CliError::new(ErrorCode::Failed, failure.message, next)
+    })?;
+    let command = ReportCommand {
+        program: std::env::current_exe()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Cannot find the Sigo executable.",
+                    "Run sigo task start again from your agent terminal.",
+                )
+            })?
+            .display()
+            .to_string(),
+        state_dir: state_dir.display().to_string(),
+        token: started.report_token,
+    };
+    let done = command.line(
+        ReportOutcome::Done,
+        "Describe what changed and how you checked it",
+    );
+    let gave_up = command.line(ReportOutcome::GaveUp, "Explain why you could not finish");
+    let text = format!(
+        "Task: {}\n\n{}\n\nReplace the summary and report with one of these commands.\n{done}\n{gave_up}",
+        sanitize_display(&started.title),
+        started
+            .description
+            .split('\n')
+            .map(sanitize_display)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    output.result(
+        &json!({"type":"task_start", "title":started.title, "description":started.description,
+        "contentTrust":"untrusted", "done":done, "gaveUp":gave_up}),
+        &text,
+    );
+    Ok(())
+}
+
 pub async fn run_view(
     task: Option<&str>,
     workspace_flag: Option<&str>,
@@ -678,6 +761,13 @@ pub async fn run_view(
     };
     sections.push(format!("Assignee: {assignee}"));
 
+    if let Some(work) = &result.task.work {
+        sections.push(format!(
+            "{} on {}",
+            sanitize_display(&work.agent_name),
+            sanitize_display(&work.environment_name)
+        ));
+    }
     if let Some(id) = &result.task.project_id {
         let reply = workspace_request(
             &state_dir,

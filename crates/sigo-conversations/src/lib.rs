@@ -39,6 +39,11 @@ mod updates;
 mod words;
 mod worker;
 
+/// Display name for an agent whose conversation was resolved by a Chat adapter.
+pub fn agent_name(app: &str) -> Option<&'static str> {
+    adapter::adapter(app).map(|adapter| adapter.name)
+}
+
 pub use adapter::{AdapterPaths, TerminalFacts};
 pub use attempt_rpc::AttemptTerminals;
 pub use chats::Chats;

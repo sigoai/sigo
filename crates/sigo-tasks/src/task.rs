@@ -127,6 +127,29 @@ pub struct TaskRequirements {
     pub description: TaskDescription,
 }
 
+impl TaskRequirements {
+    /// Preserve the exact Markdown issued from the Workspace replica, including
+    /// indentation and trailing newlines. Workspace titles and descriptions have
+    /// their own limits in UTF-16 units, independent of Local Task editing.
+    pub fn from_workspace(
+        version: RequirementsVersion,
+        title: String,
+        description: String,
+    ) -> Result<Self, TaskTextError> {
+        if title.trim().is_empty() || title.encode_utf16().count() > 500 {
+            return Err(TaskTextError::BadTitle);
+        }
+        if description.encode_utf16().count() > 524_288 {
+            return Err(TaskTextError::LongDescription);
+        }
+        Ok(Self {
+            version,
+            title: TaskTitle(title),
+            description: TaskDescription(description),
+        })
+    }
+}
+
 /// The number of a **Delivery revision**, shown as `r1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct RevisionNumber(pub u32);

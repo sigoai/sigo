@@ -489,6 +489,7 @@ async fn environment_and_workspace_replica_reject_non_owners_before_reading_requ
         environment_service::methods::PREPARE_RESTART,
         environment_service::methods::MUTATE_ENVIRONMENT,
         environment_service::methods::REFRESH_LINK,
+        sigo_protocol::workspaces::v1::workspace_task_service::methods::START_TASK,
         workspace_replica_service::methods::CATALOG,
         workspace_replica_service::methods::SELECT_WORKSPACE,
         workspace_replica_service::methods::LIST_TASKS,
@@ -579,6 +580,16 @@ fn no_runtime_caller<T>(caller: &super::RuntimeInternalCtx) -> T {
 }
 
 impl RuntimeInternalService<DaemonAuthorizer> for StubRuntimeInternal {
+    fn start_workspace_task(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: sigo_protocol::runtime::v1::StartWorkspaceTaskRequest,
+    ) -> impl Future<
+        Output = Result<sigo_protocol::runtime::v1::StartWorkspaceTaskResponse, Trailer>,
+    > + Send {
+        std::future::ready(no_runtime_caller(&caller))
+    }
+
     fn wake(
         &self,
         caller: super::RuntimeInternalCtx,

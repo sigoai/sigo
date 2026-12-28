@@ -151,6 +151,10 @@ pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
         "sigo.workspaces.v1.WorkspaceReplicaService",
         CarrierServicePolicy::Deny,
     ),
+    (
+        "sigo.workspaces.v1.WorkspaceTaskService",
+        CarrierServicePolicy::Deny,
+    ),
 ];
 
 /// Parses the fully-qualified RPC service name from a canonical `/package.Service/Method` path.
@@ -761,10 +765,10 @@ mod tests {
             stale.is_empty(),
             "Stale RPC services in CARRIER_SERVICE_TABLE not found in DescriptorRegistry: {stale:?}"
         );
-        assert_eq!(registered_services.len(), 32);
+        assert_eq!(registered_services.len(), 33);
         assert_eq!(allow_count, 12);
         assert_eq!(confirm_count, 1);
-        assert_eq!(deny_count, 19);
+        assert_eq!(deny_count, 20);
     }
 
     #[test]

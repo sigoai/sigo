@@ -156,6 +156,16 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
                 TaskAssignee::Bot { bot_id } => Target::BotId(bot_id.to_string()),
             }),
         }),
+        work: task
+            .work
+            .as_ref()
+            .map(|work| sigo_protocol::workspaces::v1::TaskWorkEntry {
+                id: work.id.to_string(),
+                environment_id: work.environment_id.to_string(),
+                environment_name: work.environment_name.clone(),
+                agent_name: work.agent_name.clone(),
+                started_at: i64::try_from(work.started_at).unwrap_or(i64::MAX),
+            }),
         has_due_date: task.due_date.is_some(),
         due_date: task.due_date.clone().unwrap_or_default(),
         description_markdown: task.description_markdown.clone(),
@@ -208,6 +218,22 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
             }),
             None => None,
         },
+        work: entry
+            .work
+            .map(|work| -> Result<_, IdError> {
+                Ok(crate::TaskWork {
+                    id: work.id.parse()?,
+                    environment_id: work.environment_id.parse()?,
+                    environment_name: work.environment_name,
+                    agent_name: work.agent_name,
+                    started_at: u64::try_from(work.started_at).map_err(|_| {
+                        IdError::InvalidFormat {
+                            id_type: "startedAt",
+                        }
+                    })?,
+                })
+            })
+            .transpose()?,
         due_date: entry.has_due_date.then_some(entry.due_date),
         description_markdown: entry.description_markdown,
         description_source: entry.description_source,

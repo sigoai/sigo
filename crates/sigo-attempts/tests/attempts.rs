@@ -1071,3 +1071,182 @@ async fn personal_work_recovers_without_a_bot_or_a_published_snapshot() {
     assert!(!bench.attempts.has_unfinished_work(&executor).await.unwrap());
     assert!(!sigo_host_state::has_unfinished_attempts(&dir));
 }
+
+fn workspace_request() -> sigo_attempts::WorkspaceStart {
+    sigo_attempts::WorkspaceStart {
+        service: "https://example.test".into(),
+        account: "account".parse().unwrap(),
+        workspace: "pay".parse().unwrap(),
+        task: task("t1"),
+        environment: "computer".parse().unwrap(),
+        agent: "Claude Code".into(),
+        title: "Original".into(),
+        description: "Fix the bug".into(),
+        terminal: LentTerminal(TerminalRef {
+            core_id: "core".parse().unwrap(),
+            terminal_id: "term".parse().unwrap(),
+        }),
+        conversation: "conversation".parse().unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn workspace_start_survives_restart_and_reissues_only_the_original_work() {
+    let bench = Bench::new().await;
+    let mut request = workspace_request();
+    request.title = "A".repeat(500);
+    request.description = format!("    Code block\n{}\n", "x".repeat(20_001));
+    let first = bench
+        .attempts
+        .start_workspace(request.clone())
+        .await
+        .unwrap();
+    assert_eq!(first.requirements.title.as_str(), request.title);
+    assert_eq!(first.requirements.description.as_str(), request.description);
+    let queued = bench
+        .attempts
+        .next_workspace_write()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(queued.mutation, "tasks.startWork");
+    assert_eq!(
+        queued.payload,
+        serde_json::json!({
+            "taskId": "t1", "environmentId": "computer", "agentName": "Claude Code", "startedAt": 1000
+        })
+    );
+    let bench = bench.restart().await;
+    request.title = "Edited".into();
+    request.description = "New words".into();
+    let again = bench
+        .attempts
+        .start_workspace(request.clone())
+        .await
+        .unwrap();
+    assert_eq!(again.requirements, first.requirements);
+    assert_ne!(again.token, first.token);
+    assert!(matches!(
+        bench.attempts.reporting(&first.token).await,
+        Err(AttemptsError::ReportUnknown)
+    ));
+    let reporting = bench.attempts.reporting(&again.token).await.unwrap();
+    assert_eq!(reporting.assignee, LocalAssignee::Person);
+    assert_eq!(reporting.conversation, Some(request.conversation.clone()));
+    let mut other_conversation = request.clone();
+    other_conversation.conversation = "other".parse().unwrap();
+    assert!(matches!(
+        bench.attempts.start_workspace(other_conversation).await,
+        Err(AttemptsError::TerminalBusy)
+    ));
+    request.task = task("t2");
+    assert!(matches!(
+        bench.attempts.start_workspace(request).await,
+        Err(AttemptsError::TerminalBusy)
+    ));
+    assert_eq!(
+        bench
+            .attempts
+            .next_workspace_write()
+            .await
+            .unwrap()
+            .unwrap(),
+        queued
+    );
+    bench.attempts.ack_workspace_write(queued.id).await.unwrap();
+    assert!(
+        bench
+            .attempts
+            .next_workspace_write()
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn workspace_reports_follow_the_start_after_restart_without_publishing_private_data() {
+    for outcome in ["completed", "abandoned"] {
+        let bench = Bench::new().await;
+        let started = bench
+            .attempts
+            .start_workspace(workspace_request())
+            .await
+            .unwrap();
+        let summary = "Private report";
+        let evidence = (outcome == "completed").then(|| sigo_attempts::evidence::Evidence {
+            summary: summary.into(),
+            changes: sigo_attempts::evidence::Changes::NotCaptured {
+                why: "Private".into(),
+            },
+            commands: sigo_attempts::evidence::Commands::NotRead {
+                why: "Private".into(),
+            },
+            checks: Vec::new(),
+        });
+        let work = bench.attempts.running().await.unwrap().pop().unwrap();
+        bench
+            .attempts
+            .report(&started.token, summary.into(), evidence)
+            .await
+            .unwrap();
+        let bench = bench.restart().await;
+        let (state, _) = bench.attempts.read(&work.task).await.unwrap();
+        assert!(state.unfinished_attempt().is_none());
+        assert!(state.revisions.is_empty());
+        assert!(sigo_host_state::has_unfinished_attempts(&bench.dir));
+        assert!(
+            bench
+                .attempts
+                .tasks_with_effects()
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let start = bench
+            .attempts
+            .next_workspace_write()
+            .await
+            .unwrap()
+            .unwrap();
+        bench
+            .attempts
+            .ack_workspace_write(start.id.clone())
+            .await
+            .unwrap();
+        let end = bench
+            .attempts
+            .next_workspace_write()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(start.id, end.id);
+        assert_eq!(end.mutation, "tasks.endWork");
+        assert_eq!(
+            end.payload,
+            serde_json::json!({
+                "taskId": "t1", "environmentId": "computer", "workId": start.id, "outcome": outcome
+            })
+        );
+        let bench = bench.restart().await;
+        assert_eq!(
+            bench
+                .attempts
+                .next_workspace_write()
+                .await
+                .unwrap()
+                .unwrap(),
+            end
+        );
+        bench.attempts.ack_workspace_write(end.id).await.unwrap();
+        assert!(!sigo_host_state::has_unfinished_attempts(&bench.dir));
+        assert!(
+            bench
+                .attempts
+                .next_workspace_write()
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

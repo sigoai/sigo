@@ -43,6 +43,16 @@ impl EvidenceCapture {
         };
         let _held = self.attempts.hold_for_report(&reporting.attempt);
         let evidence = match outcome {
+            ReportOutcome::Done if reporting.workspace => Some(Evidence {
+                summary: summary.clone(),
+                changes: Changes::NotCaptured {
+                    why: "Workspace work is supervised by a member.".into(),
+                },
+                commands: Commands::NotRead {
+                    why: "Workspace work is supervised by a member.".into(),
+                },
+                checks: Vec::new(),
+            }),
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
             ReportOutcome::GaveUp => None,
         };

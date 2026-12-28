@@ -400,7 +400,7 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Task has at most one **Assignee**, a person or a Bot. No Bot holds a copy of a Task, and the work done on a Task belongs to the Task ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Task has at most one **Assignee**, a person or a Bot. No Bot holds a copy of a Task, and the work done on a Task belongs to the Task ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
 
 **Local Task**:
@@ -408,7 +408,7 @@ A Task kept on one computer and seen only by that computer's owner, with nothing
 _Avoid_: Bot task, private Task, draft Task, offline Task
 
 **Workspace Task**:
-A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
+A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list. An agent can take it with `sigo task start` in a local terminal. The start assigns an unassigned Task to the terminal's owner and records the agent, computer and start time. The agent reports completion or gives up with `sigo attempt report`.
 _Avoid_: Shared Task, cloud Task, team Task
 
 **Task comment**:
@@ -516,7 +516,7 @@ A Git repository a Project works in, named by its remote (for example `github.co
 _Avoid_: Project folder, project root, resource, Space repository (which follows a terminal's working directory)
 
 **Execution state**:
-The state of the work on a Task, reported by the computer that does it and shown separately from Task status: `Not started`, `Queued`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting on <person>` (shown as `Waiting on Leen`, without what is asked), `Waiting for computer`, `Waiting for cloud time`, `Waiting for agent limit`, `Failed`, `Finished`, or `Landing`. `Waiting for computer` is never reported: it is what a Task reads while its computer is offline. A failed Attempt never changes the Task status ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet for a Workspace Task).
+The state of the work on a Task, reported by the computer that does it and shown separately from Task status: `Not started`, `Queued`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting on <person>` (shown as `Waiting on Leen`, without what is asked), `Waiting for computer`, `Waiting for cloud time`, `Waiting for agent limit`, `Failed`, `Finished`, or `Landing`. `Waiting for computer` is never reported: it is what a Task reads while its computer is offline. A failed Attempt never changes the Task status ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), Workspace Tasks currently show the agent, computer and start time while work is active).
 _Avoid_: Attempt status (in UI), Error (as a Task status)
 
 **Delegation**:
@@ -524,7 +524,7 @@ Assigning a Task to a Bot, which then works it for its owner. The UI says `Assig
 _Avoid_: Hand-off, dispatch (that is Bot to agent)
 
 **Supervisor**:
-Who answers the coding agent that works a Task and checks its result before a person reviews it: the **Assignee** of the Task, a Bot or a person. It is a role and not a second field. A **Guardrail** and a **Review request** are a person's, whoever supervises ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks).
+The **Assignee** of the Task, a Bot or a person. A Bot can answer the agent and check its result. A person supervises the agent directly, including when an agent takes a Workspace Task. It is a role and not a second field. A **Guardrail** and a **Review request** are a person's, whoever supervises ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md)).
 _Avoid_: Foreman (in UI), watcher
 
 **Blocked by**:
@@ -684,7 +684,7 @@ Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No 
 _Avoid_: Brain status, provider health
 
 **Attempt**:
-One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see the **Execution state** ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks).
+One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see who started the work, on which computer and when, and how it ended ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), [ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)).
 _Avoid_: Run, session, job, execution, worker (the agent working an Attempt is a role, not a thing)
 
 **Dispatch**:

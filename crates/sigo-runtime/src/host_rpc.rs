@@ -17,6 +17,66 @@ use sigo_types::secret::SecretString;
 pub(crate) struct HostClient(RuntimeHostServiceClient);
 
 impl HostClient {
+    /// Replay across the two stores. The Host acknowledges only after its own
+    /// outbox commits. A lost reply retries the same mutation ID and payload.
+    pub(crate) async fn publish_workspace_work(
+        self: std::sync::Arc<Self>,
+        attempts: sigo_bots::Attempts,
+        stop: tokio_util::sync::CancellationToken,
+    ) {
+        let mut changes = attempts.watch_changes();
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => return,
+                result = self.transfer_work(&attempts) => match result {
+                    Ok(true) => {},
+                    Ok(false) => {
+                        tokio::select! {
+                            () = stop.cancelled() => return,
+                            _ = changes.changed() => {}
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "Workspace work is still queued for the Host");
+                        tokio::select! {
+                            () = stop.cancelled() => return,
+                            () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn transfer_work(
+        &self,
+        attempts: &sigo_bots::Attempts,
+    ) -> Result<bool, sigo_bots::AttemptsError> {
+        let Some(write) = attempts.next_workspace_write().await? else {
+            return Ok(false);
+        };
+        let request = sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest {
+            service: write.service,
+            account_id: write.account.to_string(),
+            workspace_id: write.workspace.to_string(),
+            mutation_id: write.id.to_string(),
+            mutation_type: write.mutation,
+            payload_json: write.payload.to_string(),
+        };
+        self.0
+            .queue_workspace_work(&request, options())
+            .await
+            .map_err(|_| {
+                sigo_bots::AttemptsError::Task(sigo_types::error::DomainError::new(
+                    sigo_types::error::ErrorKind::Unavailable,
+                    sigo_types::error::codes::UNAVAILABLE,
+                    "The Host has not accepted this Workspace write yet.",
+                ))
+            })?;
+        attempts.ack_workspace_write(write.id).await?;
+        Ok(true)
+    }
+
     pub(crate) fn new(session: MuxSession) -> Self {
         Self(RuntimeHostServiceClient::new(
             RpcClient::for_routed_session(session),

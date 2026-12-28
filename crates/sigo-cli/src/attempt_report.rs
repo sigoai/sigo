@@ -34,7 +34,8 @@ message Sigo gave you. Copy it and replace only the summary. The token works onc
 of work only.
 
 Run it after you checked your work, and run it until it says that Sigo has your report. A report is \
-not the end of the Task: Sigo checks the work next, and may send it back with a new command.";
+not the end of the Task. For Workspace work, your report ends this Attempt and a person reviews \
+completed work. A Bot may check Local Task work and send it back with a new command.";
 
 #[derive(Debug, Args)]
 #[command(group = clap::ArgGroup::new("outcome").required(true).args(["done", "gave_up"]))]

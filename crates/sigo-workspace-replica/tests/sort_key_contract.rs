@@ -18,6 +18,7 @@ fn sample_task(
         status_id: "status_planned".parse().unwrap(),
         priority: TaskPriority::None,
         assignee: None,
+        work: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),
@@ -74,6 +75,69 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
         );
         assert_eq!(task_from_proto(entry).unwrap(), task);
     }
+}
+
+#[test]
+fn active_work_survives_replica_and_cli_transport() {
+    let mut value = serde_json::to_value(sample_task("child", None, None, None)).unwrap();
+    value["work"] = json!({
+        "id": "start-1", "environmentId": "env-1", "environmentName": "Leen's MacBook",
+        "agentName": "Claude Code", "startedAt": 123456
+    });
+    let task: TaskRow = serde_json::from_value(value.clone()).unwrap();
+    let received = task_from_proto(task_to_proto(&task)).unwrap();
+    assert_eq!(
+        serde_json::to_value(&received).unwrap()["work"],
+        value["work"]
+    );
+    assert_eq!(
+        serde_json::to_value(TaskListRow::from(received)).unwrap()["work"],
+        value["work"]
+    );
+}
+
+#[test]
+fn work_mutations_keep_only_the_public_contract_and_confirmed_task() {
+    let id = Uuid::new_v4().to_string();
+    let mut mutation = ReplicaMutation {
+        mutation_id: id.parse().unwrap(),
+        mutation_type: "tasks.startWork".into(),
+        payload: json!({"taskId": "t1", "environmentId": "env", "agentName": "Codex", "startedAt": 100}),
+    };
+    validate_replica_mutation(&mutation).unwrap();
+    let mut confirmed = sample_task("t1", None, None, None);
+    confirmed.work = Some(
+        serde_json::from_value(json!({
+            "id": id, "environmentId": "env", "environmentName": "Mac",
+            "agentName": "Codex", "startedAt": 100
+        }))
+        .unwrap(),
+    );
+    let entry = OutboxEntry {
+        workspace_id: "pay".parse().unwrap(),
+        mutation: mutation.clone(),
+        queued_at: 100,
+        first_attempt_at: Some(101),
+        ack_seq: Some(1),
+        result: Some(json!({"task": confirmed})),
+        error_code: None,
+        finished_at: Some(102),
+    };
+    let rows = optimistic_task_rows(
+        vec![sample_task("t1", None, None, None)],
+        &[],
+        &[entry],
+        &"me".parse().unwrap(),
+    );
+    assert_eq!(rows, vec![confirmed]);
+    mutation.payload["conversationId"] = json!("private");
+    assert!(validate_replica_mutation(&mutation).is_err());
+    mutation.mutation_type = "tasks.endWork".into();
+    mutation.payload =
+        json!({"taskId": "t1", "environmentId": "env", "workId": id, "outcome": "completed"});
+    validate_replica_mutation(&mutation).unwrap();
+    mutation.payload["summary"] = json!("private");
+    assert!(validate_replica_mutation(&mutation).is_err());
 }
 
 #[test]

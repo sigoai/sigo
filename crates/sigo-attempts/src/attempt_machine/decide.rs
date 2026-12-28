@@ -20,12 +20,12 @@ pub(super) fn decide(
     }
     match input {
         AttemptInput::Supervisor(SupervisorCommand::Answer { .. })
-            if supervision == Supervision::Person =>
+            if supervision != Supervision::Automated =>
         {
             Err(AttemptRefused::StaleRequest)
         }
         AttemptInput::Supervisor(_) | AttemptInput::Owner(OwnerCommand::Lend { .. })
-            if supervision == Supervision::Person =>
+            if supervision != Supervision::Automated =>
         {
             Err(AttemptRefused::NotAskedOfYou)
         }
@@ -265,7 +265,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
 }
 
 fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervision) -> Decided {
-    let personal = supervision == Supervision::Person;
+    let personal = supervision != Supervision::Automated;
     match event {
         SystemEvent::Started { attempt } => {
             queued(work, &attempt)?.status = AttemptStatus::Running;
@@ -720,8 +720,8 @@ fn finish(
 ) -> Vec<AttemptEffect> {
     let delivered = matches!(how, AttemptEnd::Delivered(_));
     end(work, id, how);
-    if supervision == Supervision::Person {
-        return if delivered {
+    if supervision != Supervision::Automated {
+        return if delivered && supervision == Supervision::Person {
             vec![present(work, id.clone())]
         } else {
             Vec::new()

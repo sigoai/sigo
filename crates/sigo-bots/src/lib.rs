@@ -41,7 +41,7 @@ pub use attempt_machine::{
 };
 pub use attempts::{
     AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect,
-    Supervisor, TaskPort,
+    Supervisor, TaskPort, WorkspaceStart, WorkspaceWrite,
 };
 pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;

@@ -10,6 +10,9 @@ import "sigo/terminals/v1/assignee.proto";
 service RuntimeInternalService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
 
+  rpc StartWorkspaceTask(StartWorkspaceTaskRequest) returns (StartWorkspaceTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc Wake(WakeRequest) returns (WakeResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -34,10 +37,43 @@ service RuntimeInternalService {
 service RuntimeHostService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
 
+  rpc QueueWorkspaceWork(QueueWorkspaceWorkRequest) returns (QueueWorkspaceWorkResponse);
   rpc GetLinkedIdentity(GetLinkedIdentityRequest) returns (GetLinkedIdentityResponse);
   rpc AuthorizeRelayRequest(AuthorizeRelayRequestRequest) returns (AuthorizeRelayRequestResponse);
   rpc GetSavedCoreSocket(GetSavedCoreSocketRequest) returns (GetSavedCoreSocketResponse);
 }
+
+message StartWorkspaceTaskRequest {
+  string service = 1;
+  string account_id = 2;
+  string workspace_id = 3;
+  string task_id = 4;
+  string environment_id = 5;
+  string agent_name = 6;
+  string title = 7;
+  string description = 8;
+  string core_id = 9;
+  string terminal_id = 10;
+  string conversation_id = 11;
+}
+
+message StartWorkspaceTaskResponse {
+  string title = 1;
+  string description = 2;
+  string report_token = 3;
+}
+
+// Only the public start and end payloads cross back to the Host.
+message QueueWorkspaceWorkRequest {
+  string service = 1;
+  string account_id = 2;
+  string workspace_id = 3;
+  string mutation_id = 4;
+  string mutation_type = 5;
+  string payload_json = 6;
+}
+
+message QueueWorkspaceWorkResponse {}
 
 message GetLinkedIdentityRequest {}
 

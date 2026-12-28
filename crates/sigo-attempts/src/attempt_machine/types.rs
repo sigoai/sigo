@@ -562,6 +562,8 @@ pub enum AttemptInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Supervision {
     Person,
+    /// A member supervises the work. The Workspace records the ending without a Delivery revision.
+    WorkspaceMember,
     Automated,
 }
 

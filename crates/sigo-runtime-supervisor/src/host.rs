@@ -4,7 +4,10 @@ use sigo_service_client::{ServiceError, ServiceResult};
 use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 
-pub(super) struct Host(pub EnvironmentStore);
+pub(super) struct Host(
+    pub EnvironmentStore,
+    pub Option<std::sync::Arc<dyn crate::WorkspaceWorkPort>>,
+);
 
 impl RuntimeRelay for Host {
     fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {

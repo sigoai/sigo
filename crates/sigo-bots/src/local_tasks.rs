@@ -58,6 +58,15 @@ impl sigo_attempts::TransitionObserver for BotProjections {
 }
 
 impl LocalTaskWork {
+    /// Local Task projections only. The Attempt store also holds Workspace work.
+    pub(crate) fn local_ids(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids = conn.prepare_cached(
+            "SELECT task.id FROM task_tasks task JOIN attempt_work work ON work.task_id = task.id
+             ORDER BY work.created_at, task.id"
+        )?.query_map([], |row| sigo_store::row_id(row, 0))?.collect::<Result<_, _>>()?;
+        Ok(ids)
+    }
+
     /// The Tasks `bot` works, newest first.
     pub(crate) fn tasks_of(conn: &Connection, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn

@@ -1,6 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{DocumentId, TaskId, WorkspaceId};
+use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId};
 use std::time::{Duration, Instant};
 
 use sigo_service_client::WorkspaceQueryInput;
@@ -101,6 +101,92 @@ impl WorkspaceReplicaManager {
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         read.map_err(|err| map_read_content_error(&err))
+    }
+
+    /// Bind the Task to the same Account and Service as the native caller.
+    pub async fn work_task(
+        &self,
+        service: &str,
+        token: &str,
+        account: &AccountId,
+        workspace: &WorkspaceId,
+        task: &TaskId,
+    ) -> Result<crate::TaskRow, ReplicaError> {
+        let (store, credential, guard) = self.prepare_request(service, token).await?;
+        if credential.scope.account_id != *account || credential.scope.service != service {
+            return Err(ReplicaError::account_mismatch());
+        }
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, workspace)
+            .await?;
+        let view = store
+            .read_task_view(&credential.scope, workspace, None, Some(task))
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))?
+            .map_err(|err| map_read_content_error(&err))?;
+        if view.workspace.role == sigo_service_client::WorkspaceRole::Guest {
+            return Err(ReplicaError::usage("Guests can only view this Workspace."));
+        }
+        Ok(view.task)
+    }
+
+    /// The Runtime hands off public work mutations only. A replay after a lost
+    /// acknowledgement must reach the same scope and reuse the original ID.
+    pub async fn queue_work(
+        &self,
+        service: &str,
+        account: &AccountId,
+        workspace: &WorkspaceId,
+        mutation: ReplicaMutation,
+    ) -> Result<(), ReplicaError> {
+        validate_replica_mutation(&mutation)
+            .map_err(|_| ReplicaError::usage("Invalid Task work mutation."))?;
+        if !matches!(
+            mutation.mutation_type.as_str(),
+            "tasks.startWork" | "tasks.endWork"
+        ) {
+            return Err(ReplicaError::usage("Expected a Task work mutation."));
+        }
+        let link = self
+            .inner
+            .account_link_port
+            .active_account_link()
+            .await
+            .ok_or_else(ReplicaError::account_mismatch)?;
+        if link.service != service || link.account_id != *account {
+            return Err(ReplicaError::account_mismatch());
+        }
+        let key = crate::workspace_scope_key(service, account);
+        let active = self
+            .inner
+            .state
+            .lock_unpoisoned()
+            .scopes
+            .get(&key)
+            .map(|scope| scope.credential.clone());
+        let credential = match active {
+            Some(credential) => credential,
+            None => self.resolve_credential(service, "").await?,
+        };
+        if credential.scope.account_id != *account {
+            return Err(ReplicaError::account_mismatch());
+        }
+        let store = self.ensure_store().await?;
+        match store
+            .enqueue(&credential.scope, workspace, mutation)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))?
+        {
+            EnqueueResult::Ok => {
+                self.ensure_outbox(&store, &credential).await;
+                Ok(())
+            }
+            EnqueueResult::Conflict => Err(ReplicaError::usage(
+                "Mutation ID is already queued for a different write.",
+            )),
+            EnqueueResult::Unavailable | EnqueueResult::Guest => {
+                Err(ReplicaError::unavailable_workspace())
+            }
+        }
     }
 
     pub(crate) async fn handle_get_task(
@@ -259,6 +345,14 @@ impl WorkspaceReplicaManager {
             .await?;
         let mutation = mutation?;
         let mutation_id = mutation.mutation_id.clone();
+        if matches!(
+            mutation.mutation_type.as_str(),
+            "tasks.startWork" | "tasks.endWork"
+        ) {
+            return Err(ReplicaError::usage(
+                "Start work from the agent terminal and end it with its report command.",
+            ));
+        }
         validate_replica_mutation(&mutation).map_err(|error| {
             if mutation.mutation_type == CREATE_DOCUMENT_MUTATION {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")

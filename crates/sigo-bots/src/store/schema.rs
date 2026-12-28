@@ -480,6 +480,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "queued_dispatch_source",
         sql: include_str!("../../../sigo-attempts/src/queued_dispatch.sql"),
     },
+    Migration {
+        version: 28,
+        name: "workspace_attempts",
+        sql: include_str!("../../../sigo-attempts/src/workspace.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

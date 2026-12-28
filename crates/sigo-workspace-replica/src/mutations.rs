@@ -174,6 +174,15 @@ pub fn parse_replica_entity(
             }) {
                 return Err(ReplicaValidationError::Rule("invalid assignee"));
             }
+            if let Some(work) = &task.work
+                && (work.environment_id.as_str().len() > 128
+                    || work.environment_name.is_empty()
+                    || work.environment_name.encode_utf16().count() > 128
+                    || work.agent_name.trim().is_empty()
+                    || work.agent_name.encode_utf16().count() > 128)
+            {
+                return Err(ReplicaValidationError::Rule("invalid Task work"));
+            }
             let data_json = serde_json::to_string(&task).map_err(|source| {
                 ReplicaValidationError::Serialize {
                     what: "task",
@@ -327,6 +336,9 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
         CREATE_TASK_MUTATION | UPDATE_TASK_MUTATION => {
             validate_task_fields(obj, mutation.mutation_type == CREATE_TASK_MUTATION)
         }
+        "tasks.startWork" | "tasks.endWork" => {
+            validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
+        }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
         COMMENT_TASK_MUTATION => {
             for key in obj.keys() {
@@ -423,6 +435,31 @@ fn validate_uuid_field(
         }
         Some(_) => Err(ReplicaValidationError::NotUuid(key)),
     }
+}
+
+fn validate_work_payload(
+    obj: &serde_json::Map<String, Value>,
+    start: bool,
+) -> Result<(), ReplicaValidationError> {
+    validate_id_field(obj, "taskId")?;
+    let valid_text = |key: &str| {
+        obj.get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty() && text.encode_utf16().count() <= 128)
+    };
+    let valid = if start {
+        valid_text("agentName") && obj.get("startedAt").and_then(Value::as_u64).is_some()
+    } else {
+        valid_text("workId")
+            && matches!(
+                obj.get("outcome").and_then(Value::as_str),
+                Some("completed" | "abandoned" | "lost" | "canceled")
+            )
+    };
+    if obj.len() != 4 || !valid || !valid_text("environmentId") {
+        return Err(ReplicaValidationError::Rule("invalid Task work payload"));
+    }
+    Ok(())
 }
 
 fn validate_id_field(

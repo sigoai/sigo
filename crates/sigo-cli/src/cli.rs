@@ -422,6 +422,12 @@ enum TaskCommand {
         #[arg(long)]
         web: bool,
     },
+    /// Take a Workspace Task in this agent's terminal and receive its report commands.
+    Start {
+        task: String,
+        #[arg(long)]
+        workspace: Option<String>,
+    },
     /// Create a Task in a Workspace.
     Create {
         title: String,

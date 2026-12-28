@@ -22,7 +22,9 @@ mod requirements;
 mod result_branch;
 mod rows;
 mod runner;
+mod workspace;
 mod worktree;
+pub use workspace::{WorkspaceStart, WorkspaceStarted, WorkspaceWrite};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -365,7 +367,7 @@ impl Attempts {
                 let now_ms = this.clock.now().0;
                 let changed = change(&this, &tx, now_ms);
                 if changed.is_ok() {
-                    let unfinished = has_unfinished_attempts(&tx)?;
+                    let unfinished = needs_recovery(&tx)?;
                     if unfinished {
                         this.set_recovery_hint(true)?;
                     }
@@ -437,7 +439,7 @@ impl Attempts {
     pub fn open_tasks(&self, conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
         let mut open = Vec::new();
         for task in Self::all_tasks(conn)? {
-            if self.tasks.decision(conn, &task)? == TaskOutcome::Open {
+            if self.task_port(conn, &task)?.decision(conn, &task)? == TaskOutcome::Open {
                 open.push(task);
             }
         }
@@ -449,13 +451,20 @@ impl Attempts {
         conn: &Connection,
         task: &TaskId,
     ) -> Result<LocalAssignee, AttemptsError> {
-        Ok(self.tasks.assignee(conn, task)?)
+        Ok(self.task_port(conn, task)?.assignee(conn, task)?)
     }
 
     pub async fn supervisor_for(&self, task: &TaskId) -> Result<LocalAssignee, AttemptsError> {
         let task = task.clone();
         self.snapshot(move |this, conn| this.supervisor(conn, &task))
             .await
+    }
+
+    fn task_port(&self, conn: &Connection, task: &TaskId) -> Result<&dyn TaskPort, AttemptsError> {
+        if workspace::keeps(conn, task)? {
+            return Ok(&workspace::WorkspaceTasks);
+        }
+        Ok(self.tasks.as_ref())
     }
 
     /// Everything stored about the work on `task`.
@@ -468,8 +477,9 @@ impl Attempts {
         if !rows.exists()? {
             return Err(AttemptsError::NotFound);
         }
-        let (mut work, records) = rows.load(self.tasks.decision(conn, task)?)?;
-        work.revisions = self.tasks.revisions(conn, task)?;
+        let tasks = self.task_port(conn, task)?;
+        let (mut work, records) = rows.load(tasks.decision(conn, task)?)?;
+        work.revisions = tasks.revisions(conn, task)?;
         Ok((work, records))
     }
 
@@ -489,7 +499,7 @@ impl Attempts {
         conn: &Connection,
         task: &TaskId,
     ) -> Result<TaskRequirements, AttemptsError> {
-        Ok(self.tasks.requirements(conn, task)?)
+        Ok(self.task_port(conn, task)?.requirements(conn, task)?)
     }
 
     /// What `task` asked for in `version`.
@@ -499,7 +509,9 @@ impl Attempts {
         task: &TaskId,
         version: RequirementsVersion,
     ) -> Result<TaskRequirements, AttemptsError> {
-        Ok(self.tasks.requirements_at(conn, task, version)?)
+        Ok(self
+            .task_port(conn, task)?
+            .requirements_at(conn, task, version)?)
     }
 
     /// What the agent working `attempt` was asked to do, also after the Task was edited.
@@ -517,9 +529,7 @@ impl Attempts {
                 .ok_or_else(|| AttemptRefused::NotFound {
                     id: attempt.as_str().to_owned(),
                 })?;
-            Ok(this
-                .tasks
-                .requirements_at(conn, &task, given.requirements)?)
+            this.requirements_at(conn, &task, given.requirements)
         })
         .await
     }
@@ -558,12 +568,14 @@ impl Attempts {
             AttemptInput::Owner(OwnerCommand::RequestChanges { revision, .. }) => Some(*revision),
             _ => None,
         };
-        let previous = self.tasks.assignee(conn, task)?;
+        let tasks = self.task_port(conn, task)?;
+        let previous = tasks.assignee(conn, task)?;
         let assignee = match &input {
             AttemptInput::Owner(OwnerCommand::Assign { assignee }) => assignee.clone(),
             _ => previous.clone(),
         };
         let supervision = match &previous {
+            LocalAssignee::Person if workspace::keeps(conn, task)? => Supervision::WorkspaceMember,
             LocalAssignee::Person => Supervision::Person,
             LocalAssignee::Bot(_) => Supervision::Automated,
         };
@@ -579,8 +591,14 @@ impl Attempts {
         if after == before {
             return Ok(after);
         }
+        if let Some(active) = before.unfinished_attempt()
+            && let Some(ended) = after.attempt(&active.id)
+            && let crate::AttemptStatus::Ended(end) = &ended.status
+        {
+            tasks.ended(conn, task, &active.id, end)?;
+        }
         if previous != assignee {
-            self.tasks.assign(conn, task, &assignee)?;
+            tasks.assign(conn, task, &assignee)?;
         }
         if let Some(revision) = after.revisions.get(before.revisions.len()) {
             if previous != assignee && assignee == LocalAssignee::Person {
@@ -588,10 +606,9 @@ impl Attempts {
                     .iter()
                     .find(|it| it.id == revision.attempt)
                     .ok_or(AttemptsError::NotFound)?;
-                self.tasks
-                    .mark_unverified(conn, task, &revision.attempt, record.requirements)?;
+                tasks.mark_unverified(conn, task, &revision.attempt, record.requirements)?;
             }
-            let presented = self.tasks.present(conn, task, &revision.attempt, now_ms)?;
+            let presented = tasks.present(conn, task, &revision.attempt, now_ms)?;
             if presented != *revision {
                 return Err(AttemptsError::unreadable(
                     task,
@@ -601,15 +618,15 @@ impl Attempts {
             }
         }
         if let Some(revision) = changes {
-            self.tasks.request_changes(conn, task, revision, now_ms)?;
+            tasks.request_changes(conn, task, revision, now_ms)?;
         }
         if after.outcome != before.outcome {
-            self.tasks.close(conn, task, after.outcome, now_ms)?;
+            tasks.close(conn, task, after.outcome, now_ms)?;
         }
         rows.save(
             &before,
             &after,
-            || Ok(self.tasks.requirements(conn, task)?.version),
+            || Ok(tasks.requirements(conn, task)?.version),
             now_ms,
         )?;
         if let Some((attempt, conversation)) = started {
@@ -674,7 +691,7 @@ impl Attempts {
         &self,
         executor: &dyn AttemptExecutor,
     ) -> Result<bool, AttemptsError> {
-        let unfinished = self.sqlite.read_async(has_unfinished_attempts).await?;
+        let unfinished = self.sqlite.read_async(needs_recovery).await?;
         if unfinished {
             return Ok(true);
         }
@@ -884,6 +901,10 @@ impl Attempts {
             })
             .collect())
     }
+}
+
+pub fn needs_recovery(conn: &Connection) -> Result<bool, StoreError> {
+    Ok(has_unfinished_attempts(conn)? || workspace::has_writes(conn)?)
 }
 
 pub fn has_unfinished_attempts(conn: &Connection) -> Result<bool, StoreError> {

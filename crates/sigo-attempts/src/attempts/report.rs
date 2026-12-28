@@ -77,6 +77,7 @@ pub(super) fn hash(token: &str) -> String {
 
 /// An Attempt whose agent reports now, with what its evidence is captured from.
 pub struct Reporting {
+    pub workspace: bool,
     pub attempt: AttemptId,
     pub assignee: sigo_tasks::LocalAssignee,
     pub created_at_ms: i64,
@@ -113,6 +114,7 @@ impl Attempts {
             };
             let terminal = state.terminal.clone();
             Ok(Reporting {
+                workspace: super::workspace::keeps(conn, &task)?,
                 attempt,
                 assignee: this.supervisor(conn, &task)?,
                 created_at_ms: record.created_at_ms,
@@ -153,7 +155,7 @@ impl Attempts {
                 Some(captured) => {
                     let evidence = EvidenceId::try_from(Uuid::new_v4().to_string())
                         .map_err(|error| AttemptsError::Task(error.into()))?;
-                    this.tasks
+                    this.task_port(tx, &task)?
                         .record_evidence(tx, &task, &evidence, &attempt, &captured, now_ms)?;
                     SystemEvent::ReportedDone { attempt, evidence }
                 }
