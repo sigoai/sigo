@@ -47,6 +47,10 @@ import {
 import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
+  SET_TASK_COMMENT_REACTION_MUTATION,
+  TASK_COMMENT_REACTIONS_COLLECTION,
+} from "../contract/task-comment-reactions.ts";
+import {
   DELETE_TASK_COMMENT_MUTATION,
   EDIT_TASK_COMMENT_MUTATION,
   POST_TASK_COMMENT_MUTATION,
@@ -85,6 +89,10 @@ import {
   handleEditTaskComment,
   handleRestoreTaskComment,
 } from "./task-comment-changes.ts";
+import {
+  handleSetTaskCommentReaction,
+  readTaskCommentReactions,
+} from "./task-comment-reactions.ts";
 import {
   handlePostTaskComment,
   readTaskCommentThreads,
@@ -234,6 +242,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_TASK_COMMENT_MUTATION]: handleDeleteTaskComment,
         [RESTORE_TASK_COMMENT_MUTATION]: handleRestoreTaskComment,
         [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: handleSetTaskCommentThreadResolution,
+        [SET_TASK_COMMENT_REACTION_MUTATION]: handleSetTaskCommentReaction,
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
@@ -344,6 +353,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     readDeferredSnapshot: (tx) => [
       { collection: TASK_COMMENT_THREADS_COLLECTION, items: readTaskCommentThreads(tx) },
       { collection: TASK_COMMENTS_COLLECTION, items: readTaskComments(tx) },
+      { collection: TASK_COMMENT_REACTIONS_COLLECTION, items: readTaskCommentReactions(tx) },
     ],
     hooks: {
       onWorkspaceInitialized: async (ctx) => {

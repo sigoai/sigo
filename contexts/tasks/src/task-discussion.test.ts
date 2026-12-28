@@ -13,12 +13,13 @@ import {
   editTaskCommentOptimistically,
   postTaskCommentOptimistically,
   restoreTaskCommentOptimistically,
+  setTaskCommentReactionOptimistically,
   setTaskCommentThreadResolutionOptimistically,
   taskCommentsCollectionDescriptor,
   withTaskDiscussion,
   type TaskDiscussionState,
 } from "./client.ts";
-import type { TaskComment } from "./contract.ts";
+import type { TaskComment, TaskCommentReaction } from "./contract.ts";
 
 type Outbox = NonNullable<OpenWorkspaceSyncSessionOptions["outbox"]>;
 
@@ -34,6 +35,18 @@ function comment(id: string, threadId: string, createdAt: number): TaskComment {
     createdAt,
     editedAt: null,
     deletedAt: null,
+  };
+}
+
+function reaction(commentId: string, accountId: string, createdAt: number): TaskCommentReaction {
+  return {
+    id: `👍:${accountId}:${commentId}`,
+    taskId: commentId === "elsewhere" ? "other" : "task",
+    commentId,
+    emoji: "👍",
+    accountId,
+    accountName: null,
+    createdAt,
   };
 }
 
@@ -65,6 +78,11 @@ async function openSession(enqueue = NEVER) {
             comment("second", "second", 20),
             comment("elsewhere", "elsewhere", 5),
             comment("first", "first", 10),
+          ],
+          task_comment_reactions: [
+            reaction("answer", "gus", 40),
+            reaction("answer", "ada", 35),
+            reaction("elsewhere", "ada", 6),
           ],
         },
       }),
@@ -351,4 +369,34 @@ it("reads what was said about a Task that no page shows before it acts on it", a
     withTaskDiscussion(session, "other", (discussion) => resolve(discussion.getState()));
   });
   expect(ids(found)).toEqual([["elsewhere"]]);
+});
+
+it("reacts to a comment and takes the reaction back at once", async () => {
+  const enqueue = vi.fn<Outbox["enqueue"]>(NEVER);
+  const session = await openSession(enqueue);
+  const who = () =>
+    threadsOf(session)[0]?.reactions.map((said) => `${said.emoji} ${said.accountId}`);
+  expect(who()).toEqual(["👍 ada", "👍 gus"]);
+  const untouched = threadsOf(session)[1];
+
+  const mine = { taskId: "task", commentId: "answer", accountId: "bea", accountName: "Bea" };
+  void setTaskCommentReactionOptimistically(session, { ...mine, emoji: "🎉", reacted: true });
+  expect(who()).toEqual(["👍 ada", "👍 gus", "🎉 bea"]);
+  void setTaskCommentReactionOptimistically(session, { ...mine, emoji: "🎉", reacted: false });
+  expect(who()).toEqual(["👍 ada", "👍 gus"]);
+  expect(threadsOf(session)[1]).toStrictEqual(untouched);
+  expect(enqueue.mock.calls.map(([{ type, payload }]) => [type, payload])).toEqual([
+    ["tasks.setCommentReaction", { commentId: "answer", emoji: "🎉", reacted: true }],
+    ["tasks.setCommentReaction", { commentId: "answer", emoji: "🎉", reacted: false }],
+  ]);
+});
+
+it("hides the reactions of a comment that is deleted, and shows them with it again", async () => {
+  const session = await openSession();
+  const before = threadsOf(session)[0]!;
+  const answer = before.comments[1]!;
+  void deleteTaskCommentOptimistically(session, before, answer.id);
+  expect(threadsOf(session)[0]?.reactions).toEqual([]);
+  void restoreTaskCommentOptimistically(session, before, answer);
+  expect(threadsOf(session)[0]?.reactions).toEqual(before.reactions);
 });
