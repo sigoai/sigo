@@ -52,6 +52,9 @@ export function DeskMainStage(props: DeskMainStageProps) {
   const showWebHost = computed(
     () => showWebSurface() || (props.webPeekActive() && props.mode() !== "recovery"),
   );
+  // Only an open peek has the smaller frame. Behind the terminals a page keeps its size, so WebKit
+  // lays nothing out again and a person finds it as they left it.
+  const webPeek = computed(() => showWebHost() && !showWebSurface());
   const webInset = computed(() => {
     if (!showWebSurface()) return undefined;
     // A page counts from its own edge, which is a gap before its first card.
@@ -104,11 +107,11 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       <View
         testID="desk-web-surface-stage-host"
-        class={`absolute flex-col ${showWebSurface() ? "" : CARD_CLASS}`}
+        class={`absolute flex-col ${webPeek() ? CARD_CLASS : ""}`}
         style={{
-          ...(showWebSurface()
-            ? { top: 0, right: 0, bottom: 0, left: 0 }
-            : { ...frame, top: CARD_GAP + PEEK_HEADER_HEIGHT }),
+          ...(webPeek()
+            ? { ...frame, top: CARD_GAP + PEEK_HEADER_HEIGHT }
+            : { top: 0, right: 0, bottom: 0, left: 0 }),
           ...shown(showWebHost()),
         }}
       >
