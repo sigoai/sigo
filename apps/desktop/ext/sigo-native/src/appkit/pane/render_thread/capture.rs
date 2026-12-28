@@ -41,7 +41,7 @@ pub(super) fn capture(
     let mut captured_sub_row_px = 0.0_f32;
     let mut captured_password_input = false;
     let prev_overlay = overlay.clone();
-    let capture_ok = pane.with_render_frame(force_full, |state, extras| {
+    pane.with_render_frame(force_full, |state, extras| {
         sync_active = state.modes.synchronized_output();
         alternate_screen = state.screen.is_alternate();
         captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
@@ -157,10 +157,8 @@ pub(super) fn capture(
 
         captured_kitty_placements = state.raw_placements.to_vec();
         captured_kitty_offset = extras.kitty_scroll_offset;
-    });
-    if capture_ok.is_err() {
-        return None;
-    }
+    })
+    .ok()?;
     Some(Frame {
         sync_active,
         alternate_screen,
