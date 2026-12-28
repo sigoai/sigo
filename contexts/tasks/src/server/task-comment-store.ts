@@ -22,6 +22,7 @@ import { recordTaskCommentMentions } from "./task-comment-mentions.ts";
 import { followTask } from "./task-followers.ts";
 import { buildDeletedTaskConflictError } from "./task-store-records.ts";
 import { readStoredTask } from "./task-store-schema.ts";
+import { recordCommentNews, watchTaskUpdates } from "./task-updates.ts";
 import type { TaskEventContext } from "./task-write-attribution.ts";
 
 // Comment threads and comments of Tasks in `WorkspaceStore` (ADR-0112).
@@ -130,6 +131,7 @@ export function handlePostTaskComment(
     ? { id: input.id, taskId: input.taskId, resolution: null }
     : requireThread(ctx.tx, input.threadId);
   requireLiveTask(ctx, thread.taskId);
+  const announceUpdates = watchTaskUpdates(ctx, thread.taskId);
   if (ctx.tx.get("SELECT 1 FROM task_comments WHERE id = ?", input.id)) {
     throw new WorkspaceStoreError("CONFLICT", "Task comment already exists.");
   }
@@ -175,7 +177,8 @@ export function handlePostTaskComment(
   );
   emitComment(ctx, comment);
   followTask(ctx, thread.taskId, ctx.actorAccountId);
-  recordTaskCommentMentions(ctx, comment);
+  recordCommentNews(ctx, comment, recordTaskCommentMentions(ctx, comment).memberIds);
+  announceUpdates();
   return { comment };
 }
 

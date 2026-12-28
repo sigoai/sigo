@@ -61,6 +61,7 @@ import {
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
+import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
 import {
   CREATE_TASK_VIEW_MUTATION,
   DELETE_TASK_VIEW_MUTATION,
@@ -125,6 +126,7 @@ import {
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { readTaskUpdates } from "./task-updates.ts";
 import {
   handleCreateTaskView,
   handleDeleteTaskView,
@@ -286,6 +288,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       );
 
       return [
+        { collection: TASK_UPDATES_COLLECTION, items: readTaskUpdates(tx, accountId) },
         { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },

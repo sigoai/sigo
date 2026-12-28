@@ -10,6 +10,7 @@ import {
   createTaskDiscussion,
   createTaskFollowers,
   taskStatusesCollectionDescriptor,
+  taskUpdatesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
   type TaskDiscussionState,
@@ -26,6 +27,7 @@ import {
   type TaskLabelIndex,
   type TaskRow,
   type TaskStatusRow,
+  type TaskUpdate,
   type TaskViewRow,
 } from "../contract.ts";
 import { buildTaskListRows } from "../domain/task-list-rows.ts";
@@ -103,6 +105,12 @@ export function useTaskFollowers(
 ): TaskFollowersState {
   const followers = useMemo(() => createTaskFollowers(session, taskId), [session, taskId]);
   return useStore(followers, (state) => state);
+}
+
+/** What is new for this person, by Task. It keeps its identity until something in it changes. */
+export function useTaskUpdates(session: WorkspaceSyncSession): ReadonlyMap<string, TaskUpdate> {
+  const { items } = useWorkspaceSyncCollection(session, taskUpdatesCollectionDescriptor);
+  return useMemo(() => new Map(items.map((update) => [update.id, update])), [items]);
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

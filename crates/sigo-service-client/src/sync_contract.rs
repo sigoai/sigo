@@ -14,7 +14,7 @@ pub const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE: u16 = 4426;
 
 /// Mutations that a Guest may send. Every other one needs at least a Member (ADR-0112).
 #[rustfmt::skip]
-pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.deleteComment", "tasks.editComment", "tasks.postComment", "tasks.restoreComment", "tasks.setCommentReaction", "tasks.setCommentThreadResolution", "tasks.setFollowing"];
+pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.deleteComment", "tasks.editComment", "tasks.markUpdatesRead", "tasks.postComment", "tasks.restoreComment", "tasks.setCommentReaction", "tasks.setCommentThreadResolution", "tasks.setFollowing", "tasks.undoMarkUpdatesRead"];
 
 /// Fields every synced row must carry, by collection. A row without one is a contract violation.
 #[rustfmt::skip]
@@ -31,6 +31,7 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("task_label_groups", &["id", "name", "nameKey", "selection"]),
     ("task_labels", &["archivedAt", "color", "createdAt", "createdBy", "deletedAt", "description", "groupId", "id", "mergedIntoId", "name", "nameKey", "updatedAt", "updatedBy"]),
     ("task_statuses", &["category", "color", "deletedAt", "description", "id", "mergedIntoId", "name", "nameKey", "position", "roles"]),
+    ("task_updates", &["at", "firstCommentId", "id", "mentionsYou", "news", "through"]),
     ("task_views", &["createdAt", "createdBy", "definition", "id", "name", "sortKey", "updatedAt", "updatedBy", "visibility"]),
     ("tasks", &["createdAt", "createdBy", "deletedAt", "deletedBy", "descriptionMarkdown", "descriptionSource", "dueDate", "id", "identifier", "manualOrderKey", "number", "ownerId", "parentTaskId", "priority", "projectId", "statusId", "subTaskOrderKey", "title", "updatedAt"]),
 ];

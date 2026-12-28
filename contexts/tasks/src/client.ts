@@ -9,6 +9,7 @@ export {
   taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
+  taskUpdatesCollectionDescriptor,
   taskViewsCollectionDescriptor,
 } from "./client/task-collections.ts";
 export {
@@ -43,6 +44,7 @@ export {
   type TaskFollowers,
   type TaskFollowersState,
 } from "./client/task-followers.ts";
+export { markTaskUpdatesReadOptimistically } from "./client/task-updates.ts";
 export {
   createTaskViewOptimistically,
   deleteTaskViewOptimistically,

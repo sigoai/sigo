@@ -46,6 +46,11 @@ import {
   type TaskLabelGroupRow,
 } from "../contract/task-label-groups.ts";
 import {
+  TASK_UPDATES_COLLECTION,
+  taskUpdateSchema,
+  type TaskUpdate,
+} from "../contract/task-updates.ts";
+import {
   TASK_VIEWS_COLLECTION,
   taskViewRowSchema,
   type TaskViewRow,
@@ -208,6 +213,14 @@ export const taskViewsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<Ta
     getKey: (view) => view.id,
   });
 
+/** Every list shows which Tasks have something new, so this belongs to the first view. */
+export const taskUpdatesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskUpdate> =
+  defineWorkspaceCollection({
+    name: TASK_UPDATES_COLLECTION,
+    schema: taskUpdateSchema,
+    getKey: (update) => update.id,
+  });
+
 // What was said about a Task is a partition of its own (ADR-0112): a session holds it only while the
 // Task is open. A collection that is added to a discussion belongs to the same partition.
 
@@ -252,6 +265,7 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskLabelsCollectionDescriptor,
   taskLabelGroupsCollectionDescriptor,
   taskViewsCollectionDescriptor,
+  taskUpdatesCollectionDescriptor,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
   taskCommentReactionsCollectionDescriptor,

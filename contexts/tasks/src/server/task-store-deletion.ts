@@ -28,6 +28,7 @@ import {
   taskPurgeAlarmOwner,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { emitTaskUpdates, watchTaskUpdates } from "./task-updates.ts";
 
 function recordDeletionLifecycle(
   ctx: WorkspaceMutationContext,
@@ -104,6 +105,7 @@ export function handleDeleteTask(
   );
 
   for (const id of deletedTaskIds) {
+    const announceUpdates = watchTaskUpdates(ctx, id);
     ctx.tx.run(
       `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL,
         deleted_by = ?, deleted_by_name = ?, updated_at = ? WHERE id = ?`,
@@ -117,6 +119,7 @@ export function handleDeleteTask(
     invalidateTaskLabelWrites(ctx, id);
     recordDeletionLifecycle(ctx, id, "deleted");
     ctx.emitChange({ collection: TASKS_COLLECTION, op: "delete", entityId: id, payload: null });
+    announceUpdates();
   }
 
   const restoreDeadline = taskRestoreDeadline(ctx.now);
@@ -222,6 +225,7 @@ export function handleRestoreTask(
     projectId,
   );
   emitTask(ctx, restoredRoot);
+  emitTaskUpdates(ctx, root.id);
   recordDeletionLifecycle(ctx, root.id, "restored");
   if (recovery && root.parent_task_id !== null && restoredRoot.identifier !== null) {
     recordTaskParentRecovery(
@@ -237,6 +241,7 @@ export function handleRestoreTask(
     const row = parseStoredTaskRowFast(raw);
     if (row.id === root.id) continue;
     emitTask(ctx, toTaskRow(row, ctx.workspaceKey, projectId));
+    emitTaskUpdates(ctx, row.id);
     recordDeletionLifecycle(ctx, row.id, "restored");
   }
 

@@ -103,6 +103,8 @@ it("starts a thread on a Task and replies to it, and sends both to every replica
     changes: [
       { collection: "task_comments", op: "upsert", entityId: "because", payload: answer },
       { collection: "task_followers", op: "upsert", entityId: "task:bea" },
+      // That it is news for the author of the Task is not for others.
+      { collection: "withheld", op: "delete", entityId: "withheld" },
     ],
   });
   const thread = { id: "why", taskId: "task", resolution: null };

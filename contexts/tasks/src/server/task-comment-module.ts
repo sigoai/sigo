@@ -18,6 +18,10 @@ import {
   TASK_FOLLOWERS_COLLECTION,
 } from "../contract/task-followers.ts";
 import {
+  MARK_TASK_UPDATES_READ_MUTATION,
+  UNDO_MARK_TASK_UPDATES_READ_MUTATION,
+} from "../contract/task-updates.ts";
+import {
   handleDeleteTaskComment,
   handleEditTaskComment,
   handleRestoreTaskComment,
@@ -34,6 +38,10 @@ import {
 import { handleSetTaskCommentThreadResolution } from "./task-comment-thread-resolution.ts";
 import { readTaskFollowers } from "./task-followers.ts";
 import { handleSetTaskFollowing } from "./task-following.ts";
+import {
+  handleMarkTaskUpdatesRead,
+  handleUndoMarkTaskUpdatesRead,
+} from "./task-updates-reading.ts";
 
 // What the discussion of Tasks adds to the Tasks module (ADR-0112).
 
@@ -45,6 +53,8 @@ export const TASK_COMMENT_MUTATIONS: Readonly<Record<string, WorkspaceMutationHa
   [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: handleSetTaskCommentThreadResolution,
   [SET_TASK_COMMENT_REACTION_MUTATION]: handleSetTaskCommentReaction,
   [SET_TASK_FOLLOWING_MUTATION]: handleSetTaskFollowing,
+  [MARK_TASK_UPDATES_READ_MUTATION]: handleMarkTaskUpdatesRead,
+  [UNDO_MARK_TASK_UPDATES_READ_MUTATION]: handleUndoMarkTaskUpdatesRead,
 };
 
 /** The Task list is ready before these arrive. */

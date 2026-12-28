@@ -35,6 +35,7 @@ import {
   toTaskRow,
   type StoredTaskRow,
 } from "./task-store-schema.ts";
+import { recordTaskChangeNews } from "./task-updates.ts";
 
 // Task update mutation (SIGO-652, ADR-0059, ADR-0060).
 
@@ -246,7 +247,14 @@ export function applyTaskUpdate(
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
 
   emitTask(ctx, task);
-  if (nextOwnerId !== existing.owner_id) followTask(ctx, task.id, nextOwnerId);
+  const ownerChanged = nextOwnerId !== existing.owner_id;
+  if (ownerChanged) followTask(ctx, task.id, nextOwnerId);
+  recordTaskChangeNews(ctx, task.id, {
+    ...(nextStatusId !== existing.status_id && {
+      status: { from: existing.status_id, to: nextStatusId },
+    }),
+    ...(ownerChanged && { owner: { from: existing.owner_id, to: nextOwnerId } }),
+  });
   if (nextProjectId !== previousProjectId) {
     emitTaskDescendants(ctx, task.id, nextProjectId);
   }

@@ -10,6 +10,8 @@ import { createTasksWorkspaceModule } from "./server.ts";
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Ada owns the Workspace, Bea is a member, Gus is a guest. Ada asks "why", Bea answers "because". */
+const isShared = ({ collection }: { readonly collection: string }) => collection !== "withheld";
+
 async function openDiscussion() {
   const store = openNodeSqliteStore(":memory:");
   onTestFinished(() => store.close());
@@ -63,7 +65,10 @@ async function openDiscussion() {
     news: async (seq: number) => {
       const pulled = await pull(seq);
       if (pulled.mode !== "delta") throw new Error("Expected a delta.");
-      return pulled.changes.map(({ op, entityId, payload }) => ({ op, entityId, payload }));
+      // What is new for others is in `task-updates.test.ts`.
+      return pulled.changes
+        .filter(isShared)
+        .map(({ op, entityId, payload }) => ({ op, entityId, payload }));
     },
     seq: async () => (await pull(0)).seq,
     now: () => now,
@@ -311,8 +316,10 @@ it("takes every version of a deleted text out of the history and the receipts", 
     expect(again).toMatchObject({
       deduplicated: true,
       result: { comment: { id, body: null, deletedAt: 1_001 } },
-      changes: [{ op: "delete", entityId: id, payload: null }],
     });
+    expect(again.changes.filter(isShared)).toMatchObject([
+      { op: "delete", entityId: id, payload: null },
+    ]);
   }
   const kept = await f.send("bea", "postComment", {}, "m-other");
   expect(kept).toMatchObject({ result: { comment: { body: "KEPT" } } });

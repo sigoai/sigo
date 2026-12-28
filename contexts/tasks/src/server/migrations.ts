@@ -20,6 +20,7 @@ import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
+import { TASK_UPDATES_SQL } from "./task-updates-migration.ts";
 import { CREATE_TASK_VIEWS_SQL } from "./task-view-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -398,5 +399,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     { version: 33, name: "react_to_task_comments", sql: TASK_COMMENT_REACTIONS_SQL },
     { version: 34, name: "create_task_followers", sql: migrateTaskFollowers },
     { version: 35, name: "record_task_comment_mentions", sql: TASK_COMMENT_MENTIONS_SQL },
+    { version: 36, name: "create_task_update_items", sql: TASK_UPDATES_SQL },
   ],
 };

@@ -57,7 +57,11 @@ async function openDiscussion() {
     },
     changesSince: async (sinceSeq: number) => {
       const pulled = await kernel.pull({ accountId: "ada", sinceSeq });
-      return pulled.mode === "delta" ? pulled.changes : undefined;
+      if (pulled.mode !== "delta") throw new Error("Expected a delta.");
+      // What is new for whom is in `task-updates.test.ts`.
+      return pulled.changes.filter(
+        ({ collection }) => collection !== "task_updates" && collection !== "withheld",
+      );
     },
   };
 }

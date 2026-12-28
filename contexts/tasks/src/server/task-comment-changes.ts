@@ -16,6 +16,7 @@ import {
   type PostTaskCommentResult,
   type TaskComment,
 } from "../contract/task-comments.ts";
+import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
 import { TASK_RESTORE_WINDOW_MS } from "../domain/permissions.ts";
 import { announceMentionedTasks, recordTaskCommentMentions } from "./task-comment-mentions.ts";
 import { emitReactionsOf, forgetReactionsOf } from "./task-comment-reactions.ts";
@@ -29,6 +30,7 @@ import {
   requireThread,
   writeThreadResolution,
 } from "./task-comment-store.ts";
+import { recordEditNews, watchTaskUpdates } from "./task-updates.ts";
 
 // Editing, deleting and restoring comments (ADR-0112). A deleted text leaves every replica and the
 // retained history at once. The store alone keeps it, for the person who deleted it, for 30 days.
@@ -55,10 +57,12 @@ export function handleEditTaskComment(
     throw new WorkspaceStoreError("CONFLICT", "This comment was deleted.", data);
   }
   if (comment.body === body) return { comment };
+  const announceUpdates = watchTaskUpdates(ctx, taskId);
   ctx.tx.run("UPDATE task_comments SET body = ?, edited_at = ? WHERE id = ?", body, ctx.now, id);
   const edited = { ...comment, body, editedAt: ctx.now };
   emitComment(ctx, edited);
-  recordTaskCommentMentions(ctx, edited);
+  recordEditNews(ctx, edited, recordTaskCommentMentions(ctx, edited).memberIds);
+  announceUpdates();
   return { comment: edited };
 }
 
@@ -74,6 +78,7 @@ export function handleDeleteTaskComment(
   }
   if (comment.deletedAt !== null) return { id };
 
+  const announceUpdates = watchTaskUpdates(ctx, comment.taskId);
   ctx.tx.run(
     "UPDATE task_comments SET deleted_at = ?, deleted_by = ? WHERE id = ?",
     ctx.now,
@@ -85,7 +90,9 @@ export function handleDeleteTaskComment(
     collection: TASK_COMMENTS_COLLECTION,
     entityId: id,
     redactResult: (result) => withoutText(result, id, ctx.now),
+    quotedIn: TASK_UPDATES_COLLECTION,
   });
+  announceUpdates();
   scheduleForgetting(ctx);
   announceMentionedTasks(ctx, id);
   emitReactionsOf(ctx, id, false);
@@ -132,7 +139,9 @@ export function handleRestoreTaskComment(
     throw new WorkspaceStoreError("NOT_FOUND", "This comment can no longer be restored.");
   }
   const threadWasGone = !hasLiveComment(ctx.tx, thread.id);
+  const announceUpdates = watchTaskUpdates(ctx, thread.taskId);
   ctx.tx.run("UPDATE task_comments SET deleted_at = NULL, deleted_by = NULL WHERE id = ?", id);
+  announceUpdates();
   scheduleForgetting(ctx);
   announceMentionedTasks(ctx, id);
 
@@ -150,7 +159,7 @@ export function handleRestoreTaskComment(
 export async function forgetDeletedTaskComments(ctx: WorkspaceHookContext): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const forgotten = system.tx.all(
-      `UPDATE task_comments SET body = NULL
+      `UPDATE task_comments SET body = NULL, excerpt = NULL
        WHERE deleted_at <= ? AND body IS NOT NULL RETURNING id`,
       system.now - TASK_RESTORE_WINDOW_MS,
     );

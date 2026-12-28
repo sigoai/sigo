@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { commentExcerpt } from "./comment-excerpt.ts";
+import { markdownExcerpt } from "./schema.ts";
 
 it.each([
   ["Only **Safari 17** is `affected`.\n\nKeep the rest.", "Only Safari 17 is affected."],
@@ -12,5 +12,5 @@ it.each([
   ["---\n\nAfter a rule", "After a rule"],
   ["```ts\nconst a = 1;\n```", "const a = 1;"],
 ])("starts %j with %j", (markdown, line) => {
-  expect(commentExcerpt(markdown)).toBe(line);
+  expect(markdownExcerpt(markdown)).toBe(line);
 });

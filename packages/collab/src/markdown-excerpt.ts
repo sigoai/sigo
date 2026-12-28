@@ -1,9 +1,6 @@
-import {
-  markdownToProseMirrorJson,
-  mentionDisplayText,
-  normalizeCollabMentionKind,
-} from "@sigo/collab/schema";
 import type { JSONContent } from "@tiptap/core";
+
+import { mentionDisplayText, normalizeCollabMentionKind } from "./mention-extension.ts";
 
 function lineOf(node: JSONContent): string {
   switch (node.type) {
@@ -24,7 +21,7 @@ function lineOf(node: JSONContent): string {
 }
 
 /** The first block of `node` that says something: a paragraph, a heading, or the first point of a list. */
-function firstLine(node: JSONContent): string {
+export function firstLine(node: JSONContent): string {
   const isLine = !node.content?.some(({ content }) => content !== undefined);
   if (isLine) return lineOf(node).replaceAll(/\s+/gu, " ").trim();
   for (const child of node.content ?? []) {
@@ -32,9 +29,4 @@ function firstLine(node: JSONContent): string {
     if (line) return line;
   }
   return "";
-}
-
-/** How a comment starts, as one line without its formatting. */
-export function commentExcerpt(markdown: string): string {
-  return firstLine(markdownToProseMirrorJson(markdown));
 }

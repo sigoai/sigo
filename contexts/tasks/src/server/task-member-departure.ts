@@ -4,9 +4,10 @@ import { formatOwnerClearedNote } from "../contract.ts";
 import { forgetTaskFollower } from "./task-followers.ts";
 import { emitTask, projectForTask, recordTaskEvent } from "./task-store-records.ts";
 import { TASK_SELECT_COLUMNS, parseStoredTaskRow, toTaskRow } from "./task-store-schema.ts";
+import { forgetTaskUpdates } from "./task-updates.ts";
 import { deletePrivateTaskViews } from "./task-view-store.ts";
 
-/** A person who left keeps no private View, follows no Task and owns none. */
+/** A person who left keeps no private View, follows no Task, has no updates and owns none. */
 export async function releaseTasksOfMember(
   ctx: WorkspaceHookContext,
   event: { readonly accountId: string; readonly previousName: string | null },
@@ -14,6 +15,7 @@ export async function releaseTasksOfMember(
   await ctx.runSystemTransaction((txCtx) => {
     deletePrivateTaskViews(txCtx, event.accountId);
     forgetTaskFollower(txCtx, event.accountId);
+    forgetTaskUpdates(txCtx, event.accountId);
   });
   const affected = ctx.store.all(
     `SELECT ${TASK_SELECT_COLUMNS}

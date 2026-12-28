@@ -23,6 +23,7 @@ import { ensureJsonBlockIds } from "./block-ids.ts";
 import { formatDocAsBotMarkdown } from "./bot-markdown.ts";
 import { Callout } from "./callout-extension.ts";
 import { CollabChecklistItem } from "./checklist-item.ts";
+import { firstLine } from "./markdown-excerpt.ts";
 import {
   cleanMentionTargetId,
   extractMentionReferencesFromDoc,
@@ -353,6 +354,11 @@ export function extractMentionReferences(
     return extractMentionReferencesFromYDoc(source, field);
   }
   return extractMentionReferencesFromDoc(source);
+}
+
+/** How a text starts, as one line without its formatting. */
+export function markdownExcerpt(markdown: string): string {
+  return firstLine(markdownToProseMirrorJson(markdown));
 }
 
 export { sanitizePastedHtml, shouldParsePastedMarkdown } from "./paste-preservation.ts";

@@ -35,6 +35,7 @@ import {
   readStoredTask,
   readTaskStatusRoleStatusId,
 } from "./task-store-schema.ts";
+import { recordTaskChangeNews } from "./task-updates.ts";
 
 // Task creation mutation (SIGO-652, ADR-0059, ADR-0060).
 
@@ -214,6 +215,7 @@ export function createTask(
   emitTask(ctx, task);
   followTask(ctx, task.id, ctx.actorAccountId);
   followTask(ctx, task.id, ownerId);
+  recordTaskChangeNews(ctx, task.id, { owner: { from: null, to: ownerId } });
   if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
 
   if (task.projectId !== null && status.category === "started") {

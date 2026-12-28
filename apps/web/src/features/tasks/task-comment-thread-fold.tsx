@@ -1,9 +1,8 @@
+import { markdownExcerpt } from "@sigo/collab/schema";
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import type { TaskComment } from "@sigo/tasks/contract";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { Ref } from "react";
-
-import { commentExcerpt } from "../comments/comment-excerpt.ts";
 
 // A resolved thread takes little room and still says what it was about (TaskActivity board, `resolved` and
 // `conclusion`).
@@ -79,7 +78,7 @@ export function ResolvedThreadLine({
             <span className="max-w-1/3 flex-none truncate text-fg-muted">{author}</span>
           )}
           <span className="min-w-0 flex-1 truncate">
-            {body === null ? "Comment deleted" : commentExcerpt(body)}
+            {body === null ? "Comment deleted" : markdownExcerpt(body)}
           </span>
           <span className="flex-none text-label">
             {count === 0 ? "Resolved" : `Resolved, ${replies(count)}`}
