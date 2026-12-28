@@ -11,6 +11,8 @@ export type SheetScrollable = object;
 export interface SheetScope {
   readonly id: string;
   readonly cancel: () => void;
+  /** Opens a sheet of two heights to its full one. */
+  readonly expand: () => void;
   /** Claim a scroll container as the native sheet's scrollable; returns a release callback. Stable reference. */
   readonly claimScrollable: (scrollable: SheetScrollable) => () => void;
   /** Render a top bar into the native header slot; returns a release callback. Stable reference. */

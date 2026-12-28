@@ -26,6 +26,7 @@ vi.mock("../ui/index.ts", async () => ({
   Button: "Button",
   Icon: "Icon",
   QrCard: "QrCard",
+  SheetScrollView: "SheetScrollView",
 }));
 vi.mock("../app-signals.ts", () => ({ useNetworkReconnect: () => ({ online: true }) }));
 const relay = vi.hoisted(() => ({ rpc: undefined as unknown }));
@@ -118,7 +119,7 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
       "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
     );
     expect(node("chat-apps-token")?.props.secureTextEntry).toBe(true);
-    await press("chat-apps-paste");
+    await press("chat-apps-token-paste");
     await press("chat-apps-confirm");
     await see("Pair with Iris for Payments");
     expect(node("chat-apps-qr")?.props.value).toBe(link);

@@ -26,12 +26,16 @@ import type {
 } from "../contract.ts";
 
 export { chatAppsSummary, CHAT_APP_GLYPHS } from "./apps.ts";
+export { larkSetupView } from "./lark-setup.ts";
 export type {
   LarkMark,
   LarkPairing,
+  LarkSetupActions,
   LarkSetupButton,
+  LarkSetupState,
   LarkSetupStep,
   LarkSetupView,
+  LarkStep,
   LarkStepBody,
   LarkTask,
 } from "./lark-setup.ts";

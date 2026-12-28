@@ -15519,8 +15519,20 @@
         "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15529,8 +15541,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "The row of a missing group permission is not shown",
+          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15597,8 +15629,20 @@
         "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15607,8 +15651,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "The row of a missing group permission is not shown",
+          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "BotLarkCards",

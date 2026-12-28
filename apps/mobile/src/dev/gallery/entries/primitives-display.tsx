@@ -224,6 +224,7 @@ export const primitiveDisplayEntries: readonly GalleryEntry[] = [
   {
     component: "QrCard",
     states: [
+      { label: "size=sm", render: () => <QrCard value={QR_VALUE} size="sm" /> },
       { label: "size=md", render: () => <QrCard value={QR_VALUE} /> },
       { label: "size=lg", render: () => <QrCard value={QR_VALUE} size="lg" /> },
     ],

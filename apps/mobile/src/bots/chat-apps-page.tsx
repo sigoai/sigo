@@ -1,23 +1,23 @@
 // Where people reach a Bot (decision 0220), as a row and a page of its Settings (decision 0225).
 import {
-  CHAT_APP_GLYPHS,
   chatAppsSummary,
   useBotChatAccounts,
   useChatAppsPage,
   type AccountBlock,
   type ChatAppsPageState,
 } from "@sigo/chat-apps/headless";
-import * as Clipboard from "expo-clipboard";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import { Pressable, Text, View } from "react-native";
 
 import { useNetworkReconnect } from "../app-signals.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { openLink } from "../platform/open-link.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Icon, QrCard, SettingsGroup, SettingsRow } from "../ui/index.ts";
-import { HomeProblem, HomeText } from "./bot-home-parts.tsx";
+import { Button, Icon, SettingsGroup, SettingsRow } from "../ui/index.ts";
+import { HomeProblem, HomeScroll, HomeText } from "./bot-home-parts.tsx";
+import { ChatAppsDialog } from "./chat-apps-dialog.tsx";
+import { AppMark } from "./chat-apps-parts.tsx";
 import type { ConnectorsTarget } from "./connectors/connectors-sheet.tsx";
+import { LarkSetup } from "./lark-setup.tsx";
 
 interface ChatAppsTarget {
   readonly place: Omit<ConnectorsTarget, "bot">;
@@ -61,6 +61,7 @@ export function ChatAppsPage({
   readonly onOpenModel: () => void;
 }) {
   const { bot, place } = target;
+  // Both hooks stay in one component: a step that follows a write has to see the accounts after it.
   const { api, offline } = useChatAccounts(target);
   const page = useChatAppsPage(api, {
     botName: bot.name,
@@ -68,30 +69,60 @@ export function ChatAppsPage({
     offline,
     onTryAgain,
   });
-  if (page.setup) return <LarkSetupElsewhere flow={page} />;
-  if (page.dialog) return <SetupDialog flow={page} dialog={page.dialog} />;
+  return <ChatAppsView page={page} botName={bot.name} onOpenModel={onOpenModel} />;
+}
+
+interface ChatAppsViewProps {
+  readonly page: ChatAppsPageState;
+  readonly botName: string;
+  readonly onOpenModel: () => void;
+}
+
+export function ChatAppsView(props: ChatAppsViewProps) {
+  const { page } = props;
+  if (page.setup) return <LarkSetup view={page.setup} busy={page.busy} />;
+  if (page.dialog)
+    return (
+      <HomeScroll key="dialog">
+        <ChatAppsDialog flow={page} dialog={page.dialog} />
+      </HomeScroll>
+    );
+  return (
+    <HomeScroll key="accounts">
+      <Accounts {...props} />
+    </HomeScroll>
+  );
+}
+
+function Accounts({ page, botName, onOpenModel }: ChatAppsViewProps) {
+  const add = page.add && (
+    <SettingsRow
+      testID="chat-apps-add"
+      accessibilityRole="button"
+      label={page.add.label}
+      onPress={page.add.start}
+    />
+  );
   return (
     <View className="gap-5">
       {page.accounts.map((account, index) => (
         <View key={account.id} className={index > 0 ? "mt-2" : ""}>
-          <Account account={account} page={page} botName={bot.name} onOpenModel={onOpenModel} />
+          <Account account={account} page={page} botName={botName} onOpenModel={onOpenModel} />
         </View>
       ))}
       {page.empty && (
         <View className="gap-2">
           <SettingsGroup onSheet>
             <SettingsRow label={page.empty.status} />
-            {page.add && (
-              <SettingsRow
-                testID="chat-apps-add"
-                accessibilityRole="button"
-                label={page.add.label}
-                onPress={page.add.start}
-              />
-            )}
+            {add}
             {nextStep(page.empty, page.busy)}
           </SettingsGroup>
           {page.empty.help && <HomeText>{page.empty.help}</HomeText>}
+        </View>
+      )}
+      {!page.empty && add && (
+        <View className="mt-2">
+          <SettingsGroup onSheet>{add}</SettingsGroup>
         </View>
       )}
       {page.notice && <NoticeLine>{page.notice}</NoticeLine>}
@@ -126,15 +157,36 @@ function nextStep(row: AccountBlock["row"], busy: boolean) {
   );
 }
 
-function AppMark({ app }: { readonly app: AccountBlock["app"] }) {
-  const colors = useThemeColors();
-  const glyph = CHAT_APP_GLYPHS[app];
+/** Under the state of an account: why it is so, and the one press that leads on. */
+function WhatToDo({
+  row: { help, label, action, url },
+  busy,
+}: {
+  readonly row: AccountBlock["row"];
+  readonly busy: boolean;
+}) {
+  if (!help) return null;
   return (
-    <Svg width={24} height={24} viewBox={glyph.viewBox}>
-      {glyph.paths.map((path) => (
-        <Path key={path} fillRule="evenodd" d={path} fill={colors.fg} />
-      ))}
-    </Svg>
+    <View className="px-4 pb-3">
+      <Text className="text-body text-fg-muted">{help}</Text>
+      {label && (action ?? url) && (
+        <Pressable
+          accessibilityRole={url ? "link" : "button"}
+          accessibilityLabel={label}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={() => {
+            if (url) void openLink(url);
+            else action?.();
+          }}
+          className="-mb-3 min-h-[44px] justify-center self-start active:opacity-70"
+        >
+          <Text className={`text-body font-semibold ${busy ? "text-fg-disabled" : "text-fg"}`}>
+            {label}
+          </Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
@@ -160,18 +212,20 @@ function Account({
             leading={<AppMark app={account.app} />}
             label={account.label}
             sub={<Text className="text-body text-fg-muted">{account.handle}</Text>}
-            value={
+            control={
               <View className="flex-row items-center gap-1.5">
                 {row.connected && <View className="size-1.5 rounded-full bg-status-done" />}
-                <Text accessibilityLiveRegion="polite" className="text-body text-fg-muted">
+                <Text
+                  accessibilityLiveRegion="polite"
+                  className={`text-body ${row.bad ? "text-danger" : "text-fg-muted"}`}
+                >
                   {row.status}
                 </Text>
               </View>
             }
           />
-          {nextStep(row, page.busy)}
+          <WhatToDo row={row} busy={page.busy} />
         </SettingsGroup>
-        {row.help && <HomeText>{row.help}</HomeText>}
         {account.notice && <NoticeLine>{account.notice}</NoticeLine>}
       </View>
       {groups.length > 0 && (
@@ -188,7 +242,11 @@ function Account({
                   className={`min-h-[48px] flex-row items-center gap-2 px-4 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
                 >
                   <Text className="min-w-0 flex-1 text-title text-fg">{group.label}</Text>
-                  <Text className="text-title text-fg-subtle">{access}</Text>
+                  <Text
+                    className={`text-title ${editGroup ? "text-fg-muted" : "text-fg-disabled"}`}
+                  >
+                    {access}
+                  </Text>
                   <Icon
                     accessible={false}
                     name="chevron-expand"
@@ -216,197 +274,17 @@ function Account({
           testID={`chat-apps-remove-${account.app}`}
           accessibilityRole="button"
           accessibilityState={{ disabled: !remove.start }}
-          label={remove.label}
+          label={
+            remove.start ? (
+              remove.label
+            ) : (
+              <Text className="text-title text-fg-disabled">{remove.label}</Text>
+            )
+          }
           destructive
           onPress={() => remove.start?.()}
         />
       </SettingsGroup>
     </View>
-  );
-}
-
-/** The phone draws the setup of Lark with SIGO-1419. */
-function LarkSetupElsewhere({ flow }: { readonly flow: ChatAppsPageState }) {
-  if (!flow.setup) return null;
-  return (
-    <View className="px-1">
-      <Text accessibilityRole="header" className="text-headline font-bold text-fg">
-        {flow.setup.title}
-      </Text>
-      <Text className="mt-1 text-title text-fg-muted">
-        Lark's console is easier on a computer. You can do this in Sigo there.
-      </Text>
-      <View className="mt-5">
-        <Button full variant="ghost" onPress={flow.close}>
-          Close
-        </Button>
-      </View>
-    </View>
-  );
-}
-
-function SetupDialog({
-  flow,
-  dialog,
-}: {
-  readonly flow: ChatAppsPageState;
-  readonly dialog: NonNullable<ChatAppsPageState["dialog"]>;
-}) {
-  const { apps, field, url } = dialog;
-  const colors = useThemeColors();
-  async function paste() {
-    if (!field) return;
-    try {
-      const value = await Clipboard.getStringAsync();
-      if (value.trim()) field.edit(value);
-      else Alert.alert("Nothing to paste", `Copy the ${field.label} first.`);
-    } catch {
-      Alert.alert("Could not read the clipboard", "Paste into the field instead.");
-    }
-  }
-
-  return (
-    <View className="px-1">
-      <Text accessibilityRole="header" className="text-headline font-bold text-fg">
-        {dialog.title}
-      </Text>
-      <Text className="mt-1 text-title text-fg-muted">{dialog.lead}</Text>
-      {dialog.choices && (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Group access"
-          className="mt-4 gap-2"
-        >
-          {dialog.choices.map((choice) => (
-            <Pressable
-              key={choice.name}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: choice.checked }}
-              disabled={flow.busy}
-              className={
-                choice.checked
-                  ? "flex-row items-center gap-3 rounded-card bg-fill-strong p-3.5"
-                  : "flex-row items-center gap-3 rounded-card p-3.5"
-              }
-              onPress={choice.choose}
-            >
-              <View className="min-w-0 flex-1">
-                <Text className="text-body font-semibold text-fg">{choice.name}</Text>
-                <Text className="text-label text-fg-muted">{choice.detail}</Text>
-              </View>
-              {choice.checked && (
-                <Icon accessible={false} name="checkmark" size={18} color={colors.fg} />
-              )}
-            </Pressable>
-          ))}
-        </View>
-      )}
-      {apps && (
-        <View className="mt-4">
-          <SettingsGroup onSheet>
-            {apps.map((choice) => (
-              <SettingsRow
-                key={choice.app}
-                testID={`chat-apps-choose-${choice.app}`}
-                accessibilityRole="button"
-                leading={<AppMark app={choice.app} />}
-                label={choice.name}
-                sub={<Text className="text-body text-fg-muted">{choice.detail}</Text>}
-                chevron
-                onPress={choice.choose}
-              />
-            ))}
-          </SettingsGroup>
-        </View>
-      )}
-      {field && (
-        <>
-          {field.guide && <GuideLink {...field.guide} />}
-          <Text className="mt-5 text-label text-fg-muted">{field.label}</Text>
-          <View className="mt-1 min-h-[56px] flex-row items-center gap-2 rounded-card bg-fill-faint px-3.5">
-            <TextInput
-              testID="chat-apps-token"
-              accessibilityLabel={field.label}
-              placeholder={field.placeholder}
-              placeholderTextColor={colors.fgMuted}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              editable={!flow.busy}
-              value={field.value}
-              onChangeText={field.edit}
-              className="min-w-0 flex-1 text-body text-fg"
-            />
-            <Button
-              variant="ghost"
-              testID="chat-apps-paste"
-              disabled={flow.busy}
-              onPress={() => void paste()}
-            >
-              Paste
-            </Button>
-          </View>
-          <Text
-            accessibilityLiveRegion="polite"
-            className={field.bad ? "mt-1 text-label text-danger" : "mt-1 text-label text-fg-muted"}
-          >
-            {field.help}
-          </Text>
-          {field.disclosure.map((text) => (
-            <Text key={text} className="mt-1 text-label text-fg-muted">
-              {text}
-            </Text>
-          ))}
-        </>
-      )}
-      {url && (
-        <View className="mt-4 items-center gap-2">
-          <QrCard testID="chat-apps-qr" value={url} />
-          <Text className="text-center text-label text-fg-muted">
-            Scan on another device or open Telegram here. The link works once, for 10 minutes.
-          </Text>
-        </View>
-      )}
-      {!field && flow.problem && (
-        <Text accessibilityRole="alert" className="mt-2 text-label text-danger">
-          {flow.problem}
-        </Text>
-      )}
-      <View className="mt-5 gap-1">
-        {dialog.label && (
-          <Button
-            full
-            testID="chat-apps-confirm"
-            variant={dialog.destructive ? "destructive" : "primary"}
-            loading={flow.busy}
-            disabled={dialog.disabled ?? false}
-            onPress={() => {
-              dialog.confirm?.();
-              if (url) void openLink(url);
-            }}
-          >
-            {dialog.label}
-          </Button>
-        )}
-        {dialog.removeGroup && (
-          <Button full variant="ghost" disabled={flow.busy} onPress={dialog.removeGroup}>
-            Remove group...
-          </Button>
-        )}
-        <Button full variant="ghost" disabled={flow.busy} onPress={flow.close}>
-          Cancel
-        </Button>
-      </View>
-    </View>
-  );
-}
-
-function GuideLink({ label, url }: { readonly label: string; readonly url: string }) {
-  return (
-    <Button variant="link" onPress={() => void openLink(url)}>
-      {label}
-    </Button>
   );
 }
