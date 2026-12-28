@@ -8,7 +8,7 @@ Date: 2026-12-28. The owner chose the reply display, the limits on approval and 
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer, and Orca has turned it off there. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
-Platform facts are from the official Lark and Feishu documentation, read on 2026-12-28. What was compared with Orca was read in its source at `da9be680`. Nothing was tried against a real tenant; see [To verify](#to-verify-with-a-real-app).
+Platform facts are from the official Lark and Feishu documentation, read on 2026-12-28. What was compared with Orca was read in its source at `da9be680`. A real app on Lark international was tried on 2026-12-28; see [Verified with a real app](#verified-with-a-real-app).
 
 ## Decision
 
@@ -22,28 +22,32 @@ Platform facts are from the official Lark and Feishu documentation, read on 2026
 
 1. **Create the app.** `Open Lark Developer Console`, and one button that copies the permissions to import.
 2. **Connect.** The owner pastes the App ID and App Secret. Sigo checks them and opens the long connection at once. This comes before the next step because the console saves long-connection mode only while a client is connected.
-3. **Finish in Lark.** Subscribe to the events, choose the long connection for events and card callbacks, and publish a version. Each step links to its page in the console. Sigo ticks what the API lets it read (the published version and its events), and does not claim to have checked the rest.
+3. **Finish in Lark.** Subscribe to the events, choose the long connection for events and card callbacks, and publish a version. Each step links to its page in the console. Sigo ticks what the API lets it read without another permission (the permissions that are granted), and does not claim to have checked the rest.
 4. **Pair.** The dialog shows a code and `Open in Lark`, a link and QR code that open the chat with the Bot. The owner sends the code there.
 
 - **The first person to send the valid code in a direct chat becomes the owner.** A code lasts 10 minutes, a new one replaces it while the dialog is open, and wrong guesses are limited per sender and per code. The API also names the app's creator, but that need not be the Bot's owner. The code proves in one message that receiving works, and the answer to it proves that sending does.
-- **No check locks the way.** Reading the app needs a permission that counts only after publishing and may be refused. The owner can always go on, and the code is the proof.
+- **No check locks the way.** Reading the app's version, events and callbacks needs `application:application:self_manage`, which the list below leaves out. The owner can always go on, and the code is the proof.
 - **An app that an administrator turned off or removed is a state of its own,** `Turned off in Lark`, whose next step is to have it turned on there. `Connecting` and `App Secret rejected` would both send the owner the wrong way.
 - **Setup can be left and resumed.** The account's row in Settings names the step that is missing, including a version that waits for an administrator.
 - **One app serves one Bot on one computer.** Lark gives each event to one random client of the app, so a second program with the same app takes some of the messages. Sigo cannot detect that, and setup says so. Moving a Bot leaves the App Secret behind, as ADR-0109 has it for every credential.
 
-**The permissions to import,** and nothing more:
+**The permissions to import** are the ones Orca imports, by the owner's decision of 2026-12-28:
 
-| Permission                            | For                                                                        |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `im:message.p2p_msg:readonly`         | Receive the direct chat                                                    |
-| `im:message.group_at_msg:readonly`    | Receive mentions in groups                                                 |
-| `im:message.group_msg`                | Follow-ups without a mention, and what others said in the thread           |
-| `im:message:readonly`                 | Read a quoted message, and the direct chat after an interruption           |
-| `im:message:send_as_bot`              | Send and reply                                                             |
-| `im:message:update`                   | Change the working card. From Orca's list, to be tried                     |
-| `im:message.reactions:write_only`     | The reaction                                                               |
-| `im:chat:readonly`                    | The name of a group, and the events of being added to and removed from one |
-| `application:application:self_manage` | Read whether a version is published, and with which events                 |
+| Permission                         | For                                                              |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| `im:message.p2p_msg:readonly`      | Receive the direct chat                                          |
+| `im:message.group_at_msg:readonly` | Receive mentions in groups                                       |
+| `im:message.group_msg`             | Follow-ups without a mention, and what others said in the thread |
+| `im:message:readonly`              | Read a quoted message, and the direct chat after an interruption |
+| `im:message:send_as_bot`           | Send and reply                                                   |
+| `im:message:update`                | Change the working card                                          |
+| `im:message.reactions:write_only`  | The reaction                                                     |
+| `im:resource`                      | Images and files in a message, once the Bot accepts them         |
+| `im:chat:read`                     | The name of a group                                              |
+| `im:chat.members:read`             | Who is in a group                                                |
+| `im:chat.members:bot_access`       | The events of being added to and removed from a group            |
+
+Orca also imports `im:message.group_at_msg.include_bot:readonly`, for mentions written by another bot. Sigo does not answer other bots, so it is left out.
 
 The events are `im.message.receive_v1`, `im.chat.member.bot.added_v1` and `im.chat.member.bot.deleted_v1`, and the callback is `card.action.trigger`.
 
@@ -83,7 +87,7 @@ ADR-0109 stands: a `Guardrail`, a `Review` and a proposed Task are answered on a
 
 - **An admitted message is stored, then confirmed to the chat app, then given to the Bot.** Lark wants the confirmation within 3 seconds, and starting a turn can take longer. A stored message that has no turn yet starts one after a restart. This replaces "confirmed only after its turn is stored" for both chat apps.
 - **A repeat is recognized by the message id on Lark** and by the update id on Telegram.
-- **After an interruption, Sigo reads what it missed in the direct chat** of the last 24 hours from Lark. Lark sends an unconfirmed event again after 15 seconds, 5 minutes, 1 hour and 6 hours, and does not say what happens when no client is connected. Groups are not read back: a group message older than 30 minutes is dropped, as before.
+- **After an interruption, Sigo reads what it missed in the direct chat** of the last 24 hours from Lark. Lark documents that it sends an unconfirmed event again after 15 seconds, 5 minutes, 1 hour and 6 hours. A message sent while no client was connected did not arrive on reconnecting: it came with the 5-minute repeat, so without reading back, a one-minute interruption delays a message by up to five minutes. Groups are not read back: a group message older than 30 minutes is dropped, as before.
 - **A reply is sent with a key derived from the saved message,** so a repeat within an hour is not shown twice. After an hour the rule of ADR-0109 applies: at least once.
 
 ### Architecture (P2, P3)
@@ -117,6 +121,7 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 ## What this gives up
 
 - Setting up Lark takes several steps in its console, and publishing may wait for an administrator.
+- Setup cannot read whether a version is published, or which events and callbacks it has. It reads the granted permissions, and the pairing code proves the rest.
 - In its groups the computer receives messages that are not for the Bot, and a follow-up costs a model turn even when the Bot stays silent.
 - The core is rebuilt shortly after Telegram was finished.
 
@@ -130,14 +135,46 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **A trait per platform, or plugins.** Rejected: three known platforms, all written here.
 - **Take the app's creator as the owner without a code.** Rejected above.
 
-## To verify with a real app
+## Verified with a real app
 
-These are not documented, or the sources disagree. Each is tried on Lark international before the step that needs it.
+Tried on 2026-12-28 on Lark international, with a one-off script and no product code (SIGO-1410). The app was the owner's existing custom app, which Orca had connected: 185 permissions, without `im:message.group_msg`. Orca was closed for the run. The owner's messages were sent with the owner's own token.
 
-- What Lark sends again after the client was away for a minute, an hour and eight hours, and whether the direct chat can be read back with `im:message:readonly`.
-- Whether an edited card notifies anybody.
-- Whether a quoted group message can be read without `im:message.group_msg`. Feishu's documentation says no. If it fails, the Bot answers without the quote.
-- Whether the application API returns the event mode and the callbacks, and whether the call that sets them, documented for Feishu, exists on Lark. If it does, step 3 of setup shrinks to publishing.
-- Whether a button that only opens a link needs the callback subscription.
-- That the permissions above are enough, and that the names and addresses of the console pages are right. The boards take the names from Orca's source.
-- How an app that was turned off shows itself to the client.
+**Receiving**
+
+- An event that a connected client does not confirm comes again with the same event id about 20 seconds and 5 minutes 24 seconds after the message. The repeats after 1 hour and 6 hours were not waited for.
+- A message sent while no client was connected, for 80 seconds, did not arrive on reconnecting. It arrived 5 minutes 16 seconds after it was sent, as a first delivery.
+- The direct chat can be read back at once with `GET /im/v1/messages?container_id_type=chat`. The app had both `im:message` and `im:message:readonly`, so which of the two allows it was not separated.
+- Away for one hour and for eight hours: not measured. The decision to read back does not depend on it, and the documented repeats end after 6 hours, so nothing is expected after eight.
+
+**Groups, without `im:message.group_msg`**
+
+- A message or a thread reply that does not mention the Bot raises no event. One that mentions it does.
+- A quoted message can be read by its id with `GET /im/v1/messages/:message_id`, and so can a thread reply that raised no event. Feishu's documentation says otherwise. The Bot answers with the quote.
+- Listing a group or a thread is refused with code 230027, which names `im:message.group_msg`.
+
+**Cards**
+
+- `PATCH /im/v1/messages/:message_id` changes a card (`im:message:update`). The Bot gets no event for its own edit.
+- Whether an edited card notifies anybody: not observed. The answer is a message of its own either way.
+- A press arrives on the long connection as an ordinary event frame of type `card.action.trigger`, not as a card frame. A reply that carries a toast is accepted; whether the toast showed was not reported.
+- Whether a button that only opens a link needs the callback subscription: not verified. Nobody pressed one with the subscription off, and the app's subscription was not changed.
+
+**The application API**
+
+- `GET /application/v6/applications/:app_id` returns the callback mode and the callbacks (`callback_info`), a field that neither site documents, and `status`. It returns nothing about the event mode. `GET .../app_versions` returns the events of each version. Both need `application:application:self_manage`.
+- `GET /application/v6/scopes` lists the granted permissions and needs no permission.
+- No call that sets the event mode or the callbacks, or publishes a version, was found in the documentation of either site, in `larksuite/cli` or in Orca. None was tried. Step 3 of setup stays as it is.
+
+**Permissions**
+
+- The list is Orca's, which runs on the same app. Sending, replying in a thread, changing a card, reacting, reading the direct chat and reading a quoted message all worked. That each permission is needed could not be shown on an app with 185 of them.
+
+**The console**
+
+- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator, as in Orca. Orca's setup names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. SIGO-1413 checks them when it draws the links.
+
+**Errors**
+
+- A wrong App Secret: `tenant_access_token` answers code 10014, "app secret invalid", and the long connection endpoint code 1000040345.
+- An App ID that does not exist: code 10014, "app id not exists", and the endpoint code 1000040343, which is also its code for a failure worth retrying.
+- An app turned off by an administrator: not tried, because the app is in use. The app's `status` is 1 while it is on, and the documentation gives 0 for turned off. SIGO-1418 tries it before it builds the state.
