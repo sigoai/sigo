@@ -12,7 +12,7 @@
 //!   auto-resolve cleanly when the automation seam is active so tests never hang on modal sheets.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::Path;
 
 use block2::Block;
 use nsh_platform_macos::ComponentContext;
@@ -27,7 +27,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 
 use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
-use crate::appkit::webview::download;
+use crate::appkit::webview::download::{self, Download};
 use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
 use crate::appkit::webview::window_drag::{self, WINDOW_DRAG_HANDLER_NAME};
 use sigo_web_surface_client::WebHostFailure;
@@ -40,7 +40,7 @@ pub(crate) struct DelegateIvars {
     generation: u64,
     auto_dialog: bool,
     /// The files being saved, each with the address of its `WKDownload`.
-    downloads: RefCell<Vec<(*const AnyObject, PathBuf)>>,
+    downloads: RefCell<Vec<(*const AnyObject, Download)>>,
 }
 
 define_class!(
@@ -203,23 +203,34 @@ define_class!(
             suggested: &NSString,
             complete: &Block<dyn Fn(*mut NSURL)>,
         ) {
-            let path = download::destination(&suggested.to_string(), self.ivars().auto_dialog);
-            let Some(path) = path else {
+            let place = download::destination(&suggested.to_string(), self.ivars().auto_dialog);
+            let Some(place) = place else {
                 complete.call((std::ptr::null_mut(),));
                 return;
             };
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+            let saving = match Download::begin(place.clone()) {
+                Ok(saving) => saving,
+                Err(error) => {
+                    complete.call((std::ptr::null_mut(),));
+                    self.say_not_saved(&place, &error.to_string());
+                    return;
+                }
+            };
+            let url =
+                NSURL::fileURLWithPath(&NSString::from_str(&saving.arriving().to_string_lossy()));
             self.ivars()
                 .downloads
                 .borrow_mut()
-                .push((std::ptr::from_ref(download), path));
+                .push((std::ptr::from_ref(download), saving));
             complete.call((Retained::as_ptr(&url).cast_mut(),));
         }
 
         #[unsafe(method(downloadDidFinish:))]
         fn download_did_finish(&self, download: &AnyObject) {
-            if let Some(path) = self.take_download(download) {
-                download::mark_downloaded(&path);
+            if let Some(saving) = self.take_download(download)
+                && let Err(error) = saving.finish()
+            {
+                self.say_not_saved(&saving.place, &error.to_string());
             }
         }
 
@@ -231,8 +242,8 @@ define_class!(
             _resume: Option<&AnyObject>,
         ) {
             // Nothing is taken when the person chose no place.
-            if self.take_download(download).is_some() {
-                tracing::warn!("the Web surface could not save a file");
+            if let Some(saving) = self.take_download(download) {
+                self.say_not_saved(&saving.place, "the download did not finish");
             }
         }
 
@@ -463,7 +474,14 @@ impl SigoWebDelegate {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn take_download(&self, download: &AnyObject) -> Option<PathBuf> {
+    fn say_not_saved(&self, place: &Path, reason: &str) {
+        tracing::warn!(reason, "the Web surface could not save a file");
+        if !self.ivars().auto_dialog {
+            show_ns_alert(&download::not_saved_message(place), false, None);
+        }
+    }
+
+    fn take_download(&self, download: &AnyObject) -> Option<Download> {
         let mut downloads = self.ivars().downloads.borrow_mut();
         let at = downloads
             .iter()
