@@ -125,7 +125,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
     defaultSize={FIXTURE_SIZE}
   >
     {() => (

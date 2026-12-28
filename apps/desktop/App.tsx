@@ -142,7 +142,8 @@ mount(() => (
         reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot.window().windowTitle}
-      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
+      // Over the navigation: the three buttons of macOS 27 take 60px, and its list may start at 72px.
+      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
       minSize={{ width: 640, height: 420 }}
