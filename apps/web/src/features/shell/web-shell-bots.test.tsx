@@ -233,3 +233,31 @@ test("Next that needs you opens what waits, and an answer on another device take
   settle();
   await waitFor(() => expect(side.queryByLabelText("1 item needs you")).toBeNull());
 });
+
+test("Next that needs you shows the sidebar and puts the focus on an invitation", async () => {
+  const invitation = {
+    kind: "invitation",
+    id: "i1",
+    workspace: { id: "w1", name: "Payments", color: "tile-1" },
+    inviterName: "Mei",
+    role: "member",
+    canJoin: true,
+    createdAt: 1,
+    expiresAt: 2,
+  };
+  answer({
+    ...CONNECTING,
+    "/v1/workspaces/inbox": () => Response.json({ items: [invitation], notifications: [] }),
+  });
+  renderAt("/");
+  const row = await screen.findByRole("article", { name: /Payments/ });
+  fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+  await waitFor(() => expect(row).not.toBeVisible());
+
+  fireEvent.click(screen.getAllByRole("button", { name: /^Search/ }).at(-1)!);
+  const palette = within(await screen.findByRole("dialog", { name: "Command palette" }));
+  fireEvent.change(palette.getByRole("combobox"), { target: { value: "Next that needs you" } });
+  fireEvent.click(await palette.findByRole("option", { name: /Next that needs you/ }));
+  await waitFor(() => expect(row).toBeVisible());
+  expect(row).toHaveFocus();
+});
