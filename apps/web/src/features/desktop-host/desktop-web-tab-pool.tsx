@@ -19,6 +19,7 @@ import {
 } from "./desktop-environment-views.tsx";
 import { DesktopHostAuthPending } from "./desktop-host-auth-pending.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
+import { DesktopSignedOutPage } from "./desktop-signed-out-page.tsx";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
   desktopBotRoute,
@@ -144,7 +145,19 @@ function DesktopWebTabContent({
     );
   }
 
-  if (!account) return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
+  if (!account) {
+    if (target.kind === "home")
+      return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
+    return (
+      <DesktopPageCard peek={target.kind === "explainers" && tab.peek}>
+        <DesktopSignedOutPage
+          about={target.kind === "explainers" ? "explainers" : "workspaces"}
+          service={service}
+          desktopHost={desktopHost}
+        />
+      </DesktopPageCard>
+    );
+  }
 
   if (target.kind === "workspace-request") {
     return (

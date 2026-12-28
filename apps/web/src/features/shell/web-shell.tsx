@@ -38,6 +38,7 @@ import {
 } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
+import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { Navigation } from "./navigation/navigation.tsx";
 import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
@@ -158,6 +159,7 @@ function ShellFrame({
   const opened =
     session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
+  const listFailed = useLastFailure(list) !== null;
   const listed = list.data?.environments;
   // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
   const computers = useMemo(() => {
@@ -202,7 +204,7 @@ function ShellFrame({
     session,
     opened,
     connected,
-    { computers, failed: list.isError, retry: () => void list.refetch() },
+    { computers, failed: listFailed, retry: () => void list.refetch() },
     trusted,
     inFront.kind === "computer" ? inFront.bot : undefined,
   );
@@ -281,7 +283,7 @@ function ShellFrame({
                   computers={{
                     service,
                     computers,
-                    onRetry: list.isError ? () => void list.refetch() : undefined,
+                    onRetry: listFailed ? () => void list.refetch() : undefined,
                     visited,
                     trusted,
                   }}

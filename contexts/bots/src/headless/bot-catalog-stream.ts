@@ -1,11 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import {
-  botsProblem,
-  runBotStream,
-  type BotEventHandler,
-  type EnvironmentBotsStore,
-} from "../client.ts";
+import { runBotStream, type BotEventHandler, type EnvironmentBotsStore } from "../client.ts";
 import type { BotInboxResponse, BotStreamEvent } from "../contract.ts";
 import { environmentBotsFor, registerBotClientResource, setBotCatalog } from "./bot-cache.ts";
 import {
@@ -13,9 +8,7 @@ import {
   readBotCatalogSnapshot,
   type BotEnvironmentTarget,
 } from "./bot-query-options.ts";
-
-/** The first failure can be a passing one, so it is not shown before the next try fails too. */
-const FAILURES_SHOWN = 2;
+import { watchBotsProblem } from "./bots-problem-watch.ts";
 
 function applyCatalogEvent(
   queries: QueryClient,
@@ -52,7 +45,6 @@ function followCatalog(
   signal: AbortSignal,
 ): void {
   const key = target.environmentKey;
-  let failures = 0;
   const onEvent: BotEventHandler = (event, inbox) => {
     if (event.kind === "heartbeat") return;
     applyCatalogEvent(client, store, target, event);
@@ -67,15 +59,7 @@ function followCatalog(
     includeInbox: true,
     signal,
     onEvent,
-    onWorking() {
-      failures = 0;
-      store.setProblem(key, undefined);
-    },
-    onFailure(error) {
-      const problem = botsProblem(error);
-      failures = problem ? failures + 1 : 0;
-      if (problem !== "failing" || failures >= FAILURES_SHOWN) store.setProblem(key, problem);
-    },
+    ...watchBotsProblem((problem) => store.setProblem(key, problem)),
     onDisconnect() {
       const previous = store.store.get(key);
       if (!previous?.online) return;

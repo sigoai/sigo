@@ -169,5 +169,7 @@ export function workspacesLoadProblem(error: unknown): WorkspacesLoadProblem {
 }
 
 export const LIST_RETRIES = 2;
+/** The pause before a list that could not be read is asked for again. */
+export const LIST_RETRY_MS = 10_000;
 
 /** Live Workspaces the signed-in Account belongs to, oldest first. A Service without the Workspace API is not retried. */

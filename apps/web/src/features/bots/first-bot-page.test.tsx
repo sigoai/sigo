@@ -11,6 +11,9 @@ const fake = vi.hoisted(() => ({
   bots: [] as unknown[],
   firstBot: undefined as unknown,
   offline: false,
+  unavailable: [] as unknown[],
+  local: false,
+  openSettings: vi.fn(),
   send: vi.fn(),
   pending: false,
   overviewAsked: vi.fn(),
@@ -23,12 +26,22 @@ vi.mock("./bots-api.ts", () => ({
     bots: fake.bots,
     firstBots: new Map(fake.firstBot ? [["env-1", fake.firstBot]] : []),
     presenceByEnv: new Map([["env-1", { computerName: "Mac mini", offline: fake.offline }]]),
-    unavailable: [],
+    unavailable: fake.unavailable,
     status: "ready",
     retry: vi.fn(),
   }),
   useBotComputer: () => ({ cloudEnv: undefined }),
   useFirstBotMessage: () => ({ mutateAsync: fake.send, isPending: fake.pending }),
+}));
+
+vi.mock("../environment/environment-context.ts", async (original) => ({
+  ...(await original<typeof import("../environment/environment-context.ts")>()),
+  useEnvironmentContext: () => ({ environmentId: "env-1", local: fake.local }),
+}));
+
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => fake.openSettings,
 }));
 
 vi.mock("./model-access-api.ts", () => ({
@@ -99,8 +112,11 @@ beforeEach(() => {
   fake.firstBot = { ...nova, modelReadiness: ready };
   fake.offline = false;
   fake.pending = false;
+  fake.unavailable = [];
+  fake.local = false;
   fake.drafts.clear();
-  for (const mock of [fake.send, fake.overviewAsked, fake.toast]) mock.mockReset();
+  for (const mock of [fake.send, fake.overviewAsked, fake.toast, fake.openSettings])
+    mock.mockReset();
 });
 
 test("shows the Bot that the computer announces, and asks the computer for nothing else", () => {
@@ -151,4 +167,33 @@ test("a computer that announces no Bot has to be updated", () => {
   fake.firstBot = undefined;
   view();
   expect(screen.getByText("Update Sigo on Mac mini to use them.")).toBeVisible();
+});
+
+test("Bots that keep failing say so, and trying again asks that computer", () => {
+  const retry = vi.fn();
+  fake.firstBot = undefined;
+  fake.unavailable = [
+    { environmentId: "env-1", computerName: "Mac mini", problem: "failing", retry },
+  ];
+  view();
+  const page = screen.getByRole("region", { name: "Bots unavailable" });
+  expect(page).toHaveTextContent("Your terminals are not affected.");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+test("Bots that need a fix say where to make it, and on that computer lead to Settings", () => {
+  fake.firstBot = undefined;
+  fake.unavailable = [
+    { environmentId: "env-1", computerName: "Mac mini", problem: "needsFix", retry: vi.fn() },
+  ];
+  const page = view();
+  expect(screen.getByText("Run sigo doctor on Mac mini to fix it.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+
+  fake.local = true;
+  page.redraw();
+  expect(screen.getByText("Your terminals are not affected.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+  expect(fake.openSettings).toHaveBeenCalledOnce();
 });

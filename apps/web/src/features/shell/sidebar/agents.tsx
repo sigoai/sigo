@@ -86,6 +86,7 @@ export function Agents({
   );
   const currentKey = current && rowKey(current);
   const agents = view.groups.reduce((sum, { rows }) => sum + rows.length, 0);
+  const nobody = agents === 0 && approvals.length === 0;
 
   return (
     <section
@@ -95,7 +96,7 @@ export function Agents({
     >
       <ListHead id={head} title="Agents" count={agents} />
       <RailScrollArea className="-mr-2.5" contentClassName="flex flex-col gap-1">
-        {agents === 0 && approvals.length === 0 && (
+        {nobody && view.away.length === 0 && (
           <ListSays>
             {view.loading ? "Checking your computers…" : "Whoever works in your Spaces."}
           </ListSays>
@@ -103,7 +104,7 @@ export function Agents({
         {view.groups.map(({ group, rows }) => {
           const requests = group === "attention" ? approvals : [];
           const count = rows.length + requests.length;
-          if (count === 0 && !ALWAYS.has(group)) return null;
+          if (count === 0 && (nobody || !ALWAYS.has(group))) return null;
           const inFront = rows.some(({ entry }) => rowKey(entry.reference) === currentKey);
           const open = folds.get(group) ?? (inFront || !FOLDED_AT_FIRST.has(group));
           return (

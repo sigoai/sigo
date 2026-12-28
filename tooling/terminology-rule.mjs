@@ -82,7 +82,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|use-next-waiting\.ts|location-schemas\.ts|palette-(?:groups|links)\.ts|navigation\/(?:page-in-front|(?:use-)?place-pages)\.ts|sidebar\/(?:shell-lists|workspaces-list)\.tsx)$/,
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
   /^apps\/web\/src\/features\/inbox\/(?:home-inbox\.tsx|waiting\.ts)$/,
-  /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host(?:-bridge-sync)?|palette-search)\.tsx?$/,
+  /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host(?:-bridge-sync)?|palette-search|signed-out-page)\.tsx?$/,
   /^packages\/desktop-bridge\/src\/(?:types|senders|index)\.ts$/,
   /^apps\/desktop\/src\/sidebar\/(?:(?:bots-fixture-data|workspace-rows)\.ts|(?:DeskSidebar(?:\.fixture)?|WorkspacesList)\.tsx)$/,
   /^apps\/desktop\/src\/navigation\/(?:(?:places|page-selection|open-place|navigation-model\.test)\.ts|Navigation(?:\.fixture)?\.tsx)$/,

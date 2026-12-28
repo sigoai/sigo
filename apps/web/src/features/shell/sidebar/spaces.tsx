@@ -1,7 +1,7 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useState } from "react";
 
-import { Button } from "../../../ui/index.ts";
+import { Button, Skeleton } from "../../../ui/index.ts";
 import type { ComputerInFront } from "../navigation/page-in-front.ts";
 import { ComputerBranch } from "./computer-branch.tsx";
 
@@ -37,7 +37,16 @@ export function Spaces({
           Try again
         </Button>
       </div>
-    ) : null;
+    ) : (
+      <div
+        role="status"
+        aria-label="Loading your computers"
+        className="flex h-6.5 items-center gap-2.25 pl-2.25"
+      >
+        <Skeleton className="size-4 flex-none rounded-inner" />
+        <Skeleton className="h-2.5 w-24 rounded-capsule" />
+      </div>
+    );
   if (computers.length === 0)
     return <p className="m-0 px-2.25 py-1 text-label text-fg-subtle">No computers linked yet</p>;
   return (

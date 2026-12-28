@@ -1,13 +1,23 @@
-import { BotConversationError, type BotConversationErrorKind } from "../client.ts";
+import {
+  BotConversationError,
+  botsProblem,
+  type BotConversationErrorKind,
+  type BotsProblem,
+} from "../client.ts";
 
 export interface BotConversationFailure {
-  readonly kind: BotConversationErrorKind | "connection";
+  readonly kind: BotConversationErrorKind | "connection" | "unavailable";
+  /** Why the computer answers without its Bots; only with `unavailable`. */
+  readonly problem?: BotsProblem | undefined;
   readonly title: string;
   readonly description: string;
   readonly retryable: boolean;
 }
 
-const failures: Record<BotConversationFailure["kind"], Omit<BotConversationFailure, "kind">> = {
+const failures: Record<
+  BotConversationFailure["kind"],
+  Omit<BotConversationFailure, "kind" | "problem">
+> = {
   not_found: {
     title: "This Bot was deleted",
     description: "Its conversation was deleted with it.",
@@ -28,6 +38,11 @@ const failures: Record<BotConversationFailure["kind"], Omit<BotConversationFailu
     description: "Its computer is offline, and this device has not opened it before.",
     retryable: true,
   },
+  unavailable: {
+    title: "Bots unavailable",
+    description: "Your terminals are not affected.",
+    retryable: true,
+  },
   connection: {
     title: "This conversation did not load",
     description: "The computer did not reply. The Bot may still be working.",
@@ -40,10 +55,9 @@ export function botConversationFailure(
   error: unknown,
 ): BotConversationFailure | null {
   if (!deleted && error == null) return null;
-  const kind = deleted
-    ? "not_found"
-    : error instanceof BotConversationError
-      ? error.kind
-      : "connection";
-  return { kind, ...failures[kind] };
+  if (deleted) return { kind: "not_found", ...failures.not_found };
+  if (error instanceof BotConversationError) return { kind: error.kind, ...failures[error.kind] };
+  const problem = botsProblem(error);
+  if (problem) return { kind: "unavailable", problem, ...failures.unavailable };
+  return { kind: "connection", ...failures.connection };
 }

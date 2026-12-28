@@ -31,6 +31,7 @@ import { botPlace } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
+import { BotsUnavailablePage } from "./bots-unavailable-page.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
@@ -188,7 +189,16 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
         home={undefined}
         homeLabel="Bot home"
       >
-        <BotChatFailed failure={failure ?? undefined} onRetry={retry} />
+        {failure?.problem ? (
+          <BotsUnavailablePage
+            environmentId={environmentId}
+            computerName={computerName}
+            problem={failure.problem}
+            onRetry={retry}
+          />
+        ) : (
+          <BotChatFailed failure={failure ?? undefined} onRetry={retry} />
+        )}
       </BotPageLayout>
     );
   }

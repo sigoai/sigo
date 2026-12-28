@@ -61,7 +61,9 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     await env.signIn(page);
     await page.goto(env.href, { waitUntil: "domcontentloaded" });
     await openBots(page);
-    await expect(sidebar.locator('[data-slot="bot-row"]')).toBeVisible({ timeout: 20_000 });
+    await sidebar.locator('[data-slot="bot-row"]').click({ timeout: 20_000 });
+    const conversation = page.getByRole("main", { name: "Iris session" });
+    await expect(conversation).toBeVisible({ timeout: 20_000 });
     await expect(notice).toHaveCount(0);
     let migration = "";
     // The group can stand before the Host daemon has migrated the database.
@@ -78,6 +80,12 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
       board: "DeskShell",
       state: { platform: "web", bots: "needsFix" },
     });
+    // A page that opens now says the same, with the step to take.
+    await page.reload();
+    const failed = page.getByRole("region", { name: "Bots unavailable" });
+    await expect(failed).toBeVisible({ timeout: 40_000 });
+    await expect(failed).toContainText(/Run sigo doctor on .+ to fix it\./);
+    await expect(failed.getByRole("button", { name: "Try again" })).toBeEnabled();
     // The rest of the same computer goes on.
     await openPlace(page, "Terminals");
     await spaceRow.click();
@@ -85,10 +93,13 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     await expect(page.getByRole("tab")).toBeVisible({ timeout: 20_000 });
 
     await openPlace(page, "Bots");
+    await expect(failed).toBeVisible({ timeout: 20_000 });
     migrationName("from_another_build", migration);
     await env.linked.restartHostDaemon();
     await expect(notice).toHaveCount(0, { timeout: 40_000 });
     await expect(sidebar.locator('[data-slot="bot-row"]')).toBeVisible();
+    await expect(conversation).toBeVisible({ timeout: 40_000 });
+    await expect(failed).toHaveCount(0);
   } finally {
     await cleanUp(
       () => env?.dispose(),

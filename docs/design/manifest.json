@@ -803,8 +803,22 @@
         "state": "narrow|empty"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/desktop-native-narrow-states.spec.ts#without an account, a Space or a Workspace each page says what it is for and what to do",
+      "exceptions": [
+        {
+          "state": {
+            "place": "terminals",
+            "state": "empty"
+          },
+          "what": "The page without a Space shows the Sigo mark, not the terminal picture",
+          "reason": "The page is the one of DeskStateEmptyWork, which draws the mark. The two boards differ.",
+          "ticket": "SIGO-1431"
+        }
+      ]
     },
     {
       "board": "DeskNavigation",
@@ -813,8 +827,11 @@
         "state": "narrowList"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/shell/DeskSidebarDrawer.tsx#DeskSidebarDrawer"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/desktop-native-narrow-states.spec.ts#a narrow window lays the list over the page, Escape only closes it, and a wide one brings it back"
     },
     {
       "board": "DeskNavigation",
@@ -862,8 +879,21 @@
         "state": "narrow|empty|signedOut"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/web-shell-states.spec.ts#without a Space or a Workspace the page says what one is for and makes the first",
+      "exceptions": [
+        {
+          "state": {
+            "state": "signedOut"
+          },
+          "what": "A browser without an account shows the sign-in page, and the link goes on after it",
+          "reason": "Every page of the browser needs an account, so the navigation is never there without one.",
+          "ticket": "SIGO-1431"
+        }
+      ]
     },
     {
       "board": "DeskNavigation",
@@ -885,8 +915,11 @@
         "state": "narrowList"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/sidebar-drawer.tsx#useSidebarDrawer"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/web-shell-states.spec.ts#a narrow window hides the list and keeps the navigation, its numbers and what the person folded"
     },
     {
       "board": "DeskNavigation",

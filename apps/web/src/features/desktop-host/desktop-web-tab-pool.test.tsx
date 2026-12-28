@@ -140,11 +140,22 @@ test("Signed out, the pages of a Bot open and a page of the account offers to si
   expect(screen.queryByRole("button", { name: "Sign in in Desktop" })).toBeNull();
 
   await surface.open("workspaces", "/?workspaces=list");
-  expect(await screen.findByRole("button", { name: "Sign in in Desktop" })).toBeDefined();
+  const page = await screen.findByRole("region", { name: "One place for your team’s work" });
+  expect(page).toHaveTextContent("Sign in to see your Workspaces.");
+  expect(page.closest('[data-slot="desktop-page-card"]')).not.toBeNull();
   // Only the person starts a sign-in.
   expect(surface.signInReasons).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "Sign in in Desktop" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(surface.signInReasons).toEqual(["user_action"]);
+});
+
+test("Workspaces load without asking to sign in until native says that nobody is", async () => {
+  const surface = renderSurface(null);
+  await surface.open("workspaces", "/?workspaces=list");
+  expect(await screen.findByRole("region", { name: "Loading Workspaces" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  await surface.signedOut();
+  expect(await screen.findByRole("button", { name: "Sign in" })).toBeDefined();
 });
 
 test("My computers is on one card, and a Bot page draws its own", async () => {
