@@ -313,25 +313,13 @@ export function CardSmallButton({
   );
 }
 
-/** Ways to elsewhere, quieter than an answer. Offline, a chat leads nowhere else. */
-export function CardWaysOut({
-  place,
-  offline,
-}: {
-  readonly place: DecisionCardPlace;
-  readonly offline?: boolean;
-}) {
-  if (place.kind === "home")
-    return (
-      <View className="-mb-2 mt-1.5 flex-row justify-between">
-        <CardQuietButton onPress={place.onLater}>Later</CardQuietButton>
-        {place.bot && <CardQuietButton onPress={place.onOpenChat}>Open chat</CardQuietButton>}
-      </View>
-    );
-  if (offline || place.kind !== "bottom" || !place.onOpenTerminal) return null;
+/** From Home to elsewhere, quieter than an answer. */
+export function CardWaysOut({ place }: { readonly place: DecisionCardPlace }) {
+  if (place.kind !== "home") return null;
   return (
     <View className="-mx-2 -mb-2 mt-1.5 flex-row justify-between">
-      <CardQuietButton onPress={place.onOpenTerminal}>Open terminal</CardQuietButton>
+      <CardQuietButton onPress={place.onLater}>Later</CardQuietButton>
+      {place.bot && <CardQuietButton onPress={place.onOpenChat}>Open chat</CardQuietButton>}
     </View>
   );
 }

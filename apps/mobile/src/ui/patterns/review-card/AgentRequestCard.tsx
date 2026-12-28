@@ -220,7 +220,7 @@ export function AgentRequestCard({
             ))}
         </CardActions>
       )}
-      {!line && !typing && <CardWaysOut place={place} offline={state.state === "offline"} />}
+      {!line && !typing && <CardWaysOut place={place} />}
     </CardSurface>
   );
 

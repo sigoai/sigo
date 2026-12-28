@@ -384,14 +384,8 @@ export function CardSmallButton({ className, ...props }: Omit<ComponentProps<"bu
 
 /** From a page to the conversation; never an answer, so it is plain text. */
 export function CardWayOut({ place }: { readonly place: DecisionCardPlace }) {
-  const away = place.kind === "needsYou";
-  const open = away
-    ? place.bot && place.onOpenChat
-    : place.kind === "bottom"
-      ? place.onOpenTerminal
-      : undefined;
-  if (!open) return null;
-  return <CardQuietButton onClick={open}>{away ? "Open chat" : "Open terminal"}</CardQuietButton>;
+  if (place.kind !== "needsYou" || !place.bot) return null;
+  return <CardQuietButton onClick={place.onOpenChat}>Open chat</CardQuietButton>;
 }
 
 /** Plain text at the start of the footer, away from the answers. */

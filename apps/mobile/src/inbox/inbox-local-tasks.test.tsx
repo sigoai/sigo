@@ -265,7 +265,7 @@ const refusal = (code: string, words: string) => () => {
 
 it("opens a personal Review without a Bot conversation", async () => {
   const deck = await home([waiting("", 1)]);
-  expect(deck.cards()).toEqual(["Review r1: Task of "]);
+  expect(deck.cards()).toEqual(["Review: Task of "]);
   expect(deck.text()).not.toContain("Open chat");
   await deck.press("Accept");
   await later(5_000);
