@@ -294,7 +294,7 @@ describe("WorkspaceSyncClient offline outbox and rejections", () => {
           expect.objectContaining({
             mutationId: "alice-create-as-guest",
             code: "GUEST_READ_ONLY",
-            reason: expect.stringMatching(/read-only/i),
+            reason: expect.stringMatching(/only view and comment/),
           }),
         );
       } finally {
