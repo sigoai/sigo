@@ -155,6 +155,10 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **A press names a choice by its place, and nothing else.** Who pressed comes from Lark, which Question it is comes from the saved id of the message, and what the choice says comes from Bots. So a changed button can at most pick another choice of the same open Question, and only for the paired owner.
 - **Bots decides what typing can answer,** in one rule that both a quoted reply and a press go through. The card never has to be trusted for that.
 - **The answer to a press is the changed card.** The same card is also sent as a change, because the Question can be answered anywhere, and a confirmation can be lost. A message whose Question is still open is marked in the database until its card is changed, so a restart goes on with it. That happens for a muted Bot as well: it tells nobody anything.
+- **What the Bot says to an answer goes to the chat that gave it,** after a press and after a quoted reply, on every chat app. A turn answers in the direct chat when any of its messages came from there ([ADR-0109](./0109-chat-apps.md)), and an answer is such a message. A crash between the answer and its record leaves the reply in Sigo only.
+- **A Question is answered by a reply to its message.** Words that quote nothing are for the Bot, as ADR-0109 has it, and the notice says so on every chat app.
+- **A quote of a notice whose message was never saved,** as after a crash, waits up to a minute. The notice is sent again with its key, which tells its message. After that the Bot points to Sigo. It starts no turn, unless Lark says that somebody else wrote the quoted message.
+- **A card that Lark does not change holds up no other one.** Lark also refuses a change while somebody presses a button, so it is tried four times as it is, twice more without the owner's words, and then left alone. Its buttons settle nothing any more.
 - **A Question that ends without an answer loses its buttons too,** and says `This question is no longer open.`
 - **The chat used last is saved with the account:** the time of the owner's last message or press there. An account that needs somebody to act, such as an app that was turned off, is passed over while another one works. A decision is told once, unless the chat that has it was removed.
 - **Only a Question is changed when it is over.** A `Guardrail`, a `Review` or an error keeps its link, which then shows how it ended. So does what an agent asks about a Task, which has no decision card.
@@ -169,6 +173,7 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **What a stopped turn had written is no answer,** on Telegram too. Until now the unfinished text was sent.
 - **The name of who stopped comes from the members of the chat,** because no event has it. Without it the line says `you`, `my owner` or `the person who asked`, and `Stopped in Sigo` when nobody pressed the button. Quitting Sigo during a turn that cannot be repeated counts as that.
 - **In the direct chat a failure is one message,** with a reason in Sigo's words. On Lark the notice of the same failure is left out.
+- **Removing the account settles its cards first,** for two seconds at most, because nobody can change a card without the credential. A turn of the direct chat goes on in Sigo, and its card says `Not finished`.
 - **A card that Lark does not change any more,** after 14 days or because it is gone, is not tried again.
 
 ### Groups in practice (SIGO-1420)
@@ -181,10 +186,24 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **A group that nobody announced asks the owner with its first mention,** on every chat app. The event that the Bot was added can be missing from the version, or come before the pairing, and the Bot would otherwise point to an owner who has nothing to answer. If the owner turns out to be who added the Bot, the Question is taken back.
 - **A group without threads gets a plain reply** to the message that asked (codes 230071 and 230072). Every message there needs a mention, and each is a conversation of its own. No other refusal takes an answer out of its thread.
 - **When the message that asked is gone, the answer goes to the top of its thread.**
-- **Each group has its own pause after a failure,** so one that Lark fails to deliver to holds up neither the others nor the direct chat. A limit or a lost network counts for the whole account.
+- **Each group has its own pause after a failure,** so one that Lark fails to deliver to holds up neither the others nor the direct chat. A direct chat that takes nothing, because the owner blocked the Bot there, holds up no group either. A limit or a lost network counts for the whole account.
+- **Why a group gets no answer is stored until it was said,** such as that the owner has to allow it or that the hour is full, so a limit or a crash does not lose the line. It holds up no other message, and is left out if it is no longer true.
+- **A group made of topics** (`topic_group`) is a group like any other. A kind of chat that is not known is logged by its name and dropped.
 - **What a group can read** is the Bot's answers, `Working` and how it ended, and fixed sentences. Words that Lark refuses become `Lark did not take this message. My owner can read it in Sigo.`
 - **A missing permission is read from the granted ones** with each connection, and every 30 seconds while the owner has the page open. So it goes away by itself once it is allowed. The page names two: `im:message.group_msg` above the groups, and `im:message:readonly`, without which nothing is read back after an interruption, at the account.
 - **To verify with a real app:** the `root_id` in a thread that was opened under a message which itself quotes another one. If Lark names the quoted message there, a follow-up needs one more mention.
+
+### What changed on Telegram
+
+The shared core changed Telegram on purpose in these points, beside the thread follow-ups and the hourly limit above:
+
+- **A stopped turn sends nothing.** Until now what the model had written by then was sent.
+- **A turn in a group that failed says so:** `I could not finish this. My owner can see why in Sigo.` Until now the group got no word.
+- **A group that nobody announced asks the owner** with its first mention, and not only when the event of being added arrives.
+- **The line for a group that is not allowed** is `My owner has to allow this group in Sigo before I can answer here.`
+- **A delivery that keeps failing is tried less often,** from half a second up to a minute. Something new to send or a new connection ends the wait, and each group and the direct chat wait for themselves.
+- **A line that explains why there is no answer is sent until it is out,** where it was tried once.
+- **The notice of a Question says how to answer it:** `Reply to this message with your answer.` What the Bot then says goes there too.
 
 ## What this gives up
 
@@ -239,10 +258,10 @@ Tried on 2026-12-28 on Lark international, with a one-off script and no product 
 
 **The console**
 
-- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator. The setup of that tool names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. SIGO-1413 checks them when it draws the links.
+- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator. The setup of that tool names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. The links of the setup (SIGO-1413) use addresses that no real app has confirmed yet, which is left to the acceptance (SIGO-1421).
 
 **Errors**
 
 - A wrong App Secret: `tenant_access_token` answers code 10014, "app secret invalid", and the long connection endpoint code 1000040345.
 - An App ID that does not exist: code 10014, "app id not exists", and the endpoint code 1000040343, which is also its code for a failure worth retrying.
-- An app turned off by an administrator: not tried, because the app is in use. The app's `status` is 1 while it is on, and the documentation gives 0 for turned off. SIGO-1418 tries it before it builds the state.
+- An app turned off by an administrator: not tried, because the app is in use. The app's `status` is 1 while it is on, and the documentation gives 0 for turned off. SIGO-1418 built the state from the documentation, and trying it is left to the acceptance (SIGO-1421).
