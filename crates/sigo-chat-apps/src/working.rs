@@ -443,7 +443,12 @@ impl<'a> Follower<'a> {
             Err(Error::Refused) => self.give_up().await,
             // Lark answered, and there is no card. The answer of the turn may come before the next
             // try, and then nothing is left to settle.
-            Err(error @ (Error::RateLimited(_) | Error::TurnedOff | Error::Rejected)) if first => {
+            Err(
+                error @ (Error::RateLimited(_)
+                | Error::TurnedOff
+                | Error::Rejected
+                | Error::UnknownAccount),
+            ) if first => {
                 self.give_up().await?;
                 Err(error)
             }
