@@ -376,7 +376,9 @@ test.describe("Bot page", () => {
     await question.getByRole("button", { name: "Delete Bot" }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText("Deleted Lyra")).toBeVisible();
-    await expect(page).not.toHaveURL(/\/bots\//);
+    // Home leads on to a Bot that is still there.
+    await expect(page).toHaveURL(/\/bots\/bot_/);
+    await expect(page).not.toHaveURL(new RegExp(lyraId));
     await expect(botRow(page, irisId)).toBeVisible();
   });
 });

@@ -24,7 +24,6 @@ import {
   syncBotSnapshotKey,
   type BotEnvironmentClient,
 } from "./bot-query-options.ts";
-import { watchBotsProblem } from "./bots-problem-watch.ts";
 
 const EMPTY_PARTS = [] as const;
 
@@ -78,7 +77,7 @@ export function useBotConversationSubscription(
   const { conversation } = current;
   const [streamFailure, setStreamFailure] = useState<{
     conversation: BotConversationStore;
-    error: unknown;
+    error: BotConversationError;
   }>();
   const [retryCount, setRetryCount] = useState(0);
   const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
@@ -134,12 +133,7 @@ export function useBotConversationSubscription(
     void runBotStream(client.rpc, {
       botId,
       signal: controller.signal,
-      // The saved conversation would say that the computer is offline.
-      ...watchBotsProblem((problem, error) =>
-        setStreamFailure(
-          problem && !(error instanceof BotConversationError) ? { conversation, error } : undefined,
-        ),
-      ),
+      onWorking: () => setStreamFailure(undefined),
       onEvent(event) {
         if (event.kind === "heartbeat") return;
         if (event.kind === "snapshot" && event.environmentId !== client.environmentId) return;

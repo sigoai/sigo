@@ -30,8 +30,13 @@ import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";
-import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
-import { BotsUnavailablePage } from "./bots-unavailable-page.tsx";
+import {
+  useAccountBots,
+  useBotComputer,
+  useBotConversation,
+  useBotLocalTasks,
+} from "./bots-api.ts";
+import { BotsUnavailableLayout } from "./bots-unavailable-page.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
@@ -119,6 +124,10 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const { bot, items, documents, decisionCards, activeTurn } = view;
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
   const botFailed = !isLoading && (Boolean(failure) || !bot);
+  // Only the list can tell that all Bots of the computer fail, and not this conversation alone.
+  const unread = failure?.kind !== "not_found" && !isLoading && (botFailed || !canReadLive);
+  const failingBots = useAccountBots([environmentId], [], unread).unavailable;
+  const allFailing = unread ? failingBots[0] : undefined;
   const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const linked = decisionTarget(decision, cardsById, localTasks, !canReadLive);
@@ -180,6 +189,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     onOpenTab: (tab: "tasks" | "settings") => home.show({ page: tab }),
     panelHost,
   };
+  if (allFailing)
+    return <BotsUnavailableLayout {...page} unavailable={allFailing} onRetry={retry} />;
   if (botFailed) {
     return (
       <BotPageLayout
@@ -189,16 +200,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
         home={undefined}
         homeLabel="Bot home"
       >
-        {failure?.problem ? (
-          <BotsUnavailablePage
-            environmentId={environmentId}
-            computerName={computerName}
-            problem={failure.problem}
-            onRetry={retry}
-          />
-        ) : (
-          <BotChatFailed failure={failure ?? undefined} onRetry={retry} />
-        )}
+        <BotChatFailed failure={failure ?? undefined} onRetry={retry} />
       </BotPageLayout>
     );
   }

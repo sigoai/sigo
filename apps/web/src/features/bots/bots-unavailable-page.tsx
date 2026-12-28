@@ -1,9 +1,12 @@
 import type { BotsProblem } from "@sigo/bots/headless";
 import { useNavigate } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 
 import { Button, EmptyPage } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { BotPageLayout } from "./bot-page-layout.tsx";
+import type { UnavailableBots } from "./bots-api.ts";
 
 /**
  * The page of Bots while their computer answers without them (DeskNavigation, `bots=unavailable|needsFix`). It goes
@@ -40,5 +43,39 @@ export function BotsUnavailablePage({
         </Button>
       )}
     </EmptyPage>
+  );
+}
+
+/** The same in place of one Bot, whose page has nothing to show either. */
+export function BotsUnavailableLayout({
+  unavailable,
+  onRetry,
+  ...page
+}: Pick<
+  ComponentProps<typeof BotPageLayout>,
+  "open" | "tab" | "onOpenChange" | "onOpenTab" | "panelHost"
+> & {
+  readonly unavailable: UnavailableBots;
+  /** Reads the conversation again, beside the list. */
+  readonly onRetry: () => void;
+}) {
+  return (
+    <BotPageLayout
+      {...page}
+      label="Bots unavailable"
+      title={null}
+      home={undefined}
+      homeLabel="Bot home"
+    >
+      <BotsUnavailablePage
+        environmentId={unavailable.environmentId}
+        computerName={unavailable.computerName}
+        problem={unavailable.problem}
+        onRetry={() => {
+          unavailable.retry();
+          onRetry();
+        }}
+      />
+    </BotPageLayout>
   );
 }
