@@ -163,6 +163,8 @@ test.describe("Bot page", () => {
       expect(await composer.evaluate((element) => element === document.activeElement)).toBe(false);
     }
 
+    // Esc closes a tooltip first, such as the one of the navigation that the keyboard just left.
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(home(page)).toBeHidden();
     await expect(settingsButton(page)).toBeFocused();

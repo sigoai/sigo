@@ -537,7 +537,7 @@ test("Next that needs you goes through Bots, terminals and Workspaces, and the c
   await next(page);
   await expect(page).toHaveURL(/layoutTab=delta-tab/);
   await next(page);
-  await expect(page.getByRole("heading", { name: "Pay suppliers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pay suppliers", level: 1 })).toBeVisible();
   // Reading a mention settles it, on the other device too.
   await expectWaiting(page, "Workspaces", 1);
   await next(page);
