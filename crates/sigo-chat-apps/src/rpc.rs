@@ -10,6 +10,27 @@ use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 
 use crate::{ChatApps, Error, Status};
 
+impl crate::Context {
+    async fn account(&self, account: crate::Account) -> crate::Result<ChatAccount> {
+        let groups = self.allowed_groups(&account).await?;
+        let mut wire = ChatAccount::from(account);
+        wire.groups = groups
+            .into_iter()
+            .map(|group| sigo_protocol::chat_apps::v1::AllowedGroup {
+                id: group.id,
+                name: group.name,
+                access: match group.access {
+                    crate::GroupAccess::AnswerOnly => WireAccess::AnswerOnly,
+                    crate::GroupAccess::Read => WireAccess::Read,
+                }
+                .into(),
+                change_model: group.change_model,
+            })
+            .collect();
+        Ok(wire)
+    }
+}
+
 impl From<crate::Account> for ChatAccount {
     fn from(account: crate::Account) -> Self {
         Self {

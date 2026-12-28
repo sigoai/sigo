@@ -459,3 +459,57 @@ async fn access_changes_apply_to_an_existing_thread_before_the_next_model_call()
     task.abort();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn refused_groups_do_not_block_other_groups_or_private_replies() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock.clone(), Some(model.clone()));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.refuse_group(-100, 400).await;
+    telegram.refuse_group(-200, 403).await;
+    for (id, chat) in [(701, -100), (703, -200), (705, -300)] {
+        let mut member = added(9);
+        member["update_id"] = json!(id);
+        member["my_chat_member"]["chat"]["id"] = json!(chat);
+        telegram.push(member).await;
+        let mut input = addressed(id + 1, "@ada_bot hello");
+        input["message"]["chat"]["id"] = json!(chat);
+        if chat == -100 {
+            input["message"]["chat"]["is_forum"] = json!(true);
+            input["message"]["message_thread_id"] = json!(5);
+        }
+        telegram.push(input).await;
+    }
+    telegram.push(message(707, 9, "Private")).await;
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 3).await;
+    let sent = telegram.sent().await;
+    let fallback = sent.iter().find(|item| item["chat_id"] == -100).unwrap();
+    assert_eq!(fallback["message_thread_id"], 5);
+    assert!(fallback.get("reply_parameters").is_none());
+    assert!(sent.iter().any(|item| item["chat_id"] == -300));
+    assert!(sent.iter().any(|item| item["chat_id"] == 9));
+    runtime.stop().await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    telegram.push(message(708, 9, "After restart")).await;
+    wait_for_replies(&telegram, 4).await;
+    assert_eq!(
+        telegram
+            .attempts()
+            .await
+            .iter()
+            .filter(|item| item["chat_id"] == -200)
+            .count(),
+        1
+    );
+    assert_eq!(
+        runtime.account(&bot).await.status(),
+        ChatAccountStatus::Connected
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}

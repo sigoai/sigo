@@ -27,6 +27,7 @@ struct Refusal {
     ok: bool,
     error_code: u16,
     parameters: Option<Parameters>,
+    description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +137,13 @@ impl Telegram {
         }
         if status == 400 || status == 429 {
             let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
+            if !error.ok
+                && error.error_code == 400
+                && error.description.as_deref()
+                    == Some("Bad Request: message to be replied not found")
+            {
+                return Err(Error::MissingReply);
+            }
             if !error.ok
                 && error.error_code == status
                 && let Some(parameters) = error.parameters

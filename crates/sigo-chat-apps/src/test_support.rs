@@ -60,6 +60,7 @@ struct State {
     attempts: Vec<Value>,
     retry_after: Option<u32>,
     upgrade: Option<i64>,
+    refused: std::collections::HashMap<i64, u16>,
     privacy_off: Option<bool>,
 }
 
@@ -125,6 +126,10 @@ impl FakeTelegram {
 
     pub async fn disconnect_at(&self, attempt: usize) {
         self.api.state.lock().await.disconnect_at = Some(attempt);
+    }
+
+    pub async fn refuse_group(&self, chat: i64, status: u16) {
+        self.api.state.lock().await.refused.insert(chat, status);
     }
 
     pub async fn migrate_next_send(&self, chat: i64) {
@@ -272,6 +277,26 @@ impl Api {
                 let mut state = self.state.lock().await;
                 state.attempts.push(input.clone());
                 if state.fail_sends || state.disconnect_at == Some(state.attempts.len()) {
+                    return;
+                }
+                if let Some(status) = input["chat_id"]
+                    .as_i64()
+                    .and_then(|id| state.refused.get(&id))
+                    .copied()
+                    && (status == 403 || input.get("reply_parameters").is_some())
+                {
+                    let description = if status == 400 {
+                        "Bad Request: message to be replied not found"
+                    } else {
+                        "Forbidden: bot was kicked from the supergroup chat"
+                    };
+                    let body = json!({"ok":false,"error_code":status,"description":description})
+                        .to_string();
+                    let response = format!(
+                        "HTTP/1.1 {status} Refused\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = reader.into_inner().write_all(response.as_bytes()).await;
                     return;
                 }
                 if let Some(chat) = state.upgrade.take() {
