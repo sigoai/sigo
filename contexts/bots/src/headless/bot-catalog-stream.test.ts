@@ -3,10 +3,11 @@ import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/tes
 import { createTestQueryClient } from "@sigo/state/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../contract.ts";
+import { BOT_CONVERSATION_PROTOCOL_VERSION, type ListBotsResponse } from "../contract.ts";
 import { environmentBotsFor } from "./bot-cache.ts";
 import { acquireBotCatalog, retryBotCatalog } from "./bot-catalog-stream.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
+import { firstBotOf } from "./use-first-bot.ts";
 
 const environmentId = "computer_a";
 const environmentKey = "transfer:computer_a";
@@ -59,6 +60,10 @@ function watch(stream: (call: FakeRpcCall) => AsyncIterable<unknown> | Iterable<
     problem: () => environmentBotsFor(queries).problems.getState().get(environmentKey),
     localTasks: () =>
       queries.getQueryData<{ localTasks: unknown }>(botQueryKeys.inbox(environmentKey))?.localTasks,
+    firstBot: () =>
+      firstBotOf(
+        queries.getQueryData<ListBotsResponse>([...botQueryKeys.list(environmentKey), "live"]),
+      ),
     cardsAreStale: (botId: string) =>
       queries.getQueryState(botQueryKeys.localTasks(environmentKey, botId))?.isInvalidated,
     seedCards: (botId: string) =>
@@ -186,4 +191,34 @@ test("a lost connection is the computer's, not a problem of its Bots", async () 
   await vi.advanceTimersByTimeAsync(20_000);
   expect(bots.streams.mock.calls.length).toBeGreaterThan(2);
   expect(bots.problem()).toBeUndefined();
+});
+
+test("a computer without a Bot announces its first one, and says later what it needs", async () => {
+  const nova = { name: "Nova", avatar: { seed: 5, tone: 5 } };
+  const modelReadiness = { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: 7 };
+  let tellMore: (value: unknown) => void = () => undefined;
+  const more = new Promise((resolve) => (tellMore = resolve));
+  const bots = watch(async function* (call) {
+    yield frame({
+      kind: "snapshot",
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      revision: 0,
+      environmentId,
+      bots: [],
+      firstBot: nova,
+    });
+    await more;
+    yield* open(call, [
+      frame({ kind: "bots_updated", revision: 0, bots: [], firstBot: { ...nova, modelReadiness } }),
+    ]);
+  });
+  await vi.waitFor(() => expect(bots.firstBot()).toEqual(nova));
+  tellMore(undefined);
+  await vi.waitFor(() => expect(bots.firstBot()).toEqual({ ...nova, modelReadiness }));
+});
+
+test("an older computer without a Bot announces none", async () => {
+  const bots = watch((call) => open(call, [snapshot(waits())]));
+  await vi.waitFor(() => expect(bots.localTasks()).toEqual([]));
+  expect(bots.firstBot()).toBeUndefined();
 });

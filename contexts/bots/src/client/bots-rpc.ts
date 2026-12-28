@@ -19,6 +19,8 @@ import {
   type SaveBotDocumentResponse,
   type SendBotMessageRequest,
   type SendBotMessageResponse,
+  type SendFirstBotMessageRequest,
+  type SendFirstBotMessageResponse,
   type StopBotTurnRequest,
   type StopBotTurnResponse,
   type UpdateBotRequest,
@@ -37,6 +39,7 @@ import {
   decodeReplyDecisionCardResponse,
   decodeSaveBotDocumentResponse,
   decodeSendBotMessageResponse,
+  decodeSendFirstBotMessageResponse,
   decodeStopBotTurnResponse,
   decodeUpdateBotResponse,
 } from "./bots-codec.ts";
@@ -78,6 +81,20 @@ export async function createBot(
     signal && { signal },
   );
   return decodeCreateBotResponse(reply);
+}
+
+/** Makes the first Bot of the computer and gives it the message (ADR-0118). */
+export async function sendFirstBotMessage(
+  rpc: DaemonRpcClient,
+  { text, operationId }: SendFirstBotMessageRequest,
+  signal?: AbortSignal,
+): Promise<SendFirstBotMessageResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.sendFirstBotMessage,
+    { text, operationId },
+    signal && { signal },
+  );
+  return decodeSendFirstBotMessageResponse(reply);
 }
 
 export async function getBot(

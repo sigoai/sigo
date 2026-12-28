@@ -217,11 +217,11 @@ test.describe("Bots (SIGO-370)", () => {
       await pageA.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       await setTheme(pageA, "dark");
 
-      // 1. DeskShell empty Bots section: shows "+ New Bot" row.
+      // 1. DeskShell Bots section without a Bot: shows the one that the first message makes.
       const sidebarA = sidebarOf(pageA);
-      const emptyNewBot = sidebarA.locator('[data-slot="bots-empty-new"]');
-      await expect(emptyNewBot).toBeVisible({ timeout: 20_000 });
-      await expect(emptyNewBot).toContainText("New Bot");
+      const firstBot = sidebarA.locator('[data-slot="first-bot-row"]');
+      await expect(firstBot).toBeVisible({ timeout: 20_000 });
+      await expect(firstBot).toContainText("Nova");
       await capturePair(pageA, "DeskShell__bots-empty");
 
       // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Cancel + Esc), then reopen via sidebar `+`.
@@ -496,10 +496,10 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
       // The browser leaves the deleted Bot for My computers, which lists no Bots.
       await pageA.goto(localEnv.href);
-      await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible({
+      await expect(sidebarA.locator('[data-slot="first-bot-row"]')).toBeVisible({
         timeout: 15_000,
       });
-      await expect(sidebarB.locator('[data-slot="bots-empty-new"]')).toBeVisible({
+      await expect(sidebarB.locator('[data-slot="first-bot-row"]')).toBeVisible({
         timeout: 15_000,
       });
       expect(existsSync(botDir)).toBe(false);

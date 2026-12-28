@@ -3,6 +3,7 @@ import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useLocation,
+  useMatchRoute,
   useNavigate,
   useParams,
   useRouteContext,
@@ -12,7 +13,7 @@ import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "re
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
-import { botLink } from "../bots/bot-links.ts";
+import { botLink, FIRST_BOT_ROUTE } from "../bots/bot-links.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
@@ -363,11 +364,14 @@ function useBotsOfAccount(
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
   );
-  const { bots, localTasks, presenceByEnv, unavailable, status, retry } = useSidebarBots(
+  const { bots, firstBots, localTasks, presenceByEnv, unavailable, status, retry } = useSidebarBots(
     session ?? reach,
     opened,
     directory,
   );
+  // The one of the open computer, or of the first one that announces it.
+  const first = [...firstBots].find(([id]) => id === opened) ?? [...firstBots][0];
+  const firstBotOpen = Boolean(useMatchRoute()({ to: FIRST_BOT_ROUTE }));
   const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
@@ -378,6 +382,11 @@ function useBotsOfAccount(
       ? undefined
       : buildBotsSidebarSection({
           bots,
+          firstBot: first && {
+            environmentId: first[0],
+            bot: first[1],
+            selected: firstBotOpen && first[0] === opened,
+          },
           status,
           onRetry: retry,
           presenceByEnv,

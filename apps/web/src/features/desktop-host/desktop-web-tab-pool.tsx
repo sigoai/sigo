@@ -12,6 +12,7 @@ import {
   DesktopBotSurface,
   DesktopConnectorSurface,
   DesktopLocalTaskSurface,
+  DesktopFirstBotSurface,
   DesktopNewBotSurface,
 } from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
@@ -83,6 +84,16 @@ function DesktopWebTabContent({
           outside: target.outside,
           onTaken: () => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "")),
         }}
+      />
+    );
+  }
+
+  if (target.kind === "first-bot") {
+    return (
+      <DesktopFirstBotSurface
+        service={service}
+        environmentId={target.environmentId}
+        onBot={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
       />
     );
   }

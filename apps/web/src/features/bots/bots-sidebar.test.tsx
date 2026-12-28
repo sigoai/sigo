@@ -81,6 +81,31 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
   });
 });
 
+describe("the first Bot of a computer (DeskBotNew state=first)", () => {
+  const firstBot = {
+    environmentId: "env-1",
+    bot: { name: "Nova", avatar: { seed: 5, tone: 5 } },
+    selected: false,
+  } as const;
+
+  test("takes the place of New Bot and opens its page", async () => {
+    const { router } = renderInEnvironment(
+      <BotsSidebarContent
+        bots={[]}
+        firstBot={firstBot}
+        status="ready"
+        onRetry={() => undefined}
+        selectedBotId={undefined}
+        onNewBot={() => undefined}
+      />,
+    );
+    const row = await screen.findByRole("link", { name: "Nova", description: "Nothing to do" });
+    expect(screen.queryByText("New Bot")).toBeNull();
+    fireEvent.click(row);
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/computers/env-1/bots"));
+  });
+});
+
 describe("Bots of a computer that is online but cannot serve them (DeskShell bots=unavailable, needsFix)", () => {
   test.each([
     ["failing", []],

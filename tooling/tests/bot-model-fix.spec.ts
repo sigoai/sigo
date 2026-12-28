@@ -57,7 +57,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       // still works.
       expect((await owner("/api/models/cli/detect")).status).toBe(200);
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       const modelRow = dialog.locator('[data-slot="new-bot-model"]');
       const means = dialog.locator('[data-slot="new-bot-means"]');

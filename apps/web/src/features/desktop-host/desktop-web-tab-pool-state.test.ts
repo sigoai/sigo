@@ -126,6 +126,10 @@ describe("desktop-web-tab-pool-state", () => {
       kind: "new-bot",
       environmentId: "e",
     });
+    expect(parseDesktopWebRoute("/?bot=first&env=e")).toEqual({
+      kind: "first-bot",
+      environmentId: "e",
+    });
     expect(parseDesktopWebRoute("/?bot=b&env=e&task=t")).toEqual({
       kind: "local-task",
       botId: "b",

@@ -104,7 +104,13 @@ export async function readBotCatalogSnapshot(
   previous: ListBotsResponse,
 ): Promise<BotCatalogRead> {
   const presence = await readBotPresence(target.snapshots);
-  return snapshotCatalog(target, presence, ownPlaintext(target, presence)?.bots ?? previous.bots);
+  const saved = snapshotCatalog(
+    target,
+    presence,
+    ownPlaintext(target, presence)?.bots ?? previous.bots,
+  );
+  // A computer without a Bot saves nothing, so what it said before is all there is.
+  return { ...saved, firstBot: previous.firstBot };
 }
 
 function ownPlaintext(target: BotEnvironmentClient, presence: BotSnapshotPresence | null) {

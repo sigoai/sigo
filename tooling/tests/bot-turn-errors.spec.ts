@@ -64,7 +64,7 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();

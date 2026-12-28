@@ -93,7 +93,7 @@ const test = base.extend<{
   },
   bot: async ({ page, browser, runtime: { environment, model } }, use) => {
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-    await sidebar.locator('[data-slot="bots-empty-new"]').click();
+    await sidebar.locator('[data-slot="bots-add-button"]').click();
     const dialog = page.locator('[data-slot="new-bot-dialog"]');
     await dialog.getByLabel("Name").fill(botName);
     await dialog.getByRole("button", { name: /^Create/ }).click();
