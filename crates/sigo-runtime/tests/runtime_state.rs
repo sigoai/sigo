@@ -22,7 +22,7 @@ use sigo_runtime::{RuntimeHostConfig, RuntimeLifecycle, serve_runtime_unix_strea
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
-async fn wait_for_bot_in_snapshot(state_dir: &std::path::Path, bot_id: &str) {
+async fn wait_for_bot_in_snapshot(state_dir: &Path, bot_id: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(Some(snapshot)) = read_runtime_state(state_dir)
