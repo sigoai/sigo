@@ -210,13 +210,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
         [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
-      }).map(([type, handler]) => [
-        type,
-        {
-          minimumRole: TASKS_SYNC_CONTRACT.mutations[type]?.minimumRole ?? "member",
-          handler: withTaskWriteAttribution(handler),
-        },
-      ]),
+      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
     ),
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,

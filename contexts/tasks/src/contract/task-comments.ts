@@ -134,7 +134,7 @@ function isNullableText(value: unknown): value is string | null {
 }
 
 function isTime(value: unknown): value is number {
-  return Number.isInteger(value) && Number(value) >= 0;
+  return Number.isSafeInteger(value) && Number(value) >= 0;
 }
 
 /** `taskCommentSchema` as a plain check, for the tens of thousands of rows of a snapshot. */

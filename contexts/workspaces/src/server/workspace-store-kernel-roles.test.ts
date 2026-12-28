@@ -1,5 +1,6 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { z } from "zod";
 
 import { WorkspaceStoreKernel, type WorkspaceMutationHandler } from "./workspace-store-kernel.ts";
 
@@ -20,8 +21,15 @@ beforeEach(async () => {
         name: "posts",
         mutations: {
           "posts.undeclared": post,
-          "posts.member": { minimumRole: "member", handler: post },
-          "posts.guest": { minimumRole: "guest", handler: post },
+          "posts.member": post,
+          "posts.guest": post,
+        },
+        syncContract: {
+          collections: { posts: z.string() },
+          mutations: {
+            "posts.member": { minimumRole: "member", input: z.string(), result: z.unknown() },
+            "posts.guest": { minimumRole: "guest", input: z.string(), result: z.unknown() },
+          },
         },
       },
     ],
@@ -52,7 +60,10 @@ function mutate(accountId: string, type: string, mutationId = `${accountId}-${ty
   return kernel.executeMutation({ accountId, mutationId, type, payload: "hello" });
 }
 
-const GUEST_REFUSAL = { code: "GUEST_READ_ONLY", message: "Guests have read-only access." };
+const GUEST_REFUSAL = {
+  code: "GUEST_READ_ONLY",
+  message: "Guests can only view and comment in this Workspace.",
+};
 
 it("runs a mutation declared for Guests for every role", async () => {
   for (const role of ["guest", "member", "owner"]) {

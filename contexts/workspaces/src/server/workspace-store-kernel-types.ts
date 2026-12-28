@@ -129,9 +129,8 @@ export interface WorkspaceMutationContext {
 
 export type WorkspaceMutationHandler = (ctx: WorkspaceMutationContext, payload: unknown) => unknown;
 
-export type { WorkspaceMutationMinimumRole };
-
-export interface WorkspaceMutationDeclaration {
+/** A handler and the role that the sync contract of its module asks for. */
+export interface RegisteredWorkspaceMutation {
   readonly minimumRole: WorkspaceMutationMinimumRole;
   readonly handler: WorkspaceMutationHandler;
 }
@@ -289,10 +288,8 @@ export interface WorkspaceContentModule {
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
   readonly migrations?: NamespaceMigrationSet | undefined;
-  /** A bare handler needs at least a Member; declare `minimumRole` to open a mutation to Guests. */
-  readonly mutations?:
-    | Readonly<Record<string, WorkspaceMutationHandler | WorkspaceMutationDeclaration>>
-    | undefined;
+  /** Needs at least a Member; `minimumRole` in `syncContract` opens a mutation to Guests. */
+  readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
   /** The collections that the first view of a Workspace needs. */
   readonly readSnapshot?: WorkspaceSnapshotReader | undefined;
   /** Collections that may arrive after it, such as comments. They are sent last (ADR-0112). */
@@ -355,7 +352,7 @@ export interface WorkspaceStoreKernelOptions {
 export interface WorkspaceStoreKernelRuntime {
   readonly store: SqliteStore;
   readonly modules: readonly WorkspaceContentModule[];
-  readonly mutations: ReadonlyMap<string, WorkspaceMutationDeclaration>;
+  readonly mutations: ReadonlyMap<string, RegisteredWorkspaceMutation>;
   readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
   readonly now: () => number;
   readonly sync: SyncStore;
