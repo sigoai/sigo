@@ -342,7 +342,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       if (pulled.mode !== "snapshot") return undefined;
       return pulled.collections
         .find(({ collection }) => collection === "task_updates")
-        ?.items.map((row) => row["id"]);
+        ?.items.map((row) => z.object({ id: z.string() }).parse(row).id);
     };
     await expect.poll(unread).toEqual([]);
 

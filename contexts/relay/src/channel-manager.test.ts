@@ -250,7 +250,9 @@ test("shared subscribers resume their applied cursor after a drop without replay
     expect(closed).toBe(false);
     terminal.reset();
     await vi.advanceTimersByTimeAsync(2_100);
-    expect(closed).toBe(true);
+    // The timer has closed the channel. The other end hears of it in real time.
+    vi.useRealTimers();
+    await expect.poll(() => closed).toBe(true);
     status();
   } finally {
     vi.useRealTimers();
