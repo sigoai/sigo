@@ -34,10 +34,40 @@
 .ca.mobile .account .hint{margin-top:2px}
 .ca.mobile button,.ca.mobile a{min-height:44px}
 .ca.mobile .fix button,.ca.mobile .level,.ca.mobile .question button{font-size:15px;line-height:20px}
-.ca.mobile .fix button,.ca.mobile .question button{padding-left:0}
+.ca.mobile .fix button,.ca.mobile .question button{margin-left:0;padding-left:0}
 .ca.mobile .dialog{transform:none;top:auto;width:auto;box-shadow:none}
 .ca.mobile .dialog .well{height:56px;border-radius:16px}
 .ca.mobile .dialog .choice{min-height:60px}
+.ca.mobile .dialog .apps{margin:12px -12px 0}
+.ca.mobile .group.end{margin-top:12px}
+.ca.mobile .end+.group{margin-top:28px;border-top:0;padding-top:0}
+.ca.mobile .step h2 .link{min-height:24px;margin:-10px 0;padding:10px 4px}
+.ca.mobile .scan{width:auto;display:flex;align-items:center;gap:16px}
+.ca.mobile .scan svg{width:108px;height:108px}
+.ca.mobile .scan .hint{text-align:left}
+.ca.mobile .step h2{font-size:17px;line-height:24px}
+.ca.mobile .step>.no{width:24px;height:24px;font-size:15px;line-height:20px;border-radius:999px}
+.ca.mobile .step .link{min-height:44px}
+.ca.mobile .copy{padding:0 14px}
+.ca.mobile .task{padding:12px 0}
+.ca.mobile .task>svg{margin-top:3px}
+.ca.mobile .task>.link{margin:-11px -8px -11px 0}
+.ca.mobile .task .names{display:flex;flex-direction:column;align-items:flex-start}
+.ca.mobile .lists .question{padding:4px 4px 8px}
+.ca.mobile .task .name,.ca.mobile .code{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
+.ca.mobile .group .question button{margin-left:0}
+.ca.mobile .account{padding:8px 0}
+.ca.mobile .account>[role=status]{flex:none;font-size:15px;line-height:20px}
+.ca.mobile .task .names{margin-right:-56px}
+.ca.mobile .task .name{white-space:nowrap;min-height:44px;font-size:13px;line-height:20px}
+.ca.mobile .pairing{flex-direction:column;gap:12px}
+.ca.mobile .code{font-size:28px;line-height:36px}
+.ca.mobile .code button{width:44px;padding:0}
+.ca.mobile .dialog.phone:has(.steps):not(:has(.terms)){padding-bottom:0}
+.ca.mobile .dialog.end{display:flex;flex-direction:column;justify-content:flex-end;height:782px;overflow:hidden}
+.ca.mobile .dialog.end>*{flex:none}
+.ca.mobile .steps:not(:has(+.terms))~.buttons{position:sticky;bottom:0;margin:12px -20px 0;padding:12px 20px 34px;gap:4px;background:var(--surface-modal);border-top:.5px solid var(--line-hair)}
+.ca.mobile .buttons .hint{flex:none;text-align:center;order:1}
 .ca.mobile .buttons{flex-direction:column-reverse}
 .ca.mobile .buttons button{width:100%;min-height:50px}
 .ca.android .buttons button,.ca.android button,.ca.android a{min-height:48px}
@@ -46,7 +76,7 @@
 </helmet>
 <dc-import name="DeskBotChatApps" theme="{{theme}}" platform="{{platform}}" view="{{view}}" hint-size="390px,844px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long"],"default":"connected"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long","larkCreate","larkCopied","larkChecking","larkRefused","larkUnreachable","larkFinish","larkMissing","larkUnread","larkAdmin","larkReady","larkPair","larkPaired","lark","larkUnfinished","larkWaiting","larkUnpaired","larkConnecting","larkSlow","larkNeeded","larkReplace","larkRejected","larkDisabled","larkMention","larkOffline","larkAccess","larkRemove","larkRemoved"],"default":"connected"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     return { theme: this.props.theme ?? 'dark', platform: this.props.platform ?? 'ios', view: this.props.view ?? 'connected' };

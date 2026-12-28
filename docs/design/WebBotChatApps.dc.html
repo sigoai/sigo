@@ -9,7 +9,7 @@
 <x-dc>
 <dc-import name="DeskBotChatApps" theme="{{theme}}" platform="web" view="{{view}}" hint-size="1080px,900px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long"],"default":"connected"},"$preview":{"width":1080,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long","larkCreate","larkCopied","larkChecking","larkRefused","larkUnreachable","larkFinish","larkMissing","larkUnread","larkAdmin","larkReady","larkPair","larkPaired","lark","larkUnfinished","larkWaiting","larkUnpaired","larkConnecting","larkSlow","larkNeeded","larkReplace","larkRejected","larkDisabled","larkMention","larkOffline","larkAccess","larkRemove","larkRemoved"],"default":"connected"},"$preview":{"width":1080,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     return { theme: this.props.theme ?? 'dark', view: this.props.view ?? 'connected' };
