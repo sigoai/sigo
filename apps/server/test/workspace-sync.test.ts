@@ -471,7 +471,7 @@ describe("WorkspaceStore sync protocol (Seam 1)", () => {
 
       await expect(
         createTaskOptimistically(guestSession, { title: "Guest cannot write" }).confirmed,
-      ).rejects.toThrow(/read-only/i);
+      ).rejects.toThrow(/only view and comment/);
       expect(guestSession.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
 
       const created = await createTaskOptimistically(jwtSession, {

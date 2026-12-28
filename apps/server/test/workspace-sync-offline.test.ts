@@ -483,7 +483,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
         expect.objectContaining({
           mutationId: "mut-guest-create",
           code: "GUEST_READ_ONLY",
-          reason: expect.stringMatching(/read-only/i),
+          reason: expect.stringMatching(/only view and comment/),
         }),
       );
     } finally {
