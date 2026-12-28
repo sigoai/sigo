@@ -1,15 +1,17 @@
 mod delivery;
-mod inbound;
 mod store;
 
-use crate::{Context, Error, Result, store::Connection, telegram::Update};
-use inbound::{Change, Inbound};
+use crate::{
+    App, Connection, Context, Error, Result,
+    ids::{ChatId, EventId},
+    inbox::{GroupMessage, operation},
+    platform::Outbound,
+};
 use sigo_types::{
     BoxFuture,
     id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
 };
 use store::{Group, State};
-use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAccess {
@@ -32,6 +34,7 @@ pub enum Admission {
 
 pub struct GroupRequest<'a> {
     pub bot: &'a BotId,
+    pub app: App,
     pub group: &'a str,
     pub name: &'a str,
 }
@@ -75,6 +78,7 @@ pub trait GroupHost {
     fn open_thread<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         title: &'a str,
         access: GroupAccess,
     ) -> BoxFuture<'a, Result<ConversationId>>;
@@ -161,115 +165,145 @@ fn admit(group: &Group, now: i64) -> Action {
     Action::Answer
 }
 
-fn operation(account: &str, id: i64) -> Result<OperationId> {
-    format!("telegram:{account}:{id}")
-        .parse()
-        .map_err(|_| Error::Storage)
+/// A name that somebody else chose, made fit to show.
+fn label(value: &str) -> Option<String> {
+    let label = value
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2066}'..='\u{2069}'))
+        .take(80)
+        .collect::<String>();
+    (!label.trim().is_empty()).then_some(label)
+}
+
+fn group_name(app: App, name: Option<&str>) -> String {
+    name.and_then(label)
+        .unwrap_or_else(|| format!("{} group", app.label()))
 }
 
 impl Context {
-    pub(super) async fn receive_group(
+    pub(super) async fn join_group(
         &self,
         connection: &Connection,
-        owner: i64,
-        update: &Update,
+        event: EventId,
+        chat: &ChatId,
+        name: Option<&str>,
+        by_owner: bool,
         now: i64,
-    ) -> Result<bool> {
-        let id = update.id;
-        if let Some(member) = &update.my_chat_member {
-            let Some(change) = inbound::membership(member.clone(), connection.telegram_id, owner)
-            else {
-                return Ok(true);
-            };
-            let _guard = self.groups.lock().await;
-            if self.store.seen(connection.id.clone(), id).await? {
-                return Ok(true);
-            }
-            match change {
-                Change::Added { chat, by_owner } => {
-                    let state = if by_owner {
-                        State::Allowed
-                    } else {
-                        State::Pending
-                    };
-                    let group = self.store.join(&connection.id, &chat, state, now).await?;
-                    if group.state == State::Pending && group.question.is_none() {
-                        let card = self
-                            .host
-                            .ask(GroupRequest {
-                                bot: &connection.bot,
-                                group: &group.id,
-                                name: &group.name,
-                            })
-                            .await?;
-                        self.store.question(&group.id, card).await?;
-                    }
-                }
-                Change::Left(chat) => {
-                    if let Some(group) = self.store.group(&connection.id, chat, now).await? {
-                        self.revoke(&connection.bot, &group.id).await?;
-                    }
-                }
-            }
-            self.store.handled(connection.id.clone(), id).await?;
-            self.host.changed();
-            return Ok(true);
-        }
-        let Some(raw) = &update.message else {
-            return Ok(false);
-        };
-        if let Some((old, new)) = inbound::migration(raw) {
-            let _guard = self.groups.lock().await;
-            self.store.migrate(&connection.id, old, new).await?;
-            return Ok(true);
-        }
-        if raw
-            .pointer("/chat/type")
-            .and_then(serde_json::Value::as_str)
-            == Some("private")
-        {
-            return Ok(false);
-        }
+    ) -> Result<()> {
         let _guard = self.groups.lock().await;
-        if self.store.seen(connection.id.clone(), id).await? {
-            return Ok(true);
+        if self
+            .store
+            .seen(connection.id.clone(), event.clone())
+            .await?
+        {
+            return Ok(());
         }
-        if let Some(pending) = self.store.inflight(&connection.id, id).await? {
-            let op = operation(&connection.id, id)?;
+        let state = if by_owner {
+            State::Allowed
+        } else {
+            State::Pending
+        };
+        let name = group_name(connection.app, name);
+        let group = self
+            .store
+            .join(&connection.id, chat, name, state, now)
+            .await?;
+        if group.state == State::Pending && group.question.is_none() {
+            let card = self
+                .host
+                .ask(GroupRequest {
+                    bot: &connection.bot,
+                    app: connection.app,
+                    group: &group.id,
+                    name: &group.name,
+                })
+                .await?;
+            self.store.question(&group.id, card).await?;
+        }
+        self.store.handled(connection.id.clone(), event).await?;
+        self.host.changed();
+        Ok(())
+    }
+
+    pub(super) async fn leave_group(
+        &self,
+        connection: &Connection,
+        event: EventId,
+        chat: &ChatId,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        if self
+            .store
+            .seen(connection.id.clone(), event.clone())
+            .await?
+        {
+            return Ok(());
+        }
+        if let Some(group) = self.store.group(&connection.id, chat, now).await? {
+            self.revoke(&connection.bot, &group.id).await?;
+        }
+        self.store.handled(connection.id.clone(), event).await?;
+        self.host.changed();
+        Ok(())
+    }
+
+    /// The chat app gave a group another id. Its access, threads and queued replies stay.
+    pub(super) async fn readdress_group(
+        &self,
+        connection: &Connection,
+        from: &ChatId,
+        to: &ChatId,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        self.store.readdress_group(&connection.id, from, to).await
+    }
+
+    pub(super) async fn accept_group(
+        &self,
+        connection: &Connection,
+        event: EventId,
+        message: GroupMessage,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        if self
+            .store
+            .seen(connection.id.clone(), event.clone())
+            .await?
+        {
+            return Ok(());
+        }
+        // A turn that began before a crash is found again, however old its message is by now.
+        if let Some(pending) = self.store.inflight(&connection.id, &event).await? {
+            let op = operation(connection, &event)?;
             if let Some(turn) = self
                 .host
                 .recover_turn(&connection.bot, &pending.thread, &op)
                 .await?
             {
-                self.store
-                    .accept_group(&connection.id, id, &turn, pending)
-                    .await?;
-                return Ok(true);
+                return self
+                    .store
+                    .accept_group(&connection.id, &event, &turn, pending)
+                    .await;
             }
-            self.store.abandon(&connection.id, id).await?;
+            self.store.abandon(&connection.id, &event).await?;
         }
-        let Some(message) = inbound::normalize(
-            raw.clone(),
-            connection.telegram_id,
-            &connection.username,
-            now,
-        ) else {
-            return Ok(true);
-        };
-        let mut group = match self
-            .store
-            .group(&connection.id, message.chat.id, now)
-            .await?
-        {
-            Some(group) => group,
-            None => {
+        if !message.is_fresh(now) {
+            return Ok(());
+        }
+        let mut group =
+            if let Some(group) = self.store.group(&connection.id, &message.chat, now).await? {
+                group
+            } else {
+                let name = group_name(connection.app, message.name.as_deref());
                 self.store
-                    .join(&connection.id, &message.chat, State::Blocked, now)
+                    .join(&connection.id, &message.chat, name, State::Blocked, now)
                     .await?
-            }
-        };
-        if let Some(title) = &message.chat.title {
-            let name = inbound::label(title, "Telegram group");
+            };
+        if let Some(name) = message.name.as_deref() {
+            let name = group_name(connection.app, Some(name));
             if name != group.name {
                 self.store.rename(&group.id, &name).await?;
                 group.name = name;
@@ -277,16 +311,15 @@ impl Context {
             }
         }
         self.refresh_admission(&connection.bot, &mut group).await?;
-        let action = admit(&group, now);
-        let notice = match action {
+        let notice = match admit(&group, now) {
             Action::Ignore => None,
             Action::Refuse => Some(Refusal::OwnerRequired),
             Action::Limited => Some(Refusal::HourlyLimit),
             Action::Answer => match self
-                .answer_group(connection, &group, &message, id, now)
+                .answer_group(connection, &group, &message, &event, now)
                 .await
             {
-                Ok(()) => return Ok(true),
+                Ok(()) => return Ok(()),
                 Err(Error::ModelNotIsolated) if group.model_blocked => None,
                 Err(Error::ModelNotIsolated) => Some(Refusal::Model),
                 Err(Error::Paused)
@@ -301,20 +334,21 @@ impl Context {
             },
         };
         self.store
-            .finish_refusal(&connection.id, id, &group.id, notice, now)
+            .finish_refusal(&connection.id, &event, &group.id, notice, now)
             .await?;
         let Some(notice) = notice else {
-            return Ok(true);
+            return Ok(());
         };
         self.host.changed();
         let result = self
             .group_send(
                 connection,
-                message.chat.id,
-                message.topic,
-                Some(message.message),
-                notice.text(),
-                &[],
+                Outbound {
+                    chat: &message.chat,
+                    thread: message.thread.as_ref(),
+                    reply: Some(&message.message),
+                    part: &connection.platform.plain(notice.text()),
+                },
             )
             .await;
         if matches!(
@@ -323,7 +357,7 @@ impl Context {
         ) {
             result?;
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn refresh_admission(&self, bot: &BotId, group: &mut Group) -> Result<()> {
@@ -346,8 +380,8 @@ impl Context {
         &self,
         connection: &Connection,
         group: &Group,
-        message: &Inbound,
-        id: i64,
+        message: &GroupMessage,
+        event: &EventId,
         now: i64,
     ) -> Result<()> {
         if group.model_blocked && !self.host.isolated(&connection.bot).await {
@@ -359,33 +393,36 @@ impl Context {
             self.host.can_open(&connection.bot).await?;
             let thread = self
                 .host
-                .open_thread(&connection.bot, &group.name, group.access)
+                .open_thread(&connection.bot, connection.app, &group.name, group.access)
                 .await?;
-            self.store.bind(&group.id, &thread, message.topic).await?;
+            self.store
+                .bind(&group.id, &thread, message.thread.as_ref())
+                .await?;
             thread
         };
-        let operation = operation(&connection.id, id)?;
+        let operation = operation(connection, event)?;
         let pending = self
             .store
-            .reserve(&connection.id, &thread, id, message, now)
+            .reserve(&connection.id, &thread, event, message, now)
             .await?;
+        let speaker =
+            label(&message.speaker).unwrap_or_else(|| format!("{} member", connection.app.label()));
         let turn = self
             .host
             .send_group(GroupTurn {
                 bot: &connection.bot,
                 conversation: &thread,
                 operation,
-                speaker: &message.speaker,
-                text: &message.text,
+                speaker: &speaker,
+                text: &message.prompt(),
             })
             .await?;
         #[cfg(feature = "test-support")]
-        self.telegram
-            .checkpoints
+        connection
             .pause(crate::test_support::Boundary::BotCommitted)
             .await;
         self.store
-            .accept_group(&connection.id, id, &turn, pending)
+            .accept_group(&connection.id, event, &turn, pending)
             .await?;
         if group.model_blocked {
             self.host.changed();
@@ -418,7 +455,7 @@ impl Context {
         for chat in self.store.chats(&account.id).await? {
             let Some(mut group) = self
                 .store
-                .group(&account.id, chat, self.clock.now().0)
+                .group(&account.id, &chat, self.clock.now().0)
                 .await?
             else {
                 continue;
@@ -457,7 +494,7 @@ impl Context {
     pub(super) async fn end_groups(&self, account: &str) -> Result<()> {
         let _guard = self.groups.lock().await;
         for chat in self.store.chats(account).await? {
-            if let Some(group) = self.store.group(account, chat, self.clock.now().0).await? {
+            if let Some(group) = self.store.group(account, &chat, self.clock.now().0).await? {
                 let bot = self
                     .store
                     .group_bot(account.to_owned(), group.id.clone())

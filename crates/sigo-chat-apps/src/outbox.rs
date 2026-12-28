@@ -1,0 +1,190 @@
+//! What the Bot says in the direct chat: saved first, then sent part by part.
+
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+#[cfg(feature = "test-support")]
+use crate::test_support::Boundary;
+use crate::{
+    Connection, Context, Error, Result,
+    ids::{ChatId, MessageId, PersonId},
+    platform::{Outbound, Part},
+};
+
+const RETRY: Duration = Duration::from_millis(500);
+
+impl Context {
+    pub(crate) async fn send_direct(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        part: &Part,
+    ) -> Result<MessageId> {
+        let mut send_after = connection.send_after.lock().await;
+        loop {
+            tokio::time::sleep_until(*send_after).await;
+            self.store.current(connection).await?;
+            let message = Outbound {
+                chat,
+                thread: None,
+                reply: None,
+                part,
+            };
+            match connection
+                .platform
+                .send(&self.store, &connection.id, message)
+                .await
+            {
+                Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
+                result => return result,
+            }
+        }
+    }
+
+    pub(crate) async fn private_notice(
+        &self,
+        connection: &Connection,
+        person: PersonId,
+        chat: &ChatId,
+        now: i64,
+        text: &str,
+    ) -> Result<()> {
+        if !self
+            .store
+            .allow_notice(connection.id.clone(), person, now)
+            .await?
+        {
+            return Ok(());
+        }
+        let part = connection.platform.plain(text);
+        match self.send_direct(connection, chat, &part).await {
+            Err(error @ (Error::Rejected | Error::Missing)) => Err(error),
+            // A private refusal is best effort, with one reservation per hour.
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) async fn deliver(&self, connection: &Connection) -> Result<()> {
+        let mut next_typing = Instant::now();
+        let mut notices = self.notices.clone();
+        let mut proposals = self.host.watch_proposals();
+        let mut check_notices = true;
+        loop {
+            if !self.host.bot_exists(&connection.bot).await {
+                return Ok(());
+            }
+            if check_notices || notices.has_changed().unwrap_or(false) {
+                check_notices = false;
+                let active = notices
+                    .borrow_and_update()
+                    .iter()
+                    .filter(|notice| notice.bot == connection.bot)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if let Err(error) = self.flush_notices(connection, active).await {
+                    check_notices = true;
+                    if matches!(error, Error::Rejected) {
+                        return Err(error);
+                    }
+                    tokio::time::sleep(RETRY).await;
+                    continue;
+                }
+            }
+            match self.flush(connection, &mut next_typing).await {
+                Ok(false) => {
+                    next_typing = Instant::now();
+                    tokio::select! {
+                        () = connection.wake.notified() => check_notices = true,
+                        () = async {
+                            if let Some(rx) = proposals.as_mut() {
+                                if rx.changed().await.is_err() {
+                                    proposals = None;
+                                }
+                            } else {
+                                std::future::pending::<()>().await;
+                            }
+                        } => {},
+                        changed = notices.changed() => {
+                            if changed.is_err() {
+                                return Ok(());
+                            }
+                            check_notices = true;
+                        }
+                    }
+                }
+                Err(Error::Rejected) => return Err(Error::Rejected),
+                Ok(true) | Err(_) => tokio::time::sleep(RETRY).await,
+            }
+        }
+    }
+
+    async fn flush(&self, connection: &Connection, next_typing: &mut Instant) -> Result<bool> {
+        let mut waiting = false;
+        let group_work = self.flush_groups(connection).await;
+        for pending in self.store.pending(connection.id.clone()).await? {
+            let turn = pending.turn;
+            let parts = if let Some(parts) = pending.parts {
+                parts
+            } else {
+                let text = if let Some(text) = pending.reply {
+                    text
+                } else {
+                    let Some(reply) = self
+                        .host
+                        .settled_reply(&connection.bot, &turn)
+                        .await
+                        .map_err(|_| Error::Storage)?
+                    else {
+                        waiting = true;
+                        continue;
+                    };
+                    reply
+                };
+                let parts = connection.platform.render(&text);
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::BeforeEnqueue).await;
+                self.store
+                    .enqueue(connection.id.clone(), turn.clone(), &parts)
+                    .await?;
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::Enqueued).await;
+                parts
+            };
+            let owner = self.paired_owner(connection).await?;
+            for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
+                self.send_direct(connection, &owner, part).await?;
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::Sent(index)).await;
+                self.store
+                    .confirm(
+                        connection.id.clone(),
+                        turn.clone(),
+                        index,
+                        index + 1 == parts.len(),
+                    )
+                    .await?;
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::Confirmed(index)).await;
+            }
+        }
+        if waiting && Instant::now() >= *next_typing {
+            let owner = self.paired_owner(connection).await?;
+            self.store.current(connection).await?;
+            *next_typing = Instant::now() + Duration::from_secs(4);
+            // A failed indicator must never hold up a completed reply.
+            if let Ok(Err(Error::RateLimited(delay))) =
+                tokio::time::timeout(Duration::from_secs(1), connection.platform.typing(&owner))
+                    .await
+            {
+                *next_typing = Instant::now() + delay;
+            }
+        }
+        Ok(waiting || group_work?)
+    }
+
+    async fn paired_owner(&self, connection: &Connection) -> Result<ChatId> {
+        let owner = self.store.owner(connection.id.clone()).await?;
+        owner.map(|owner| owner.chat).ok_or(Error::Missing)
+    }
+}

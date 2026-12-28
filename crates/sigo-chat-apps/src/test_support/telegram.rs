@@ -1,41 +1,12 @@
 //! Loopback Bot API. An update remains on Telegram until a poll confirms it.
 
+use super::{Boundary, Checkpoints};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Notify, oneshot};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Boundary {
-    BotCommitted,
-    NoticeSent,
-    BeforeEnqueue,
-    Enqueued,
-    Sent(usize),
-    Confirmed(usize),
-}
-
-type Pause = (Boundary, oneshot::Sender<()>);
-
-#[derive(Clone, Default)]
-pub(crate) struct Checkpoints(Arc<Mutex<Option<Pause>>>);
-
-impl Checkpoints {
-    pub(crate) async fn pause(&self, boundary: Boundary) {
-        let mut armed = self.0.lock().await;
-        if armed
-            .as_ref()
-            .is_some_and(|(target, _)| *target == boundary)
-            && let Some((_, signal)) = armed.take()
-        {
-            drop(armed);
-            let _ = signal.send(());
-            std::future::pending::<()>().await;
-        }
-    }
-}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Conflict {
@@ -106,9 +77,7 @@ impl FakeTelegram {
     }
 
     pub async fn stop_at(&self, boundary: Boundary) -> oneshot::Receiver<()> {
-        let (signal, reached) = oneshot::channel();
-        *self.checkpoints.0.lock().await = Some((boundary, signal));
-        reached
+        self.checkpoints.arm(boundary).await
     }
 
     pub async fn push(&self, update: Value) {

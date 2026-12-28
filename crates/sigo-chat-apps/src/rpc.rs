@@ -1,17 +1,24 @@
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
-    GroupAccess as WireAccess, ListChatAccountsRequest, ListChatAccountsResponse,
-    RemoveChatAccountRequest, RemoveChatAccountResponse, SubmitTelegramTokenRequest,
-    SubmitTelegramTokenResponse, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse,
-    UseHereRequest, UseHereResponse, update_allowed_group_request::Change,
+    ChatAccount, ChatAccountStatus, ChatAppsService, ConnectChatAccountRequest,
+    ConnectChatAccountResponse, GetPairingLinkRequest, GetPairingLinkResponse,
+    GroupAccess as WireAccess, LarkAccount, LarkRegion, ListChatAccountsRequest,
+    ListChatAccountsResponse, RemoveChatAccountRequest, RemoveChatAccountResponse, TelegramAccount,
+    TelegramCredential, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse, UseHereRequest,
+    UseHereResponse, chat_account::App, connect_chat_account_request::Credential as WireCredential,
+    update_allowed_group_request::Change,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 
-use crate::{ChatApps, Error, Status};
+use crate::{
+    ChatApps, Error,
+    account::{Account, Problem, Profile, Region, Status},
+    platform::Credential,
+    telegram::Conflict,
+};
 
 impl crate::Context {
-    async fn account(&self, account: crate::Account) -> crate::Result<ChatAccount> {
+    async fn account(&self, account: Account) -> crate::Result<ChatAccount> {
         let groups = self.allowed_groups(&account).await?;
         let mut wire = ChatAccount::from(account);
         wire.groups = groups
@@ -31,25 +38,38 @@ impl crate::Context {
     }
 }
 
-impl From<crate::Account> for ChatAccount {
-    fn from(account: crate::Account) -> Self {
+impl From<Status> for ChatAccountStatus {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::NotPaired => Self::NotPaired,
+            Status::Connected => Self::Connected,
+            Status::Connecting => Self::Connecting,
+            Status::CredentialNeeded => Self::CredentialNeeded,
+            Status::CredentialRejected => Self::CredentialRejected,
+            Status::Problem(Problem::Telegram(Conflict::Webhook)) => Self::UsedElsewhereWebhook,
+            Status::Problem(Problem::Telegram(Conflict::Polling)) => Self::UsedElsewherePolling,
+        }
+    }
+}
+
+impl From<Account> for ChatAccount {
+    fn from(account: Account) -> Self {
         Self {
             id: account.id,
             bot_id: account.bot.to_string(),
-            name: account.name,
-            username: account.username,
-            status: match account.status {
-                Status::NotPaired => ChatAccountStatus::NotPaired,
-                Status::Connected => ChatAccountStatus::Connected,
-                Status::Connecting => ChatAccountStatus::Connecting,
-                Status::TokenNeeded => ChatAccountStatus::TokenNeeded,
-                Status::TokenRejected => ChatAccountStatus::TokenRejected,
-                Status::UsedElsewhereWebhook => ChatAccountStatus::UsedElsewhereWebhook,
-                Status::UsedElsewherePolling => ChatAccountStatus::UsedElsewherePolling,
-            }
-            .into(),
-            app: "telegram".into(),
+            name: account.identity.name,
+            status: ChatAccountStatus::from(account.status).into(),
             groups: Vec::new(),
+            app: Some(match account.identity.profile {
+                Profile::Telegram { username } => App::Telegram(TelegramAccount { username }),
+                Profile::Lark { region } => App::Lark(LarkAccount {
+                    region: match region {
+                        Region::Lark => LarkRegion::Lark,
+                        Region::Feishu => LarkRegion::Feishu,
+                    }
+                    .into(),
+                }),
+            }),
         }
     }
 }
@@ -89,17 +109,23 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
         Ok(ListChatAccountsResponse { accounts: result })
     }
 
-    async fn submit_telegram_token(
+    async fn connect_chat_account(
         &self,
         _caller: A::WorkbenchCtx,
-        request: SubmitTelegramTokenRequest,
-    ) -> Result<SubmitTelegramTokenResponse, Trailer> {
+        request: ConnectChatAccountRequest,
+    ) -> Result<ConnectChatAccountResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
+        let credential = match request.credential {
+            Some(WireCredential::Telegram(TelegramCredential { token })) => Credential::Telegram {
+                token: SecretString::new(token),
+            },
+            None => return Err(DomainError::from(Error::Missing).into()),
+        };
         let account = self
-            .submit(bot_id(&request.bot_id)?, SecretString::new(request.token))
+            .connect(bot_id(&request.bot_id)?, credential)
             .await
             .map_err(DomainError::from)?;
-        Ok(SubmitTelegramTokenResponse {
+        Ok(ConnectChatAccountResponse {
             account: Some(
                 self.context
                     .account(account)

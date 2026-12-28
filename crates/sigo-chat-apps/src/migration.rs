@@ -1,40 +1,69 @@
-//! Only account identity, pairing and delivery records travel. Credentials, pairing
-//! links and connection state belong to the source Environment.
+//! The chat accounts of a Bot in its migration bundle (ADR-0030).
+//!
+//! Account identity, pairing and delivery records travel. Credentials, pairing links and connection
+//! state belong to the source Environment.
 
+mod earlier;
 mod groups;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sigo_store::StoreError;
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::{
+    account::Identity,
+    ids::{ChatId, EventId, MessageId, PersonId},
+};
+
+/// The bundle version from which the accounts have this form.
+pub const BUNDLE_VERSION: u32 = 10;
+
+/// All chat accounts of one Bot, at most one for each chat app.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TelegramAccount {
+pub struct ChatAccounts {
+    accounts: Vec<Account>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Account {
     id: String,
-    telegram_id: i64,
-    name: String,
-    username: String,
-    owner_id: Option<i64>,
-    paired_at_ms: Option<i64>,
-    updates: Vec<(i64, TurnId)>,
+    identity: Identity,
+    pairing: Option<Pairing>,
+    events: Vec<Event>,
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
-    notice_replies: Vec<i64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<groups::SavedGroup>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Pairing {
+    owner: PersonId,
+    chat: ChatId,
+    at_ms: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Event {
+    id: EventId,
+    turn: Option<TurnId>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Notice {
     source: String,
     card: DecisionCardId,
     version: u32,
-    message: i64,
+    message: MessageId,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Delivery {
     turn_id: TurnId,
@@ -44,42 +73,64 @@ struct Delivery {
     next_part: i64,
 }
 
-pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<TelegramAccount>, StoreError> {
-    let account = conn
-        .query_row(
-            "SELECT id, telegram_id, name, username, owner_id, paired_at_ms
-         FROM chatapp_accounts WHERE bot_id = ?1",
-            [bot.as_str()],
-            |row| {
-                Ok(TelegramAccount {
-                    id: row.get(0)?,
-                    telegram_id: row.get(1)?,
-                    name: row.get(2)?,
-                    username: row.get(3)?,
-                    owner_id: row.get(4)?,
-                    paired_at_ms: row.get(5)?,
-                    updates: Vec::new(),
-                    replies: Vec::new(),
-                    notices: Vec::new(),
-                    notice_replies: Vec::new(),
-                    groups: Vec::new(),
-                })
-            },
-        )
-        .optional()?;
-    let Some(mut account) = account else {
-        return Ok(None);
-    };
-    let mut updates = conn.prepare(
-        "SELECT update_id, turn_id FROM chatapp_updates WHERE account_id = ?1 ORDER BY update_id",
-    )?;
-    account.updates = updates
+impl ChatAccounts {
+    /// Reads the accounts of a bundle of `version`. Earlier versions carry one Telegram account.
+    pub fn read(version: u32, data: Value) -> serde_json::Result<Self> {
+        if version < BUNDLE_VERSION {
+            return serde_json::from_value::<earlier::TelegramAccount>(data).map(Self::from);
+        }
+        serde_json::from_value(data)
+    }
+}
+
+/// `None` for a Bot without a chat account.
+pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, StoreError> {
+    let mut query = conn.prepare(&format!(
+        "SELECT id, owner, owner_chat, paired_at_ms, {}
+         FROM chatapp_accounts WHERE bot_id = ?1 ORDER BY app",
+        Identity::COLUMNS
+    ))?;
+    let mut accounts = query
+        .query_map([bot.as_str()], |row| {
+            Ok(Account {
+                id: row.get(0)?,
+                identity: Identity::read(row, 4)?,
+                pairing: match row.get(1)? {
+                    Some(owner) => Some(Pairing {
+                        owner,
+                        chat: row.get(2)?,
+                        at_ms: row.get(3)?,
+                    }),
+                    None => None,
+                },
+                events: Vec::new(),
+                replies: Vec::new(),
+                notices: Vec::new(),
+                groups: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for account in &mut accounts {
+        read_records(conn, account)?;
+    }
+    Ok((!accounts.is_empty()).then_some(ChatAccounts { accounts }))
+}
+
+fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreError> {
+    account.events = conn
+        .prepare("SELECT event, turn_id FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid")?
         .query_map([&account.id], |row| {
-            Ok((row.get(0)?, sigo_store::row_id(row, 1)?))
+            Ok(Event {
+                id: row.get(0)?,
+                turn: sigo_store::row_optional_id(row, 1)?,
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut replies = conn.prepare("SELECT turn_id, reply, sent, parts, next_part FROM chatapp_replies WHERE account_id = ?1 ORDER BY rowid")?;
-    account.replies = replies
+    account.replies = conn
+        .prepare(
+            "SELECT turn_id, reply, sent, parts, next_part FROM chatapp_replies
+             WHERE account_id = ?1 ORDER BY rowid",
+        )?
         .query_map([&account.id], |row| {
             Ok(Delivery {
                 turn_id: sigo_store::row_id(row, 0)?,
@@ -91,12 +142,13 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<TelegramAccount>,
         })?
         .collect::<rusqlite::Result<_>>()?;
     // Only confirmed notices travel. Pending ones are recomputed with the destination link.
-    let mut notices = conn.prepare(
-        "SELECT source, card_id, version, message_id FROM chatapp_decision_notices
-         WHERE account_id = ?1 AND owner_id = ?2 AND message_id IS NOT NULL ORDER BY message_id",
-    )?;
-    account.notices = notices
-        .query_map(params![account.id, account.owner_id], |row| {
+    account.notices = conn
+        .prepare(
+            "SELECT n.source, n.card_id, n.version, n.message FROM chatapp_decision_notices n
+             JOIN chatapp_accounts a ON a.id = n.account_id AND a.owner = n.owner
+             WHERE n.account_id = ?1 AND n.message IS NOT NULL ORDER BY n.rowid",
+        )?
+        .query_map([&account.id], |row| {
             Ok(Notice {
                 source: row.get(0)?,
                 card: sigo_store::row_id(row, 1)?,
@@ -105,69 +157,72 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<TelegramAccount>,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut quoted = conn.prepare(
-        "SELECT update_id FROM chatapp_notice_replies WHERE account_id = ?1 ORDER BY update_id",
-    )?;
-    account.notice_replies = quoted
-        .query_map([&account.id], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
     account.groups = groups::export(conn, &account.id)?;
-    Ok(Some(account))
+    Ok(())
 }
 
+/// Replaces every chat account of the Bot. Each imported one waits for its credential.
 pub fn import(
     conn: &Connection,
     bot: &BotId,
-    account: Option<&TelegramAccount>,
+    accounts: Option<&ChatAccounts>,
 ) -> Result<(), StoreError> {
     conn.execute(
         "DELETE FROM chatapp_accounts WHERE bot_id = ?1",
         [bot.as_str()],
     )?;
-    let Some(account) = account else {
-        return Ok(());
-    };
-    if uuid::Uuid::parse_str(&account.id).is_err()
-        || account.telegram_id <= 0
-        || account.owner_id.is_some_and(|id| id <= 0)
-        || account.name.trim().is_empty()
-        || account.username.is_empty()
-        || !account
-            .username
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
+    for account in accounts.map_or(&[][..], |saved| &saved.accounts) {
+        import_account(conn, bot, account)?;
+    }
+    Ok(())
+}
+
+fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(), StoreError> {
+    let identity = &account.identity;
+    if uuid::Uuid::parse_str(&account.id).is_err() || !identity.is_plausible() {
         return Err(rusqlite::Error::InvalidQuery.into());
     }
+    let pairing = account.pairing.as_ref();
+    let owner = pairing.map(|pairing| &pairing.owner);
     conn.execute(
-        "INSERT INTO chatapp_accounts (id, bot_id, telegram_id, name, username, owner_id, paired_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![account.id, bot.as_str(), account.telegram_id, account.name, account.username, account.owner_id, account.paired_at_ms],
+        "INSERT INTO chatapp_accounts
+             (id, bot_id, app, app_account, name, username, region, owner, owner_chat, paired_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            account.id,
+            bot.as_str(),
+            identity.app().key(),
+            identity.id,
+            identity.name,
+            identity.profile.username(),
+            identity.profile.region(),
+            owner,
+            pairing.map(|pairing| &pairing.chat),
+            pairing.map(|pairing| pairing.at_ms),
+        ],
     )?;
     groups::import(conn, &account.id, &account.groups)?;
     for notice in &account.notices {
         conn.execute(
-            "INSERT INTO chatapp_decision_notices (account_id, owner_id, source, card_id, version, message_id)
+            "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version, message)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![account.id, account.owner_id, notice.source, notice.card.as_str(), notice.version, notice.message],
+            params![account.id, owner, notice.source, notice.card.as_str(), notice.version, notice.message],
         )?;
     }
-    for update in &account.notice_replies {
+    for event in &account.events {
         conn.execute(
-            "INSERT INTO chatapp_notice_replies (account_id, update_id) VALUES (?1, ?2)",
-            params![account.id, update],
-        )?;
-    }
-    for (update, turn) in &account.updates {
-        conn.execute(
-            "INSERT INTO chatapp_updates (account_id, update_id, turn_id) VALUES (?1, ?2, ?3)",
-            params![account.id, update, turn.as_str()],
+            "INSERT INTO chatapp_events (account_id, event, turn_id) VALUES (?1, ?2, ?3)",
+            params![
+                account.id,
+                event.id,
+                event.turn.as_ref().map(TurnId::as_str)
+            ],
         )?;
     }
     for reply in &account.replies {
         conn.execute(
             "INSERT INTO chatapp_replies (account_id, turn_id, reply, sent, parts, next_part)
-                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 account.id,
                 reply.turn_id.as_str(),
