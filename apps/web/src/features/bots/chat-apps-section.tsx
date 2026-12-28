@@ -74,22 +74,22 @@ export function ChatAppsSection({
             )}
           </div>
         )}
-        {account && account.groups.length > 0 && (
+        {flow.groups.length > 0 && (
           <div className="mx-2 border-t border-line-hair py-2">
             <h2 className="text-label font-semibold text-fg-subtle">Allowed groups</h2>
-            {account.groups.map((group) => {
+            {flow.groups.map((group) => {
               const access = group.access === "read" ? "Can read" : "Answer only";
               return (
                 <div key={group.id} className="border-b border-line-hair last:border-b-0">
                   <div className="flex min-h-11 items-center gap-2 py-1 text-body text-fg">
-                    <bdi className="min-w-0 flex-1 break-words">{group.name}</bdi>
+                    <bdi className="min-w-0 flex-1 break-words">{group.label}</bdi>
                     <button
                       type="button"
                       className={BOT_SETTINGS_TEXT_ACTION_CLASS}
                       aria-haspopup="dialog"
-                      aria-label={`${group.name} access, ${access}`}
-                      disabled={offline || flow.busy || api.accounts.isError}
-                      onClick={() => flow.editGroup(group)}
+                      aria-label={`${group.label} access, ${access}`}
+                      disabled={!flow.editGroup}
+                      onClick={() => flow.editGroup?.(group)}
                     >
                       {access}
                       <ChevronDown aria-hidden="true" className="size-3" />

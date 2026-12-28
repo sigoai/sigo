@@ -120,21 +120,21 @@ function AccountRow({
             {row.label}
           </Button>
         )}
-        {account && account.groups.length > 0 && (
+        {flow.groups.length > 0 && (
           <View className="border-t border-line-hair py-2">
             <Text className="text-label font-semibold text-fg-subtle">Allowed groups</Text>
-            {account.groups.map((group) => {
+            {flow.groups.map((group) => {
               const access = group.access === "read" ? "Can read" : "Answer only";
               return (
                 <View key={group.id} className="border-b border-line-hair last:border-b-0">
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`${group.name} access, ${access}`}
-                    disabled={flow.offline || busy}
-                    onPress={() => flow.editGroup(group)}
+                    accessibilityLabel={`${group.label} access, ${access}`}
+                    disabled={!flow.editGroup}
+                    onPress={() => flow.editGroup?.(group)}
                     className="min-h-11 flex-row items-center gap-2"
                   >
-                    <Text className="min-w-0 flex-1 text-body text-fg">{group.name}</Text>
+                    <Text className="min-w-0 flex-1 text-body text-fg">{group.label}</Text>
                     <Text className="text-body text-fg-muted">{access}</Text>
                     <Icon
                       accessible={false}

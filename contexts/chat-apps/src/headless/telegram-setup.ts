@@ -1,8 +1,9 @@
-import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { useEffect, useState } from "react";
 
 import type { AllowedGroup, ChatAccount, PairingLink } from "../contract.ts";
+import { groupRows, type GroupRow } from "./group-rows.ts";
 import type { BotChatAccounts } from "./index.ts";
+import { retry, tokenProblem } from "./telegram-token.ts";
 
 interface Place {
   readonly botName: string;
@@ -12,8 +13,8 @@ interface Place {
 }
 
 type Step =
-  | { name: "group"; account: ChatAccount; group: AllowedGroup; access: AllowedGroup["access"] }
-  | { name: "removeGroup"; account: ChatAccount; group: AllowedGroup }
+  | { name: "group"; account: ChatAccount; group: GroupRow; access: AllowedGroup["access"] }
+  | { name: "removeGroup"; account: ChatAccount; group: GroupRow }
   | { name: "choose" }
   | { name: "token"; account?: ChatAccount | undefined }
   | { name: "pair"; account: ChatAccount; link: PairingLink }
@@ -38,24 +39,6 @@ interface Dialog {
   };
 }
 
-const retry = "Check the connection and try again.";
-
-function tokenProblem(error: unknown) {
-  if (!isDaemonRpcError(error)) return retry;
-  switch (error.status) {
-    case StatusCode.INVALID_ARGUMENT:
-      return "Telegram rejected this token. Paste a new one from BotFather.";
-    case StatusCode.FAILED_PRECONDITION:
-      return "Check the Bot and its pairing status in Chat apps.";
-    case StatusCode.ALREADY_EXISTS:
-      return "This computer already has a Telegram account for this Bot. Check Chat apps.";
-    case StatusCode.UNAVAILABLE:
-      return "Telegram is unavailable. Try again.";
-    default:
-      return retry;
-  }
-}
-
 interface AccountRow {
   status: string;
   connected?: boolean;
@@ -72,7 +55,8 @@ export interface TelegramSetup {
   close: () => void;
   add: (() => void) | undefined;
   remove: (() => void) | undefined;
-  editGroup: (group: AllowedGroup) => void;
+  groups: GroupRow[];
+  editGroup: ((group: GroupRow) => void) | undefined;
   busy: boolean;
   problem: string | undefined;
   offline: boolean;
@@ -82,6 +66,7 @@ export interface TelegramSetup {
 export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSetup {
   const { botName, computerName, offline, onTryAgain } = place;
   const account = api.accounts.data?.[0];
+  const groups = groupRows(account?.groups ?? []);
   const [step, setStep] = useState<Step>();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,7 +156,8 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
       await api.updateGroup(target.id, group.id, access);
       close();
     } catch {
-      setProblem("Check the group's current access and try again.");
+      close();
+      setNotice("Check the group's current access and try again.");
     } finally {
       setBusy(false);
     }
@@ -205,8 +191,8 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
     !offline &&
     !api.accounts.isError
   ) {
-    const current = account?.groups.find((group) => group.id === step.group.id);
-    if (!current || current.name !== step.group.name || current.access !== step.group.access) {
+    const current = groups.find((group) => group.id === step.group.id);
+    if (!current || current.label !== step.group.label || current.access !== step.group.access) {
       close();
       setNotice(
         current
@@ -220,10 +206,14 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
   const row = ((): AccountRow => {
     if (offline)
       return { status: "Computer offline", help: wake, label: "Try again", action: onTryAgain };
-    if (api.accounts.isError)
+    if (api.accounts.isError || api.accounts.data === null)
       return {
-        status: "Could not read Chat apps",
-        help: retry,
+        status:
+          api.accounts.data === null ? "Could not confirm the change" : "Could not read Chat apps",
+        help:
+          api.accounts.data === null
+            ? "Group access is unknown. Try again to check the current access."
+            : retry,
         label: "Try again",
         action: () => void api.accounts.refetch(),
       };
@@ -283,9 +273,16 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
       confirm: onTryAgain,
     };
     if (offline && step.name !== "token") return reconnect;
+    if ((step.name === "group" || step.name === "removeGroup") && api.accounts.isError)
+      return {
+        title: "Could not read Chat apps",
+        lead: retry,
+        label: "Try again",
+        confirm: () => void api.accounts.refetch(),
+      };
     if (step.name === "group") {
       return {
-        title: `Access for ${step.group.name}`,
+        title: `Access for ${step.group.label}`,
         lead: `Everyone in the group sees what ${botName} shares. Only you can start a proposed Task in Sigo.`,
         label: step.access === "read" ? "Allow reads" : "Answer only",
         disabled: busy || step.group.access === step.access,
@@ -309,7 +306,7 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
     }
     if (step.name === "removeGroup") {
       return {
-        title: `Remove ${step.group.name}?`,
+        title: `Remove ${step.group.label}?`,
         lead: `${botName} stops answering this group immediately. You can still read its conversations in Bot home.`,
         label: "Remove group",
         destructive: true,
@@ -399,10 +396,11 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
         ? () => start({ name: "choose" })
         : undefined,
     remove: account && !api.accounts.isError ? () => start({ name: "remove", account }) : undefined,
-    editGroup: (group) => {
-      if (account && !offline && !busy && !api.accounts.isError)
-        start({ name: "group", account, group, access: group.access });
-    },
+    groups,
+    editGroup:
+      account && !offline && !busy && !api.accounts.isError
+        ? (group) => start({ name: "group", account, group, access: group.access })
+        : undefined,
     busy,
     problem,
     offline,
