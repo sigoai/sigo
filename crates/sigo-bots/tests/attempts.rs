@@ -8,13 +8,14 @@ use std::sync::{Arc, Mutex};
 use sigo_bots::{
     AttemptEffect as Effect, AttemptEnd as End, AttemptExecutor, AttemptId, AttemptInput as Input,
     AttemptRefused as Refused, AttemptStatus as Status, Attempts, AttemptsError, BotCommand as Bot,
-    BotsStore, EffectOutcome, EventId, EvidenceId, Feedback, LentTerminal, OwnerCommand as Owner,
+    BotStore, EffectOutcome, EventId, EvidenceId, Feedback, LentTerminal, OwnerCommand as Owner,
     OwnerDecision, PendingEffect, RequestClass, RequestId, RevisionNumber, SystemEvent as System,
     TaskOutcome, TaskWork, WorkDirectory,
 };
 use sigo_store::{SqliteStore, StoreError};
 use sigo_tasks::{
-    LocalTasks, NewLocalTask, RequirementsVersion, TaskAuthor, TaskDescription, TaskTitle,
+    LocalAssignee, LocalTasks, NewLocalTask, RequirementsVersion, TaskAuthor, TaskDescription,
+    TaskTitle,
 };
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId, TerminalRef};
@@ -24,7 +25,7 @@ use uuid::Uuid;
 
 struct Bench {
     dir: PathBuf,
-    store: BotsStore,
+    store: BotStore,
     tasks: LocalTasks,
     attempts: Attempts,
     clock: Arc<FakeClock>,
@@ -32,7 +33,7 @@ struct Bench {
 
 impl Bench {
     async fn open(dir: &Path) -> Self {
-        let store = BotsStore::open_in_state_dir(dir).await.unwrap();
+        let store = BotStore::open_in_state_dir(dir).await.unwrap();
         let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
         let clock = Arc::new(FakeClock::new(UnixMs(1_000)));
         let attempts = Attempts::new(
@@ -655,6 +656,48 @@ async fn an_agent_is_not_started_for_an_attempt_that_ended_meanwhile() {
 }
 
 #[tokio::test]
+async fn assigning_a_task_to_a_bot_from_elsewhere_rolls_back_creation() {
+    let bench = Bench::new().await;
+    let tasks = bench.tasks;
+    let new = NewLocalTask {
+        id: task("t3"),
+        title: TaskTitle::try_from("Fix the login page").unwrap(),
+        description: TaskDescription::try_from("").unwrap(),
+        created_by: TaskAuthor::Person,
+    };
+    let missing = "bot_elsewhere".parse().unwrap();
+    let result = bench
+        .attempts
+        .take_on(&missing, &task("t3"), move |conn, now| {
+            Ok(tasks.create(conn, &new, now)?)
+        })
+        .await;
+    assert!(result.is_err());
+    let missing = bench
+        .sqlite()
+        .read(move |conn| {
+            Ok(matches!(
+                tasks.read(conn, &task("t3")),
+                Err(sigo_tasks::LocalTaskError::NotFound)
+            ))
+        })
+        .unwrap();
+    assert!(missing);
+}
+
+#[tokio::test]
+async fn a_second_terminal_cannot_start_work_on_the_same_task() {
+    let bench = Bench::new().await;
+    let first = bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    let refused = bench.apply("t1", "e2", lend("a2")).await.unwrap_err();
+    assert!(matches!(
+        refused,
+        AttemptsError::Refused(Refused::AttemptUnfinished { attempt: active }) if active == attempt("a1")
+    ));
+    assert_eq!(bench.work("t1").await, first);
+}
+
+#[tokio::test]
 async fn one_terminal_has_one_unfinished_attempt_across_tasks() {
     let bench = Bench::new().await;
     bench.apply("t1", "e1", lend("a1")).await.unwrap();
@@ -957,4 +1000,95 @@ async fn a_store_error_reaches_the_client_as_one() {
     let bench = Bench::new().await;
     let missing = bench.attempts.read(&task("t9")).await.unwrap_err();
     assert_eq!(DomainError::from(missing).code, "task_not_found");
+}
+
+#[tokio::test]
+async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
+    let dir = std::env::temp_dir().join(format!("sigo-upgrade-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&dir).unwrap();
+    let path = dir.join("bots.sqlite");
+    let old = SqliteStore::open(path.clone(), None, Default::default()).unwrap();
+    let mut tasks = sigo_tasks::schema_plan();
+    tasks.migrations = &tasks.migrations[..2];
+    let mut bots = sigo_bots::schema_plan();
+    bots.migrations = &bots.migrations[..22];
+    old.write(move |conn| {
+        sigo_store::rehearse_and_apply(&path, conn, &tasks)?;
+        sigo_store::rehearse_and_apply(&path, conn, &bots)?;
+        conn.execute_batch(r#"
+            INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                updated_at, last_activity_at, soul_updated_at, soul_updated_by,
+                memory_updated_at, memory_updated_by)
+            VALUES ('bot_a', 'env', 'Ada', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                1, 1, 1, 1, 'user', 1, 'user'),
+                ('bot_b', 'env', 'Bea', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                1, 1, 1, 1, 'user', 1, 'user');
+            INSERT INTO task_tasks (id, created_by_bot, requirements_version, outcome, created_at, updated_at)
+            VALUES ('active', 'bot_b', 1, 'open', 1, 1),
+                   ('idle', 'bot_b', 1, 'open', 1, 1),
+                   ('orphan', 'bot_gone', 1, 'open', 1, 1);
+            INSERT INTO task_requirements (task_id, version, title, description, created_at)
+            SELECT id, 1, 'Fix login', '', 1 FROM task_tasks;
+            INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at)
+            VALUES ('active', 'bot_a', 1, 1);
+            INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                requirements_version, status, created_at, started_at, placed)
+            VALUES ('a1', 'active', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2, 1);
+            INSERT INTO bot_task_terminals (task_id, terminal, hold)
+            VALUES ('active', '{"bot":"a1"}', 'held');
+        "#)?;
+        Ok(())
+    }).unwrap();
+    old.close();
+
+    let bench = Bench::open(&dir).await;
+    let tasks = bench.tasks;
+    for (id, assignee) in [
+        ("active", LocalAssignee::Bot(bot())),
+        ("idle", LocalAssignee::Bot("bot_b".parse().unwrap())),
+        ("orphan", LocalAssignee::Person),
+    ] {
+        let actual = bench
+            .sqlite()
+            .read(move |conn| Ok(tasks.read(conn, &task(id)).unwrap()))
+            .unwrap();
+        assert_eq!(actual.assignee, assignee);
+    }
+    assert_eq!(
+        bench.work("active").await.attempts[0].status,
+        Status::Running
+    );
+    bench
+        .apply("active", "report", reported("a1"))
+        .await
+        .unwrap();
+    let executor = working_executor();
+    bench.carry_out("active", &executor).await;
+    {
+        let effects = executor.seen.lock_unpoisoned();
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect.effect, Effect::WakeBot(_)))
+        );
+        assert!(effects.iter().all(|effect| effect.bot == bot()));
+    }
+    bench
+        .store
+        .delete_bot(&"bot_b".parse().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(bench.work("active").await.attempts.len(), 1);
+    assert!(
+        bench
+            .sqlite()
+            .read(move |conn| Ok(matches!(
+                tasks.read(conn, &task("idle")),
+                Err(sigo_tasks::LocalTaskError::NotFound)
+            )))
+            .unwrap()
+    );
+    bench.store.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }

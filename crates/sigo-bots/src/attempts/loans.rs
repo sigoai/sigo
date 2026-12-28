@@ -142,10 +142,11 @@ pub(crate) struct HeldLoan {
     pub(crate) asks_person: bool,
 }
 
-const LOANS: &str = "SELECT loan.task_id, work.bot_id, loan.terminal, loan.title, loan.directory,
+const LOANS: &str =
+    "SELECT loan.task_id, work.assignee_bot, loan.terminal, loan.title, loan.directory,
         loan.lent_on, loan.lent_at, loan.drafted, loan.agent, loan.given_version, loan.given_at,
         loan.ended_at, loan.conversation_id
-     FROM bot_terminal_loans loan JOIN bot_task_work work USING (task_id)";
+     FROM bot_terminal_loans loan JOIN task_tasks work ON work.id = loan.task_id";
 
 struct LoanRow {
     task: String,
@@ -196,7 +197,7 @@ impl LoanRow {
         };
         Ok(Loan {
             bot: BotId::try_from(self.bot)
-                .map_err(|error| AttemptsError::unreadable(&task, "bot_id", error))?,
+                .map_err(|error| AttemptsError::unreadable(&task, "assignee_bot", error))?,
             terminal,
             title: self.title,
             directory: self.directory.into(),
@@ -348,7 +349,7 @@ impl Attempts {
     pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<BotId>, AttemptsError> {
         Ok(conn
             .query_row(
-                "SELECT work.bot_id FROM bot_terminal_loans JOIN bot_task_work work USING (task_id)
+                "SELECT work.assignee_bot FROM bot_terminal_loans loan JOIN task_tasks work ON work.id = loan.task_id
                  ORDER BY lent_at DESC LIMIT 1",
                 [],
                 |row| sigo_store::row_id(row, 0),
@@ -591,7 +592,7 @@ mod tests {
     use super::*;
     use crate::BotsStore;
     use crate::attempt_machine::{AttemptInput, EventId, OwnerCommand};
-    use crate::attempts::{MessageWait, pending_effects};
+    use crate::attempts::MessageWait;
 
     fn terminal(task: &TaskId) -> LentTerminal {
         LentTerminal(TerminalRef {
@@ -714,7 +715,7 @@ mod tests {
         let (dir, store, attempts, tasks) = open().await;
         let task = lend(&attempts, tasks, "t1").await;
         let of = task.clone();
-        let read = attempts.snapshot(move |_, conn| pending_effects(conn, &of));
+        let read = attempts.snapshot(move |this, conn| this.pending_effects(conn, &of));
         let effect = read.await.unwrap().pop().unwrap();
         let AttemptEffect::GiveRequirements { attempt } = effect.effect.clone() else {
             panic!("{effect:?}");

@@ -129,7 +129,17 @@ impl TerminalWatcher {
     async fn keep_watching(&self, it: &RunningAttempt) {
         let mut delay = FIRST_RETRY;
         loop {
-            let terminal = BotsTerminal::new(&it.bot, "", &it.terminal, it.conversation.clone());
+            let bot = match self.attempts.supervisor_for(&it.task).await {
+                Ok(bot) => bot,
+                Err(AttemptsError::NotFound) => return,
+                Err(error) => {
+                    tracing::warn!(%error, "Cannot read the Task assignee yet");
+                    sleep(delay).await;
+                    delay = (delay * 2).min(LAST_RETRY);
+                    continue;
+                }
+            };
+            let terminal = BotsTerminal::new(&bot, "", &it.terminal, it.conversation.clone());
             match self.terminals.watch(terminal).await {
                 Ok(statuses) => {
                     if self.follow(it, statuses).await {
@@ -317,7 +327,8 @@ impl TerminalWatcher {
 
     /// What the agent said last. `None` when that cannot be read.
     async fn last_words(&self, it: &RunningAttempt) -> Option<String> {
-        let terminal = BotsTerminal::new(&it.bot, "", &it.terminal, it.conversation.clone());
+        let bot = self.attempts.supervisor_for(&it.task).await.ok()?;
+        let terminal = BotsTerminal::new(&bot, "", &it.terminal, it.conversation.clone());
         let (task, attempt) = (it.task.clone(), it.attempt.clone());
         let since = self.attempts.snapshot(move |attempts, conn| {
             let (work, records) = attempts.read_in(conn, &task)?;

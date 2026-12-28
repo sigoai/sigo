@@ -44,8 +44,8 @@ function seedAttempt(
   };
   store.exec("BEGIN IMMEDIATE");
   insert(
-    `INSERT INTO task_tasks (id, created_by_bot, requirements_version, presented_revision, outcome,
-       created_at, updated_at) VALUES (?1, ?2, 1, ?4, 'open', ?3, ?3)`,
+    `INSERT INTO task_tasks (id, created_by_bot, assignee_bot, requirements_version, presented_revision, outcome,
+       created_at, updated_at) VALUES (?1, ?2, ?2, 1, ?4, 'open', ?3, ?3)`,
     id,
     work.botId,
     now,
@@ -59,9 +59,8 @@ function seedAttempt(
     now,
   );
   insert(
-    "INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
+    "INSERT INTO bot_task_work (task_id, created_at, updated_at) VALUES (?1, ?2, ?2)",
     id,
-    work.botId,
     now,
   );
   insert(

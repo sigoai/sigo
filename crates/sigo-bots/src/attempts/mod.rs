@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, Transaction};
 use sigo_store::{SqliteStore, StoreError};
-use sigo_tasks::{LocalTaskError, RequirementsVersion, TaskRequirements};
+use sigo_tasks::{
+    LocalAssignee, LocalTaskError, LocalTasks, RequirementsVersion, TaskRequirements,
+};
 use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{BotId, TaskId};
@@ -389,10 +391,11 @@ impl Attempts {
         task: &TaskId,
         now_ms: i64,
     ) -> Result<(), AttemptsError> {
+        LocalTasks::assign_to_bot(conn, task, bot)?;
         conn.execute(
-            "INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?3)",
-            (task.as_str(), bot.as_str(), now_ms),
+            "INSERT INTO bot_task_work (task_id, created_at, updated_at)
+             VALUES (?1, ?2, ?2)",
+            (task.as_str(), now_ms),
         )?;
         Ok(())
     }
@@ -401,8 +404,8 @@ impl Attempts {
     pub(crate) fn tasks_of(conn: &Connection, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn
             .prepare_cached(
-                "SELECT task_id FROM bot_task_work WHERE bot_id = ?1
-                 ORDER BY created_at DESC, task_id",
+                "SELECT task_id FROM bot_task_work JOIN task_tasks ON id = task_id WHERE assignee_bot = ?1
+                 ORDER BY bot_task_work.created_at DESC, task_id",
             )?
             .query_map([bot.as_str()], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -417,8 +420,8 @@ impl Attempts {
     ) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn
             .prepare_cached(
-                "SELECT task_id FROM bot_task_work WHERE bot_id = ?1 AND created_at >= ?2
-                 ORDER BY created_at, task_id",
+                "SELECT task_id FROM bot_task_work JOIN task_tasks ON id = task_id WHERE assignee_bot = ?1 AND bot_task_work.created_at >= ?2
+                 ORDER BY bot_task_work.created_at, task_id",
             )?
             .query_map((bot.as_str(), since_ms), |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -445,7 +448,17 @@ impl Attempts {
     }
 
     pub(crate) fn bot_of(conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
-        Rows { conn, task }.bot()
+        bot_assignee(LocalTasks::assignee(conn, task)?)
+    }
+
+    fn supervisor(&self, conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
+        bot_assignee(self.tasks.assignee(conn, task)?)
+    }
+
+    pub(crate) async fn supervisor_for(&self, task: &TaskId) -> Result<BotId, AttemptsError> {
+        let task = task.clone();
+        self.snapshot(move |this, conn| this.supervisor(conn, &task))
+            .await
     }
 
     /// Everything stored about the work on `task`.
@@ -455,7 +468,9 @@ impl Attempts {
         task: &TaskId,
     ) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
         let rows = Rows { conn, task };
-        rows.bot()?;
+        if !rows.exists()? {
+            return Err(AttemptsError::NotFound);
+        }
         let (mut work, records) = rows.load(self.tasks.decision(conn, task)?)?;
         work.revisions = self.tasks.revisions(conn, task)?;
         Ok((work, records))
@@ -572,7 +587,9 @@ impl Attempts {
         }
         rows.add_effects(&effects, now_ms)?;
         super::turns::record_proposal_lines(conn, task, &before, &after)?;
-        sync_bot_task_counts_tx(conn, &rows.bot()?)?;
+        if let LocalAssignee::Bot(bot) = self.tasks.assignee(conn, task)? {
+            sync_bot_task_counts_tx(conn, &bot)?;
+        }
         Ok(after)
     }
 
@@ -596,7 +613,7 @@ impl Attempts {
         }
         for task in self.tasks_with_effects().await? {
             let pending = self
-                .snapshot(move |_, conn| pending_effects(conn, &task))
+                .snapshot(move |this, conn| this.pending_effects(conn, &task))
                 .await?;
             for effect in &pending {
                 if executor.takes(effect).await {
@@ -747,8 +764,8 @@ impl Attempts {
         after: i64,
     ) -> Result<Option<PendingEffect>, AttemptsError> {
         let task = task.clone();
-        self.snapshot(move |_, conn| {
-            let pending = pending_effects(conn, &task)?;
+        self.snapshot(move |this, conn| {
+            let pending = this.pending_effects(conn, &task)?;
             Ok(pending.into_iter().find(|effect| effect.id > after))
         })
         .await
@@ -793,27 +810,46 @@ impl Attempts {
         })
         .await
     }
+
+    /// The effects of `task` still to be carried out, oldest first.
+    fn pending_effects(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<Vec<PendingEffect>, AttemptsError> {
+        let rows = Rows { conn, task };
+        let effects = rows.effects()?;
+        if effects.is_empty() {
+            return Ok(Vec::new());
+        }
+        let bot = self.supervisor(conn, task)?;
+        Ok(effects
+            .into_iter()
+            .map(|(id, effect)| PendingEffect {
+                id,
+                task: task.clone(),
+                bot: bot.clone(),
+                effect,
+            })
+            .collect())
+    }
 }
 
-/// The effects of `task` still to be carried out, oldest first.
+fn bot_assignee(assignee: LocalAssignee) -> Result<BotId, AttemptsError> {
+    match assignee {
+        LocalAssignee::Bot(bot) => Ok(bot),
+        LocalAssignee::Person => Err(AttemptsError::NotFound),
+    }
+}
+
 pub(crate) fn pending_effects(
     conn: &Connection,
     task: &TaskId,
-) -> Result<Vec<PendingEffect>, AttemptsError> {
-    let rows = Rows { conn, task };
-    let effects = rows.effects()?;
-    if effects.is_empty() {
-        return Ok(Vec::new());
-    }
-    let bot = rows.bot()?;
-    Ok(effects
+) -> Result<Vec<AttemptEffect>, AttemptsError> {
+    Ok(Rows { conn, task }
+        .effects()?
         .into_iter()
-        .map(|(id, effect)| PendingEffect {
-            id,
-            task: task.clone(),
-            bot: bot.clone(),
-            effect,
-        })
+        .map(|(_, effect)| effect)
         .collect())
 }
 

@@ -32,22 +32,22 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
                 SELECT COUNT(*) FROM bot_decision_cards
                 WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN task_delivery_revisions revision USING (task_id)
-                WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN task_delivery_revisions revision ON revision.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND revision.review = '\"open\"'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempts attempt USING (task_id)
-                WHERE work.bot_id = ?1 AND attempt.failure_question = 'open'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN bot_attempts attempt ON attempt.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND attempt.failure_question = 'open'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempt_requests request USING (task_id)
-                WHERE work.bot_id = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN bot_attempt_requests request ON request.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
             ),
             in_progress_count = (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempts attempt USING (task_id)
-                WHERE work.bot_id = ?1 AND attempt.ended_at IS NULL
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN bot_attempts attempt ON attempt.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND attempt.ended_at IS NULL
             )
          WHERE id = ?1",
         params![bot_id.as_str()],
@@ -537,11 +537,6 @@ impl BotStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                // Without LocalTaskWork, the Bot store still has to remove the Task-owned results.
-                tx.execute(
-                    "DELETE FROM task_tasks WHERE id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
-                    [bot_id.as_str()],
-                )?;
                 let deleted = delete_bot_in(&tx, &bot_id, extensions.as_deref())?;
                 tx.commit()?;
                 Ok(deleted)
@@ -645,6 +640,10 @@ pub(crate) fn delete_bot_in(
     if let Some(port) = extensions {
         port.remove(conn, bot_id)?;
     }
+    conn.execute(
+        "DELETE FROM task_tasks WHERE assignee_bot = ?1",
+        [bot_id.as_str()],
+    )?;
     let deleted = conn.execute(
         "DELETE FROM bot_bots WHERE id = ?1",
         params![bot_id.as_str()],

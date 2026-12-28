@@ -148,6 +148,13 @@ pub enum TaskAuthor {
     Bot(BotId),
 }
 
+/// Who supervises work on a Local Task. The person is always this computer's owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalAssignee {
+    Person,
+    Bot(BotId),
+}
+
 /// The one place that keeps a Task, with what only that place adds.
 ///
 /// A **Local Task** has no number:
@@ -174,4 +181,5 @@ pub struct Task {
     pub requirements: TaskRequirements,
     pub outcome: TaskOutcome,
     pub created_by: TaskAuthor,
+    pub assignee: LocalAssignee,
 }
