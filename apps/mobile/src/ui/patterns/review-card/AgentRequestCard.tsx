@@ -81,6 +81,8 @@ export function AgentRequestCard({
   const typing = words !== undefined;
   const count = `Question ${step + 1} of ${questions.length}`;
   const bottom = place.kind === "bottom" ? place : undefined;
+  // Then opening it is the answer, so it is not offered as a way out too.
+  const opensTerminal = ask.kind === "terminal" ? bottom?.onOpenTerminal : undefined;
   // At the bottom of the conversation the message field takes the words, and sends what is marked. A question that takes
   // no words leaves the field to the Bot, so what is marked is sent from here.
   const sendsHere = question && (bottom ? question.several && !own : question.several || typing);
@@ -191,9 +193,9 @@ export function AgentRequestCard({
           </CardButton>
         </CardActions>
       )}
-      {ask.kind === "terminal" && bottom?.onOpenTerminal && !line && (
+      {opensTerminal && !line && (
         <CardActions>
-          <CardButton tone="primary" onPress={bottom.onOpenTerminal}>
+          <CardButton tone="primary" onPress={opensTerminal}>
             Open terminal
           </CardButton>
         </CardActions>
@@ -220,7 +222,9 @@ export function AgentRequestCard({
             ))}
         </CardActions>
       )}
-      {!line && !typing && <CardWaysOut place={place} offline={state.state === "offline"} />}
+      {!line && !typing && !opensTerminal && (
+        <CardWaysOut place={place} offline={state.state === "offline"} />
+      )}
     </CardSurface>
   );
 

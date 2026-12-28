@@ -75,6 +75,8 @@ export function AgentRequestCard({
   );
   const { step, last, chosen, choose, words, write, canSubmit, submit, back } = steps ?? ownSteps;
   const bottom = place.kind === "bottom" ? place : undefined;
+  // Then opening it is the answer, so it is not offered as a way out too.
+  const opensTerminal = ask.kind === "terminal" ? bottom?.onOpenTerminal : undefined;
   const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -102,11 +104,7 @@ export function AgentRequestCard({
   // At the bottom of the conversation the message field takes the words, and sends what is marked. A question that takes
   // no words leaves the field to the Bot, so what is marked is sent from here.
   const sendsHere = question && (bottom ? question.several && !own : question.several || typing);
-  const hasFooter =
-    !bottom ||
-    sendsHere ||
-    ask.kind === "approval" ||
-    (ask.kind === "terminal" && bottom.onOpenTerminal);
+  const hasFooter = !bottom || sendsHere || ask.kind === "approval" || opensTerminal;
 
   function send() {
     if (ready) submit();
@@ -221,7 +219,7 @@ export function AgentRequestCard({
       {text.state === "closed" && !line && <CardEffect>{text.reason}</CardEffect>}
       {!line && hasFooter && (
         <CardFooter>
-          {!typing && <CardWayOut place={place} />}
+          {!typing && !opensTerminal && <CardWayOut place={place} />}
           <CardActions>
             {ask.kind === "approval" && (
               <>
@@ -265,8 +263,8 @@ export function AgentRequestCard({
                   : sendWord(own, last, question.several ? chosen.length : 0)}
               </CardButton>
             )}
-            {ask.kind === "terminal" && bottom?.onOpenTerminal && (
-              <CardButton tone="main" onClick={bottom.onOpenTerminal}>
+            {opensTerminal && (
+              <CardButton tone="main" onClick={opensTerminal}>
                 Open terminal
               </CardButton>
             )}
