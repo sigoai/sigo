@@ -2,10 +2,12 @@ use super::{
     Arc, BotsServiceState, BotsServices, DomainError, RuntimeActivityTracker, RuntimeHostConfig,
     RuntimeLifecycle, RuntimeStatePublisher, SqliteStore, SystemClock,
 };
-use sigo_bots::{OutsideAccess, OutsideError, OwnerMessages};
+use sigo_bots::{
+    OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+};
 use sigo_chat_apps::{
-    Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn,
-    Host, Lark, Proposal, Telegram,
+    Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupReply, GroupRequest,
+    GroupTurn, Host, Lark, Proposal, Telegram,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -230,13 +232,25 @@ impl GroupHost for Ports {
 
     fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId, Error>> {
         Box::pin(async move {
+            let overheard: Vec<_> = turn
+                .overheard
+                .iter()
+                .map(|line| Overheard {
+                    speaker: line.speaker.clone(),
+                    text: line.text.clone(),
+                })
+                .collect();
             self.messages()?
                 .send_outside(
                     turn.bot,
                     turn.conversation,
                     turn.operation,
-                    turn.speaker,
-                    turn.text,
+                    OutsideMessage {
+                        speaker: turn.speaker,
+                        text: turn.text,
+                        mentioned: turn.mentioned,
+                        overheard: &overheard,
+                    },
                 )
                 .await
                 .map_err(outside_error)
@@ -248,12 +262,20 @@ impl GroupHost for Ports {
         bot: &'a BotId,
         thread: &'a ConversationId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>, Error>> {
+    ) -> BoxFuture<'a, Result<GroupReply, Error>> {
         Box::pin(async move {
-            self.messages()?
+            let reply = self
+                .messages()?
                 .outside_reply(bot, thread, turn)
                 .await
-                .map_err(|e| Error::Bot(e.kind))
+                .map_err(|e| Error::Bot(e.kind))?;
+            Ok(match reply {
+                OutsideReply::Undecided => GroupReply::Undecided,
+                OutsideReply::Replying => GroupReply::Replying,
+                OutsideReply::Replied(text) => GroupReply::Replied(text),
+                OutsideReply::Silent => GroupReply::Silent,
+                OutsideReply::Unfinished => GroupReply::Unfinished,
+            })
         })
     }
 

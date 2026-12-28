@@ -15613,28 +15613,7 @@
     {
       "board": "BotLarkCards",
       "state": {
-        "moment": "arrived|quick|long|textOnly|private"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "crates/sigo-chat-apps/src/lark/card.rs#Message"
-      },
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "moment": "arrived|quick|long|textOnly|private"
-          },
-          "what": "Compared by the JSON that is sent, not by a picture from Lark",
-          "reason": "Lark draws the cards, and no automated test calls it.",
-          "ticket": "SIGO-1421"
-        }
-      ]
-    },
-    {
-      "board": "BotLarkCards",
-      "state": {
-        "moment": "working|workingGroup|answered|answeredGroup|stopped|failed|decision|question|chosen|notAllowed"
+        "moment": "arrived|quick|working|workingGroup|answered|answeredGroup|stopped|failed|long|decision|question|chosen|textOnly|private|notAllowed"
       },
       "platform": "desktop",
       "target": {},

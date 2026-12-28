@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
-use crate::ids::{ChatId, EventId, MessageId, ThreadId};
+use crate::ids::{ChatId, EventId, MessageId, PersonId, ThreadId};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,6 +19,8 @@ pub(super) struct SavedGroup {
     pub paused_at: Option<i64>,
     pub limited_at: Option<i64>,
     pub threads: Vec<SavedThread>,
+    /// Who may go on without a mention, and in which thread.
+    pub people: Vec<(ThreadId, PersonId)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -63,10 +65,18 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                 paused_at: r.get(8)?,
                 limited_at: r.get(9)?,
                 threads: Vec::new(),
+                people: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for group in &mut groups {
+        group.people = conn
+            .prepare(
+                "SELECT chat_thread,person FROM chatapp_thread_people WHERE group_id=?1
+                 ORDER BY chat_thread,person",
+            )?
+            .query_map([&group.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut query = conn
             .prepare("SELECT id,chat_thread FROM chatapp_threads WHERE group_id=?1 ORDER BY id")?;
         group.threads = query
@@ -104,7 +114,8 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                     continue;
                 }
                 // A transfer retains history, but the destination does not reconstruct settled turn rows.
-                let Some(text)=conn.query_row("SELECT COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'')
+                let Some(text)=conn.query_row("SELECT CASE WHEN t.reply IN ('undecided','silent') THEN ''
+                        ELSE COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'') END
                     FROM bot_turns t LEFT JOIN bot_conversation_items i ON i.turn_id=t.id AND i.kind='assistant_message'
                     WHERE t.id=?1 AND t.conversation_id=?2 AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
                     params![turn.id.as_str(),thread.id.as_str()],|row|row.get::<_,String>(0)).optional()? else {continue;};
@@ -130,7 +141,9 @@ pub(super) fn import(
             || group.name.trim().is_empty()
             || group.name.encode_utf16().count() > 160
             || (group.state != "allowed"
-                && (!group.threads.is_empty() || group.access != "answer_only"))
+                && (!group.threads.is_empty()
+                    || !group.people.is_empty()
+                    || group.access != "answer_only"))
         {
             return Err(rusqlite::Error::InvalidQuery.into());
         }
@@ -138,6 +151,12 @@ pub(super) fn import(
             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",params![
             group.id,account,group.chat,group.name,group.state,group.access,group.question.as_ref().map(DecisionCardId::as_str),group.warned,
             group.model_blocked,group.paused_at,group.limited_at])?;
+        for (thread, person) in &group.people {
+            conn.execute(
+                "INSERT INTO chatapp_thread_people(group_id,chat_thread,person) VALUES(?1,?2,?3)",
+                params![group.id, thread, person],
+            )?;
+        }
         for thread in &group.threads {
             conn.execute(
                 "INSERT INTO chatapp_threads(id,group_id,chat_thread) VALUES(?1,?2,?3)",

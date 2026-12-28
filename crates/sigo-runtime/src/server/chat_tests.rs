@@ -1,4 +1,5 @@
 mod carried;
+mod follow_ups;
 mod groups;
 mod inbox;
 mod lark;
@@ -633,6 +634,36 @@ async fn observing_brain_with_capture(
     brain_after(request, Hold::For(delay), capture).await
 }
 
+/// What a model endpoint answers when the model writes text.
+fn says(text: &str) -> Value {
+    json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
+}
+
+async fn read_request(stream: &mut tokio::net::TcpStream) -> Value {
+    let mut received = Vec::new();
+    let mut chunk = vec![0u8; 8192];
+    loop {
+        let n = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(n, 0, "the request ended early");
+        received.extend_from_slice(&chunk[..n]);
+        if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
+            && let Ok(body) = serde_json::from_slice(&received[end + 4..])
+        {
+            return body;
+        }
+    }
+}
+
+async fn respond(stream: &mut tokio::net::TcpStream, answer: &Value) {
+    let answer = answer.to_string();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        answer.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(answer.as_bytes()).await;
+}
+
 async fn brain_after(
     mut request: Option<Value>,
     mut hold: Hold,
@@ -649,23 +680,9 @@ async fn brain_after(
     let task = tokio::spawn(async move {
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut received = Vec::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                let n = stream.read(&mut chunk).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                received.extend_from_slice(&chunk[..n]);
-                if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
-                    && serde_json::from_slice::<Value>(&received[end + 4..]).is_ok()
-                {
-                    break;
-                }
-            }
+            let received = read_request(&mut stream).await;
             if let Some(sender) = &capture {
-                let offset = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-                let _ = sender.send(serde_json::from_slice(&received[offset..]).unwrap());
+                let _ = sender.send(received);
             }
             if request.is_none() {
                 if let Some(signal) = signal.take() {
@@ -679,13 +696,8 @@ async fn brain_after(
                     }
                 }
             }
-            let answer = request.take().unwrap_or_else(|| json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Hello from Ada."}}]})).to_string();
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                answer.len()
-            );
-            let _ = stream.write_all(head.as_bytes()).await;
-            let _ = stream.write_all(answer.as_bytes()).await;
+            let answer = request.take().unwrap_or_else(|| says("Hello from Ada."));
+            respond(&mut stream, &answer).await;
         }
     });
     (

@@ -22,7 +22,9 @@ mod store;
 mod telegram;
 
 pub use account::App;
-pub use groups::{Admission, GroupAccess, GroupHost, GroupRequest, GroupTurn, Proposal};
+pub use groups::{
+    Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
+};
 pub use lark::Lark;
 pub use notices::{DecisionNotice, NoticeSource};
 pub use platform::Clients;
@@ -200,6 +202,7 @@ impl Connection {
 struct Context {
     store: Store,
     groups: Mutex<()>,
+    overheard: groups::Buffer,
     /// What the last check of each Lark account found, as long as it is connected here.
     setups: std::sync::Mutex<HashMap<String, lark::Setup>>,
     clients: Clients,
@@ -231,6 +234,7 @@ impl ChatApps {
         let context = Arc::new(Context {
             store,
             groups: Mutex::new(()),
+            overheard: groups::Buffer::default(),
             setups: std::sync::Mutex::default(),
             clients,
             clock,
@@ -570,6 +574,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 8,
                 name: "inbox",
                 sql: include_str!("inbox.sql"),
+            },
+            Migration {
+                version: 9,
+                name: "thread_people",
+                sql: include_str!("thread_people.sql"),
             },
             Migration {
                 version: 10,

@@ -10,7 +10,7 @@ use sigo_types::id::{
     BotId, CliSessionId, DecisionCardId, OperationId, TaskId, ToolCallId, TurnId, TurnMessageId,
 };
 
-use crate::turns::taint::ToolEffect;
+use crate::turns::{reply::TurnReply, taint::ToolEffect};
 
 pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
     let id = format!("turn_{}", crate::turns::short_hex_12()).parse();
@@ -35,6 +35,7 @@ pub struct TurnRecord {
     pub parked_call_id: Option<ToolCallId>,
     pub prompt_text: Option<String>,
     pub updated_at: i64,
+    pub reply: TurnReply,
 }
 
 /// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
@@ -250,6 +251,8 @@ pub struct InsertUserTurnInput {
     pub taint_source: Option<String>,
     pub reply_to_card_id: Option<DecisionCardId>,
     pub reply_to_title: Option<String>,
+    /// Whether the message was for the Bot, or its turn has to find out.
+    pub reply: TurnReply,
     pub now_ms: i64,
 }
 

@@ -220,6 +220,7 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
             taint_source: None,
             reply_to_card_id: None,
             reply_to_title: None,
+            reply: crate::turns::TurnReply::Always,
             now_ms,
         })
         .await
@@ -703,6 +704,7 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
                 taint_source: None,
                 reply_to_card_id: None,
                 reply_to_title: None,
+                reply: crate::turns::TurnReply::Always,
                 now_ms: 2_001,
             })
             .await
@@ -775,6 +777,7 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
                 taint_source: None,
                 reply_to_card_id: None,
                 reply_to_title: None,
+                reply: crate::turns::TurnReply::Always,
                 now_ms: 2_000,
             })
             .await
