@@ -10,7 +10,6 @@ use sigo_types::id::{BotId, TaskId};
 use super::state::{fence_up_to, totals};
 use super::tools::{Foreman, ForemanError, parse};
 use crate::attempt_machine::AttemptId;
-use crate::attempts::Attempts;
 use crate::evidence::{ChangeKind, Changes, Commands, Evidence, RanCommand};
 use crate::local_tasks::LocalTaskWork;
 
@@ -57,8 +56,8 @@ pub(crate) async fn read_result(
             }
             let kept = file
                 .as_deref()
-                .map(|file| Attempts::kept_patch_in(conn, &id, file));
-            let evidence = Attempts::evidence_in(conn, &id)?;
+                .map(|file| sigo_tasks::LocalTasks::kept_patch(conn, &id, file));
+            let evidence = sigo_tasks::LocalTasks::evidence(conn, &id)?;
             Ok(evidence.zip(Some(kept.transpose()?.flatten())))
         }
     });
@@ -82,7 +81,7 @@ async fn change(evidence: &Evidence, file: &str) -> String {
     let Changes::Captured(changes) = &evidence.changes else {
         return format!("Changes: {}", totals(&evidence.changes));
     };
-    match changes.patch(file).await {
+    match crate::evidence::changes::patch(changes, file).await {
         Ok(text) => text,
         Err(why) => why.to_string(),
     }

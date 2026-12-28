@@ -23,7 +23,7 @@ import {
   copyTextToClipboard,
 } from "../../tasks/task-detail-helpers.ts";
 import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
-import { TaskDueDatePicker, TaskOwnerPicker } from "../../tasks/task-pickers.tsx";
+import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
@@ -208,8 +208,7 @@ export function ProjectProperties({
             value={project.status}
             onChange={(status) => updateProject({ status })}
           />
-          <TaskOwnerPicker
-            labelKind="Lead"
+          <ProjectLeadPicker
             value={project.leadAccountId}
             members={members}
             onChange={(leadAccountId) => updateProject({ leadAccountId })}

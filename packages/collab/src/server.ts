@@ -31,6 +31,7 @@ import {
   type LoadedCollabState,
 } from "./server-schema.ts";
 import { checkMergedUpdateSize } from "./server-updates.ts";
+import { TaskEditStorage } from "./task-edit-storage.ts";
 import { COLLAB_TITLE_FRAGMENT_NAME, yDocSeedTitle } from "./title-fragment.ts";
 
 // Server-side SQLite durability engine for `CollabRoom` (update log + compacted snapshot + one-time markdown seeding)
@@ -51,12 +52,14 @@ export type {
  * - `seedOnceFromMarkdown()` seeds from markdown at most once when empty.
  */
 export class CollabRoomStorage {
+  readonly taskEdits: TaskEditStorage;
   readonly descriptionConversions: DescriptionConversionStorage;
   private readonly store: SqliteStore;
   private migrated = false;
 
   constructor(store: SqliteStore) {
     this.store = store;
+    this.taskEdits = new TaskEditStorage(store);
     this.descriptionConversions = new DescriptionConversionStorage(store);
   }
 
@@ -266,6 +269,7 @@ export class CollabRoomStorage {
     readonly actorName?: string | null | undefined;
     readonly now: number;
     readonly schemaVersion?: number | undefined;
+    readonly finishTaskEdit?: boolean;
     readonly descriptionConversion?: {
       readonly operationId: string;
       readonly receipt: DescriptionConversionReceipt;
@@ -279,6 +283,7 @@ export class CollabRoomStorage {
         input.actorAccountId,
         input.now,
       );
+      if (input.finishTaskEdit) this.taskEdits.clear(tx);
       if (input.descriptionConversion) {
         const { operationId, receipt } = input.descriptionConversion;
         writeDescriptionConversionReceipt(tx, operationId, receipt);
@@ -452,16 +457,5 @@ export {
   type CollabRevisionStoreOptions,
 } from "./revision-store.ts";
 
-export {
-  buildReplaceDocumentUpdate,
-  checkAndNormalizeIncomingUpdate,
-  checkMergedUpdateSize,
-  yDocToMarkdown,
-} from "./server-updates.ts";
-export type {
-  MergedSizeCheckResult,
-  NormalizedUpdateCheckResult,
-  ReplaceDocumentUpdateResult,
-} from "./server-updates.ts";
-
+export * from "./server-updates.ts";
 export { COLLAB_REVISIONS_MIGRATIONS, COLLAB_ROOM_DO_MIGRATIONS } from "./server-schema.ts";

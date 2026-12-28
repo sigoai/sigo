@@ -12,7 +12,7 @@ function task(id: string, identifier: string, title: string, description = ""): 
     title,
     statusId: "status_planned",
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: description,
     descriptionSource: "client",

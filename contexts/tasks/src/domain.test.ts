@@ -9,7 +9,7 @@ import {
   TASK_RESTORE_WINDOW_DAYS,
   TASK_RESTORE_WINDOW_MS,
   TASK_STATUS_CATEGORIES,
-  canBeTaskOwner,
+  canBeTaskAssignee,
   canMutateTasks,
   canRestoreTask,
   classifyTaskDueDate,
@@ -266,15 +266,15 @@ describe("Task pure domain rules", () => {
     expect(formatTaskBranchName("PAY", 43, "修复支付按钮")).toBe("pay-43");
   });
 
-  it("enforces role permissions for mutations, Task owners, and 30-day restoration", () => {
+  it("enforces role permissions for mutations, Assignees, and 30-day restoration", () => {
     expect(canMutateTasks("owner")).toBe(true);
     expect(canMutateTasks("member")).toBe(true);
     expect(canMutateTasks("guest")).toBe(false);
 
-    expect(canBeTaskOwner("owner")).toBe(true);
-    expect(canBeTaskOwner("member")).toBe(true);
-    expect(canBeTaskOwner("guest")).toBe(false);
-    expect(canBeTaskOwner(null)).toBe(false);
+    expect(canBeTaskAssignee("owner")).toBe(true);
+    expect(canBeTaskAssignee("member")).toBe(true);
+    expect(canBeTaskAssignee("guest")).toBe(false);
+    expect(canBeTaskAssignee(null)).toBe(false);
 
     expect(TASK_RESTORE_WINDOW_DAYS).toBe(30);
     const deletedAt = 1_700_000_000_000;
@@ -363,15 +363,15 @@ describe("Task pure domain rules", () => {
     expect(
       formatTaskEventSummary(
         baseEvent({
-          kind: "owner_cleared",
+          kind: "unassigned",
           actorAccountId: null,
           actorName: null,
           fromValue: "acc-2",
           toValue: null,
-          note: "Owner cleared: Leen left the Workspace",
+          note: "Leen left the Workspace, so the Task is unassigned",
         }),
       ),
-    ).toBe("Owner cleared: Leen left the Workspace");
+    ).toBe("Leen left the Workspace, so the Task is unassigned");
 
     // 3 consecutive system events do NOT collapse.
     const three = [1, 2, 3].map((i) => baseEvent({ id: `ev-${String(i)}`, createdAt: i * 1000 }));

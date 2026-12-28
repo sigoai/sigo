@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
@@ -14,12 +15,12 @@ import { cn } from "../../ui/index.ts";
 import { useReorderRow } from "../../ui/use-row-reordering.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
   formatShortDueDate,
 } from "./task-glyphs.tsx";
-import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import { TaskAssigneePicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
 import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
@@ -58,18 +59,20 @@ export function SubTaskRow({
   readonly onOpenTask: (task: TaskRow) => void;
   readonly onUpdate: (
     task: TaskRow,
-    patch: Partial<Pick<TaskRow, "statusId" | "priority" | "ownerId">>,
+    patch: Partial<Pick<TaskRow, "statusId" | "priority" | "assignee">>,
     message: string,
   ) => void;
 }) {
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const status = resolveTaskStatus(task.statusId, statusById);
-  const name = members.find(({ accountId }) => accountId === task.ownerId)?.name;
+  const name = members.find(
+    ({ accountId }) => accountId === assigneeAccountId(task.assignee),
+  )?.name;
   const identifier = task.identifier ?? "New";
   const taskRef = task.identifier ?? task.title;
   const statusLabel = status?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const ownerLabel = name ?? "Unassigned";
+  const assigneeLabel = name ?? "Unassigned";
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const hasDueDate = task.dueDate !== null && shouldShowDueDateInRow(task.dueDate, now);
   const { ref: dragRef, handleRef, isDragSource } = useReorderRow(task.id, !move);
@@ -224,27 +227,28 @@ export function SubTaskRow({
               </button>
             }
           />
-          <TaskOwnerPicker
-            value={task.ownerId}
+          <TaskAssigneePicker
+            tasks={[task]}
+            value={assigneeAccountId(task.assignee)}
             align="end"
             members={members}
-            onChange={(ownerId) => {
-              if (ownerId === task.ownerId) return;
-              const label = members.find(({ accountId }) => accountId === ownerId)?.name;
+            onChange={(accountId) => {
+              if (accountId === assigneeAccountId(task.assignee)) return;
+              const label = members.find((member) => member.accountId === accountId)?.name;
               onUpdate(
                 task,
-                { ownerId },
+                { assignee: memberAssignee(accountId) },
                 label ? `${taskRef} assigned to ${label}` : `${taskRef} unassigned`,
               );
             }}
             trigger={
               <button
                 type="button"
-                aria-label={`Owner: ${ownerLabel}`}
-                title={ownerLabel}
+                aria-label={`Assignee: ${assigneeLabel}`}
+                title={assigneeLabel}
                 className={propertyButton}
               >
-                <TaskOwnerAvatar name={name} size="sm" withRole={false} />
+                <TaskAssigneeAvatar name={name} size="sm" withRole={false} />
               </button>
             }
           />
@@ -252,7 +256,7 @@ export function SubTaskRow({
       ) : (
         <>
           <TaskPriorityIcon priority={task.priority} />
-          <TaskOwnerAvatar name={name} size="sm" />
+          <TaskAssigneeAvatar name={name} size="sm" />
         </>
       )}
     </div>

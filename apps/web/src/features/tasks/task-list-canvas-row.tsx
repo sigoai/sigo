@@ -51,7 +51,7 @@ export interface TaskListRowView {
       | undefined;
     readonly handleChangeStatus: (task: TaskRow, statusId: string) => void;
     readonly handleChangePriority: (task: TaskRow, priority: TaskPriority) => void;
-    readonly handleChangeOwner: (task: TaskRow, ownerId: string | null) => void;
+    readonly handleChangeAssignee: (task: TaskRow, accountId: string | null) => void;
     readonly handleChangeDueDate: (task: TaskRow, dueDate: string | null) => void;
   };
   readonly selection: ReturnType<typeof useTaskListSelection>;
@@ -147,7 +147,7 @@ export function TaskListItemRow({
       onOpenTask={() => actions.onOpenTask(task)}
       onChangeStatus={(statusId) => actions.handleChangeStatus(task, statusId)}
       onChangePriority={(priority) => actions.handleChangePriority(task, priority)}
-      onChangeOwner={(ownerId) => actions.handleChangeOwner(task, ownerId)}
+      onChangeAssignee={(accountId) => actions.handleChangeAssignee(task, accountId)}
       onChangeDueDate={(dueDate) => actions.handleChangeDueDate(task, dueDate)}
       onDeleteTask={() => actions.deleteTask(task)}
       onMoveToEdge={onMoveToEdge}

@@ -123,6 +123,10 @@ export function useWorkspaceTaskActions({
       ...patch,
     });
     void handle.confirmed.catch(() => undefined);
+    if (task.work && patch.assignee !== undefined) {
+      showInfoToast(toastMessage);
+      return;
+    }
     const entry: TaskUndoEntry = {
       kind: "update",
       taskId: task.id,

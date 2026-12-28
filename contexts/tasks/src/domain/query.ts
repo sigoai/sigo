@@ -1,4 +1,5 @@
 import type { TaskRow } from "../contract.ts";
+import { resolveAssigneeFilter, sameAssignee, type TaskAssigneeFilter } from "./assignee.ts";
 import { computeDueDateWindow } from "./due-date.ts";
 import type { TaskPriority } from "./priority.ts";
 import {
@@ -34,8 +35,7 @@ import { taskStatusFilterIds } from "./task-status-filter.ts";
 // within-group priority sorting, and identifier/title/description search with match snippets.
 // Designed to stay well under the 50 ms budget over 10,000 Tasks (Decision 0124).
 
-/** Owner filter value that stands for the person who looks, so one View works for everyone. */
-export const TASK_OWNER_ME = "me";
+/** Assignee filter value that stands for the person who looks, so one View works for everyone. */
 
 export type TaskDueDateFilter = "overdue" | "due_soon" | "has_due_date" | "no_due_date";
 
@@ -45,8 +45,8 @@ export interface TaskListFilters {
   readonly categories?: readonly TaskStatusCategory[] | undefined;
   readonly priorities?: readonly TaskPriority[] | undefined;
   readonly projectIds?: readonly string[] | undefined;
-  /** Account ids, `TASK_OWNER_ME`, or `null` for unassigned Tasks. */
-  readonly ownerIds?: readonly (string | null)[] | undefined;
+  /** Assignees, `TASK_ASSIGNEE_ME`, or `null` for unassigned Tasks. */
+  readonly assignees?: readonly TaskAssigneeFilter[] | undefined;
   readonly dueDate?: TaskDueDateFilter | undefined;
   readonly labels?: TaskLabelFilter | undefined;
 }
@@ -82,6 +82,7 @@ export interface QueryTasksOptions {
   readonly ordering?: TaskOrdering | undefined;
   readonly statuses?: readonly TaskStatusRow[] | undefined;
   readonly currentAccountId?: string | null | undefined;
+  readonly ownBotIds?: readonly string[] | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
   readonly countLabelOptions?: boolean | undefined;
@@ -104,7 +105,7 @@ export interface QueryTasksResult {
 export interface TaskCommandFilters {
   readonly status?: string | undefined;
   readonly priority?: TaskPriority | undefined;
-  readonly owner?: string | undefined;
+  readonly assignee?: TaskAssigneeFilter | undefined;
   readonly search?: string | undefined;
 }
 
@@ -121,7 +122,7 @@ export function selectTaskRows(
         .map((entry) => entry.id)
     : undefined;
   if (statusIds?.length === 0) return [];
-  const { owner } = filters;
+  const { assignee } = filters;
   return queryTasks({
     tasks,
     statuses,
@@ -129,7 +130,7 @@ export function selectTaskRows(
     filters: {
       statusIds,
       priorities: filters.priority ? [filters.priority] : undefined,
-      ownerIds: owner === undefined ? undefined : [owner === "unassigned" ? null : owner],
+      assignees: assignee === undefined ? undefined : [assignee],
     },
     search: filters.search,
   }).groups.flatMap((group) => group.tasks);
@@ -319,15 +320,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const prioritySet =
     filters?.priorities && filters.priorities.length > 0 ? new Set(filters.priorities) : null;
   const projectIdSet = filters?.projectIds?.length ? new Set(filters.projectIds) : null;
-  const ownerIdSet =
-    filters?.ownerIds && filters.ownerIds.length > 0
-      ? new Set(
-          // Without an account nobody is "me", which matches no owner.
-          filters.ownerIds.map((id) =>
-            id === TASK_OWNER_ME ? (currentAccountId ?? TASK_OWNER_ME) : id,
-          ),
-        )
-      : null;
+  const assignees = resolveAssigneeFilter(filters?.assignees, currentAccountId, options.ownBotIds);
   const dueDateFilter = filters?.dueDate;
   const { todayIso, soonEndIso } =
     dueDateFilter !== undefined
@@ -385,7 +378,11 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const status = group.status;
     const resolvedStatusId = status.id;
     if (prioritySet !== null && !prioritySet.has(task.priority)) continue;
-    if (ownerIdSet !== null && !ownerIdSet.has(task.ownerId)) continue;
+    if (
+      filters?.assignees?.length &&
+      !assignees?.some((value) => sameAssignee(value, task.assignee))
+    )
+      continue;
     if (projectIdSet !== null && (task.projectId === null || !projectIdSet.has(task.projectId)))
       continue;
     if (

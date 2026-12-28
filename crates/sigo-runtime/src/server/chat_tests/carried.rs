@@ -5,8 +5,11 @@ use super::*;
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{Connection, params};
-use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, ImportMigrationRequest};
+use sigo_protocol::bots::v1::{
+    BotSnapshotsServiceClient, ImportMigrationRequest, ListLocalTasksRequest,
+};
 use sigo_protocol::chat_apps::v1::{GroupAccess, LarkAccount, LarkRegion, chat_account::App};
+use sigo_protocol::tasks::v1::TasksServiceClient;
 use sigo_store::{SchemaPlan, StoreConfig, open_writer, rehearse_and_apply};
 use std::fmt::Write;
 
@@ -271,6 +274,34 @@ fn a_group_message_stored_before_follow_ups_existed_is_still_a_mention() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Gives the Bot a Local Task that it is working on, which moves with it.
+fn assign_task(dir: &std::path::Path, bot: &str) {
+    let db = open_writer(&dir.join("bots.sqlite"), &StoreConfig::default()).unwrap();
+    db.execute(
+        "INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+         VALUES ('t1', ?1, 1, 'open', 1, 1)",
+        [bot],
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO task_requirements VALUES ('t1', 1, 'Fix the login page', '', 1);
+         INSERT INTO attempt_work (task_id, created_at, updated_at) VALUES ('t1', 1, 1);",
+    )
+    .unwrap();
+}
+
+async fn task_titles(runtime: &Runtime, bot: &str) -> Vec<String> {
+    let request = ListLocalTasksRequest { bot_id: bot.into() };
+    TasksServiceClient::new(runtime.rpc.clone())
+        .list_local_tasks(&request, RpcCallOptions::default())
+        .await
+        .unwrap()
+        .tasks
+        .into_iter()
+        .map(|task| task.title)
+        .collect()
+}
+
 async fn moved(telegram: &FakeTelegram, bundle: &ImportMigrationRequest) -> (Runtime, PathBuf) {
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -287,6 +318,7 @@ async fn exported(telegram: &FakeTelegram) -> (String, ChatAccount, ImportMigrat
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
     let runtime = Runtime::start(dir.clone(), telegram, clock, None);
     let (bot, account, _) = pair(&runtime, telegram).await;
+    assign_task(&dir, &bot);
     let bundle = runtime.check_migration(&bot).await;
     runtime.stop().await;
     std::fs::remove_dir_all(dir).unwrap();
@@ -310,6 +342,7 @@ async fn a_bundle_with_numbers_for_ids_arrives_with_its_pairing_and_groups() {
             "pausedAt": null, "limitedAt": null, "threads": []}]
     });
     let (runtime, dir) = moved(&telegram, &seal_bundle(&request, &bundle)).await;
+    assert_eq!(task_titles(&runtime, &bot).await, ["Fix the login page"]);
     let arrived = runtime.account(&bot).await;
     assert_eq!(arrived.status(), ChatAccountStatus::CredentialNeeded);
     assert_eq!(arrived.groups[0].access(), GroupAccess::Read);
@@ -345,6 +378,7 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         .unwrap()
         .push(lark.clone());
     let (runtime, dir) = moved(&telegram, &seal_bundle(&request, &bundle)).await;
+    assert_eq!(task_titles(&runtime, &bot).await, ["Fix the login page"]);
     let list = || async {
         runtime
             .chats()

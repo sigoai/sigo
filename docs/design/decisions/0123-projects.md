@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0123 Projects: a Projects tab, a Project page with Overview, Tasks, and Documents, and a Project on every Task
 
+> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the pages of a Workspace are in the list beside the navigation, not in tabs.
+
 > Revised 2026-12-15 by [0146](./0146-explainers.md). The top bar gains a fifth tab, `Explainers`, after `Designs`.
 
 > **Amended 2026-12-12 by [ADR-0064](../../adr/0064-project-lifecycle-and-workspace-content-naming.md).** Adds the `Backlog` status and a Project color, starts a Project by itself when its first Task starts, restores deleted Projects for 30 days like Tasks, and links Projects by a short id.

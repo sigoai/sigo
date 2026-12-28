@@ -28,6 +28,7 @@ async fn host_rechecks_link_and_selection_on_each_private_call() {
         parent,
         path.clone(),
         CancellationToken::new(),
+        None,
     ));
     let client = RuntimeHostServiceClient::new(RpcClient::new(child.clone()));
     let options = || RpcCallOptions {

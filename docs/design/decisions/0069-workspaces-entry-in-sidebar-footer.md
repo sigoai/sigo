@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0069 Workspaces are a Labs feature: footer entry, Workspace switcher in the Task list, no Reviews page
 
+> Superseded by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28) for the entry: Workspaces is a place in the navigation.
+
 > Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): Workspaces stays an icon in the account row; its waiting items are cards on Home, and Add phone is in the account menu. The account card in Settings is replaced by [0167](./0167-settings-window-on-s2.md).
 
 > Revised 2026-12-15 by [0146](./0146-explainers.md). The sidebar body also holds `Explainers`.

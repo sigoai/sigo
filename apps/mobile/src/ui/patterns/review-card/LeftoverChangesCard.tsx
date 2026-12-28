@@ -98,7 +98,7 @@ export function LeftoverChangesCard({
           )}
         </CardActions>
       )}
-      {!asking && <CardWaysOut place={place} />}
+      {!asking && <CardWaysOut place={place} offline={state.state === "offline"} />}
     </CardSurface>
   );
 }

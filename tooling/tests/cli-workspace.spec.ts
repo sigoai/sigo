@@ -24,6 +24,12 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
+import { checkTaskAssignment } from "./cli-workspace-assignee.ts";
+import {
+  checkOfflineTaskFields,
+  checkSyncedTaskFields,
+  seedTaskFields,
+} from "./cli-workspace-fields.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
@@ -128,31 +134,6 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
       tasks: [{ identifier: "PAY-1", title: "Seed Task" }],
       cache: null,
     });
-    const create = runSigoCapture(env, ["task", "create", "Reconcile accounts", "--json"]);
-    expect(create.code, create.output).toBe(0);
-    expect(JSON.parse(create.stdout)).toMatchObject({
-      queued: false,
-      task: { identifier: "PAY-2", title: "Reconcile accounts" },
-    });
-    const edit = runSigoCapture(env, [
-      "task",
-      "edit",
-      "PAY-2",
-      "--title",
-      "Match invoices",
-      "--json",
-    ]);
-    expect(edit.code, edit.output).toBe(0);
-    expect(JSON.parse(edit.stdout)).toMatchObject({
-      queued: false,
-      task: { title: "Match invoices" },
-    });
-    const done = runSigoCapture(env, ["task", "done", "PAY-2", "--json"]);
-    expect(done.code, done.output).toBe(0);
-    expect(JSON.parse(done.stdout)).toMatchObject({
-      queued: false,
-      task: { statusId: "status_accepted" },
-    });
     // `sigo open` prints its link without requiring a local daemon (Desktop on macOS, Web elsewhere),
     // while daemon-backed commands (such as `sigo inbox`) still report offline exit code 5.
     const opened = runSigoCapture(env, ["open", "--print", "--json"]);
@@ -163,6 +144,13 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
     const offline = runSigoCapture(env, ["inbox", "--json"]);
     expect(offline.code, offline.output).toBe(5);
     expect(JSON.parse(offline.stdout)).toMatchObject({ error: { next: "sigo daemon run" } });
+    await checkTaskAssignment(env, service, account, id);
+    const done = runSigoCapture(env, ["task", "done", "PAY-2", "--json"]);
+    expect(done.code, done.output).toBe(0);
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      queued: false,
+      task: { statusId: "status_accepted" },
+    });
   } finally {
     await service.dispose();
     rmSync(root, { recursive: true, force: true });
@@ -245,6 +233,7 @@ test("compiled completion uses cached Computer names and Task identifiers offlin
         stdout: "PAY-1\t" + title + "\n",
         stderr: "",
       });
+      expect(complete("bash", "task", "edit", "--assignee", "me", "PAY").stdout).toBe("PAY-1\n");
       expect(complete("fish", "task", "view", "--workspace", "Elsewhere", "PAY")).toMatchObject({
         code: 0,
         stdout: "",
@@ -313,6 +302,10 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       ).status,
     ).toBe(200);
 
+    const { projectId, file } = await seedTaskFields(root, (type, payload) =>
+      mutateTask(service, id, headers, type, payload),
+    );
+
     const issued = await service.fetch("/api/auth/personal-access-token/create", {
       method: "POST",
       headers,
@@ -346,20 +339,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
     const following = "The later write is delivered after replay.";
     let replay: z.infer<typeof queuedWrite> | undefined;
     await service.restart(async () => {
-      const create = runSigoCapture(cliEnv, [
-        "task",
-        "create",
-        "Queued Task",
-        "--no-wait",
-        "--json",
-      ]);
-      expect(create.code, create.output).toBe(0);
-      const pending = queuedWrite.parse(JSON.parse(create.stdout));
-      const optimistic = runSigoCapture(cliEnv, ["task", "view", pending.id, "--json"]);
-      expect(optimistic.code, optimistic.output).toBe(0);
-      expect(JSON.parse(optimistic.stdout)).toMatchObject({
-        task: { id: pending.id, title: "Queued Task", number: null },
-      });
+      await checkOfflineTaskFields(cliEnv, projectId, file, taskId);
 
       const edit = runSigoCapture(cliEnv, [
         "task",
@@ -425,6 +405,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
     await expect
       .poll(() => runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout)
       .toContain(following);
+    await checkSyncedTaskFields(liveEnv, projectId, file, taskId);
     const final = JSON.parse(runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout);
     const written = {
       taskId,
@@ -717,8 +698,8 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
       "planned",
       "--priority",
       "high",
-      "--owner",
-      "unassigned",
+      "--assignee",
+      "none",
       "--search",
       "after restart",
     ]);

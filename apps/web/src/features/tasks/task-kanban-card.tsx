@@ -12,13 +12,14 @@ import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
   formatShortDueDate,
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
+import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export function TaskKanbanCard({
@@ -27,14 +28,14 @@ export function TaskKanbanCard({
   statuses,
   parent,
   progress,
-  ownerName,
+  assigneeName,
   canMutate,
   now,
   onOpen,
   onChangeStatus,
   dragRef,
   occurrenceId,
-  hideOwner,
+  hideAssignee,
   ghost,
   labels,
   excludedLabelId,
@@ -51,13 +52,13 @@ export function TaskKanbanCard({
   readonly statuses: readonly TaskStatusRow[];
   readonly parent: TaskRow | undefined;
   readonly progress: SubTaskProgress | undefined;
-  readonly ownerName: string | null;
+  readonly assigneeName: string | null;
   readonly canMutate: boolean;
   readonly now: number;
   readonly onOpen: () => void;
   readonly onChangeStatus: (id: string) => void;
   readonly occurrenceId?: string | undefined;
-  readonly hideOwner?: boolean | undefined;
+  readonly hideAssignee?: boolean | undefined;
   readonly dragRef?: (element: HTMLElement | null) => void;
   readonly ghost?: boolean;
   readonly selection?: TaskSelectionToggle | undefined;
@@ -121,7 +122,7 @@ export function TaskKanbanCard({
             }
           />
         )}
-        {!hideOwner && <TaskOwnerAvatar name={ownerName} size="sm" />}
+        {!hideAssignee && <TaskAssigneeAvatar name={assigneeName} size="sm" />}
       </div>
       <a
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
@@ -198,6 +199,7 @@ export function TaskKanbanCard({
       >
         {task.title}
       </a>
+      {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {labels && (
           <TaskLabelControls

@@ -61,6 +61,9 @@ test("a Bot is deleted after one question, which stays when it did not work", as
   const iris = "id:sidebar-row-bot:bot-iris";
   await chooseFromMenu(app, iris, "Delete…");
   await app.waitFor("Delete Iris?");
+  await app.waitFor(
+    "Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.",
+  );
   await app.press("id:question-cancel");
   await app.waitUntil(() => !app.shows("id:question"));
   expect(app.shows(iris)).toBe(true);

@@ -3,7 +3,7 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:d6cedc12b07ced3c`
+- Source hash: `sha256:f1d528b522e11c9a`
 - Page title: Desktop · No access to a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/des
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, workspaces=shared, workspaces-active=true)
+- **DeskShell** (theme={{theme}}, platform={{platform}}, workspaces=shared, workspaces-active=true, workspace-open=none)
 
 ## Token
 

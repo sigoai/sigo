@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:e7e97737b1b7260a`
+- Source hash: `sha256:52ae028ed8577013`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -87,8 +87,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=view / view-changed, platform=web, width=wide / narrow | web | partial | 0 |
 | state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 0 |
 | state=view-more, platform=web, width=narrow | web | partial | 0 |
-| state=assignee-filter / assignee-picker / bulk-assign / bulk-confirm, platform=desktop | desktop | not-started | 0 |
-| state=assignee-filter / assignee-picker / bulk-assign / bulk-confirm, platform=web | web | not-started | 0 |
+| state=assignee-filter / assignee-picker / bulk-assign, platform=desktop | desktop | partial | 1 |
+| state=bulk-confirm, platform=desktop | desktop | partial | 1 |
+| state=assignee-filter / assignee-picker / bulk-assign, platform=web | web | partial | 1 |
+| state=bulk-confirm, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -449,7 +451,7 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true, workspace-open={{barWorkspace}})
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=tasks, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{barPrimary}}, offline={{barOffline}}, guest={{guest}})
 - **StatusPicker** (theme={{theme}}, state=filter, placed=true)
 - **AssigneePicker** (theme={{theme}}, state=filter, placed=true)

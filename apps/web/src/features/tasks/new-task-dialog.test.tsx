@@ -104,7 +104,7 @@ describe("NewTaskDialog", () => {
       description: "",
       statusId: "status_planned",
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -242,7 +242,7 @@ describe("NewTaskDialog", () => {
     expect(readNewTaskDraft(origin, WORKSPACE.id)).toBeNull();
   });
 
-  it("excludes Guests from the Task owner picker and allows choosing Owner or Member", async () => {
+  it("assigns a new Task through the keyboard and excludes Guests from the picker", async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn();
 
@@ -258,19 +258,27 @@ describe("NewTaskDialog", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Owner: Unassigned" }));
-    expect(screen.getByRole("menuitem", { name: /Zio/ })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Mei" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
-
-    await user.click(screen.getByRole("menuitem", { name: "Mei" }));
+    await user.click(screen.getByRole("button", { name: "Assignee: Unassigned" }));
+    const search = screen.getByRole("combobox", { name: "Assign to…" });
+    expect(search).toHaveFocus();
+    expect(screen.getByRole("option", { name: "Assign to me" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Assign to Mei" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Sam Guest/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Unassign" })).toBeNull();
+    await user.type(search, "Sam");
+    expect(screen.getByRole("status")).toHaveTextContent("Guests cannot be assigned.");
+    await user.clear(search);
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", { name: "Assignee: Mei" }));
+    expect(screen.getByRole("option", { name: "Unassign" })).toBeVisible();
+    await user.keyboard("{Escape}");
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Assigned task");
     await user.click(screen.getByRole("button", { name: /Create Task/ }));
 
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Assigned task",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     );
   });

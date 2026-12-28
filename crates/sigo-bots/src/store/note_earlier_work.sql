@@ -1,0 +1,1 @@
+ALTER TABLE bot_attempt_launches ADD COLUMN earlier_work TEXT;

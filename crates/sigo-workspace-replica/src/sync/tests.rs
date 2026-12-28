@@ -41,11 +41,17 @@ fn valid_row(collection: &str) -> Value {
     match collection {
         "tasks" => json!({
             "id": "task-1", "number": 1, "identifier": "PAY-1", "title": "Refund export",
-            "statusId": "status_planned", "priority": "none", "ownerId": null, "dueDate": null,
+            "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
             "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null,
             "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV", "labelIds": [],
             "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
             "deletedBy": null
+        }),
+        "task_labels" => json!({
+            "id": "label-1", "name": "Bug", "nameKey": "bug", "description": "",
+            "color": "label-red", "groupId": null, "mergedIntoId": null, "archivedAt": null,
+            "deletedAt": null, "createdBy": "acct-1", "updatedBy": "acct-1",
+            "createdAt": 1, "updatedAt": 1
         }),
         "task_statuses" => json!({
             "id": "status_planned", "name": "Planned", "nameKey": "planned", "description": "",
@@ -432,7 +438,7 @@ impl ReplicaCredentialPort for LinkedAccount {
             (service == self.0).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
                 account_id: "acct-1".parse().unwrap(),
-                receipt_id: "receipt-1".parse().unwrap(),
+                receipt_id: Some("receipt-1".parse().unwrap()),
             })
         })
     }

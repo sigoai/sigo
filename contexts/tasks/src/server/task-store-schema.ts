@@ -4,12 +4,15 @@ import { z } from "zod";
 import {
   formatTaskIdentifier,
   taskDescriptionSourceSchema,
+  taskAssigneeSchema,
   taskEventKindSchema,
+  taskWorkSchema,
   taskEventPayloadSchema,
   taskLabelIdsSchema,
   taskPrioritySchema,
   type TaskEvent,
   type TaskRow,
+  type TaskWork,
 } from "../contract.ts";
 import { taskLabelIdsSql } from "./task-label-records.ts";
 
@@ -30,7 +33,8 @@ const storedTaskRowSchema = z.object({
   title: z.string(),
   status_id: z.string(),
   priority: taskPrioritySchema,
-  owner_id: z.string().nullable(),
+  assignee: z.string().nullable(),
+  work_json: z.string().nullable(),
   due_date: z.string().nullable(),
   description_markdown: z.string(),
   description_source: taskDescriptionSourceSchema,
@@ -54,7 +58,8 @@ export interface StoredTaskRow {
   readonly title: string;
   readonly status_id: string;
   readonly priority: TaskRow["priority"];
-  readonly owner_id: string | null;
+  readonly assignee: string | null;
+  readonly work_json: string | null;
   readonly due_date: string | null;
   readonly description_markdown: string;
   readonly description_source: TaskRow["descriptionSource"];
@@ -83,15 +88,15 @@ const storedEventRowSchema = z.object({
   reason: z.string().nullable(),
   from_value: z.string().nullable(),
   to_value: z.string().nullable(),
-  previous_owner_name: z.string().nullable().optional(),
-  next_owner_name: z.string().nullable().optional(),
+  previous_assignee_name: z.string().nullable().optional(),
+  next_assignee_name: z.string().nullable().optional(),
   payload_json: z.string().nullable(),
   note: z.string().nullable(),
   created_at: z.number().int(),
 });
 
 export const TASK_SELECT_COLUMNS: string = `
-  id, number, title, status_id, priority, owner_id, due_date,
+  id, number, title, status_id, priority, assignee, work_json, due_date,
   description_markdown, description_source, project_id, parent_task_id,
   sub_task_order_key, manual_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
@@ -113,7 +118,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const title = raw["title"];
   const statusId = raw["status_id"];
   const priority = raw["priority"];
-  const ownerId = raw["owner_id"];
+  const assignee = raw["assignee"];
+  const work = raw["work_json"];
   const dueDate = raw["due_date"];
   const descriptionMarkdown = raw["description_markdown"];
   const descriptionSource = raw["description_source"];
@@ -139,7 +145,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     typeof title === "string" &&
     typeof statusId === "string" &&
     isTaskPriorityValue(priority) &&
-    (ownerId === null || typeof ownerId === "string") &&
+    (work === null || typeof work === "string") &&
+    (assignee === null || typeof assignee === "string") &&
     (dueDate === null || typeof dueDate === "string") &&
     typeof descriptionMarkdown === "string" &&
     (descriptionSource === "client" || descriptionSource === "markdown") &&
@@ -163,7 +170,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       title,
       status_id: statusId,
       priority,
-      owner_id: ownerId,
+      assignee,
+      work_json: work,
       due_date: dueDate,
       description_markdown: descriptionMarkdown,
       description_source: descriptionSource,
@@ -189,6 +197,18 @@ export function parseStoredTaskRow(raw: Record<string, unknown>): StoredTaskRow 
   return storedTaskRowSchema.parse(raw);
 }
 
+export function parseAssignee(value: string | null): TaskRow["assignee"] {
+  return value === null ? null : taskAssigneeSchema.parse(JSON.parse(value));
+}
+
+export function storeAssignee(value: TaskRow["assignee"]): string | null {
+  return value === null ? null : JSON.stringify(taskAssigneeSchema.parse(value));
+}
+
+export function parseWork(work: string | null): TaskWork | undefined {
+  return work === null ? undefined : taskWorkSchema.parse(JSON.parse(work));
+}
+
 export function toTaskRow(
   row: StoredTaskRow,
   workspaceKey: string,
@@ -201,7 +221,8 @@ export function toTaskRow(
     title: row.title,
     statusId: row.status_id,
     priority: row.priority,
-    ownerId: row.owner_id,
+    assignee: parseAssignee(row.assignee),
+    ...(row.work_json !== null && { work: parseWork(row.work_json) }),
     dueDate: row.due_date,
     descriptionMarkdown: row.description_markdown,
     descriptionSource: row.description_source,
@@ -230,10 +251,10 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
     ...(row.reason !== null && { reason: row.reason }),
     fromValue: row.from_value,
     toValue: row.to_value,
-    ...(row.previous_owner_name !== undefined &&
-      row.previous_owner_name !== null && { previousOwnerName: row.previous_owner_name }),
-    ...(row.next_owner_name !== undefined &&
-      row.next_owner_name !== null && { nextOwnerName: row.next_owner_name }),
+    ...(row.previous_assignee_name !== undefined &&
+      row.previous_assignee_name !== null && { previousAssigneeName: row.previous_assignee_name }),
+    ...(row.next_assignee_name !== undefined &&
+      row.next_assignee_name !== null && { nextAssigneeName: row.next_assignee_name }),
     ...(row.payload_json !== null && {
       payload: taskEventPayloadSchema.parse(JSON.parse(row.payload_json)),
     }),

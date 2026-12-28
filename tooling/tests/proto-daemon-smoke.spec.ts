@@ -71,8 +71,8 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
       expect(diagnostics.relay).toBe(RelayHealthState.UNCONFIGURED);
       expect(diagnostics.core?.state).not.toBe(CoreHealthState.REACHABLE);
 
-      // A newer client gets a structured `update_daemon` trailer. The released ones, which speak protocol 1
-      // to 3, get `update_client` before they can open a records stream.
+      // A newer client gets a structured `update_daemon` trailer. Clients on protocol 1
+      // through 7 get `update_client` before they can open a records stream.
       for (const { version, code } of [
         { version: 999, code: DOMAIN_CODES.UPDATE_DAEMON },
         { version: 1, code: DOMAIN_CODES.UPDATE_CLIENT },
@@ -80,6 +80,8 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
         { version: 3, code: DOMAIN_CODES.UPDATE_CLIENT },
         { version: 4, code: DOMAIN_CODES.UPDATE_CLIENT },
         { version: 5, code: DOMAIN_CODES.UPDATE_CLIENT },
+        { version: 6, code: DOMAIN_CODES.UPDATE_CLIENT },
+        { version: 7, code: DOMAIN_CODES.UPDATE_CLIENT },
       ]) {
         let rejected: unknown;
         try {

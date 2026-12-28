@@ -1,4 +1,4 @@
-import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
+import { TasksService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import type {
   LendTerminalRequest,
@@ -17,7 +17,7 @@ export async function checkLendable(
   signal?: AbortSignal,
 ): Promise<TerminalLendable> {
   const reply = await rpc.unary(
-    BotsService.method.checkLendable,
+    TasksService.method.checkLendable,
     { terminal: { ...terminal } },
     signal && { signal },
   );
@@ -31,7 +31,7 @@ export async function lendTerminal(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.lendTerminal,
+    TasksService.method.lendTerminal,
     { ...request, terminal: { ...request.terminal } },
     signal && { signal },
   );
@@ -45,7 +45,7 @@ export async function takeBackTerminal(
   signal?: AbortSignal,
 ): Promise<void> {
   await rpc.unary(
-    BotsService.method.takeBackTerminal,
+    TasksService.method.takeBackTerminal,
     { terminal: { ...request.terminal }, operationId: request.operationId },
     signal && { signal },
   );
@@ -56,5 +56,5 @@ export async function dismissLendProposal(
   request: { readonly botId: string; readonly proposalId: string },
   signal?: AbortSignal,
 ): Promise<void> {
-  await rpc.unary(BotsService.method.dismissLendProposal, { ...request }, signal && { signal });
+  await rpc.unary(TasksService.method.dismissLendProposal, { ...request }, signal && { signal });
 }

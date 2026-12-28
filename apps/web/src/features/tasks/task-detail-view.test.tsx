@@ -5,7 +5,7 @@ import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
-  formatOwnerClearedNote,
+  formatUnassignedNote,
   type DeletedTaskInfo,
   type TaskEvent,
   type TaskRow,
@@ -74,7 +74,7 @@ function makeTask(
     identifier: "PAY-41",
     statusId: "status_planned",
     priority: "high",
-    ownerId: "acc-mei",
+    assignee: { kind: "member", accountId: "acc-mei" },
     dueDate: "2026-12-12",
     descriptionMarkdown:
       "The pay button does not respond in **Safari 17**.\n\n- [x] Reproduce in Safari 17\n- [ ] VoiceOver reads the button label",
@@ -290,6 +290,50 @@ describe("TaskDetailView", () => {
     sessions.length = 0;
   });
 
+  it("shows unfamiliar Activity as a plain line between known events", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
+    const session = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+    const created = {
+      id: "created",
+      taskId: task.id,
+      kind: "created",
+      actorAccountId: "acc-mei",
+      actorName: "Mei",
+      fromValue: null,
+      toValue: null,
+      note: null,
+      createdAt: NOW - 10 * 60_000,
+    };
+    vi.spyOn(session, "query").mockResolvedValue({
+      events: [
+        created,
+        {
+          ...created,
+          id: "future",
+          kind: "future_event",
+          createdAt: NOW - 5 * 60_000,
+          payload: { subTasks: [{ id: "child", title: "Hidden", identifier: "PAY-42", depth: 1 }] },
+          reason: "Hidden",
+        },
+        { ...created, id: "renamed", kind: "title_changed", toValue: "Checkout", createdAt: NOW },
+        { ...created, id: "priority", kind: "priority_changed", toValue: "high", createdAt: NOW },
+      ],
+    });
+
+    renderDetail({ session, task });
+    const activity = within(screen.getByRole("region", { name: "Activity" }));
+    await activity.findByText("created the Task");
+    expect(activity.getByText('renamed the Task to "Checkout"')).toBeVisible();
+    expect(activity.queryByText("Could not load activity.")).toBeNull();
+    const rows = activity.getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent("Mei made a change that this version of Sigo cannot show");
+    expect(rows[1]).toHaveTextContent("5m");
+    expect(rows[1]).not.toHaveTextContent("Hidden");
+    expect(rows[1]?.querySelector("a, button, summary")).toBeNull();
+  });
+
   it("renders breadcrumb, inline editable title with Undo/Cmd+Z, description markdown without heading, and properties", async () => {
     const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
     const session = await createSeededSession({ tasks: [task] });
@@ -313,7 +357,7 @@ describe("TaskDetailView", () => {
     expect(within(desc).getByRole("img", { name: "Not yet met" })).toBeVisible();
     expect(within(desc).queryByRole("heading", { name: "Description" })).toBeNull();
 
-    // Right-hand Properties column shows Status, Priority, Owner, Due date, Created, Updated.
+    // Right-hand Properties column shows Status, Priority, Assignee, Due date, Created, Updated.
     const propsAside = screen.getByRole("complementary", { name: "Properties" });
     expect(propsAside).toHaveTextContent("Planned");
     expect(propsAside).toHaveTextContent("High");
@@ -344,10 +388,10 @@ describe("TaskDetailView", () => {
       );
     });
 
-    // Keyboard shortcut `A` opens Owner picker and excludes Guest.
+    // Keyboard shortcut `A` opens Assignee picker and excludes Guest.
     fireEvent.keyDown(window, { key: "a" });
-    expect(await screen.findByRole("menuitem", { name: /Zio/ })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: "Assign to me" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Sam Guest/ })).toBeNull();
     await user.keyboard("{Escape}");
   });
 
@@ -362,13 +406,13 @@ describe("TaskDetailView", () => {
     const chipList = screen.getByRole("list", { name: "Properties" });
     expect(within(chipList).getByRole("button", { name: /Status: Planned/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Priority: High/ })).toBeVisible();
-    expect(within(chipList).getByRole("button", { name: /Owner: Mei/ })).toBeVisible();
+    expect(within(chipList).getByRole("button", { name: /Assignee: Mei/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Due date: Dec 12/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: "Change labels" })).toBeVisible();
   });
 
   it("renders all Activity event types, collapses > 3 consecutive system lines, and marks departed members as Former member", async () => {
-    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", ownerId: null });
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", assignee: null });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
     const user = userEvent.setup();
@@ -410,12 +454,12 @@ describe("TaskDetailView", () => {
       {
         id: "ev-4",
         taskId: "t-41",
-        kind: "owner_cleared",
+        kind: "unassigned",
         actorAccountId: null,
         actorName: null,
         fromValue: "acc-departed",
         toValue: null,
-        note: formatOwnerClearedNote("Leen"),
+        note: formatUnassignedNote("Leen"),
         createdAt: NOW - 2 * 86_400_000,
       },
       {
@@ -437,8 +481,7 @@ describe("TaskDetailView", () => {
     // 5 consecutive system events -> collapses first 3 into "Show 3 earlier events", keeping last 2 visible.
     const foldButton = within(activity).getByRole("button", { name: /Show 3 earlier events/ });
     expect(foldButton).toBeVisible();
-    expect(activity).toHaveTextContent("Owner cleared:");
-    expect(activity).toHaveTextContent("Leen left the Workspace");
+    expect(activity).toHaveTextContent("Leen left the Workspace, so the Task is unassigned");
     expect(activity).toHaveTextContent("marked accepted without review");
 
     // Expanding reveals earlier events including departed member labeled "Former member".
@@ -582,8 +625,8 @@ describe("TaskDetailView", () => {
     expect(screen.queryByRole("complementary", { name: "Description history" })).toBeNull();
   });
 
-  it("preserves departed assignee display name with Former member badge on owner_changed Activity events", async () => {
-    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", ownerId: null });
+  it("preserves departed assignee display name with Former member badge on assigned Activity events", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", assignee: null });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
 
@@ -591,12 +634,12 @@ describe("TaskDetailView", () => {
       {
         id: "ev-assign-departed",
         taskId: "t-41",
-        kind: "owner_changed",
+        kind: "assigned",
         actorAccountId: "acc-zio",
         actorName: "Zio",
         fromValue: null,
         toValue: "acc-departed",
-        nextOwnerName: "Leen",
+        nextAssigneeName: "Leen",
         note: null,
         createdAt: NOW - 60_000,
       },
@@ -606,7 +649,7 @@ describe("TaskDetailView", () => {
 
     const activity = screen.getByRole("region", { name: "Activity" });
     expect(activity).toHaveTextContent("Zio");
-    expect(activity).toHaveTextContent("assigned to Leen");
+    expect(activity).toHaveTextContent("assigned it to Leen");
     expect(activity).toHaveTextContent("Former member");
   });
 

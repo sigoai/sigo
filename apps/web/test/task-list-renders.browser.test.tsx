@@ -44,7 +44,7 @@ async function openTaskList() {
       number: index + 1,
       identifier: `PAY-${String(index + 1)}`,
       title: `Task ${String(index + 1)}`,
-      ownerId: "acc-zio",
+      assignee: { kind: "member", accountId: "acc-zio" },
     }),
   );
   ({ session } = await createSeededSession({ tasks }));

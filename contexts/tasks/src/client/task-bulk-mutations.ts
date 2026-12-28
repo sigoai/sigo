@@ -7,6 +7,7 @@ import {
   UNDO_TASK_BULK_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
   taskBulkDeleteResultSchema,
+  sameAssignee,
   taskBulkUpdateResultSchema,
   type TaskBulkDeleteResult,
   type TaskBulkPatch,
@@ -34,8 +35,8 @@ export function updateTaskBatch(
         patch.statusId !== task.statusId && { statusId: task.statusId }),
       ...(patch.priority !== undefined &&
         patch.priority !== task.priority && { priority: task.priority }),
-      ...(patch.ownerId !== undefined &&
-        patch.ownerId !== task.ownerId && { ownerId: task.ownerId }),
+      ...(patch.assignee !== undefined &&
+        !sameAssignee(patch.assignee, task.assignee) && { assignee: task.assignee }),
     };
     return Object.keys(previous).length > 0 ? [{ id: task.id, patch: previous }] : [];
   });
@@ -65,7 +66,8 @@ export function updateTaskBatch(
           current &&
           (previous.statusId === undefined || current.statusId === patch.statusId) &&
           (previous.priority === undefined || current.priority === patch.priority) &&
-          (previous.ownerId === undefined || current.ownerId === patch.ownerId)
+          (previous.assignee === undefined ||
+            (patch.assignee !== undefined && sameAssignee(current.assignee, patch.assignee)))
         );
       });
       return undoBulk(

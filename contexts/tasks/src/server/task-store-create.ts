@@ -8,7 +8,7 @@ import {
 import {
   createTaskInputSchema,
   formatTaskIdentifier,
-  resolveSubTaskDefaults,
+  assigneeAccountId,
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskRow,
@@ -22,7 +22,7 @@ import { emitRebalancedTaskManualOrder } from "./task-store-manual-order.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
-  assertValidOwner,
+  assertValidAssignee,
   emitTask,
   emitTaskCompletion,
   projectFromParent,
@@ -33,6 +33,8 @@ import {
   TASK_NUMBER_COUNTER,
   ensureStatusesPresent,
   readStoredTask,
+  parseAssignee,
+  storeAssignee,
   readTaskStatusRoleStatusId,
 } from "./task-store-schema.ts";
 import { recordTaskChangeNews } from "./task-updates.ts";
@@ -107,28 +109,13 @@ export function createTask(
       : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
   if (parentTaskId === null && !recovery) assertActiveProject(ctx.tx, projectId);
   const parent =
-    parentTaskId !== null && (input.priority === undefined || input.ownerId === undefined)
+    parentTaskId !== null && (input.priority === undefined || input.assignee === undefined)
       ? readStoredTask(ctx.tx, parentTaskId)
       : null;
-  const siblingOwnerIds =
-    parent && input.ownerId === undefined
-      ? ctx.tx
-          .all(
-            "SELECT DISTINCT owner_id FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL",
-            parent.id,
-          )
-          .map((row) => (typeof row["owner_id"] === "string" ? row["owner_id"] : null))
-      : [];
-  const inherited = parent
-    ? resolveSubTaskDefaults(
-        { projectId, priority: parent.priority, ownerId: parent.owner_id },
-        siblingOwnerIds,
-        ctx.actorAccountId,
-      )
-    : undefined;
-  const priority = input.priority ?? inherited?.priority ?? "none";
-  const ownerId = input.ownerId === undefined ? (inherited?.ownerId ?? null) : input.ownerId;
-  assertValidOwner(ctx, ownerId);
+  const priority = input.priority ?? parent?.priority ?? "none";
+  const assignee =
+    input.assignee === undefined ? parseAssignee(parent?.assignee ?? null) : input.assignee;
+  assertValidAssignee(ctx, assignee);
 
   const [subTaskOrderKey = null] = taskInsertionKeys(
     ctx.tx,
@@ -145,7 +132,7 @@ export function createTask(
 
   ctx.tx.run(
     `INSERT INTO tasks (
-       id, number, title, status_id, priority, owner_id, due_date,
+       id, number, title, status_id, priority, assignee, due_date,
        description_markdown, description_source, project_id, parent_task_id, sub_task_order_key, manual_order_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
@@ -154,7 +141,7 @@ export function createTask(
     input.title,
     statusId,
     priority,
-    ownerId,
+    storeAssignee(assignee),
     dueDate,
     descriptionMarkdown,
     descriptionSource,
@@ -182,6 +169,21 @@ export function createTask(
     createdAt: ctx.now,
   });
 
+  const accountId = assigneeAccountId(assignee);
+  if (accountId !== null) {
+    recordTaskEvent(ctx, {
+      taskId: input.id,
+      kind: "assigned",
+      actorAccountId: ctx.actorAccountId,
+      actorName: ctx.actorName,
+      fromValue: null,
+      toValue: accountId,
+      nextAssigneeName: ctx.getMember(accountId)?.name ?? null,
+      note: null,
+      createdAt: ctx.now,
+    });
+  }
+
   if (recovery && requestedParent) {
     recordTaskParentRecovery(ctx, input.id, identifier, requestedParent, recovery, "created");
   } else {
@@ -196,7 +198,7 @@ export function createTask(
     title: input.title,
     statusId,
     priority,
-    ownerId,
+    assignee,
     dueDate,
     descriptionMarkdown,
     descriptionSource,
@@ -214,8 +216,8 @@ export function createTask(
 
   emitTask(ctx, task);
   followTask(ctx, task.id, ctx.actorAccountId);
-  followTask(ctx, task.id, ownerId);
-  recordTaskChangeNews(ctx, task.id, { owner: { from: null, to: ownerId } });
+  followTask(ctx, task.id, accountId);
+  recordTaskChangeNews(ctx, task.id, { owner: { from: null, to: accountId } });
   if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
 
   if (task.projectId !== null && status.category === "started") {

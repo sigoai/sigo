@@ -30,7 +30,7 @@ test("Delete asks first and says what is gone; Cancel keeps the Bot", async () =
   await press("Delete\u2026");
   const dialog = await screen.findByRole("alertdialog", { name: "Delete Iris?" });
   expect(dialog).toHaveTextContent(
-    "This removes Iris with its conversation, its rules and what it has learned. It cannot be undone.",
+    "Its Tasks are assigned to you. Work in progress continues. This removes Iris with its conversation, its rules and what it has learned. It cannot be undone.",
   );
   await press("Cancel");
   expect(onDelete).not.toHaveBeenCalled();

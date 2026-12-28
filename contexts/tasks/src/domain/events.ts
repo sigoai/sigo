@@ -1,18 +1,22 @@
 import { z } from "zod";
 
+import { taskWorkSchema, taskWorkOutcomeSchema } from "./task-work.ts";
 import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribution.ts";
 
 // Task Activity system events and timeline collapse rules (Decision 0071, Decision 0072, Decision 0124).
 
 export const MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE = "marked accepted without review";
+export const UNKNOWN_TASK_EVENT_ACTION = "made a change that this version of Sigo cannot show";
 
 export const taskEventKindSchema: z.ZodEnum<{
   created: "created";
   title_changed: "title_changed";
   status_changed: "status_changed";
   priority_changed: "priority_changed";
-  owner_changed: "owner_changed";
-  owner_cleared: "owner_cleared";
+  work_started: "work_started";
+  work_ended: "work_ended";
+  assigned: "assigned";
+  unassigned: "unassigned";
   due_date_changed: "due_date_changed";
   project_changed: "project_changed";
   labels_changed: "labels_changed";
@@ -26,8 +30,10 @@ export const taskEventKindSchema: z.ZodEnum<{
   "title_changed",
   "status_changed",
   "priority_changed",
-  "owner_changed",
-  "owner_cleared",
+  "work_started",
+  "work_ended",
+  "assigned",
+  "unassigned",
   "due_date_changed",
   "project_changed",
   "labels_changed",
@@ -84,6 +90,10 @@ const taskLabelEventPayloadSchema: z.ZodObject<{
   removedLabels: z.array(taskLabelEventEntrySchema),
 });
 
+const taskWorkEventPayloadSchema: z.ZodObject<{
+  work: typeof taskWorkSchema;
+  outcome: z.ZodOptional<typeof taskWorkOutcomeSchema>;
+}> = z.object({ work: taskWorkSchema, outcome: taskWorkOutcomeSchema.optional() });
 const taskMentionedPayloadSchema: z.ZodObject<{
   mentionedIn: z.ZodObject<{
     taskId: z.ZodString;
@@ -107,18 +117,20 @@ export const taskEventPayloadSchema: z.ZodUnion<
     typeof taskParentEventPayloadSchema,
     typeof taskSubTasksAddedPayloadSchema,
     typeof taskLabelEventPayloadSchema,
+    typeof taskWorkEventPayloadSchema,
     typeof taskMentionedPayloadSchema,
   ]
 > = z.union([
   taskParentEventPayloadSchema,
   taskSubTasksAddedPayloadSchema,
   taskLabelEventPayloadSchema,
+  taskWorkEventPayloadSchema,
   taskMentionedPayloadSchema,
 ]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
 export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
 
-export const taskEventSchema: z.ZodObject<{
+const taskEventFields: z.ZodObject<{
   id: z.ZodString;
   taskId: z.ZodString;
   kind: typeof taskEventKindSchema;
@@ -128,8 +140,8 @@ export const taskEventSchema: z.ZodObject<{
   reason: z.ZodOptional<typeof taskWriteReasonSchema>;
   fromValue: z.ZodNullable<z.ZodString>;
   toValue: z.ZodNullable<z.ZodString>;
-  previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-  nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  previousAssigneeName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  nextAssigneeName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   payload: z.ZodOptional<typeof taskEventPayloadSchema>;
   note: z.ZodNullable<z.ZodString>;
   createdAt: z.ZodNumber;
@@ -143,22 +155,88 @@ export const taskEventSchema: z.ZodObject<{
   reason: taskWriteReasonSchema.optional(),
   fromValue: z.string().nullable(),
   toValue: z.string().nullable(),
-  previousOwnerName: z.string().nullable().optional(),
-  nextOwnerName: z.string().nullable().optional(),
+  previousAssigneeName: z.string().nullable().optional(),
+  nextAssigneeName: z.string().nullable().optional(),
   payload: taskEventPayloadSchema.optional(),
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
+export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
+  ({ kind, payload }) => {
+    if (kind !== "work_started" && kind !== "work_ended") return true;
+    return (
+      payload !== undefined &&
+      "work" in payload &&
+      (kind === "work_ended" ? payload.outcome !== undefined : payload.outcome === undefined)
+    );
+  },
+  { path: ["payload"], message: "Invalid Task work event payload." },
+);
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
-/** Canonical system note when a Task owner leaves or is removed from the Workspace (Decision 0124). */
-export function formatOwnerClearedNote(memberName: string): string {
-  return `Owner cleared: ${memberName} left the Workspace`;
+// Only the Activity reader accepts future kinds. Never interpret their payload as a known action.
+type UnknownTaskEvent = Omit<TaskEvent, "kind"> & { kind: "unknown" };
+export const taskActivityEntrySchema: z.ZodType<TaskEvent | UnknownTaskEvent> = taskEventSchema.or(
+  taskEventFields
+    .pick({ id: true, taskId: true, actorAccountId: true, actorName: true, createdAt: true })
+    .extend({
+      kind: z
+        .string()
+        .min(1)
+        .refine((kind) => !taskEventKindSchema.safeParse(kind).success),
+    })
+    .transform((event): UnknownTaskEvent => ({
+      ...event,
+      kind: "unknown",
+      fromValue: null,
+      toValue: null,
+      note: null,
+    })),
+);
+export type TaskActivityEntry = z.infer<typeof taskActivityEntrySchema>;
+
+/** Canonical system note when a Task assignee leaves or is removed from the Workspace (Decision 0124). */
+export function formatUnassignedNote(memberName: string, demoted = false): string {
+  return `${memberName} ${demoted ? "became a Guest" : "left the Workspace"}, so the Task is unassigned`;
+}
+
+export function formatTaskWorkEvent(
+  event: TaskActivityEntry,
+  next?: TaskActivityEntry,
+): { readonly agentName: string; readonly action: string } | undefined {
+  if (event.kind !== "work_started" && event.kind !== "work_ended") return;
+  const payload = event.payload;
+  if (!payload || !("work" in payload)) return;
+  const { agentName, environmentName } = payload.work;
+  if (event.kind === "work_started") return { agentName, action: `started on ${environmentName}` };
+  if (!payload.outcome) return;
+  // The Service records cancellation immediately before the assignment in the same write.
+  if (
+    payload.outcome === "canceled" &&
+    next &&
+    next.createdAt === event.createdAt &&
+    next.actorAccountId === event.actorAccountId
+  ) {
+    const reason =
+      next.kind === "unassigned"
+        ? "the Task was unassigned"
+        : next.kind === "assigned" && next.nextAssigneeName
+          ? `the Task went to ${next.nextAssigneeName}`
+          : null;
+    if (reason) return { agentName, action: `ended on ${environmentName} because ${reason}` };
+  }
+  const action = {
+    completed: `finished on ${environmentName}`,
+    abandoned: `could not finish on ${environmentName}`,
+    lost: `ended on ${environmentName} when its terminal was closed`,
+    canceled: `ended on ${environmentName} because the work was canceled`,
+  }[payload.outcome];
+  return { agentName, action };
 }
 
 /** Human-readable single-line summary for an Activity system event. */
 export function formatTaskEventSummary(
-  event: TaskEvent,
+  event: TaskActivityEntry,
   options?: {
     readonly statusNames?: ReadonlyMap<string, string>;
     readonly memberNames?: ReadonlyMap<string, string>;
@@ -171,6 +249,8 @@ export function formatTaskEventSummary(
     id === null ? "Unassigned" : (options?.memberNames?.get(id) ?? id);
 
   switch (event.kind) {
+    case "unknown":
+      return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
     case "created":
       return `${actor} created this Task`;
     case "title_changed":
@@ -182,18 +262,17 @@ export function formatTaskEventSummary(
       return `${actor} moved from ${statusLabel(event.fromValue)} to ${statusLabel(event.toValue)}`;
     case "priority_changed":
       return `${actor} set priority to ${event.toValue ?? "none"}`;
-    case "owner_changed":
-      return event.toValue === null
-        ? `${actor} cleared the Task owner`
-        : `${actor} assigned to ${options?.memberNames?.get(event.toValue) ?? event.nextOwnerName ?? event.toValue}`;
-    case "owner_cleared":
+    case "work_started":
+    case "work_ended": {
+      const work = formatTaskWorkEvent(event);
+      return work ? `${work.agentName} ${work.action}` : `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
+    }
+    case "assigned":
+      return `${actor} assigned it to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
+    case "unassigned":
       return (
         event.note ??
-        formatOwnerClearedNote(
-          (event.fromValue ? options?.memberNames?.get(event.fromValue) : undefined) ??
-            event.previousOwnerName ??
-            memberLabel(event.fromValue),
-        )
+        `${actor} unassigned ${event.previousAssigneeName ?? memberLabel(event.fromValue)}`
       );
     case "due_date_changed":
       return event.toValue === null

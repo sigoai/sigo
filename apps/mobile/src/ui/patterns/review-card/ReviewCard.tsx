@@ -162,7 +162,9 @@ export function ReviewCard({
       {changes.kind === "files" && feedback === undefined && (
         <Changes count={changes.fileCount} disabled={offline} onOpen={onOpenChanges} />
       )}
-      {!line && !superseded && feedback === undefined && <CardWaysOut place={place} />}
+      {!line && !superseded && feedback === undefined && (
+        <CardWaysOut place={place} offline={state.state === "offline"} />
+      )}
     </CardSurface>
   );
 

@@ -20,7 +20,7 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
         Box::new(StoredReplicaCredential {
             bearer: sentinel(),
             account_id: "acc".parse().unwrap(),
-            receipt_id: "receipt".parse().unwrap(),
+            receipt_id: Some("receipt".parse().unwrap()),
         }),
         Box::new(PushRegistrationInput {
             registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),

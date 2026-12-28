@@ -14,7 +14,8 @@ use std::time::Duration;
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::Value;
 use sigo_bots::{
-    AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, WorkDirectory,
+    AttemptId, AttemptInput as Input, BotsServiceState, EventId, SupervisorCommand as Bot,
+    WorkDirectory,
 };
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
@@ -32,6 +33,7 @@ use uuid::Uuid;
 struct Foreman {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: BotId,
     _session: sigo_channel::session::MuxSession,
     _revocation: tokio::sync::watch::Sender<bool>,
@@ -58,7 +60,7 @@ impl Foreman {
 
     async fn with_driver(bench: &TestBench, driver: &str) -> Self {
         let state = serve(bench).await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         let request = CreateBotRequest {
             name: "Foreman".to_owned(),
             preset: "blank".to_owned(),
@@ -88,14 +90,13 @@ impl Foreman {
         let work = state.local_tasks().unwrap();
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task(), move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            })
+            .register(&task(), move |conn, now| Ok(tasks.create(conn, &new, now)?))
             .await
             .unwrap();
         Self {
             state,
             client,
+            tasks: task_rpc,
             bot,
             _session: session,
             _revocation: revocation,
@@ -109,10 +110,11 @@ impl Foreman {
         tokio::time::sleep(Duration::from_millis(200)).await;
         between();
         let state = serve(bench).await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks: task_rpc,
             bot: self.bot,
             _session: session,
             _revocation: revocation,
@@ -131,7 +133,7 @@ impl Foreman {
     }
 
     async fn dispatch(&self, attempt: &str, directory: WorkDirectory) {
-        self.apply(Input::Bot(Bot::Dispatch {
+        self.apply(Input::Supervisor(Bot::Dispatch {
             attempt: AttemptId::try_from(attempt).unwrap(),
             directory,
         }))
@@ -143,9 +145,22 @@ impl Foreman {
             bot_id: self.bot.to_string(),
         };
         let listed = self
-            .client
+            .tasks
             .list_local_tasks(&request, RpcCallOptions::default());
         listed.await.unwrap().tasks.remove(0)
+    }
+
+    async fn personal_task(&self) -> LocalTask {
+        let mut tasks = self
+            .tasks
+            .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
+            .await
+            .unwrap()
+            .tasks;
+        assert_eq!(tasks.len(), 1);
+        let task = tasks.remove(0);
+        assert_eq!(task.bot_id, "");
+        task
     }
 
     /// The Task once its last Attempt is in `state`.
@@ -180,7 +195,7 @@ impl Foreman {
     async fn restart_work(&self, attempt: &str) {
         let work = self.state.local_tasks().unwrap();
         let (_, records) = work.attempts.read(&task()).await.unwrap();
-        self.apply(Input::Bot(Bot::Restart {
+        self.apply(Input::Supervisor(Bot::Restart {
             attempt: AttemptId::try_from(attempt).unwrap(),
             directory: records.last().unwrap().directory.clone().unwrap(),
         }))
@@ -199,7 +214,7 @@ impl Foreman {
             summary: summary.to_owned(),
         };
         let reported = self
-            .client
+            .tasks
             .report_attempt(&request, RpcCallOptions::default());
         reported.await.map(|_| ())
     }
@@ -210,7 +225,7 @@ impl Foreman {
             operation_id: "cancel".to_owned(),
         };
         let canceled = self
-            .client
+            .tasks
             .cancel_local_task(&request, RpcCallOptions::default());
         canceled.await.unwrap().task.unwrap()
     }
@@ -397,8 +412,8 @@ fn a_directory_that_cannot_be_used_is_a_lost_attempt_that_says_what_to_do() {
                     .restart(&bench, || {
                         let db = rusqlite::Connection::open(db).unwrap();
                         db.execute_batch(
-                            "DELETE FROM bot_attempts; DELETE FROM bot_task_terminals;
-                             DELETE FROM bot_attempt_effects;",
+                            "DELETE FROM attempt_history; DELETE FROM attempt_terminals;
+                             DELETE FROM attempt_effects;",
                         )
                         .unwrap();
                     })
@@ -430,15 +445,15 @@ fn an_effect_that_is_handed_out_again_starts_no_second_agent() {
             let foreman = foreman
                 .restart(&bench, || {
                     let effect = serde_json::json!({
-                        "start_terminal": { "terminal": "a1", "directory": directory }
+                        "start_terminal": { "terminal": "a1", "directory": directory, "dispatch": "assignee" }
                     });
                     let db = rusqlite::Connection::open(db).unwrap();
                     db.execute_batch(
-                        "UPDATE bot_attempts SET status = 'queued', started_at = NULL",
+                        "UPDATE attempt_history SET status = 'queued', started_at = NULL",
                     )
                     .unwrap();
                     db.execute(
-                        "INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                        "INSERT INTO attempt_effects (task_id, effect, created_at)
                          VALUES ('t1', ?1, 0)",
                         [effect.to_string()],
                     )
@@ -477,7 +492,7 @@ fn an_agent_that_does_not_start_leaves_nobody_working() {
 
             bench.stub_command("claude", 3);
             foreman
-                .apply(Input::Bot(Bot::Restart {
+                .apply(Input::Supervisor(Bot::Restart {
                     attempt: AttemptId::from_static("a2"),
                     directory: WorkDirectory::Named(bench.root().join("repos/app")),
                 }))
@@ -638,7 +653,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
             }
 
             foreman
-                .apply(Input::Bot(Bot::Present {
+                .apply(Input::Supervisor(Bot::Present {
                     result: AttemptId::from_static("a1"),
                 }))
                 .await;
@@ -649,7 +664,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
                 operation_id: "accept".to_owned(),
             };
             let accepted = foreman
-                .client
+                .tasks
                 .accept_delivery(&request, RpcCallOptions::default())
                 .await
                 .unwrap();
@@ -739,9 +754,9 @@ fn a_terminal_that_an_older_sigo_started_stops_with_its_task() {
 }
 
 #[test]
-fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
+fn deleting_the_last_bot_while_the_core_is_away_leaves_the_terminal_running() {
     isolated(
-        a_bot_is_deleted_only_once_its_terminals_are_stopped,
+        deleting_the_last_bot_while_the_core_is_away_leaves_the_terminal_running,
         async |bench| {
             let foreman = Foreman::new(&bench).await;
             let agent = bench.next_agent([Step::Quiet]);
@@ -750,18 +765,46 @@ fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
                 .await;
             agent.event("quiet").await;
             foreman.until(TaskAttemptState::Running).await;
-
-            // A new service has no session to the core that it could still use.
             let mut away = None;
             let foreman = foreman
                 .restart(&bench, || away = Some(CoreAway::new()))
                 .await;
-            assert_eq!(code(foreman.delete_bot().await), "core_unavailable");
-            assert_eq!(foreman.show().await.state(), LocalTaskState::Canceled);
-
-            drop(away);
             foreman.delete_bot().await.unwrap();
-            assert_eq!(terminal_of(&bench, "a1")["state"], "finished");
+            drop(away);
+            let foreman = foreman.restart(&bench, || {}).await;
+            let personal = foreman.personal_task().await;
+            assert_eq!(personal.attempts[0].id, "a1");
+            assert_eq!(personal.attempts[0].state(), TaskAttemptState::Running);
+            assert_eq!(terminal_of(&bench, "a1")["state"], "live");
+            assert_eq!(foreman.cancel().await.state(), LocalTaskState::Canceled);
+            until_finished(&bench, "a1").await;
+            foreman.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_queued_attempt_starts_after_its_bot_is_deleted() {
+    isolated(
+        a_queued_attempt_starts_after_its_bot_is_deleted,
+        async |bench| {
+            let away = CoreAway::new();
+            let foreman = Foreman::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            foreman
+                .dispatch("a1", WorkDirectory::Named(bench.repo("app")))
+                .await;
+            assert_eq!(
+                foreman.until_core(false).await.attempts[0].state(),
+                TaskAttemptState::Queued
+            );
+            foreman.delete_bot().await.unwrap();
+            let foreman = foreman.restart(&bench, || drop(away)).await;
+            agent.event("started").await;
+            let personal = foreman.personal_task().await;
+            assert_eq!(personal.attempts[0].id, "a1");
+            foreman.cancel().await;
+            until_finished(&bench, "a1").await;
             foreman.stop().await;
         },
     );

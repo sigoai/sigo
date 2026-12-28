@@ -26,6 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| state=assignments | desktop | partial | 1 |
+| state=work | desktop | partial | 1 |
+| state=assignments | web | partial | 1 |
 | state=open / empty / offline | desktop | partial | 1 |
 | state=writing | desktop | partial | 3 |
 | state=replying | desktop | partial | 1 |
@@ -58,11 +61,16 @@ Manifest records (`docs/design/manifest.json`):
 | state=attachments | web | partial | 0 |
 | state=unread | web | partial | 0 |
 | state=assignments / work | web | not-started | 0 |
+| state=work | web | partial | 1 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=assignments | dark | `TaskActivity/state-assignments.dark.png` |
+| state=assignments | light | `TaskActivity/state-assignments.light.png` |
+| state=work | dark | `TaskActivity/state-work.dark.png` |
+| state=work | light | `TaskActivity/state-work.light.png` |
 | state=open | dark | `TaskActivity/state-open.dark.png` |
 | state=open | light | `TaskActivity/state-open.light.png` |
 | state=empty | dark | `TaskActivity/state-empty.dark.png` |
@@ -99,10 +107,6 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
-| state=assignments | dark | `TaskActivity/state-assignments.dark.png` |
-| state=assignments | light | `TaskActivity/state-assignments.light.png` |
-| state=work | dark | `TaskActivity/state-work.dark.png` |
-| state=work | light | `TaskActivity/state-work.light.png` |
 
 ## Shared components
 

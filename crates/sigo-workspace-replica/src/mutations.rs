@@ -9,21 +9,24 @@ use crate::projects::{
 };
 use crate::types::{
     CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MOVE_TASK_MUTATION,
-    PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem,
-    is_replica_collection, is_valid_iso_date,
+    PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_LABELS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskPriority, TaskRow,
+    TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection,
+    is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
-use sigo_types::id::{TaskCommentId, WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::{
+    ProjectId, TaskCommentId, TaskId, TaskLabelId, TaskStatusId, WorkspaceId, WorkspaceMutationId,
+};
 use sigo_types::time::UnixMs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskFilters {
     pub status: Option<String>,
     pub priority: Option<TaskPriority>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub search: Option<String>,
 }
 
@@ -113,6 +116,9 @@ pub enum ReplicaValidationError {
     #[error("{0} must be a UUID string")]
     NotUuid(&'static str),
 
+    #[error("{0} must contain up to 20 label IDs, each 1 to 64 characters")]
+    InvalidLabelIds(String),
+
     #[error("unexpected field: {0}")]
     UnexpectedField(String),
 
@@ -188,6 +194,21 @@ pub fn parse_replica_entity(
             if task.id.as_str().len() > 64 {
                 return Err(ReplicaValidationError::Rule("invalid task id"));
             }
+            if task.assignee.as_ref().is_some_and(|assignee| {
+                matches!(assignee, TaskAssignee::Member { account_id }
+                    if account_id.as_str().encode_utf16().count() > 128)
+            }) {
+                return Err(ReplicaValidationError::Rule("invalid assignee"));
+            }
+            if let Some(work) = &task.work
+                && (work.environment_id.as_str().len() > 128
+                    || work.environment_name.is_empty()
+                    || work.environment_name.encode_utf16().count() > 128
+                    || work.agent_name.trim().is_empty()
+                    || work.agent_name.encode_utf16().count() > 128)
+            {
+                return Err(ReplicaValidationError::Rule("invalid Task work"));
+            }
             let data_json = serde_json::to_string(&task).map_err(|source| {
                 ReplicaValidationError::Serialize {
                     what: "task",
@@ -199,6 +220,23 @@ pub fn parse_replica_entity(
                 id: task.id.into_inner(),
                 number: task.number,
                 data_json,
+            }))
+        }
+        TASK_LABELS_COLLECTION => {
+            let label: TaskLabel = serde_json::from_value(value.clone()).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task label",
+                    source,
+                }
+            })?;
+            if label.name.trim().is_empty() {
+                return Err(ReplicaValidationError::Invalid("task label"));
+            }
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: label.id.into_inner(),
+                number: None,
+                data_json: value.to_string(),
             }))
         }
         TASK_STATUSES_COLLECTION => {
@@ -319,27 +357,13 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
         ));
     };
     match mutation.mutation_type.as_str() {
-        CREATE_TASK_MUTATION => {
-            validate_id_field(obj, "id")?;
-            validate_title_field(obj, "title", true)?;
-            validate_optional_task_fields(obj)?;
-            if let Some(val) = obj.get("beforeTaskId") {
-                let s = val.as_str().ok_or(ReplicaValidationError::Rule(
-                    "beforeTaskId must be a string",
-                ))?;
-                if s.is_empty() || s.len() > 64 {
-                    return Err(ReplicaValidationError::Rule("invalid beforeTaskId"));
-                }
-            }
-            Ok(())
+        CREATE_TASK_MUTATION | UPDATE_TASK_MUTATION => {
+            validate_task_fields(obj, mutation.mutation_type == CREATE_TASK_MUTATION)
+        }
+        "tasks.startWork" | "tasks.endWork" => {
+            validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
         }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
-        UPDATE_TASK_MUTATION => {
-            validate_id_field(obj, "id")?;
-            validate_title_field(obj, "title", false)?;
-            validate_optional_task_fields(obj)?;
-            Ok(())
-        }
         POST_TASK_COMMENT_MUTATION => validate_post_comment(obj),
         CREATE_DOCUMENT_MUTATION => {
             validate_uuid_field(obj, "id", true)?;
@@ -418,6 +442,31 @@ fn validate_uuid_field(
     }
 }
 
+fn validate_work_payload(
+    obj: &serde_json::Map<String, Value>,
+    start: bool,
+) -> Result<(), ReplicaValidationError> {
+    validate_id_field(obj, "taskId")?;
+    let valid_text = |key: &str| {
+        obj.get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty() && text.encode_utf16().count() <= 128)
+    };
+    let valid = if start {
+        valid_text("agentName") && obj.get("startedAt").and_then(Value::as_u64).is_some()
+    } else {
+        valid_text("workId")
+            && matches!(
+                obj.get("outcome").and_then(Value::as_str),
+                Some("completed" | "abandoned" | "lost" | "canceled")
+            )
+    };
+    if obj.len() != 4 || !valid || !valid_text("environmentId") {
+        return Err(ReplicaValidationError::Rule("invalid Task work payload"));
+    }
+    Ok(())
+}
+
 fn validate_id_field(
     obj: &serde_json::Map<String, Value>,
     key: &'static str,
@@ -426,10 +475,22 @@ fn validate_id_field(
         .get(key)
         .and_then(Value::as_str)
         .ok_or(ReplicaValidationError::Missing(key))?;
-    if val.is_empty() || val.len() > 64 {
+    let valid = match key {
+        "statusId" => val.parse::<TaskStatusId>().is_ok(),
+        "projectId" => val.parse::<ProjectId>().is_ok(),
+        "labelOperationId" => val.parse::<WorkspaceMutationId>().is_ok(),
+        _ => val.parse::<TaskId>().is_ok(),
+    };
+    if !valid || val.trim().is_empty() || val.encode_utf16().count() > 64 {
         return Err(ReplicaValidationError::Invalid(key));
     }
     Ok(())
+}
+
+fn valid_task_id(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.encode_utf16().count() <= 64
+        && value.parse::<TaskId>().is_ok()
 }
 
 fn validate_title_field(
@@ -447,7 +508,7 @@ fn validate_title_field(
         }
         Some(Value::String(s)) => {
             let trimmed = s.trim();
-            if trimmed.is_empty() || trimmed.chars().count() > 500 {
+            if trimmed.is_empty() || trimmed.encode_utf16().count() > 500 {
                 Err(ReplicaValidationError::Rule(
                     "title must be 1..=500 characters",
                 ))
@@ -471,7 +532,7 @@ fn validate_move_task_payload(
         let op = obj.get("undoOperationId").and_then(Value::as_str).ok_or(
             ReplicaValidationError::Rule("undoOperationId must be a string"),
         )?;
-        if op.is_empty() {
+        if op.trim().is_empty() || op.parse::<WorkspaceMutationId>().is_err() {
             return Err(ReplicaValidationError::Rule(
                 "undoOperationId must not be empty",
             ));
@@ -501,13 +562,13 @@ fn validate_move_task_payload(
         let s = id.as_str().ok_or(ReplicaValidationError::Rule(
             "tasks.move id must be a string",
         ))?;
-        if s.is_empty() || s.len() > 64 {
+        if !valid_task_id(s) {
             return Err(ReplicaValidationError::Rule("invalid tasks.move id"));
         }
     }
     match obj.get("parentTaskId") {
         Some(Value::Null) => {}
-        Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => {}
+        Some(Value::String(s)) if valid_task_id(s) => {}
         _ => {
             return Err(ReplicaValidationError::Rule(
                 "tasks.move requires valid parentTaskId or null",
@@ -518,7 +579,7 @@ fn validate_move_task_payload(
         let s = val.as_str().ok_or(ReplicaValidationError::Rule(
             "beforeTaskId must be a string",
         ))?;
-        if s.is_empty() || s.len() > 64 {
+        if !valid_task_id(s) {
             return Err(ReplicaValidationError::Rule("invalid beforeTaskId"));
         }
     }
@@ -532,16 +593,102 @@ fn validate_move_task_payload(
     Ok(())
 }
 
-fn validate_optional_task_fields(
+fn validate_task_fields(
     obj: &serde_json::Map<String, Value>,
+    create: bool,
 ) -> Result<(), ReplicaValidationError> {
-    if let Some(val) = obj.get("statusId") {
-        let s = val
-            .as_str()
-            .ok_or(ReplicaValidationError::Rule("statusId must be a string"))?;
-        if s.is_empty() || s.len() > 64 {
-            return Err(ReplicaValidationError::Rule("invalid statusId"));
+    validate_id_field(obj, "id")?;
+    validate_title_field(obj, "title", create)?;
+    for (key, value) in obj {
+        match key.as_str() {
+            "id" | "title" | "statusId" | "priority" | "assignee" | "dueDate" => {}
+            "parentTaskId" | "projectId" => {
+                if !value.is_null() {
+                    let field = if key == "parentTaskId" {
+                        "parentTaskId"
+                    } else {
+                        "projectId"
+                    };
+                    validate_id_field(obj, field)?;
+                    if field == "parentTaskId" && obj.get("id") == Some(value) {
+                        return Err(ReplicaValidationError::Rule(
+                            "parentTaskId cannot be the Task itself",
+                        ));
+                    }
+                }
+            }
+            "descriptionMarkdown" | "expectedDescriptionMarkdown"
+                if key == "descriptionMarkdown" || !create =>
+            {
+                if value
+                    .as_str()
+                    .is_none_or(|text| text.encode_utf16().count() > 524_288)
+                {
+                    return Err(ReplicaValidationError::Rule(
+                        "descriptionMarkdown must be text up to 524288 UTF-16 units",
+                    ));
+                }
+            }
+            "descriptionSource" if create => {
+                if !matches!(value.as_str(), Some("client" | "markdown")) {
+                    return Err(ReplicaValidationError::Invalid("descriptionSource"));
+                }
+            }
+            "beforeTaskId" if create => validate_id_field(obj, "beforeTaskId")?,
+            "labelOperationId" if !create => validate_id_field(obj, "labelOperationId")?,
+            "labelIds" | "restoreLabelIds" if create => validate_label_ids(key, value)?,
+            "addLabelIds" | "removeLabelIds" if !create => validate_label_ids(key, value)?,
+            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
         }
+    }
+    if create
+        && obj
+            .get("descriptionMarkdown")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty())
+        && obj.get("descriptionSource").and_then(Value::as_str) != Some("markdown")
+    {
+        return Err(ReplicaValidationError::Rule(
+            "descriptionMarkdown requires descriptionSource markdown",
+        ));
+    }
+    if !create
+        && obj.contains_key("descriptionMarkdown")
+            != obj.contains_key("expectedDescriptionMarkdown")
+    {
+        return Err(ReplicaValidationError::Rule(
+            "descriptionMarkdown requires expectedDescriptionMarkdown",
+        ));
+    }
+    if obj
+        .get("parentTaskId")
+        .is_some_and(|parent| !parent.is_null())
+        && obj.contains_key("projectId")
+    {
+        return Err(ReplicaValidationError::Rule(
+            "projectId follows the parent Task",
+        ));
+    }
+    if let Some(add) = obj.get("addLabelIds").and_then(Value::as_array)
+        && let Some(remove) = obj.get("removeLabelIds").and_then(Value::as_array)
+        && add.iter().any(|id| remove.contains(id))
+    {
+        return Err(ReplicaValidationError::Rule(
+            "addLabelIds and removeLabelIds cannot overlap",
+        ));
+    }
+    if !create
+        && obj
+            .keys()
+            .all(|key| matches!(key.as_str(), "id" | "labelOperationId"))
+    {
+        return Err(ReplicaValidationError::Rule(
+            "Task update needs at least one field",
+        ));
+    }
+
+    if obj.contains_key("statusId") {
+        validate_id_field(obj, "statusId")?;
     }
     if let Some(val) = obj.get("priority") {
         let s = val
@@ -551,14 +698,17 @@ fn validate_optional_task_fields(
             return Err(ReplicaValidationError::Rule("invalid priority"));
         }
     }
-    if let Some(val) = obj.get("ownerId")
-        && !val.is_null()
-    {
-        let s = val.as_str().ok_or(ReplicaValidationError::Rule(
-            "ownerId must be string or null",
-        ))?;
-        if s.is_empty() || s.len() > 128 {
-            return Err(ReplicaValidationError::Rule("invalid ownerId"));
+    if let Some(value) = obj.get("assignee") {
+        match Option::<TaskAssignee>::deserialize(value) {
+            Ok(None) => {}
+            Ok(Some(TaskAssignee::Member { account_id }))
+                if account_id.as_str().encode_utf16().count() <= 128 => {}
+            Ok(Some(TaskAssignee::Bot { .. })) => {
+                return Err(ReplicaValidationError::Rule(
+                    "Bot assignments are not supported yet",
+                ));
+            }
+            _ => return Err(ReplicaValidationError::Rule("invalid assignee")),
         }
     }
     if let Some(val) = obj.get("dueDate")
@@ -567,9 +717,23 @@ fn validate_optional_task_fields(
         let s = val.as_str().ok_or(ReplicaValidationError::Rule(
             "dueDate must be YYYY-MM-DD or null",
         ))?;
-        if !is_valid_iso_date(s) {
+        if !is_valid_iso_date(s) || &s[..4] < "0100" {
             return Err(ReplicaValidationError::Rule("invalid dueDate"));
         }
     }
     Ok(())
+}
+
+fn validate_label_ids(key: &str, value: &Value) -> Result<(), ReplicaValidationError> {
+    let valid = value.as_array().is_some_and(|ids| {
+        ids.len() <= 20
+            && ids.iter().all(|id| {
+                TaskLabelId::deserialize(id).is_ok_and(|id| !id.as_str().trim().is_empty())
+            })
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err(ReplicaValidationError::InvalidLabelIds(key.to_owned()))
+    }
 }

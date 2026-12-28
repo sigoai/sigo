@@ -208,7 +208,12 @@ describe("proto-inbox client", () => {
   });
 
   it("carries the Bot that looks after a Lent terminal, and nothing for the others", async () => {
-    const loan = { botId: "bot", botName: "Iris", avatarSeed: 7, avatarTone: 9, answering: true };
+    const loan = {
+      assignee: { target: { case: "bot" as const, value: { id: "bot", name: "Iris" } } },
+      avatarSeed: 7,
+      avatarTone: 9,
+      answering: true,
+    };
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleUnary(InboxService.method.getInbox, () => ({
         inbox: { entries: [{ ...sampleProtoEntry, loan }, sampleProtoEntry] },

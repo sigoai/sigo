@@ -25,7 +25,7 @@ const SAMPLE_TASK: TaskRow = {
   title: "Fix Safari pay click",
   statusId: "status_in_review",
   priority: "high",
-  ownerId: "acc-mei",
+  assignee: { kind: "member", accountId: "acc-mei" },
   dueDate: "2026-12-12",
   descriptionMarkdown:
     "The pay button does not respond in Safari.\n\n- [ ] Reproduce in Safari 17\n- [x] Verify Chrome",

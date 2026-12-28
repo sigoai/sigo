@@ -204,6 +204,22 @@ const MIG_11_TELL_UNSENT_CHANGES: Migration = Migration {
     sql: "ALTER TABLE replica_outbox ADD COLUMN told_at INTEGER;",
 };
 
+const MIG_12_REJECTED_STARTS: Migration = Migration {
+    version: 12,
+    name: "rejected_work_starts",
+    sql: "
+        CREATE TABLE replica_rejected_starts (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          mutation_id TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id, mutation_id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+    ",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -218,5 +234,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_9_RECORD_CONTRACT_VERSION,
         MIG_10_INDEX_TASK_COMMENTS,
         MIG_11_TELL_UNSENT_CHANGES,
+        MIG_12_REJECTED_STARTS,
     ],
 };

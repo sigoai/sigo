@@ -3,20 +3,19 @@
 //!
 //! An agent reads every line printed here and does what it says, so each error names the next step.
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Args;
 use serde::Serialize;
 use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
-use sigo_host_state::SocketPermissionError;
-use sigo_protocol::bots::v1::{AttemptReportOutcome, BotsServiceClient, ReportAttemptRequest};
+use sigo_protocol::bots::v1::{AttemptReportOutcome, ReportAttemptRequest};
+use sigo_protocol::tasks::v1::TasksServiceClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::{DomainError, ErrorKind};
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::failure::rpc_failure;
+use crate::failure::{rpc_failure, sandbox_blocked};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
@@ -35,7 +34,8 @@ message Sigo gave you. Copy it and replace only the summary. The token works onc
 of work only.
 
 Run it after you checked your work, and run it until it says that Sigo has your report. A report is \
-not the end of the Task: Sigo checks the work next, and may send it back with a new command.";
+not the end of the Task. For Workspace work, your report ends this Attempt and a person reviews \
+completed work. A Bot may check Local Task work and send it back with a new command.";
 
 #[derive(Debug, Args)]
 #[command(group = clap::ArgGroup::new("outcome").required(true).args(["done", "gave_up"]))]
@@ -99,7 +99,7 @@ async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), Cl
         deadline_ms: REPORT_DEADLINE_MS,
         ..Default::default()
     };
-    let reported = BotsServiceClient::new(daemon.rpc().clone())
+    let reported = TasksServiceClient::new(daemon.rpc().clone())
         .report_attempt(request, options)
         .await;
     daemon.close();
@@ -107,19 +107,8 @@ async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), Cl
 }
 
 fn not_connected(error: &LocalClientError) -> CliError {
-    let blocked = match error {
-        LocalClientError::Connect(error)
-        | LocalClientError::Permissions(SocketPermissionError::Unreadable(error)) => {
-            error.kind() == io::ErrorKind::PermissionDenied
-        }
-        _ => false,
-    };
-    if blocked {
-        return CliError::new(
-            ErrorCode::Failed,
-            "Not reported. A sandbox blocked the connection to Sigo.",
-            "Ask for permission to run the same command again outside the sandbox.",
-        );
+    if let Some(blocked) = sandbox_blocked(error, "Not reported. ") {
+        return blocked;
     }
     CliError::new(
         ErrorCode::ComputerOffline,
@@ -132,7 +121,11 @@ fn not_connected(error: &LocalClientError) -> CliError {
 fn refused(error: RpcError) -> CliError {
     let mut error: DomainError = rpc_failure(error);
     if let Some(next) = error.details.remove("next") {
-        return CliError::new(ErrorCode::Failed, error.message, next);
+        return CliError::new(
+            ErrorCode::Failed,
+            crate::workspace::sanitize_display(&error.message),
+            next,
+        );
     }
     if error.kind == ErrorKind::InvalidArgument {
         return CliError::new(
@@ -176,6 +169,8 @@ pub(crate) fn unreadable(args: &[String], error: &clap::Error) -> Option<CliErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_host_state::SocketPermissionError;
+    use std::io;
 
     #[test]
     fn a_blocked_connection_names_the_sandbox_and_a_missing_one_does_not() {

@@ -3,7 +3,7 @@
 # Desktop · Workspace · Designs (DeskWorkspaceDesigns)
 
 - Source: [DeskWorkspaceDesigns.dc.html](../DeskWorkspaceDesigns.dc.html)
-- Source hash: `sha256:f568b0a916f2b700`
+- Source hash: `sha256:c0d0e54264486e83`
 - Page title: Desktop · Workspace Designs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -65,7 +65,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDesigns` into `docs/desi
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, workspace-page=designs, workspace-open={{workspace}})
 - **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=designs, menu=closed, workspace={{workspace}}, primary={{filled}})
 - **EmptyArt** (theme={{theme}}, shape=design)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who}}, letter={{f.letter}}, size=16)

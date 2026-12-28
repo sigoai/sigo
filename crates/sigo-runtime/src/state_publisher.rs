@@ -28,8 +28,8 @@ use alerts::{Alert, LiveActivity, ShownTask};
 pub(crate) struct Snapshot {
     pub(crate) revision: u64,
     has_webhook_endpoints: bool,
-    wake_now: bool,
-    next_wake_at_ms: Option<i64>,
+    has_unfinished_attempts: bool,
+    demand: RuntimeDemand,
     bots: Vec<Bot>,
     routines: Vec<Routine>,
     push_alerts: Vec<Alert>,
@@ -37,6 +37,12 @@ pub(crate) struct Snapshot {
     degraded_connectors: Vec<ConnectorDegradation>,
     bot_turn_running: bool,
     loans: Vec<ShownLoan>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RuntimeDemand {
+    wake_now: bool,
+    next_wake_at_ms: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -87,6 +93,7 @@ struct LastRead {
     cards: Vec<DecisionCardView>,
     loans: Vec<ShownLoan>,
     has_pending_work: bool,
+    has_unfinished_attempts: bool,
 }
 
 impl LastRead {
@@ -98,6 +105,11 @@ impl LastRead {
         let cards = state.list_push_decision_cards().await;
         update(&mut self.cards, "decision cards", cards);
         update(&mut self.loans, "loans", state.terminal_loans().await);
+        update(
+            &mut self.has_unfinished_attempts,
+            "unfinished Attempts",
+            state.has_unfinished_attempts().await,
+        );
         let pending = state.has_pending_durable_work().await;
         update(&mut self.has_pending_work, "pending work", pending);
     }
@@ -227,6 +239,7 @@ impl RuntimeStatePublisher {
             cards,
             loans,
             has_pending_work,
+            has_unfinished_attempts,
         } = &*last_read;
         let (routines_snapshot, routines_pending) = match self.inner.routines.as_ref() {
             Some(routines) => (
@@ -285,12 +298,15 @@ impl RuntimeStatePublisher {
         Snapshot {
             revision: 0,
             has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
-            wake_now: chat_demand
-                || *has_pending_work
-                || (routines_runnable && (routines_pending || routines_snapshot.due_now)),
-            next_wake_at_ms: routines_snapshot
-                .next_wake_at_ms
-                .filter(|_| routines_runnable),
+            has_unfinished_attempts: *has_unfinished_attempts,
+            demand: RuntimeDemand {
+                wake_now: chat_demand
+                    || *has_pending_work
+                    || (routines_runnable && (routines_pending || routines_snapshot.due_now)),
+                next_wake_at_ms: routines_snapshot
+                    .next_wake_at_ms
+                    .filter(|_| routines_runnable),
+            },
             bots: bot_entries,
             routines: routine_entries,
             push_alerts,

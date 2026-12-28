@@ -274,7 +274,7 @@ function BotLendCardGallery() {
             ...draft,
             phase: "ended",
             time: "9m",
-            says: "You took the terminal back. Its agent goes on, and nobody works on this Task now.",
+            says: "You took the terminal back. The agent is still working on this Task.",
           }}
         />
       </GalleryState>

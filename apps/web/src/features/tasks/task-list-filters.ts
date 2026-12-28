@@ -37,7 +37,7 @@ export function hasActiveTaskFilters(filters: TaskListFilters): boolean {
     (filters.statusIds !== undefined && filters.statusIds.length > 0) ||
     Boolean(filters.categories?.length) ||
     (filters.priorities !== undefined && filters.priorities.length > 0) ||
-    (filters.ownerIds !== undefined && filters.ownerIds.length > 0) ||
+    (filters.assignees !== undefined && filters.assignees.length > 0) ||
     filters.dueDate !== undefined ||
     Boolean(filters.projectIds?.length) ||
     TASK_LABEL_MATCH_MODES.some((mode) => Boolean(filters.labels?.[mode].length))

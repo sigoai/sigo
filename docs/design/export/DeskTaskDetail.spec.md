@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:64261bd503972df6`
+- Source hash: `sha256:f4fcf7f836852441`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -67,8 +67,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=deleted-comment, platform=web, width=wide | web | partial | 0 |
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
-| state=unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | not-started | 0 |
-| state=unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | not-started | 0 |
+| state=unassigned / former-member / assignee-picker, platform=desktop, width=wide / narrow | desktop | partial | 1 |
+| state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
+| state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
+| state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -320,14 +322,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=former-member, width=wide | light | `DeskTaskDetail/platform-desktop__state-former-member__width-wide.light.png` |
 | platform=desktop, state=former-member, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-former-member__width-narrow.dark.png` |
 | platform=desktop, state=former-member, width=narrow | light | `DeskTaskDetail/platform-desktop__state-former-member__width-narrow.light.png` |
-| platform=desktop, state=working, width=wide | dark | `DeskTaskDetail/platform-desktop__state-working__width-wide.dark.png` |
-| platform=desktop, state=working, width=wide | light | `DeskTaskDetail/platform-desktop__state-working__width-wide.light.png` |
-| platform=desktop, state=working, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-working__width-narrow.dark.png` |
-| platform=desktop, state=working, width=narrow | light | `DeskTaskDetail/platform-desktop__state-working__width-narrow.light.png` |
 | platform=desktop, state=assignee-picker, width=wide | dark | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-wide.dark.png` |
 | platform=desktop, state=assignee-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-wide.light.png` |
 | platform=desktop, state=assignee-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-narrow.dark.png` |
 | platform=desktop, state=assignee-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-narrow.light.png` |
+| platform=desktop, state=working, width=wide | dark | `DeskTaskDetail/platform-desktop__state-working__width-wide.dark.png` |
+| platform=desktop, state=working, width=wide | light | `DeskTaskDetail/platform-desktop__state-working__width-wide.light.png` |
+| platform=desktop, state=working, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-working__width-narrow.dark.png` |
+| platform=desktop, state=working, width=narrow | light | `DeskTaskDetail/platform-desktop__state-working__width-narrow.light.png` |
 | platform=desktop, state=confirm-unassign, width=wide | dark | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-wide.dark.png` |
 | platform=desktop, state=confirm-unassign, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-wide.light.png` |
 | platform=desktop, state=confirm-unassign, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-narrow.dark.png` |
@@ -344,14 +346,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=former-member, width=wide | light | `DeskTaskDetail/platform-web__state-former-member__width-wide.light.png` |
 | platform=web, state=former-member, width=narrow | dark | `DeskTaskDetail/platform-web__state-former-member__width-narrow.dark.png` |
 | platform=web, state=former-member, width=narrow | light | `DeskTaskDetail/platform-web__state-former-member__width-narrow.light.png` |
-| platform=web, state=working, width=wide | dark | `DeskTaskDetail/platform-web__state-working__width-wide.dark.png` |
-| platform=web, state=working, width=wide | light | `DeskTaskDetail/platform-web__state-working__width-wide.light.png` |
-| platform=web, state=working, width=narrow | dark | `DeskTaskDetail/platform-web__state-working__width-narrow.dark.png` |
-| platform=web, state=working, width=narrow | light | `DeskTaskDetail/platform-web__state-working__width-narrow.light.png` |
 | platform=web, state=assignee-picker, width=wide | dark | `DeskTaskDetail/platform-web__state-assignee-picker__width-wide.dark.png` |
 | platform=web, state=assignee-picker, width=wide | light | `DeskTaskDetail/platform-web__state-assignee-picker__width-wide.light.png` |
 | platform=web, state=assignee-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-assignee-picker__width-narrow.dark.png` |
 | platform=web, state=assignee-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-assignee-picker__width-narrow.light.png` |
+| platform=web, state=working, width=wide | dark | `DeskTaskDetail/platform-web__state-working__width-wide.dark.png` |
+| platform=web, state=working, width=wide | light | `DeskTaskDetail/platform-web__state-working__width-wide.light.png` |
+| platform=web, state=working, width=narrow | dark | `DeskTaskDetail/platform-web__state-working__width-narrow.dark.png` |
+| platform=web, state=working, width=narrow | light | `DeskTaskDetail/platform-web__state-working__width-narrow.light.png` |
 | platform=web, state=confirm-unassign, width=wide | dark | `DeskTaskDetail/platform-web__state-confirm-unassign__width-wide.dark.png` |
 | platform=web, state=confirm-unassign, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-unassign__width-wide.light.png` |
 | platform=web, state=confirm-unassign, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-unassign__width-narrow.dark.png` |
@@ -363,7 +365,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, workspace-page=tasks, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **AssigneePicker** (theme={{theme}}, state=other, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)

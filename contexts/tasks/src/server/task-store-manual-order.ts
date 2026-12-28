@@ -28,9 +28,9 @@ import {
 import { readTaskFieldWrite, restoreTaskFieldWrite } from "./task-status-writes.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { emitTask, projectForTask } from "./task-store-records.ts";
-import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
+import { readStoredTask, toTaskRow, parseAssignee, storeAssignee } from "./task-store-schema.ts";
 
-const fields = ["statusId", "priority", "ownerId", "projectId"] as const;
+const fields = ["statusId", "priority", "assignee", "projectId"] as const;
 const operationIdSchema = z.object({ manual_order_operation_id: z.string().nullable() });
 
 function readLiveTask(ctx: WorkspaceMutationContext, id: string) {
@@ -153,7 +153,7 @@ function applyBoardMovePositions(
     const previousWrites = {
       statusId: readTaskFieldWrite(ctx, id, "statusId"),
       priority: readTaskFieldWrite(ctx, id, "priority"),
-      ownerId: readTaskFieldWrite(ctx, id, "ownerId"),
+      assignee: readTaskFieldWrite(ctx, id, "assignee"),
       projectId: readTaskFieldWrite(ctx, id, "projectId"),
     };
     const updated = hasProperties
@@ -192,9 +192,9 @@ function applyBoardMovePositions(
           nextPriority: updated.priority,
         }),
       ...(updated &&
-        updated.ownerId !== previous.owner_id && {
-          previousOwnerId: previous.owner_id,
-          nextOwnerId: updated.ownerId,
+        storeAssignee(updated.assignee) !== previous.assignee && {
+          previousAssignee: parseAssignee(previous.assignee),
+          nextAssignee: updated.assignee,
         }),
       ...(updated &&
         updated.projectId !== previousProjectId && {
@@ -243,14 +243,14 @@ function applyBoardMoveUndo(
     previousKey,
     nextStatusId,
     nextPriority,
-    nextOwnerId,
+    nextAssignee,
     nextProjectId,
   } of positions) {
     const current = readLiveTask(ctx, id);
     const expected = {
       statusId: nextStatusId,
       priority: nextPriority,
-      ownerId: nextOwnerId,
+      assignee: nextAssignee,
       projectId: nextProjectId,
     };
     if (
@@ -262,7 +262,7 @@ function applyBoardMoveUndo(
       ) ||
       (nextStatusId !== undefined && current.status_id !== nextStatusId) ||
       (nextPriority !== undefined && current.priority !== nextPriority) ||
-      (nextOwnerId !== undefined && current.owner_id !== nextOwnerId) ||
+      (nextAssignee !== undefined && current.assignee !== storeAssignee(nextAssignee)) ||
       (nextProjectId !== undefined && projectForTask(ctx.tx, current) !== nextProjectId)
     )
       throw new WorkspaceStoreError("CONFLICT", "A Task has moved since this operation.");
@@ -273,21 +273,21 @@ function applyBoardMoveUndo(
     const {
       previousStatusId: statusId,
       previousPriority: priority,
-      previousOwnerId: ownerId,
+      previousAssignee: assignee,
       previousProjectId: projectId,
     } = position;
     if (
       statusId !== undefined ||
       priority !== undefined ||
-      ownerId !== undefined ||
+      assignee !== undefined ||
       projectId !== undefined
     )
       applyTaskUpdate(
         ctx,
-        { id: position.id, statusId, priority, ownerId, projectId },
+        { id: position.id, statusId, priority, assignee, projectId },
         { statusMoves },
       );
-    const previous = { statusId, priority, ownerId, projectId };
+    const previous = { statusId, priority, assignee, projectId };
     for (const field of fields) {
       if (previous[field] !== undefined)
         restoreTaskFieldWrite(ctx, position.id, field, position.previousWrites?.[field] ?? null);

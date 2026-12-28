@@ -17,9 +17,9 @@ pub use config::{RuntimeSupervisorConfig, drain_timeout, sigterm_grace};
 pub use rpc::{
     Call, Command, IdleStatus, OperationCompletion, PreviewError, PreviewResult, RuntimeClient,
     RuntimeExitClass, RuntimeStateBotPushSource, RuntimeUnavailable, RuntimeWakeSource, State,
-    StateStream, StateUpdate, TerminalLoan, WakeResult, WebhookResult, classify_runtime_exit,
-    forward_streams, has_configured_work, has_webhook_endpoints, send_trailer_and_close,
-    serve_runtime_requests,
+    StateStream, StateUpdate, TerminalLoan, WakeResult, WebhookResult, WorkspaceWorkPort,
+    classify_runtime_exit, forward_streams, has_configured_work, has_webhook_endpoints,
+    send_trailer_and_close, serve_runtime_requests,
 };
 
 /// Emits human-readable Runtime lifecycle notices to stdout when running foreground

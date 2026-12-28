@@ -79,11 +79,12 @@ pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 #[cfg(test)]
 mod tests {
     /// A new terminal record revision also raises the Environment protocol version (ADR-0095).
-    /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 8 changes
-    /// Chat apps and keeps terminal records at revision 10.
+    /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 8 moves
+    /// Task and Attempt calls, version 9 changes Chat apps, and both keep terminal records at
+    /// revision 10.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [8]);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [9]);
         assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 
@@ -254,11 +255,11 @@ mod tests {
         let _ = fs::remove_dir_all(&state);
     }
 
-    /// Web is released before people update their computers (ADR-0098): it asks a computer of the
+    /// Web can reach a computer before its owner updates it (ADR-0108). It asks a computer of the
     /// previous protocol for the workbench only, and needs a refusal that names the update.
     #[tokio::test]
     async fn a_computer_of_the_previous_protocol_names_its_update_and_serves_the_rest() {
-        let state = temp_state_dir("sigo-daemon-protocol-1");
+        let state = temp_state_dir("sigo-daemon-protocol-7");
         let DaemonRestartOutcome::Started(daemon) = start_daemon_speaking(
             DaemonOptions {
                 state_dir: state.clone(),
@@ -274,7 +275,7 @@ mod tests {
                 replica_credential_reader: None,
                 remote_updater: None,
             },
-            &[1],
+            &[7],
         )
         .await
         else {
@@ -300,7 +301,7 @@ mod tests {
             }
         };
 
-        let refused = hello(&[2]).await.unwrap_err();
+        let refused = hello(&[8]).await.unwrap_err();
         assert!(matches!(
             refused,
             sigo_rpc::RpcError::Status { ref domain_code, .. }
@@ -317,7 +318,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(hello(&[1]).await.unwrap().protocol_version, 1);
+        assert_eq!(hello(&[7]).await.unwrap().protocol_version, 7);
 
         client.close();
         daemon.stop().await;

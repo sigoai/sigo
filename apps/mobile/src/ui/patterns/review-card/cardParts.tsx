@@ -31,7 +31,7 @@ export type DecisionCardPlace =
   | {
       /** The deck of `Needs you` on Home. */
       readonly kind: "home";
-      readonly bot: AskingBotView;
+      readonly bot: AskingBotView | undefined;
       readonly computer: TaskComputerView;
       readonly onOpenChat: () => void;
       /** Puts the card at the end of the deck. It is not an answer. */
@@ -103,10 +103,12 @@ export function CardHeader({
     );
   return (
     <View className="mb-3 flex-row items-center gap-2.5">
-      <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} size="sm" />
+      {place.bot && (
+        <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} size="sm" />
+      )}
       <View className="min-w-0 flex-1">
         <Text numberOfLines={1} className={`text-body text-fg ${strong}`}>
-          {place.bot.name}
+          {place.bot?.name}
         </Text>
         <Text numberOfLines={1} className="text-label text-fg-muted">
           {mark === "failed" && <Text className={`text-danger ${strong}`}>{"Failed \u00b7 "}</Text>}
@@ -311,13 +313,25 @@ export function CardSmallButton({
   );
 }
 
-/** From Home to elsewhere, quieter than an answer. */
-export function CardWaysOut({ place }: { readonly place: DecisionCardPlace }) {
-  if (place.kind !== "home") return null;
+/** Ways to elsewhere, quieter than an answer. Offline, a chat leads nowhere else. */
+export function CardWaysOut({
+  place,
+  offline,
+}: {
+  readonly place: DecisionCardPlace;
+  readonly offline?: boolean;
+}) {
+  if (place.kind === "home")
+    return (
+      <View className="-mb-2 mt-1.5 flex-row justify-between">
+        <CardQuietButton onPress={place.onLater}>Later</CardQuietButton>
+        {place.bot && <CardQuietButton onPress={place.onOpenChat}>Open chat</CardQuietButton>}
+      </View>
+    );
+  if (offline || place.kind !== "bottom" || !place.onOpenTerminal) return null;
   return (
     <View className="-mx-2 -mb-2 mt-1.5 flex-row justify-between">
-      <CardQuietButton onPress={place.onLater}>Later</CardQuietButton>
-      <CardQuietButton onPress={place.onOpenChat}>Open chat</CardQuietButton>
+      <CardQuietButton onPress={place.onOpenTerminal}>Open terminal</CardQuietButton>
     </View>
   );
 }

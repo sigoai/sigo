@@ -186,7 +186,7 @@ impl WorkspaceReplicaManager {
                         scope: WorkspaceReplicaScope {
                             service: origin.as_str().to_owned(),
                             account_id: saved.account_id,
-                            receipt_id: Some(saved.receipt_id),
+                            receipt_id: saved.receipt_id,
                         },
                         bearer: saved.bearer,
                     };
@@ -304,7 +304,7 @@ impl WorkspaceReplicaManager {
                 scope: WorkspaceReplicaScope {
                     service,
                     account_id: saved.account_id,
-                    receipt_id: Some(saved.receipt_id),
+                    receipt_id: saved.receipt_id,
                 },
                 bearer: saved.bearer,
             });

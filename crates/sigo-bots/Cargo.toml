@@ -1,6 +1,6 @@
 [package]
 name = "sigo-bots"
-description = "Layer 4 Bot execution aggregate: durable Turn engine, Attempts at Local Tasks with their evidence, Bots service, and encrypted Snapshots (ADR-0107)."
+description = "Layer 4 Bot execution aggregate: durable Turn engine, Attempt supervision, Bots service, and encrypted Snapshots (ADR-0107)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,7 @@ rustls.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true
 sha2.workspace = true
+sigo-attempts.workspace = true
 sigo-connectors.workspace = true
 sigo-git.workspace = true
 sigo-host-state.workspace = true

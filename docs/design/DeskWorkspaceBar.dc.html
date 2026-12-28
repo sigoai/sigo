@@ -24,11 +24,12 @@ body{margin:0}
       <span>{{workspaceName}}</span>
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
     </button>
-    <div role="tablist" aria-label="{{workspaceName}} tabs" style="min-width: 0; height: 32px; box-sizing: border-box; padding: 0 1px; display: flex; align-items: center; gap: 2px; overflow: hidden">
-      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
-        <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.name}}</button>
-      </sc-for>
-    </div>
+    <!-- The list beside this page (decision 0227) has the pages, so this only says which one it is. While that list is folded, the name opens them -->
+    <sc-if value="{{pageName}}" hint-placeholder-val="{{ false }}">
+    <span aria-hidden="true" style="margin: 0 2px 0 -4px; font-size: 14px; color: var(--fg-subtle)">/</span>
+    <sc-if value="{{pageMenu}}" hint-placeholder-val="{{ false }}"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{{pageMenu}}" style="{{pageBtn}}">{{pageName}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button></sc-if>
+    <sc-if value="{{pageTitle}}" hint-placeholder-val="{{ false }}"><h1 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{pageTitle}}</h1></sc-if>
+    </sc-if>
     <span style="flex: 1"></span>
     <!-- Offline (decision 0124): a quiet label, never a banner; edits keep working against the local replica and the count drops as they sync -->
     <sc-if value="{{isOffline}}" hint-placeholder-val="{{ false }}">
@@ -158,21 +159,20 @@ class Component extends DCLogic {
         menuStyle: avatar(16) + ' font-size: 9px;' }));
     const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
 
-    const tabs = ['tasks', 'projects', 'documents', 'designs'];
-    if (this.props.explainerTab) tabs.push('explainers');
 
+    const pageName = tab.charAt(0).toUpperCase() + tab.slice(1);
     return {
       // narrow: the sidebar is folded, and its button and the window controls stand before the switcher (rule M15)
-      left: narrow ? '8px' : '264px', lead: narrow ? (this.props.platform === 'web' ? '46px' : '118px') : '14px', menuLeft: narrow ? '124px' : '276px',
+      pageName, pageTitle: narrow ? '' : pageName, pageMenu: narrow ? pageName + ', other pages of ' + workspace.name : '',
+      pageBtn: capsule + ' padding: 0 8px; background: transparent; color: var(--fg); font-size: 14px; font-weight: 600;',
+      left: narrow ? '72px' : '304px', lead: narrow ? '54px' : '14px', menuLeft: narrow ? '124px' : '316px',
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       workspaceName: workspace.name,
       switcherOpen, workspaceMenu, showDeleted, deletedMenu,
       restoreBtn: 'height: 24px; flex: none; display: inline-flex; align-items: center; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-on-popover); font: inherit; font-size: 12px; font-weight: 500;', switcherExpanded: String(switcherOpen), switcherLabel: 'Workspace: ' + workspace.name + ', switch Workspace',
-      switcherBtn: 'height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 14px; border: 0; border-radius: var(--radius-capsule); color: var(--fg); font: inherit; font-weight: 600; background: ' + (switcherOpen ? 'var(--fill-selected)' : 'transparent') + ';',
+      switcherBtn: 'height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 14px; border: 0; border-radius: var(--radius-capsule); color: var(--fg); font: inherit; font-weight: ' + 400 + '; background: ' + (switcherOpen ? 'var(--fill-selected)' : 'transparent') + ';',
       workspaceInitial: workspace.name.charAt(0),
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
-      tabs: tabs.map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
-        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; white-space: nowrap; ' + (k === tab ? 'color: var(--fg); font-weight: 500; background: var(--fill-selected);' : 'color: var(--fg-muted); font-weight: 400; background: transparent;') })),
       showPrimary, isOffline, isPending, primaryName: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       // narrow: the chosen tab already says what is new, so the button gives up that word and every tab stays readable
       primaryLabel: narrow ? 'New' : tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',

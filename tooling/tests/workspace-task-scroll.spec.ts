@@ -99,7 +99,7 @@ test("scrolling Updates and a discussion keeps every row and comment in place", 
       tasks: Array.from({ length: 50 }, (_, index) => ({
         id: `handed-${index}`,
         title: `Handed over ${index}`,
-        ownerId: fixture.owner.accountId,
+        assignee: { kind: "member", accountId: fixture.owner.accountId },
       })),
     });
     const post = (index: number) =>

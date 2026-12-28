@@ -3,7 +3,7 @@
 # Desktop · Web surface loading (DeskWebSurfaceHost)
 
 - Source: [DeskWebSurfaceHost.dc.html](../DeskWebSurfaceHost.dc.html)
-- Source hash: `sha256:d65e44846deef0ac`
+- Source hash: `sha256:34c056e5d68b7db0`
 - Page title: Desktop · A page that does not load
 - Group: Desktop / Web
 - Preview size: 1440 × 900

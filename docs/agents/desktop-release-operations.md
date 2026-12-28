@@ -1,5 +1,13 @@
 # Desktop Release Operations
 
+## Environment protocol 8 (SIGO-1405)
+
+Release Desktop first and verify that its update feed offers a build speaking Environment protocol 8
+before releasing Web and Mobile (ADR-0108). The new clients use `sigo.tasks.v1.TasksService` for
+Local Tasks, Reviews, Requests, lending and Attempt reports. The Host daemon and clients require
+the same Environment protocol. If the computer still speaks version 7, update Sigo on that
+computer. If the client still speaks version 7, update Sigo on the device.
+
 ## Auto-update feed (`updates.sigo.sh`)
 
 Desktop in-app updates are served anonymously over HTTPS from Cloudflare R2 bucket `sigo-desktop-updates` bound to custom domain `https://updates.sigo.sh` (`minTLS: 1.2`). This feed is isolated from `sigo.sh`, `api.sigo.sh`, and `relay.sigo.sh` and requires no Account Service or Worker runtime. The NSH feed lives under the `nsh/` prefix.

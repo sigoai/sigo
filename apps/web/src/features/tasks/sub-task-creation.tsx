@@ -28,13 +28,11 @@ import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
 export function SubTaskCreation({
   parent,
-  childTasks,
   statuses,
   members,
   projects,
   workspace,
   serviceOrigin,
-  currentAccountId,
   labels,
   initialDraft,
   composerOpen,
@@ -91,7 +89,7 @@ export function SubTaskCreation({
         parentTaskId: internalParentId ?? parent.id,
         ...(!internalParentId && {
           priority: draft.priority,
-          ownerId: draft.ownerId,
+          assignee: draft.assignee,
         }),
       };
     });
@@ -104,11 +102,7 @@ export function SubTaskCreation({
       initialDraft ??
       readNewTaskDraft(serviceOrigin, workspace.id, parent.id) ?? {
         ...createBlankNewTaskDraft(defaultStatusId),
-        ...resolveSubTaskDefaults(
-          parent,
-          childTasks.map((child) => child.ownerId),
-          currentAccountId,
-        ),
+        ...resolveSubTaskDefaults(parent),
       }
     );
   }

@@ -39,13 +39,30 @@ use crate::host::Host;
 use auth::RuntimePeer;
 pub use runtime_bot_push::RuntimeStateBotPushSource;
 
+/// The Host owns replica credentials and admits only scoped work writes.
+pub trait WorkspaceWorkPort: Send + Sync {
+    fn check(
+        &self,
+        request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
+    ) -> sigo_types::BoxFuture<
+        '_,
+        Result<sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse, Trailer>,
+    >;
+
+    fn queue(
+        &self,
+        request: sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest,
+    ) -> sigo_types::BoxFuture<'_, Result<(), Trailer>>;
+}
+
 /// Serve reverse calls only on this child's inherited session, until the socket closes.
 pub async fn serve_runtime_requests(
     session: MuxSession,
     state_dir: PathBuf,
     shutdown: CancellationToken,
+    workspace: Option<Arc<dyn WorkspaceWorkPort>>,
 ) {
-    let service = Host(EnvironmentStore::new(state_dir));
+    let service = Host(EnvironmentStore::new(state_dir), workspace);
     let router =
         Arc::new(RpcRouter::new(RuntimePeer).with_service(RuntimeHostServiceServer::new(service)));
     router
@@ -84,6 +101,31 @@ fn parse_operation(operation: Operation) -> Option<RelayOperation> {
 }
 
 impl RuntimeHostService<RuntimePeer> for Host {
+    async fn check_workspace_work(
+        &self,
+        _: RuntimePeer,
+        request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
+    ) -> Result<sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse, Trailer> {
+        self.1
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .check(request)
+            .await
+    }
+
+    async fn queue_workspace_work(
+        &self,
+        _: RuntimePeer,
+        request: sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest,
+    ) -> Result<sigo_protocol::runtime::v1::QueueWorkspaceWorkResponse, Trailer> {
+        self.1
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .queue(request)
+            .await?;
+        Ok(sigo_protocol::runtime::v1::QueueWorkspaceWorkResponse {})
+    }
+
     async fn get_linked_identity(
         &self,
         _: RuntimePeer,

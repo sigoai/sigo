@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import type { TaskBoardDimension, TaskBoardGrouping } from "../contract/task-board-move.ts";
+import { TASK_ASSIGNEE_ME, taskAssigneeSchema } from "./assignee.ts";
 import { taskPrioritySchema } from "./priority.ts";
-import { TASK_OWNER_ME, type TaskListFilters } from "./query.ts";
+import type { TaskListFilters } from "./query.ts";
 import { taskStatusCategorySchema } from "./statuses.ts";
 import type { TaskLabelFilterOption } from "./task-label-filter.ts";
 import type { SubTaskDisplayMode } from "./task-list-rows.ts";
@@ -26,7 +27,7 @@ export interface TaskViewDefinition {
 
 const id = z.string().min(1).max(64);
 const ids = z.array(id).max(200).optional();
-const dimension = z.enum(["status", "priority", "owner", "project", "label"]);
+const dimension = z.enum(["status", "priority", "assignee", "project", "label"]);
 const labelOptions = z.array(z.union([id, z.null(), z.object({ groupId: id })])).max(551);
 
 export const taskViewDefinitionSchema: z.ZodType<TaskViewDefinition> = z.object({
@@ -34,7 +35,10 @@ export const taskViewDefinitionSchema: z.ZodType<TaskViewDefinition> = z.object(
     statusIds: ids,
     categories: z.array(taskStatusCategorySchema).max(5).optional(),
     priorities: z.array(taskPrioritySchema).max(5).optional(),
-    ownerIds: z.array(z.string().min(1).max(256).nullable()).max(200).optional(),
+    assignees: z
+      .array(z.union([taskAssigneeSchema, z.literal(TASK_ASSIGNEE_ME)]))
+      .max(200)
+      .optional(),
     projectIds: ids,
     dueDate: z.enum(["overdue", "due_soon", "has_due_date", "no_due_date"]).optional(),
     labels: z.object({ any: labelOptions, all: labelOptions, none: labelOptions }).optional(),
@@ -81,7 +85,7 @@ export const UPDATES_TASK_VIEW: BuiltInTaskView = builtIn("updates", "Updates", 
 /** Views every Workspace has. They are never renamed, changed or deleted. */
 export const BUILT_IN_TASK_VIEWS: readonly BuiltInTaskView[] = [
   ALL_TASKS_VIEW,
-  builtIn("mine", "My tasks", { ownerIds: [TASK_OWNER_ME] }),
+  builtIn("mine", "My tasks", { assignees: [TASK_ASSIGNEE_ME] }),
   builtIn("active", "Active", { categories: ["unstarted", "started"] }),
   builtIn("backlog", "Backlog", { categories: ["backlog"] }),
   UPDATES_TASK_VIEW,
@@ -110,7 +114,7 @@ function definitionKey({ filters, ...view }: TaskViewDefinition): string {
     sorted(filters.statusIds),
     sorted(filters.categories),
     sorted(filters.priorities),
-    sorted(filters.ownerIds),
+    sorted(filters.assignees),
     sorted(filters.projectIds),
     filters.dueDate,
     labelKey(filters.labels?.any),

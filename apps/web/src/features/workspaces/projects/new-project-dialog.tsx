@@ -17,7 +17,7 @@ import {
   DialogTitle,
   cn,
 } from "../../../ui/index.ts";
-import { TaskDueDatePicker, TaskOwnerPicker } from "../../tasks/task-pickers.tsx";
+import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { TaskRichDescriptionInput } from "../../tasks/task-rich-description-input.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
@@ -191,8 +191,7 @@ export function NewProjectDialog({
               className="flex flex-wrap items-center gap-1.5"
             >
               <ProjectStatusPicker value={status} onChange={setStatus} />
-              <TaskOwnerPicker
-                labelKind="Lead"
+              <ProjectLeadPicker
                 value={leadAccountId === undefined ? currentAccountId : leadAccountId}
                 members={members}
                 onChange={setLeadAccountId}

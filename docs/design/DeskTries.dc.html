@@ -49,7 +49,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   <div class="behind">
     <dc-import name="DeskShell" theme="{{theme}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
-  <main aria-label="{{name}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <main aria-label="{{name}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 304px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 18px">
       <sc-if value="{{comparing}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16"></path></svg></sc-if>
       <sc-if value="{{kept}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{kept.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if>

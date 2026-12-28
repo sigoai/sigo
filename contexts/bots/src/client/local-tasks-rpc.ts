@@ -1,5 +1,5 @@
 import {
-  BotsService,
+  TasksService,
   NoPatchReason as ProtoNoPatchReason,
   type DaemonRpcClient,
 } from "@sigo/daemon-protocol";
@@ -39,7 +39,11 @@ export async function listLocalTasks(
   botId: string,
   signal?: AbortSignal,
 ): Promise<LocalTaskList> {
-  const reply = await rpc.unary(BotsService.method.listLocalTasks, { botId }, signal && { signal });
+  const reply = await rpc.unary(
+    TasksService.method.listLocalTasks,
+    { botId },
+    signal && { signal },
+  );
   return {
     tasks: reply.tasks.map(decodeLocalTask),
     proposals: reply.lendProposals.map(decodeProposal).filter((proposal) => proposal !== undefined),
@@ -53,7 +57,7 @@ export async function editLocalTask(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.editLocalTask,
+    TasksService.method.editLocalTask,
     { ...request },
     signal && { signal },
   );
@@ -67,7 +71,7 @@ export async function acceptDelivery(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.acceptDelivery,
+    TasksService.method.acceptDelivery,
     { ...request },
     signal && { signal },
   );
@@ -80,7 +84,7 @@ export async function requestDeliveryChanges(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.requestDeliveryChanges,
+    TasksService.method.requestDeliveryChanges,
     { ...request },
     signal && { signal },
   );
@@ -93,7 +97,7 @@ export async function cancelLocalTask(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.cancelLocalTask,
+    TasksService.method.cancelLocalTask,
     { ...request },
     signal && { signal },
   );
@@ -106,7 +110,7 @@ export async function answerTaskFailure(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.answerTaskFailure,
+    TasksService.method.answerTaskFailure,
     { ...request },
     signal && { signal },
   );
@@ -119,7 +123,7 @@ export async function openFollowUpTask(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.openFollowUpTask,
+    TasksService.method.openFollowUpTask,
     { ...request },
     signal && { signal },
   );
@@ -132,7 +136,7 @@ export async function answerAgentRequest(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.answerAgentRequest,
+    TasksService.method.answerAgentRequest,
     { ...request, answers: answers.map(({ options, text }) => ({ options: [...options], text })) },
     signal && { signal },
   );
@@ -145,7 +149,7 @@ export async function decideAgentGuardrail(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.decideAgentGuardrail,
+    TasksService.method.decideAgentGuardrail,
     { ...request },
     signal && { signal },
   );
@@ -159,7 +163,7 @@ export async function discardKeptWorktree(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.discardKeptWorktree,
+    TasksService.method.discardKeptWorktree,
     { ...request },
     signal && { signal },
   );
@@ -172,7 +176,7 @@ export async function correctAgentAnswer(
   signal?: AbortSignal,
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
-    BotsService.method.correctAgentAnswer,
+    TasksService.method.correctAgentAnswer,
     { ...request },
     signal && { signal },
   );
@@ -186,7 +190,7 @@ export async function readDeliveryChange(
   signal?: AbortSignal,
 ): Promise<DeliveryChange> {
   const { result } = await rpc.unary(
-    BotsService.method.readDeliveryChange,
+    TasksService.method.readDeliveryChange,
     { ...request },
     signal && { signal },
   );

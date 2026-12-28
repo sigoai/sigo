@@ -4,7 +4,7 @@ import {
   mergeTaskLabelActivity,
   type CollapsedTimelineItem,
   type TaskActivityEvent,
-  type TaskEvent,
+  type TaskActivityEntry as ActivityEvent,
 } from "@sigo/tasks/contract";
 
 export type TaskActivityEntry =
@@ -19,7 +19,7 @@ export type TaskActivityItem = CollapsedTimelineItem<TaskActivityEntry>;
  * One that this device has not sent yet stands last, where it will be when the Service has it.
  */
 export function taskActivityItems(
-  events: readonly TaskEvent[],
+  events: readonly ActivityEvent[],
   threads: readonly TaskDiscussionThread[],
 ): readonly TaskActivityItem[] {
   const entries: TaskActivityEntry[] = [];
@@ -47,6 +47,9 @@ export function taskActivityItems(
       entry.event.via === undefined &&
       // Where a Task is mentioned leads to what was said about it, so it stays in sight.
       entry.event.kind !== "mentioned" &&
+      entry.event.kind !== "unknown" &&
+      entry.event.kind !== "work_started" &&
+      entry.event.kind !== "work_ended" &&
       entry.event.kind !== "labels_changed",
   });
 }

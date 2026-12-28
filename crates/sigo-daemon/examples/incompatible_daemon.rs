@@ -26,8 +26,9 @@ async fn main() {
         .unwrap();
     let (protocol_versions, app_version): (&'static [u32], _) = match version {
         3 => (&[3], "0.0.1"),
+        7 => (&[7], "0.0.1"),
         NEWER => (&[NEWER], "99.0.0"),
-        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 3 or {NEWER}, not {other}"),
+        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 3, 7 or {NEWER}, not {other}"),
     };
     let state = PathBuf::from(std::env::var_os("SIGO_STATE_DIR").unwrap());
     let socket = PathBuf::from(std::env::var_os("HC_SOCKET").unwrap());

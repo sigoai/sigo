@@ -174,16 +174,12 @@ export async function applyRosterSnapshotToStore(
   }
 
   for (const change of diff.roleChanged) {
-    runtime.onBroadcastRosterUpdated?.(change.accountId, {
-      workspaceKey: snapshot.workspaceKey,
-      role: change.nextRole,
-    });
     for (const mod of runtime.modules) {
       await mod.hooks?.onMemberRoleChanged?.(hookCtx, change);
     }
   }
 
-  if (diff.keyChanged) {
+  if (diff.keyChanged || diff.joined.length || diff.removed.length || diff.roleChanged.length) {
     for (const [accountId, member] of diff.nextMembers) {
       runtime.onBroadcastRosterUpdated?.(accountId, {
         workspaceKey: snapshot.workspaceKey,

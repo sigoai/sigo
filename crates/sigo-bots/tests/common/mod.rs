@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use sigo_bots::TasksRpc;
 use sigo_bots::{
     ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, AttemptTerminalsPort, BotsRpc,
     BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, Patience, PendingEffect,
@@ -20,6 +21,7 @@ use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
+use sigo_protocol::tasks::v1::{TasksServiceClient, TasksServiceServer};
 use sigo_rpc::{
     RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, StatusCode, Trailer,
     WorkbenchCall,
@@ -91,20 +93,6 @@ pub(crate) async fn open_state(
         saved,
     )
     .await;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
-}
-
-/// Like [`open_state`] with a world of the test's own, in which `executor` carries out what the Bots
-/// decided.
-pub(crate) async fn open_state_with_executor(
-    state_dir: &Path,
-    executor: Arc<dyn AttemptExecutor>,
-) -> Arc<BotsServiceState> {
-    let activity = FakeActivity::new();
-    let saved = SavedSocket(None);
-    let config = config(state_dir, "env", None, &activity, Some(clock()), saved)
-        .await
-        .with_attempt_executor(executor);
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
@@ -413,6 +401,7 @@ pub(crate) fn start_rpc(
     state: &Arc<BotsServiceState>,
 ) -> (
     BotsServiceClient,
+    TasksServiceClient,
     MuxSession,
     watch::Sender<bool>,
     tokio::task::JoinHandle<()>,
@@ -431,7 +420,8 @@ pub(crate) fn start_rpc(
     );
     let router = Arc::new(
         RpcRouter::new(TestAuthorizer)
-            .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(state)))),
+            .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(state))))
+            .with_service(TasksServiceServer::new(TasksRpc::new(Arc::clone(state)))),
     );
     let dispatch = router.spawn_dispatch(
         server_session,
@@ -439,8 +429,10 @@ pub(crate) fn start_rpc(
             revocation: revocation_rx,
         }),
     );
-    let client = BotsServiceClient::new(RpcClient::new(client_session.clone()));
-    (client, client_session, revocation, dispatch)
+    let rpc = RpcClient::new(client_session.clone());
+    let client = BotsServiceClient::new(rpc.clone());
+    let tasks = TasksServiceClient::new(rpc);
+    (client, tasks, client_session, revocation, dispatch)
 }
 
 /// A Bot brain behind an HTTP endpoint that speaks `protocol`.

@@ -32,8 +32,7 @@ use crate::attempts::AttemptExecutor;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
 
-/// RAII lease guard keeping the owning Runtime process from idle-exiting during Bot work.
-pub type ActivityLease = Box<dyn Send + Sync + 'static>;
+pub use sigo_attempts::{ActivityLease, ActivityPort};
 
 /// Reads the Host's current saved core socket for each discovery attempt.
 pub trait SavedCoreSelectionPort: Send + Sync {
@@ -52,11 +51,6 @@ impl SavedCoreSelectionPort for NoSavedCore {
     ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
         Box::pin(async { Ok(None) })
     }
-}
-
-/// Narrow port for Runtime activity leases.
-pub trait ActivityPort: Send + Sync + 'static {
-    fn acquire_lease(&self) -> ActivityLease;
 }
 
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
@@ -236,6 +230,7 @@ pub struct Config {
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    pub workspace_work: Option<Arc<dyn sigo_attempts::WorkspaceWorkObserver>>,
     pub patience: Patience,
     pub active_turns_token: CancellationToken,
     pub attempts_token: CancellationToken,
@@ -275,6 +270,7 @@ impl Config {
             sigo_program: None,
             attempt_executor: None,
             attempt_terminals: None,
+            workspace_work: None,
             patience: Patience::default(),
             active_turns_token,
             attempts_token,

@@ -139,7 +139,7 @@ function taskIn(id: string, statusId: string, number: number): TaskRow {
     title: id,
     statusId,
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

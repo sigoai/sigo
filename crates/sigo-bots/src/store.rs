@@ -32,22 +32,22 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
                 SELECT COUNT(*) FROM bot_decision_cards
                 WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_delivery_revisions revision USING (task_id)
-                WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN task_delivery_revisions revision ON revision.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND revision.review = '\"open\"'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempts attempt USING (task_id)
-                WHERE work.bot_id = ?1 AND attempt.failure_question = 'open'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN attempt_history attempt ON attempt.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND attempt.failure_question = 'open'
             ) + (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempt_requests request USING (task_id)
-                WHERE work.bot_id = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN attempt_requests request ON request.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND request.status = 'open' AND request.asked_of != 'supervisor'
             ),
             in_progress_count = (
-                SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_attempts attempt USING (task_id)
-                WHERE work.bot_id = ?1 AND attempt.ended_at IS NULL
+                SELECT COUNT(*) FROM task_tasks work
+                JOIN attempt_history attempt ON attempt.task_id = work.id
+                WHERE work.assignee_bot = ?1 AND attempt.ended_at IS NULL
             )
          WHERE id = ?1",
         params![bot_id.as_str()],
@@ -197,6 +197,20 @@ pub struct BotStore {
     sqlite: SqliteStore,
 }
 
+impl sigo_attempts::SupervisorProfile for BotStore {
+    fn profile<'a>(
+        &'a self,
+        id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<Option<sigo_attempts::Profile>, StoreError>> {
+        Box::pin(async move {
+            Ok(self.get_bot(id).await?.map(|bot| sigo_attempts::Profile {
+                name: bot.name,
+                agent_driver: bot.agent_driver,
+            }))
+        })
+    }
+}
+
 impl BotStore {
     /// Opens `<state_dir>/bots.sqlite` with ADR-0072 WAL, single writer thread, `query_only`
     /// reader pool, explicit `cache_size`, and copy-rehearsed migrations.
@@ -215,7 +229,16 @@ impl BotStore {
         };
         let sqlite = SqliteStore::open_async(path, None, config).await?;
         let path = sqlite.path().to_path_buf();
-        sqlite.write_async(move |conn| migrate(&path, conn)).await?;
+        sqlite
+            .write_async(move |conn| {
+                migrate(&path, conn)?;
+                if let Some(dir) = path.parent() {
+                    let unfinished = crate::attempts::needs_recovery(conn)?;
+                    sigo_host_state::set_unfinished_attempts(dir, unfinished)?;
+                }
+                Ok(())
+            })
+            .await?;
         Ok(Self { sqlite })
     }
 
@@ -524,24 +547,14 @@ impl BotStore {
             .await
     }
 
-    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
-        self.delete_with_extensions(bot_id, None).await
-    }
-
-    pub(crate) async fn delete_with_extensions(
-        &self,
-        bot_id: &BotId,
-        extensions: Option<std::sync::Arc<dyn crate::MigrationPort>>,
-    ) -> Result<bool, StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                let deleted = delete_bot_in(&tx, &bot_id, extensions.as_deref())?;
-                tx.commit()?;
-                Ok(deleted)
-            })
-            .await
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, crate::AttemptsError> {
+        let work = crate::local_tasks::LocalTaskWork::open(
+            &self.sqlite,
+            std::sync::Arc::new(sigo_types::time::SystemClock),
+        )
+        .await?
+        .map_err(crate::AttemptsError::Task)?;
+        work.delete_bot(bot_id, None).await
     }
 
     /// Checks whether durable active turns prevent idle exit.
@@ -925,6 +938,7 @@ mod tests {
         let old = SqliteStore::open_async(path, Some(&BEFORE_EVIDENCE), StoreConfig::default())
             .await
             .unwrap();
+        sigo_tasks::LocalTasks::open(&old).await.unwrap();
         old.write_async(|conn| {
             conn.execute_batch(
                 r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
@@ -933,6 +947,8 @@ mod tests {
                     soul_updated_by, memory_updated_at, memory_updated_by)
                  VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
                     1, 1, 1, '', 1, 'user', 1, 'user');
+                 INSERT INTO task_tasks (id, requirements_version, presented_revision, outcome, created_at, updated_at)
+                 VALUES ('t1', 1, 1, 'open', 1, 4);
                  INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1);
                  INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
                     requirements_version, status, ending, created_at, started_at, ended_at)
@@ -951,9 +967,7 @@ mod tests {
         let attempt = crate::AttemptId::from_static("a1");
         let evidence = upgraded
             .sqlite()
-            .read_async(move |conn| {
-                Ok(crate::attempts::Attempts::evidence_in(conn, &attempt).unwrap())
-            })
+            .read_async(move |conn| Ok(sigo_tasks::LocalTasks::evidence(conn, &attempt).unwrap()))
             .await
             .unwrap()
             .unwrap();
@@ -967,6 +981,126 @@ mod tests {
         assert_eq!(evidence.checks, []);
         upgraded.close().await;
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn upgrading_supervision_keeps_pending_questions_and_their_effects() {
+        const PREVIOUS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(23).0,
+        };
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
+        let dir = std::env::temp_dir().join(format!("sigo-supervision-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let old = SqliteStore::open_async(
+            dir.join(BOTS_SQLITE_FILE),
+            Some(&TASKS),
+            StoreConfig::default(),
+        )
+        .await
+        .unwrap();
+        old.write_async(|conn| {
+            let path = conn.path().unwrap().to_owned();
+            rehearse_and_apply(Path::new(&path), conn, &PREVIOUS)?;
+            conn.execute_batch(r#"
+                INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, 1, 'user', 1, 'user');
+                INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+                VALUES ('t1', 'bot_old', 1, 'open', 1, 1);
+                INSERT INTO task_requirements (task_id, version, title, description, created_at)
+                VALUES ('t1', 1, 'Task', '', 1);
+                INSERT INTO bot_task_work (task_id, created_at, updated_at) VALUES ('t1', 1, 1);
+                INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, created_at, started_at)
+                VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2);
+                INSERT INTO bot_attempt_requests VALUES ('t1','q1',0,'a1','bot','open',3);
+                INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                VALUES ('t1', '{"wake_bot":{"asked":"q1"}}', 3);
+                "#)?;
+            Ok(())
+        }).await.unwrap();
+        old.close_async().await;
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let tasks = sigo_tasks::LocalTasks::open(upgraded.sqlite())
+            .await
+            .unwrap();
+        let attempts = crate::Attempts::new(
+            upgraded.sqlite().clone(),
+            Arc::new(tasks),
+            Arc::new(SystemClock),
+        );
+        let task = "t1".parse().unwrap();
+        let work = attempts.read(&task).await.unwrap().0;
+        assert_eq!(work.requests[0].asked_of, crate::AskedOf::Supervisor);
+        assert_eq!(work.display(), crate::TaskDisplay::Working);
+        assert_eq!(
+            attempts.tasks_with_effects().await.unwrap(),
+            std::slice::from_ref(&task)
+        );
+        let pending = attempts
+            .sqlite()
+            .read(move |conn| Ok(crate::attempts::pending_effects(conn, &task).unwrap()))
+            .unwrap();
+        assert_eq!(
+            pending,
+            [crate::AttemptEffect::WakeSupervisor(
+                crate::SupervisorWake::Asked(crate::RequestId::try_from("q1").unwrap())
+            )]
+        );
+        upgraded.close().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Version 21 is the last before Tasks moved to their own tables, and 30 the last that did not
+    /// save whether a turn answers.
+    #[tokio::test]
+    async fn a_turn_from_before_silence_was_possible_owes_its_reply() {
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
+        for known in [21, 30] {
+            let plan = SchemaPlan {
+                namespace: "bots",
+                migrations: &BOTS_MIGRATIONS[..known],
+            };
+            let dir = std::env::temp_dir().join(format!("sigo-bots-replies-{}", Uuid::new_v4()));
+            sigo_store::ensure_private_dir(&dir).unwrap();
+            let path = dir.join(BOTS_SQLITE_FILE);
+            let old = SqliteStore::open_async(path.clone(), Some(&TASKS), StoreConfig::default())
+                .await
+                .unwrap();
+            old.write_async(move |conn| {
+                rehearse_and_apply(&path, conn, &plan)?;
+                conn.execute_batch(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, soul_updated_at, soul_updated_by,
+                        memory_updated_at, memory_updated_by)
+                     VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, 1, 'user', 1, 'user');
+                     INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status,
+                        started_at)
+                     VALUES ('turn', 'bot_old', 'bot_old', 'message', 'user', 'running', 1);",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+            old.close_async().await;
+
+            let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+            let reply: String = upgraded
+                .sqlite()
+                .read(|conn| {
+                    Ok(conn.query_row("SELECT reply FROM bot_turns", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            assert_eq!(reply, "always", "from version {known}");
+            upgraded.close().await;
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     /// An agent that was being started when Sigo was upgraded has its place, and a running one counts.
@@ -1000,7 +1134,9 @@ mod tests {
                  VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2),
                     ('a2', 't2', 0, '{"bot":"a2"}', '"dispatched"', 1, 'queued', 1, NULL);
                  INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
-                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');"#,
+                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');
+                 INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                 VALUES ('t2', '{"start_terminal":{"terminal":"a2","directory":{"named":"/b"}}}', 1);"#,
             )?;
             Ok(())
         })
@@ -1013,7 +1149,7 @@ mod tests {
             .sqlite()
             .read_async(|conn| {
                 let mut rows = conn.prepare(
-                    "SELECT placed, limit_resets_at, limit_waited_ms FROM bot_attempts ORDER BY id",
+                    "SELECT placed, limit_resets_at, limit_waited_ms FROM attempt_history ORDER BY id",
                 )?;
                 let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
                 Ok(rows.collect::<Result<_, _>>()?)
@@ -1021,6 +1157,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rows, [(true, None, 0), (true, None, 0)]);
+        let pending = upgraded
+            .sqlite()
+            .read(|conn| {
+                Ok(crate::attempts::pending_effects(conn, &"t2".parse().unwrap()).unwrap())
+            })
+            .unwrap();
+        assert!(matches!(
+            pending.as_slice(),
+            [crate::AttemptEffect::StartTerminal {
+                dispatch: sigo_attempts::DispatchSource::Assignee,
+                directory: crate::WorkDirectory::Named(path),
+                ..
+            }] if path == Path::new("/b")
+        ));
         // The time limit that was stored with the Bot is gone, and the owner's own rule stays.
         let rules = upgraded
             .get_bot(&BotId::from_static("bot_old"))
@@ -1076,8 +1226,9 @@ mod tests {
         };
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task, move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
+            .register(&task, move |conn, now| {
+                tasks.create(conn, &new, now)?;
+                Ok(sigo_tasks::LocalTasks::assign_to_bot(conn, &new.id, &bot)?)
             })
             .await
             .unwrap();

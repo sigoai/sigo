@@ -2,9 +2,18 @@ use crate::comments::TaskCommentThreadView;
 use crate::mutations::{CacheInfo, ReplicaMutation};
 use crate::projects::{ProjectProgress, WorkspaceProject};
 use crate::types::{
-    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskLabel, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
+    WorkspaceDocumentListItem,
 };
 use sigo_service_client::Workspace;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkCheck {
+    Pending,
+    Active,
+    Rejected(String),
+    Ended(String),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncResult {
@@ -41,6 +50,7 @@ pub struct TaskListSnapshot {
     pub workspace: Workspace,
     pub tasks: Vec<TaskRow>,
     pub statuses: Vec<TaskStatusRow>,
+    pub labels: Vec<TaskLabel>,
     pub cache: CacheInfo,
 }
 

@@ -115,7 +115,7 @@ pub(super) fn import_bot_core_tx(
     };
 
     tx.execute(
-        "DELETE FROM task_tasks WHERE id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
+        "DELETE FROM task_tasks WHERE assignee_bot = ?1",
         params![bot_id.as_str()],
     )?;
     tx.execute(

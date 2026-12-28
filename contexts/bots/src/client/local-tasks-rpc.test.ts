@@ -1,5 +1,5 @@
 import {
-  BotsService,
+  TasksService,
   ChangedFileKind,
   ChecklistFinding,
   DeliveryReviewState,
@@ -65,7 +65,7 @@ describe("Local Tasks client", () => {
   it("lists a Task with its work and what waits for the owner", async () => {
     const asked: string[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listLocalTasks, async ({ botId }) => {
+      server.handleUnary(TasksService.method.listLocalTasks, async ({ botId }) => {
         asked.push(botId);
         return { tasks: [waiting] };
       });
@@ -105,45 +105,45 @@ describe("Local Tasks client", () => {
   it("sends each decision with what the person saw and the ID of the click", async () => {
     const sent: unknown[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.editLocalTask, async (request) => {
+      server.handleUnary(TasksService.method.editLocalTask, async (request) => {
         sent.push([request.taskId, request.requirementsVersion, request.title]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.acceptDelivery, async (request) => {
+      server.handleUnary(TasksService.method.acceptDelivery, async (request) => {
         sent.push([request.taskId, request.revision, request.operationId]);
         return { task: { ...waiting, state: LocalTaskState.DONE, acceptedRevision: 1 } };
       });
-      server.handleUnary(BotsService.method.requestDeliveryChanges, async (request) => {
+      server.handleUnary(TasksService.method.requestDeliveryChanges, async (request) => {
         sent.push([request.taskId, request.revision, request.feedback, request.operationId]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.cancelLocalTask, async (request) => {
+      server.handleUnary(TasksService.method.cancelLocalTask, async (request) => {
         sent.push([request.taskId, request.operationId]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.answerTaskFailure, async (request) => {
+      server.handleUnary(TasksService.method.answerTaskFailure, async (request) => {
         const { taskId, attemptId, text, restart, operationId } = request;
         sent.push([taskId, attemptId, restart ? "restart" : text, operationId]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.openFollowUpTask, async (request) => {
+      server.handleUnary(TasksService.method.openFollowUpTask, async (request) => {
         sent.push([request.taskId, request.attemptId, request.title, request.operationId]);
         return { task: { ...waiting, id: "t2" } };
       });
-      server.handleUnary(BotsService.method.discardKeptWorktree, async (request) => {
+      server.handleUnary(TasksService.method.discardKeptWorktree, async (request) => {
         sent.push([request.taskId, request.attemptId, request.discardToken]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.answerAgentRequest, async (request) => {
+      server.handleUnary(TasksService.method.answerAgentRequest, async (request) => {
         const answers = request.answers.map(({ options, text }) => [options, text]);
         sent.push([request.requestId, answers, request.operationId]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.decideAgentGuardrail, async (request) => {
+      server.handleUnary(TasksService.method.decideAgentGuardrail, async (request) => {
         sent.push([request.requestId, request.approve, request.operationId]);
         return { task: waiting };
       });
-      server.handleUnary(BotsService.method.correctAgentAnswer, async (request) => {
+      server.handleUnary(TasksService.method.correctAgentAnswer, async (request) => {
         sent.push([request.requestId, request.text, request.operationId]);
         return { task: waiting };
       });
@@ -225,7 +225,7 @@ describe("Local Tasks client", () => {
     };
     let shown: object = evidence;
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listLocalTasks, async () => ({
+      server.handleUnary(TasksService.method.listLocalTasks, async () => ({
         tasks: [{ ...waiting, attempts: [{ ...attempt, evidence: shown }] }],
       }));
     });
@@ -316,7 +316,7 @@ describe("Local Tasks client", () => {
       branch: { case: "resultBranch", value: "sigo/login" },
     };
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listLocalTasks, async () => ({ tasks: [shown] }));
+      server.handleUnary(TasksService.method.listLocalTasks, async () => ({ tasks: [shown] }));
     });
     const { tasks } = await listLocalTasks(rpc, "bot_a");
     const [read] = tasks;
@@ -360,7 +360,7 @@ describe("Local Tasks client", () => {
 
   it("reads the change of one file, or why it has none", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.readDeliveryChange, async ({ path }) => ({
+      server.handleUnary(TasksService.method.readDeliveryChange, async ({ path }) => ({
         result:
           path === "a.ts"
             ? { case: "patch" as const, value: "+fixed" }
@@ -374,7 +374,7 @@ describe("Local Tasks client", () => {
 
   it("fails on a state this client does not know", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listLocalTasks, async () => ({
+      server.handleUnary(TasksService.method.listLocalTasks, async () => ({
         tasks: [{ ...waiting, state: 99 as LocalTaskState }],
       }));
     });

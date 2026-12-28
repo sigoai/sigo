@@ -5,9 +5,9 @@
 //! Attempt state machine, so a command from a tainted turn needs no approval and can do no more
 //! than one from a clean turn.
 
-mod agent_status;
-mod lender;
-mod messenger;
+use sigo_attempts::agent_status;
+use sigo_attempts::lender;
+use sigo_attempts::messenger;
 mod named_places;
 mod offer;
 mod requests;
@@ -16,7 +16,7 @@ mod state;
 mod terminals;
 mod tools;
 mod wake;
-mod watcher;
+use sigo_attempts::watcher;
 
 pub use self::agent_status::{
     AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
@@ -26,14 +26,17 @@ pub use self::agent_status::{
 pub(crate) use self::lender::Lender;
 pub(crate) use self::messenger::Messenger;
 pub(crate) use self::offer::{propose_terminals, read_terminals};
-pub(crate) use self::requests::{AnswerSender, Asked, AskedKind, Record, Records, RequestIntake};
+pub(crate) use self::requests::{Asked, AskedKind, BotPolicy, Record, Records};
 pub(crate) use self::result::read_result;
 pub(crate) use self::terminals::describe_agents;
-pub use self::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
+pub use self::terminals::{
+    AttemptTerminalsPort, BotsTerminal, TerminalAssignee, TerminalCallError,
+};
 pub(crate) use self::tools::{
     ForemanError, create_task_in, new_task, place_question, read_outside_tasks, run_tool,
     tool_specs,
 };
-pub(crate) use self::wake::BotWaker;
+pub(crate) use self::wake::SupervisorWaker;
 pub use self::watcher::Patience;
 pub(crate) use self::watcher::TerminalWatcher;
+pub(crate) use sigo_attempts::intake::{AnswerSender, RequestIntake};

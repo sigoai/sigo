@@ -280,7 +280,7 @@ pub(super) fn start_proposal(
     crate::foreman::create_task_in(tx, work.tasks, &card.bot_id, &new, now)
         .map_err(|err| fail(&err))?;
     tx.execute(
-        "UPDATE bot_task_work SET proposal_id = ?1 WHERE task_id = ?2",
+        "INSERT INTO bot_task_proposals (proposal_id, task_id) VALUES (?1, ?2)",
         [card.id.as_str(), new.id.as_str()],
     )?;
     let (intent, mut payload) = crate::foreman::place_question(&new.id, new.title.as_str());

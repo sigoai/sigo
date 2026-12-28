@@ -4,6 +4,25 @@ package sigo.workspaces.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 
+// Native callers supply only a Task reference. The Host authenticates the agent
+// from the Unix peer and resolves the requirements in its own replica.
+service WorkspaceTaskService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
+}
+
+message StartTaskRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string task_id = 3;
+}
+
+message StartTaskResponse {
+  string title = 1;
+  string description = 2;
+  string report_token = 3;
+}
+
 service WorkspaceReplicaService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
 
@@ -70,6 +89,13 @@ message TaskStatusEntry {
   int64 updated_at = 19 [jstype = JS_NUMBER];
 }
 
+message TaskAssignee {
+  oneof target {
+    string account_id = 1;
+    string bot_id = 2;
+  }
+}
+
 message TaskEntry {
   string id = 1;
   bool has_number = 2;
@@ -79,8 +105,9 @@ message TaskEntry {
   string title = 6;
   string status_id = 7;
   string priority = 8;
-  bool has_owner_id = 9;
-  string owner_id = 10;
+  // Retired with Workspace sync v4. Keep the field numbers for proto:breaking.
+  bool has_owner_id = 9 [deprecated = true];
+  string owner_id = 10 [deprecated = true];
   bool has_due_date = 11;
   string due_date = 12;
   string description_markdown = 13;
@@ -100,6 +127,16 @@ message TaskEntry {
   string sub_task_order_key = 27;
   string manual_order_key = 28;
   repeated string label_ids = 29;
+  TaskAssignee assignee = 30;
+  TaskWorkEntry work = 31;
+}
+
+message TaskWorkEntry {
+  string id = 1;
+  string environment_id = 2;
+  string environment_name = 3;
+  string agent_name = 4;
+  int64 started_at = 5 [jstype = JS_NUMBER];
 }
 
 message TaskCommentEntry {
@@ -160,8 +197,9 @@ message SelectWorkspaceResponse {}
 message TaskListFilters {
   string status = 1;
   string priority = 2;
-  string owner = 3;
+  string owner = 3 [deprecated = true];
   string search = 4;
+  string assignee = 5;
 }
 
 message ListTasksRequest {
@@ -170,11 +208,18 @@ message ListTasksRequest {
   TaskListFilters filters = 3;
 }
 
+message TaskLabelEntry {
+  string id = 1;
+  string name = 2;
+  bool archived = 3;
+}
+
 message ListTasksResponse {
   WorkspaceEntry workspace = 1;
   repeated TaskEntry tasks = 2;
   repeated TaskStatusEntry statuses = 3;
   ReplicaCacheInfo cache = 4;
+  repeated TaskLabelEntry labels = 5;
 }
 
 message GetTaskRequest {

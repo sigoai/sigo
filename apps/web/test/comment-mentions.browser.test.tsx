@@ -27,7 +27,7 @@ function task(number: number, title: string): TaskRow {
     title,
     statusId: "status_in_review",
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

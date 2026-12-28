@@ -20,8 +20,9 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
-    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest,
-    LendProposal, LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
+    ChecklistFinding, CorrectAgentAnswerRequest, CreateBotRequest, DeleteBotRequest,
+    DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest, LendProposal,
+    LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
     ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait,
     MessageWaitReason, ReportAttemptRequest, RequirementsGiving as Giving, SendBotMessageRequest,
     TakeBackTerminalRequest, TaskAttemptState,
@@ -263,7 +264,7 @@ impl AttemptTerminalsPort for Desk {
         request: ChatRequestId,
         answers: Vec<RequestAnswer>,
     ) -> BoxFuture<'_, Result<(), TerminalCallError>> {
-        let device = terminal.bot_name.clone();
+        let device = terminal.bot_name().unwrap().to_owned();
         let reached = self.reach(terminal);
         let options = answers.into_iter().flat_map(|answer| answer.options);
         self.pressed.lock().unwrap().push(options.collect());
@@ -363,6 +364,7 @@ fn drafts() -> Reply {
 struct Office {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: String,
     desk: Arc<Desk>,
     clock: Arc<FakeClock>,
@@ -407,10 +409,11 @@ impl Office {
             common::SavedSocket(None),
         )
         .await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, tasks, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks,
             bot,
             desk,
             clock,
@@ -440,7 +443,7 @@ impl Office {
     }
 
     async fn lend(&self, request: &LendTerminalRequest) -> Result<LocalTask, RpcError> {
-        let lent = self.client.lend_terminal(request, options()).await;
+        let lent = self.tasks.lend_terminal(request, options()).await;
         lent.map(|response| response.task.unwrap())
     }
 
@@ -449,7 +452,7 @@ impl Office {
             terminal: Some(terminal("term")),
             operation_id: operation.to_owned(),
         };
-        let taken = self.client.take_back_terminal(&request, options()).await;
+        let taken = self.tasks.take_back_terminal(&request, options()).await;
         taken.unwrap().task
     }
 
@@ -457,7 +460,7 @@ impl Office {
         let request = CheckLendableRequest {
             terminal: Some(terminal("term")),
         };
-        let checked = self.client.check_lendable(&request, options()).await;
+        let checked = self.tasks.check_lendable(&request, options()).await;
         checked.unwrap()
     }
 
@@ -465,7 +468,7 @@ impl Office {
         let request = ListLocalTasksRequest {
             bot_id: self.bot.clone(),
         };
-        let listed = self.client.list_local_tasks(&request, options()).await;
+        let listed = self.tasks.list_local_tasks(&request, options()).await;
         listed.unwrap()
     }
 
@@ -504,7 +507,7 @@ impl Office {
     /// What the owner is asked under `Needs you`, besides the terminals themselves.
     async fn waiting(&self) -> Vec<LocalTaskWait> {
         let inbox = self
-            .client
+            .tasks
             .get_bot_inbox(&GetBotInboxRequest::default(), options())
             .await;
         let tasks = inbox.unwrap().local_tasks.unwrap_or_default();
@@ -635,7 +638,7 @@ fn an_edited_task_is_given_again() {
             title: "Add a dark mode".to_owned(),
             description: "- [ ] It is tested on Chrome".to_owned(),
         };
-        let edited = office.client.edit_local_task(&edit, options()).await;
+        let edited = office.tasks.edit_local_task(&edit, options()).await;
         edited.unwrap();
         office.giving(&lent.id, Giving::WaitsForAgent).await;
         settle().await;
@@ -695,12 +698,42 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
             let back = office.take_back("back").await.unwrap();
             assert_eq!(back.id, lent.id);
             assert!(!back.lent.unwrap().in_use);
-            assert_eq!(back.attempts[0].state(), TaskAttemptState::Canceled);
+            assert_eq!(back.bot_id, "");
+            let personal = office
+                .tasks
+                .list_local_tasks(&ListLocalTasksRequest::default(), options())
+                .await
+                .unwrap();
+            assert_eq!(personal.tasks.len(), 1);
+            assert_eq!(personal.tasks[0].id, lent.id);
+            assert_eq!(personal.tasks[0].bot_id, "");
+            assert_eq!(office.task(&lent.id).await.id, lent.id);
+            assert_eq!(back.attempts[0].state(), TaskAttemptState::Running);
+            assert_eq!(back.attempts[0].id, lent.attempts[0].id);
             assert_eq!(office.state.terminal_loans().await.unwrap(), []);
+            let correct = CorrectAgentAnswerRequest {
+                task_id: back.id.clone(),
+                request_id: back.agent_requests[0].id.clone(),
+                text: "Use blue.".to_owned(),
+                operation_id: "correct".to_owned(),
+            };
+            office
+                .tasks
+                .correct_agent_answer(&correct, options())
+                .await
+                .unwrap();
+            eventually("the correction", async || {
+                office
+                    .desk
+                    .sent()
+                    .iter()
+                    .any(|it| it.contains("Use blue."))
+                    .then_some(())
+            })
+            .await;
+            let typed = typed + 1;
             // No reply of the brain is scripted for what the agent asks or does now.
             office.desk.asks("q2", "Which size?");
-            settle().await;
-            office.desk.waits(false);
             settle().await;
             assert_eq!(office.desk.sent().len(), typed);
             assert_eq!(office.desk.pressed.lock().unwrap().len(), 1);
@@ -709,13 +742,32 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
             assert_eq!(office.take_back("again").await, None);
 
             // Its Task goes on when the owner lends the terminal for it again.
-            let again = LendTerminalRequest {
-                task_id: Some(lent.id.clone()),
-                ..office.click("lend again")
-            };
-            let again = office.lend(&again).await.unwrap();
+            bench.brain_replies(
+                &Reply::when("Which size?")
+                    .call(
+                        "bot_answer_request",
+                        json!({
+                            "taskId": lent.id,
+                            "requestId": { "copy": r"for the request ID (\S+)\." },
+                            "option": 1,
+                        }),
+                    )
+                    .say("Decided."),
+            );
+            let again = office.lend(&office.click("lend again")).await.unwrap();
+            assert_eq!(again.attempts.len(), 1);
+            assert_eq!(again.attempts[0].id, lent.attempts[0].id);
+            assert_eq!(again.bot_id, office.bot);
+            assert_eq!(again.agent_requests.len(), 1);
+            assert!(again.agent_requests[0].answered_by_bot);
             assert_eq!(again.id, lent.id);
             assert!(again.lent.unwrap().in_use);
+            eventually("the new judgment", async || {
+                (office.desk.pressed.lock().unwrap().len() == 2).then_some(())
+            })
+            .await;
+            assert_eq!(office.take_back("back").await.unwrap().bot_id, office.bot);
+            assert_eq!(office.desk.sent().len(), typed);
             office.stop().await;
         },
     );
@@ -762,7 +814,10 @@ fn a_repeated_click_lends_once_and_a_refusal_leaves_nothing() {
             assert_eq!(known.reason(), CannotLendReason::AlreadyLent);
             let loan = known.loan.unwrap();
             assert_eq!(
-                (loan.bot_name.as_str(), loan.lent_on.as_str()),
+                (
+                    loan.assignee.unwrap().into_bot().unwrap().name.as_str(),
+                    loan.lent_on.as_str()
+                ),
                 ("Iris", "iPhone")
             );
             office.lend(&office.click("another")).await.unwrap_err();
@@ -825,7 +880,7 @@ fn a_canceled_task_returns_the_terminal_and_an_ended_one_is_lost() {
                 task_id: first.id.clone(),
                 operation_id: "cancel".to_owned(),
             };
-            let canceled = office.client.cancel_local_task(&cancel, options()).await;
+            let canceled = office.tasks.cancel_local_task(&cancel, options()).await;
             assert!(!canceled.unwrap().task.unwrap().lent.unwrap().in_use);
             assert_eq!(office.state.terminal_loans().await.unwrap(), []);
 
@@ -921,7 +976,7 @@ fn a_terminal_taken_back_at_the_limit_gets_no_message_at_the_reset() {
                 .await;
 
             let back = office.take_back("back").await.unwrap();
-            assert_eq!(back.attempts[0].state(), TaskAttemptState::Canceled);
+            assert_eq!(back.attempts[0].state(), TaskAttemptState::WaitingForLimit);
             office.clock.advance(Duration::from_hours(1));
             settle().await;
             assert_eq!(office.desk.sent().len(), typed);
@@ -1017,7 +1072,7 @@ fn a_bot_only_proposes_and_the_owner_lends() {
             bot_id: office.bot.clone(),
             proposal_id: open.id,
         };
-        let dismissed = office.client.dismiss_lend_proposal(&dismiss, options());
+        let dismissed = office.tasks.dismiss_lend_proposal(&dismiss, options());
         dismissed.await.unwrap();
         assert_eq!(office.list().await.lend_proposals, []);
 
@@ -1068,6 +1123,15 @@ fn a_lent_agent_gets_its_task_once_although_sigo_dies_while_it_types() {
                 let sent = office.desk.sent();
                 assert_eq!(sent.len(), before + 1, "{dies:?}: {sent:?}");
                 assert!(office.take_back(&format!("back-{click}")).await.is_some());
+                let cancel = CancelLocalTaskRequest {
+                    task_id: lent.id,
+                    operation_id: format!("cancel-{click}"),
+                };
+                office
+                    .tasks
+                    .cancel_local_task(&cancel, options())
+                    .await
+                    .unwrap();
             }
             office.stop().await;
         },
@@ -1191,7 +1255,7 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
                 summary: "Added it".to_owned(),
             };
             office.desk.reads_slowly.send_replace(true);
-            let report = office.client.report_attempt(&request, options());
+            let report = office.tasks.report_attempt(&request, options());
             let ending = async {
                 let read = async || (office.desk.reads_slowly.receiver_count() > 0).then_some(());
                 eventually("the evidence to be read", read).await;
@@ -1207,6 +1271,125 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
             office
                 .until_attempt(&lent.id, TaskAttemptState::Delivered)
                 .await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn the_original_report_still_counts_after_take_back() {
+    isolated(
+        the_original_report_still_counts_after_take_back,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            let back = office.take_back("back").await.unwrap();
+            assert_eq!(back.attempts[0].id, lent.attempts[0].id);
+            office
+                .tasks
+                .report_attempt(&request, options())
+                .await
+                .unwrap();
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
+    isolated(
+        deleting_a_bot_during_a_check_presents_the_result_to_the_owner,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let checking = bench.brain_replies(&Reply::when("its agent reported it done").hang());
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            office
+                .tasks
+                .report_attempt(&request, options())
+                .await
+                .unwrap();
+            checking.event("prompted").await;
+            office
+                .client
+                .delete_bot(
+                    &DeleteBotRequest {
+                        bot_id: office.bot.clone(),
+                    },
+                    options(),
+                )
+                .await
+                .unwrap();
+            let personal = office
+                .tasks
+                .list_local_tasks(&ListLocalTasksRequest::default(), options())
+                .await
+                .unwrap();
+            let task = &personal.tasks[0];
+            assert_eq!(task.id, lent.id);
+            assert_eq!(task.bot_id, "");
+            assert_eq!(task.revisions.len(), 1);
+            let checks = &task.attempts[0].evidence.as_ref().unwrap().checks;
+            assert_eq!(checks[0].item, "It is tested on Safari");
+            assert_eq!(checks[0].finding(), ChecklistFinding::NotVerified);
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn taking_back_during_a_check_presents_the_unverified_result_once() {
+    isolated(
+        taking_back_during_a_check_presents_the_unverified_result_once,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let checking = bench.brain_replies(&Reply::when("its agent reported it done").hang());
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            office
+                .tasks
+                .report_attempt(&request, options())
+                .await
+                .unwrap();
+            checking.event("prompted").await;
+            let back = office.take_back("back").await.unwrap();
+            assert_eq!(back.revisions.len(), 1);
+            let checks = &back.attempts[0].evidence.as_ref().unwrap().checks;
+            assert_eq!(checks.len(), 1);
+            assert_eq!(checks[0].finding(), ChecklistFinding::NotVerified);
+            assert_eq!(checks[0].item, "It is tested on Safari");
+            assert_eq!(office.take_back("back").await.unwrap().revisions.len(), 1);
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
             office.stop().await;
         },
     );
@@ -1240,7 +1423,7 @@ fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
             };
-            let reported = office.client.report_attempt(&request, options()).await;
+            let reported = office.tasks.report_attempt(&request, options()).await;
             reported.unwrap();
             eventually("the Review", async || {
                 let revisions = office.task(&lent.id).await.revisions;

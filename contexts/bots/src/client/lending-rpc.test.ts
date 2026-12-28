@@ -1,6 +1,6 @@
 import {
   AgentPermissionMode,
-  BotsService,
+  TasksService,
   CannotLendReason,
   LendProposalState,
   LocalTaskState,
@@ -33,7 +33,7 @@ const lentTask = {
 describe("asking whether a terminal can be lent", () => {
   it("gives the Bots and what the agent does without asking", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.checkLendable, async (request) => {
+      server.handleUnary(TasksService.method.checkLendable, async (request) => {
         expect(request.terminal).toMatchObject(terminal);
         return {
           agentName: "Claude Code",
@@ -52,9 +52,29 @@ describe("asking whether a terminal can be lent", () => {
     });
   });
 
+  it("shows the current Assignee when the terminal is already lent", async () => {
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(TasksService.method.checkLendable, async () => ({
+        reason: CannotLendReason.ALREADY_LENT,
+        loan: {
+          terminal,
+          assignee: { target: { case: "bot", value: { id: "bot", name: "Iris" } } },
+          taskId: "task",
+          since: 1000,
+          lentOn: "iPhone",
+        },
+      }));
+    });
+    expect((await checkLendable(rpc, terminal)).loan).toEqual({
+      botName: "Iris",
+      since: 1000,
+      lentOn: "iPhone",
+    });
+  });
+
   it("reads what a newer computer says as neither lendable nor safe", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.checkLendable, async () => ({
+      server.handleUnary(TasksService.method.checkLendable, async () => ({
         reason: 99 as CannotLendReason,
         permissionMode: 99 as AgentPermissionMode,
       }));
@@ -69,7 +89,7 @@ describe("asking whether a terminal can be lent", () => {
 describe("lending and taking back", () => {
   it("sends the click with its device and reads the loan of the Task", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.lendTerminal, async (request) => {
+      server.handleUnary(TasksService.method.lendTerminal, async (request) => {
         expect(request).toMatchObject({
           terminal,
           botId: "bot",
@@ -94,7 +114,7 @@ describe("lending and taking back", () => {
 
   it("refuses a loan whose progress it cannot read", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.lendTerminal, async () => ({
+      server.handleUnary(TasksService.method.lendTerminal, async () => ({
         task: { ...lentTask, lent: { ...lentTask.lent, giving: RequirementsGiving.UNSPECIFIED } },
       }));
     });
@@ -106,11 +126,11 @@ describe("lending and taking back", () => {
   it("takes a terminal back and dismisses a proposal by its Bot", async () => {
     const asked: unknown[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.takeBackTerminal, async (request) => {
+      server.handleUnary(TasksService.method.takeBackTerminal, async (request) => {
         asked.push([request.terminal?.terminalId, request.operationId]);
         return {};
       });
-      server.handleUnary(BotsService.method.dismissLendProposal, async (request) => {
+      server.handleUnary(TasksService.method.dismissLendProposal, async (request) => {
         asked.push([request.botId, request.proposalId]);
         return {};
       });
@@ -138,7 +158,7 @@ describe("lending and taking back", () => {
       createdAt: 5,
     };
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.listLocalTasks, async () => ({
+      server.handleUnary(TasksService.method.listLocalTasks, async () => ({
         lendProposals: [
           { ...proposal, id: "open", state: LendProposalState.OPEN },
           { ...proposal, id: "gone", state: LendProposalState.DISMISSED },

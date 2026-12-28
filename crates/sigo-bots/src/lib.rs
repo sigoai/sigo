@@ -1,13 +1,13 @@
 //! Bot execution aggregate crate (ADR-0107 Layer 4).
 //!
-//! Owns the durable Turn engine, the Attempts at Local Tasks with their evidence,
+//! Owns the durable Turn engine, the Bot adapter for Attempt supervision,
 //! the Bots service, and encrypted Snapshots. The public facade exposes only service handles, [`Config`],
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
 mod approval_text;
-mod attempt_machine;
-mod attempts;
+use sigo_attempts::attempt_machine;
+use sigo_attempts::attempts;
 mod bots_rpc;
 mod bots_service;
 mod config;
@@ -16,7 +16,7 @@ mod core;
 mod core_sessions;
 mod earlier_tasks;
 mod error;
-mod evidence;
+use sigo_attempts::evidence;
 mod files;
 mod foreman;
 mod lending;
@@ -33,16 +33,18 @@ mod turns;
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
-    BotAnswer, BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, EventId, EvidenceId,
-    FailureQuestion, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS,
-    OwnerCommand, OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus,
-    ReviewStatus, RevisionNumber, SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
-    WorkDirectory, step_attempt,
+    BotTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, FailureQuestion, Feedback,
+    GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS, OwnerCommand,
+    OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus, ReviewStatus,
+    RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake, SystemEvent,
+    TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 pub use attempts::{
-    AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect, TaskPort,
+    ActiveWorkspaceWork, AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome,
+    PendingEffect, Supervisor, TaskPort, WorkspaceStart, WorkspaceWorkObserver,
+    WorkspaceWorkStatus, WorkspaceWrite,
 };
-pub use bots_rpc::BotsRpc;
+pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
 pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
@@ -55,7 +57,7 @@ pub use foreman::{
     AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
     AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow, Patience,
     RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest,
-    ShownRequestKind, TerminalCallError, TerminalFacts,
+    ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
 };
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;

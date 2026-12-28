@@ -1,4 +1,7 @@
+export * from "./domain/assignee.ts";
 export * from "./contract/tasks.ts";
+export * from "./contract/task-work.ts";
+export * from "./domain/task-work.ts";
 export * from "./contract/task-comments.ts";
 export * from "./contract/task-comment-reactions.ts";
 export * from "./contract/task-followers.ts";
@@ -36,9 +39,11 @@ export {
 } from "./domain/due-date.ts";
 export {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
+  UNKNOWN_TASK_EVENT_ACTION,
   collapseTaskTimeline,
-  formatOwnerClearedNote,
+  formatUnassignedNote,
   formatTaskEventSummary,
+  formatTaskWorkEvent,
   taskEventKindSchema,
   taskEventSchema,
   taskParentEventPayloadSchema,
@@ -47,6 +52,7 @@ export {
   type TaskAddedSubTask,
   type CollapseTimelineOptions,
   type CollapsedTimelineItem,
+  type TaskActivityEntry,
   type TaskEvent,
   type TaskEventKind,
   type TaskParentEventPayload,
@@ -60,7 +66,7 @@ export {
 export {
   TASK_RESTORE_WINDOW_DAYS,
   TASK_RESTORE_WINDOW_MS,
-  canBeTaskOwner,
+  canBeTaskAssignee,
   canMutateTasks,
   canRestoreTask,
   taskRestoreDeadline,
@@ -133,7 +139,6 @@ export {
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
-  TASK_OWNER_ME,
   type TaskSearchMatch,
 } from "./domain/query.ts";
 export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";

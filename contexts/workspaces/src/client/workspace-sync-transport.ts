@@ -115,7 +115,13 @@ export function createWorkspaceSyncTransport(
       );
       return { socket, client };
     },
-    decodeEvent: decodeWorkspaceEvent,
+    decodeEvent(raw) {
+      const event = decodeWorkspaceEvent(raw);
+      if (event?.type === "metadata_updated" || event?.type === "caught_up") {
+        options.onRosterUpdated?.();
+      }
+      return event;
+    },
     readUpgradeRequired: readWorkspaceUpgradeRequired,
     readRevokedCloseReason(event) {
       return isRevokedCloseEvent(event) ? parseCloseReason(event) || "access_revoked" : undefined;

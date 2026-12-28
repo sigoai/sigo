@@ -6,11 +6,13 @@ use std::time::Duration;
 use serde_json::json;
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CheckLendableRequest,
-    CheckLendableResponse, CreateBotRequest, CreateBotResponse, LendTerminalRequest,
-    LendTerminalResponse, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
-    LocalTask, LocalTaskState, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
-    TakeBackTerminalRequest, TakeBackTerminalResponse, bots_service::methods as bots_methods,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, AgentRequestState, BotAvatar,
+    CheckLendableRequest, CheckLendableResponse, CreateBotRequest, CreateBotResponse,
+    DeleteBotRequest, DeleteBotResponse, LendTerminalRequest, LendTerminalResponse,
+    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
+    OpenTaskDecision, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
+    TakeBackTerminalRequest, TakeBackTerminalResponse, TaskAttemptState,
+    bots_service::methods as bots_methods, open_task_decision::Decision,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -23,14 +25,19 @@ use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
     SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse, attempt_terminal::Place,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxControlHolderKind,
     InboxEntry, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
     inbox_service::methods as inbox_methods,
 };
+use sigo_protocol::terminals::v1::{
+    AssigneeBot, ComputerOwner, LocalTaskAssignee, local_task_assignee::Target,
+};
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 
 use crate::bot_durable_turns_sigkill::use_codex_brain;
+use crate::foreman_requests::owner_picks;
 use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
 
 pub(crate) const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
@@ -103,7 +110,7 @@ pub(crate) async fn task(
         bot_id: bot.to_owned(),
     };
     eventually(what, async || {
-        let method = bots_methods::LIST_LOCAL_TASKS;
+        let method = tasks_methods::LIST_LOCAL_TASKS;
         let mut listed: ListLocalTasksResponse = local
             .rpc()
             .unary(method, &request, RpcCallOptions::default())
@@ -125,6 +132,119 @@ fn creates(repository: &Path) -> Reply {
 }
 
 #[test]
+fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
+    isolated(
+        deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart,
+        async |bench| {
+            let state_dir = bench.state_dir();
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&state_dir).await;
+            detect_brain(&local).await;
+            let bot = create_bot(&local).await;
+            let agent = bench.next_agent([
+                Step::ask("Which browser?", &["Firefox", "Safari"]),
+                Step::report_done("Tested Safari"),
+                Step::Stop,
+            ]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let judge = bench.brain_replies(&Reply::when("Which browser?").hang());
+            say(&local, &bot, "Fix the login page").await;
+            agent.event("asked").await;
+            judge.event("prompted").await;
+            let working = task(&local, &bot, "the agent at work", |task| {
+                task.attempts[0].state() == TaskAttemptState::Running
+                    && task
+                        .agent_requests
+                        .iter()
+                        .any(|request| request.state() == AgentRequestState::WithBot)
+            })
+            .await;
+            let [original] = working.agent_requests.as_slice() else {
+                panic!(
+                    "Expected one question for the Bot: {:?}",
+                    working.agent_requests
+                );
+            };
+            let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+            let deleted: DeleteBotResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::DELETE_BOT,
+                    &DeleteBotRequest { bot_id: bot },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert!(deleted.deleted);
+            local.close();
+            daemon.stop();
+
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&state_dir).await;
+            let mut personal = task(&local, "", "work without a Bot", |task| {
+                task.attempts[0].state() == TaskAttemptState::Running
+            })
+            .await;
+            assert_eq!(personal.id, working.id);
+            assert_eq!(personal.attempts[0].id, working.attempts[0].id);
+            assert_eq!(personal.bot_id, "");
+            assert_eq!(personal.state(), LocalTaskState::NeedsYou);
+            assert_eq!(personal.agent_requests.len(), 1);
+            let question = personal.agent_requests.pop().unwrap();
+            assert_eq!(question.state(), AgentRequestState::WaitsForOwner);
+            assert_eq!(question.id, original.id);
+            assert_eq!(question.attempt_id, working.attempts[0].id);
+            assert_eq!(question.questions, original.questions);
+            assert_eq!(question.questions.len(), 1);
+            assert_eq!(question.questions[0].text, "Which browser?");
+            assert_eq!(question.questions[0].options[1].label, "Safari");
+            assert_eq!(
+                personal.open_decisions,
+                [OpenTaskDecision {
+                    decision: Some(Decision::QuestionRequestId(question.id.clone())),
+                }]
+            );
+            assert_eq!(bench.terminal(&address)["state"], "live");
+            owner_picks(&local, personal, question, 1).await;
+            assert_eq!(agent.event("answered").await["label"], "Safari");
+            let shown = task(&local, "", "the owner's Review", |task| {
+                task.state() == LocalTaskState::NeedsYou && !task.revisions.is_empty()
+            })
+            .await;
+            assert_eq!(shown.agent_requests, []);
+            assert_eq!(
+                shown.open_decisions,
+                [OpenTaskDecision {
+                    decision: Some(Decision::ReviewRevision(1)),
+                }]
+            );
+            assert_eq!(shown.revisions.len(), 1);
+            assert_eq!(shown.revisions[0].summary, "Tested Safari");
+            let accepted: AcceptDeliveryResponse = local
+                .rpc()
+                .unary(
+                    tasks_methods::ACCEPT_DELIVERY,
+                    &AcceptDeliveryRequest {
+                        task_id: shown.id,
+                        revision: 1,
+                        operation_id: "by-owner".to_owned(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(accepted.task.unwrap().state(), LocalTaskState::Done);
+            eventually("the Bot terminal to stop", async || {
+                (bench.terminal(&address)["state"] == "finished").then_some(())
+            })
+            .await;
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
+#[test]
 fn the_owner_asks_a_bot_and_accepts_its_result() {
     isolated(the_owner_asks_a_bot_and_accepts_its_result, async |bench| {
         let state_dir = bench.state_dir();
@@ -142,7 +262,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
 
         let accept = bench.root().join("accept.json");
         let accept_by_agent = format!(
-            "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/AcceptDelivery < '{}'",
+            "'{SIGO}' --json api --yes sigo.tasks.v1.TasksService/AcceptDelivery < '{}'",
             accept.display()
         );
         let agent = bench.next_agent([
@@ -218,7 +338,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
             revision: presented.revisions[0].number,
             operation_id: "by-owner".to_owned(),
         };
-        let method = bots_methods::ACCEPT_DELIVERY;
+        let method = tasks_methods::ACCEPT_DELIVERY;
         let accepted: AcceptDeliveryResponse = local
             .rpc()
             .unary(method, &request, RpcCallOptions::default())
@@ -375,9 +495,7 @@ async fn seen<T>(
 async fn inbox_request(bench: &TestBench, local: &CliDaemonClient) -> PreviewInboxRequest {
     let store = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
     let core_id = store
-        .query_row("SELECT core_id FROM bot_attempt_launches", [], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT core_id FROM attempt_launches", [], |row| row.get(0))
         .unwrap();
     let computer = local.local_computer_identity(Duration::from_secs(5)).await;
     let terminal = bench.terminals().remove(0);
@@ -422,8 +540,7 @@ pub(crate) async fn dispatch(
     agent.event("started").await;
     let task = task(local, &bot, "the Task", |_| true).await;
     let terminal = AttemptTerminal {
-        bot_id: bot,
-        bot_name: "Iris".to_owned(),
+        assignee: Some(LocalTaskAssignee::bot(bot, "Iris".to_owned())),
         place: Some(Place::AttemptId(task.attempts[0].id.clone())),
     };
     (agent, terminal)
@@ -582,7 +699,8 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
         only_the_runtime_reaches_the_terminals_of_attempts,
         async |bench| {
             let (daemon, local) = as_runtime(&bench).await;
-            let (_agent, terminal) = dispatch(&bench, &local, [Step::Stop]).await;
+            let (agent, terminal) = dispatch(&bench, &local, [Step::Stop, Step::Stop]).await;
+            agent.event("stopped").await;
             let runtime = connect(&bench.root().join("stand-in")).await;
             let look = async |client: &CliDaemonClient, terminal: &AttemptTerminal| {
                 let service = AttemptTerminalServiceClient::new(client.rpc().clone());
@@ -595,9 +713,33 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
             look(&runtime, &terminal).await.unwrap();
             let refused = look(&local, &terminal).await.unwrap_err();
             assert_eq!(status_code(&refused), StatusCode::PermissionDenied as i32);
+            // The terminal stays with its Attempt after supervision passes to the owner.
+            let personal = AttemptTerminal {
+                assignee: Some(LocalTaskAssignee {
+                    target: Some(Target::Person(ComputerOwner::default())),
+                }),
+                ..terminal.clone()
+            };
+            look(&runtime, &personal).await.unwrap();
+            let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
+            let attempt = Attempt {
+                service: &service,
+                terminal: personal,
+            };
+            assert_eq!(attempt.send("Use blue.").await, None);
+            assert_eq!(agent.event("message").await["text"], "Use blue.");
+            let unassigned = AttemptTerminal {
+                assignee: None,
+                ..terminal.clone()
+            };
+            let refused = look(&runtime, &unassigned).await.unwrap_err();
+            assert_eq!(status_code(&refused), StatusCode::InvalidArgument as i32);
             // Another Bot does not reach it either.
             let other = AttemptTerminal {
-                bot_id: "bot_000000000000".to_owned(),
+                assignee: Some(LocalTaskAssignee::bot(
+                    "bot_000000000000".to_owned(),
+                    "Other".to_owned(),
+                )),
                 ..terminal
             };
             let refused = look(&runtime, &other).await.unwrap_err();
@@ -642,7 +784,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let bot = create_bot(&local).await;
             let lend = bench.root().join("lend.json");
             let lend_by_agent = format!(
-                "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/LendTerminal < '{}'",
+                "'{SIGO}' --json api --yes sigo.tasks.v1.TasksService/LendTerminal < '{}'",
                 lend.display()
             );
             let agent = bench.next_agent([
@@ -651,6 +793,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 Step::Stop,
                 Step::ask("Which browser?", &["Firefox", "Safari"]),
                 Step::Stop,
+                Step::report_done("Tested Safari"),
                 Step::Stop,
             ]);
             let repository = bench.repo("app");
@@ -688,7 +831,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let checked: CheckLendableResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::CHECK_LENDABLE,
+                    tasks_methods::CHECK_LENDABLE,
                     &CheckLendableRequest {
                         terminal: Some(terminal.clone()),
                     },
@@ -727,7 +870,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             let lent: LendTerminalResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::LEND_TERMINAL,
+                    tasks_methods::LEND_TERMINAL,
                     &click,
                     RpcCallOptions::default(),
                 )
@@ -745,12 +888,18 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             };
             task(&local, &bot, "the Task with its agent", given).await;
             let entry = listed(&local, "the loan in Agents", |entry| entry.loan.is_some()).await;
-            assert_eq!(entry.loan.unwrap().bot_name, "Iris");
+            assert_eq!(
+                entry.loan.unwrap().assignee.unwrap().target,
+                Some(Target::Bot(AssigneeBot {
+                    id: bot.clone(),
+                    name: "Iris".to_owned()
+                }))
+            );
 
             let back: TakeBackTerminalResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::TAKE_BACK_TERMINAL,
+                    tasks_methods::TAKE_BACK_TERMINAL,
                     &TakeBackTerminalRequest {
                         terminal: Some(terminal),
                         operation_id: "back".to_owned(),
@@ -759,7 +908,11 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 )
                 .await
                 .unwrap();
-            assert_eq!(back.task.unwrap().id, lent.id);
+            let back = back.task.unwrap();
+            assert_eq!(back.id, lent.id);
+            assert_eq!(back.bot_id, "");
+            assert_eq!(back.attempts[0].id, lent.attempts[0].id);
+            assert_eq!(back.attempts[0].state(), TaskAttemptState::Running);
             let entry = listed(&local, "the end of the loan", |entry| entry.loan.is_none()).await;
             assert_ne!(entry.state(), AgentState::NeedsYou);
             // The terminal, its agent and the repository are as they were.
@@ -767,6 +920,27 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             assert!(repository.join("README.md").exists());
             bench.hc(&["send", &address, "Go on"]);
             assert_eq!(agent.nth_event("message", 2).await["text"], "Go on");
+            let review = eventually("the owner's Review", async || {
+                let inbox: sigo_protocol::bots::v1::GetBotInboxResponse = local
+                    .rpc()
+                    .unary(
+                        tasks_methods::GET_BOT_INBOX,
+                        &sigo_protocol::bots::v1::GetBotInboxRequest::default(),
+                        RpcCallOptions::default(),
+                    )
+                    .await
+                    .unwrap();
+                inbox
+                    .local_tasks?
+                    .entries
+                    .into_iter()
+                    .find(|it| it.task_id == lent.id)
+            })
+            .await;
+            assert_eq!(
+                review.waits_for(),
+                sigo_protocol::bots::v1::LocalTaskWait::Review
+            );
             local.close();
             daemon.stop();
         },

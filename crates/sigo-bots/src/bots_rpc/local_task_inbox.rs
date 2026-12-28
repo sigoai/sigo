@@ -14,7 +14,7 @@ impl LocalTaskWork {
         let tasks = self.tasks;
         let read = self.attempts.snapshot(move |attempts, conn| {
             let mut entries = Vec::new();
-            for id in Attempts::all_tasks(conn)? {
+            for id in Self::local_ids(conn)? {
                 let (work, records) = attempts.read_in(conn, &id)?;
                 let Some((waits_for, since)) = waits_for(conn, &id, &work, &records)? else {
                     continue;
@@ -22,7 +22,10 @@ impl LocalTaskWork {
                 let task = tasks.read(conn, &id).map_err(of_task)?;
                 entries.push(LocalTaskInboxEntry {
                     task_id: id.to_string(),
-                    bot_id: Attempts::bot_of(conn, &id)?.to_string(),
+                    bot_id: match task.assignee {
+                        sigo_tasks::LocalAssignee::Bot(bot) => bot.to_string(),
+                        sigo_tasks::LocalAssignee::Person => String::new(),
+                    },
                     title: task.requirements.title.as_str().to_owned(),
                     waits_for: waits_for.into(),
                     since,
@@ -49,7 +52,7 @@ fn waits_for(
     if let Some(decision) = decision {
         match decision {
             OwnerDecision::Review(revision) => {
-                let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
+                let (presented_at, _) = sigo_tasks::LocalTasks::review_times(conn, id, revision)?;
                 return Ok(Some((LocalTaskWait::Review, presented_at)));
             }
             OwnerDecision::Failure(attempt) => {
@@ -73,7 +76,9 @@ fn waits_for(
         return Ok(None);
     }
     let answered_at = match work.outcome {
-        TaskOutcome::Accepted(revision) => Attempts::review_times_in(conn, id, revision)?.1,
+        TaskOutcome::Accepted(revision) => {
+            sigo_tasks::LocalTasks::review_times(conn, id, revision)?.1
+        }
         TaskOutcome::Open | TaskOutcome::Canceled => None,
     };
     let ended_at = records.iter().filter_map(|record| record.ended_at_ms).max();

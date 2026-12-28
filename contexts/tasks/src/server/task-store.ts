@@ -6,6 +6,10 @@ import {
 
 import {
   CREATE_TASK_MUTATION,
+  START_TASK_WORK_MUTATION,
+  END_TASK_WORK_MUTATION,
+  startTaskWorkInputSchema,
+  endTaskWorkInputSchema,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
@@ -124,7 +128,12 @@ import {
   taskCompletionEventJoin,
   taskCompletionEventPredicate,
 } from "./task-store-queries.ts";
-import { emitTask, emitTaskDescendants } from "./task-store-records.ts";
+import {
+  emitTask,
+  clearAssignments,
+  emitTaskDescendants,
+  projectForTask,
+} from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
@@ -139,6 +148,12 @@ import {
   handleUpdateTaskView,
   readTaskViews,
 } from "./task-view-store.ts";
+import {
+  handleStartWork,
+  handleEndWork,
+  prepareWork,
+  type ResolveEnvironment,
+} from "./task-work.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
@@ -151,7 +166,16 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   let labelChanges: TaskLabelChanges | undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
   const statusMoves: TaskStatusMoveNotice[] = [];
-  const task = applyTaskUpdate(ctx, parsed.data, {
+  const { parentTaskId, ...fields } = parsed.data;
+  if (parentTaskId !== undefined) {
+    handleMoveTask(ctx, { ids: [fields.id], parentTaskId, keepPositionInParent: true });
+    if (Object.keys(fields).length === 1) {
+      const moved = readStoredTask(ctx.tx, fields.id);
+      if (!moved) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+      return { task: toTaskRow(moved, ctx.workspaceKey, projectForTask(ctx.tx, moved)) };
+    }
+  }
+  const task = applyTaskUpdate(ctx, fields, {
     ...(parsed.data.labelOperationId && {
       onLabelChanges: (changes) => {
         labelChanges = changes;
@@ -174,8 +198,10 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
 export function createTasksWorkspaceModule({
+  resolveEnvironment,
   publishMentions = () => Promise.resolve(),
 }: {
+  readonly resolveEnvironment?: ResolveEnvironment;
   /** Copies who waits for whom to where the account Inbox reads it. */
   readonly publishMentions?: PublishMentionSummaries | undefined;
 } = {}): WorkspaceContentModule {
@@ -183,8 +209,14 @@ export function createTasksWorkspaceModule({
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
     migrations: TASKS_DO_MIGRATIONS,
+    prepareMutations: {
+      [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
+      [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
+    },
     mutations: Object.fromEntries(
       Object.entries({
+        [START_TASK_WORK_MUTATION]: handleStartWork,
+        [END_TASK_WORK_MUTATION]: handleEndWork,
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
         [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
@@ -278,7 +310,7 @@ export function createTasksWorkspaceModule({
            UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
-         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
@@ -324,7 +356,16 @@ export function createTasksWorkspaceModule({
           seedDefaultStatuses(txCtx.tx, txCtx.now);
         });
       },
-      onMemberRemoved: releaseTasksOfMember,
+      onMemberRemoved: (ctx, event) =>
+        ctx.runSystemTransaction((txCtx) => {
+          releaseTasksOfMember(txCtx, event.accountId);
+          clearAssignments(txCtx, event, false);
+        }),
+      onMemberRoleChanged: async (ctx, event) => {
+        if (event.nextRole === "guest") {
+          await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
+        }
+      },
       onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {

@@ -55,6 +55,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-routines", 3),
     ("sigo-skills", 3),
     ("sigo-tasks", 3),
+    ("sigo-attempts", 3),
     ("sigo-updater", 3),
     ("sigo-account-client", 3),
     ("sigo-environment-client", 3),
@@ -92,6 +93,7 @@ const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-routines",
     "sigo-skills",
     "sigo-tasks",
+    "sigo-attempts",
     "sigo-bots",
 ];
 
@@ -139,6 +141,7 @@ const DAEMON_BRANCH_CRATES: &[&str] = &[
     "sigo-routines",
     "sigo-skills",
     "sigo-tasks",
+    "sigo-attempts",
     "sigo-bots",
     "sigo-daemon",
     "sigo-environment",
@@ -173,6 +176,7 @@ const FORBIDDEN_EDGES: &[(&str, &str)] = &[
 
 /// Unidirectional same-layer edges that an ADR allows (ADR-0107 section 1).
 const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
+    ("sigo-attempts", "sigo-tasks"),
     ("sigo-platform", "sigo-types"),
     ("sigo-rpc", "sigo-channel"),
     ("sigo-vt", "sigo-vt-sys"),
@@ -340,6 +344,15 @@ fn owner_dependency(from: &str, to: &str) -> bool {
     let allowed: &[&str] = match from {
         "sigo-host-state" | "sigo-logging" => &["sigo-types", "sigo-platform"],
         "sigo-git" => &[],
+        "sigo-attempts" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-store",
+            "sigo-git",
+            "sigo-host-state",
+            "herdr-client",
+            "sigo-tasks",
+        ],
         "sigo-environment-store" => &[
             "sigo-types",
             "sigo-platform",

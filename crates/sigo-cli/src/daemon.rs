@@ -63,12 +63,26 @@ pub fn replica_credential_reader(
         let state_dir = state_dir.clone();
         let service = service.to_owned();
         Box::pin(async move {
+            // The foreground daemon can recover work with the same process credential
+            // after restart. Never send it to an origin selected by a pending write.
+            if std::env::var_os("SIGO_TOKEN").is_some()
+                && crate::account::read_service_origin().ok()?.as_str() == service
+            {
+                let account = crate::account::resolve_account(&state_dir, true)
+                    .await
+                    .ok()?;
+                return Some(StoredReplicaCredential {
+                    receipt_id: None,
+                    bearer: account.credential.bearer,
+                    account_id: account.account.id,
+                });
+            }
             let saved =
                 AccountCredentialStore::run(&state_dir, &service, AccountCredentialStore::read)
                     .await
                     .ok()??;
             Some(StoredReplicaCredential {
-                receipt_id: saved.receipt_id(),
+                receipt_id: Some(saved.receipt_id()),
                 bearer: saved.bearer,
                 account_id: saved.account_id,
             })

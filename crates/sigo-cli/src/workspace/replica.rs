@@ -11,7 +11,8 @@ use sigo_protocol::workspaces::v1::{
 use sigo_workspace_replica::{
     TaskListRow, cache_from_proto, comment_thread_from_proto, document_from_proto,
     document_list_item_from_proto, project_context_from_proto, project_from_proto,
-    project_progress_from_proto, status_from_proto, task_from_proto, workspace_from_proto,
+    project_progress_from_proto, status_from_proto, task_from_proto, task_label_from_proto,
+    workspace_from_proto,
 };
 
 use super::identity::invalid_replica_id;
@@ -84,8 +85,9 @@ pub(super) async fn call_daemon_replica(
                                 .priority
                                 .map(|p| p.as_str().to_owned())
                                 .unwrap_or_default(),
-                            owner: filters.owner.clone().unwrap_or_default(),
+                            assignee: filters.assignee.clone().unwrap_or_default(),
                             search: filters.search.clone().unwrap_or_default(),
+                            ..TaskListFilters::default()
                         }),
                     },
                     REPLICA_RPC_TIMEOUT,
@@ -108,6 +110,12 @@ pub(super) async fn call_daemon_replica(
                 workspace,
                 tasks,
                 statuses,
+                labels: resp
+                    .labels
+                    .into_iter()
+                    .map(task_label_from_proto)
+                    .collect::<Result<_, _>>()
+                    .map_err(|err| invalid_replica_id(&err))?,
                 cache: resp.cache.map(cache_from_proto),
             }))
         }

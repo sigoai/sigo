@@ -130,7 +130,7 @@ impl ReplicaCredentialPort for FakeCredentialPort {
             (service == SERVICE).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
                 account_id: "acct-1".parse().unwrap(),
-                receipt_id: "rcpt-1".parse().unwrap(),
+                receipt_id: Some("rcpt-1".parse().unwrap()),
             })
         })
     }
@@ -203,7 +203,7 @@ async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
                 "title": "Seeded task",
                 "statusId": "status_planned",
                 "priority": "high",
-                "ownerId": null,
+                "assignee": null,
                 "dueDate": null,
                 "descriptionMarkdown": "Details",
                 "descriptionSource": "client",

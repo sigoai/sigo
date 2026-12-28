@@ -11,7 +11,9 @@ use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, TerminalGu
 use crate::config::Config;
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
-use crate::foreman::{AnswerSender, BotWaker, Lender, Messenger, RequestIntake, TerminalWatcher};
+use crate::foreman::{
+    AnswerSender, BotPolicy, Lender, Messenger, RequestIntake, SupervisorWaker, TerminalWatcher,
+};
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::TurnEngine;
 
@@ -34,19 +36,21 @@ pub(super) fn start(
     let executor = if let Some(executor) = &config.attempt_executor {
         Arc::clone(executor)
     } else {
-        let cores = Arc::new(CoreSessions::new(Arc::clone(&config.saved_core)));
+        let cores: Arc<dyn sigo_attempts::core_sessions::TerminalSessions> =
+            Arc::new(CoreSessions::new(Arc::clone(&config.saved_core)));
         let guard = TerminalGuard {
             attempts: work.attempts.clone(),
             cores: Arc::clone(&cores),
         };
         config.tracker.spawn(guard.run(stop.clone()));
+        let profiles: Arc<dyn sigo_attempts::SupervisorProfile> = Arc::new(core.bot_store.clone());
         let lender = Lender {
             attempts: work.attempts.clone(),
-            bots: core.bot_store.clone(),
+            profiles: Arc::clone(&profiles),
             terminals: config.attempt_terminals.clone(),
             state_dir: config.state_dir.clone(),
             sigo_program: sigo_program.clone(),
-            next: Arc::new(BotWaker {
+            next: Arc::new(SupervisorWaker {
                 work: work.clone(),
                 turns: turns.clone(),
                 terminals: config.attempt_terminals.clone(),
@@ -54,21 +58,21 @@ pub(super) fn start(
         };
         let messenger = Messenger {
             attempts: work.attempts.clone(),
-            bots: core.bot_store.clone(),
+            profiles: Arc::clone(&profiles),
             terminals: config.attempt_terminals.clone(),
             state_dir: config.state_dir.clone(),
             sigo_program: sigo_program.clone(),
             next: Arc::new(lender),
         };
         let answers = AnswerSender {
-            work: work.clone(),
-            bots: core.bot_store.clone(),
+            attempts: work.attempts.clone(),
+            profiles: Arc::clone(&profiles),
             terminals: config.attempt_terminals.clone(),
             next: Arc::new(messenger),
         };
         Arc::new(AttemptLauncher {
             attempts: work.attempts.clone(),
-            bots: core.bot_store.clone(),
+            profiles,
             cores,
             state_dir: config.state_dir.clone(),
             sigo_program,
@@ -89,8 +93,10 @@ pub(super) fn start(
             state_dir: config.state_dir.clone(),
             requests: RequestIntake {
                 attempts: work.attempts.clone(),
-                bots: core.bot_store.clone(),
-                turns: turns.clone(),
+                policy: Arc::new(BotPolicy {
+                    bots: core.bot_store.clone(),
+                    turns: turns.clone(),
+                }),
                 report,
             },
         };

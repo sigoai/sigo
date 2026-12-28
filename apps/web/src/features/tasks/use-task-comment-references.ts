@@ -1,4 +1,5 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/headless";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
@@ -7,13 +8,14 @@ import type { CommentPerson, CommentReferences } from "../comments/comment-refer
 import { taskLink } from "../workspaces/workspaces-links.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
-/** Members in the order of `@`: who made and owns the Task, who has written on it, then the others. */
+/** Members in the order of `@`: who made the Task and its Assignee, who has written on it, then the others. */
 export function orderPeopleOfTask(
   members: readonly WorkspaceMember[],
-  task: Pick<TaskRow, "createdBy" | "ownerId">,
+  task: Pick<TaskRow, "createdBy" | "assignee">,
   threads: readonly Pick<TaskDiscussionThread, "comments">[],
 ): readonly CommentPerson[] {
-  const involved = new Set([task.createdBy, ...(task.ownerId === null ? [] : [task.ownerId])]);
+  const assignee = assigneeAccountId(task.assignee);
+  const involved = new Set([task.createdBy, ...(assignee === null ? [] : [assignee])]);
   for (const { comments } of threads) for (const { authorId } of comments) involved.add(authorId);
   const byId = new Map(members.map((member) => [member.accountId, member]));
   const first = [...involved].flatMap((id) => byId.get(id) ?? []);

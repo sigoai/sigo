@@ -16,6 +16,7 @@ herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
 sigo-account-client = { version = "0.1.0", path = "crates/sigo-account-client" }
 sigo-chat-apps = { version = "0.1.0", path = "crates/sigo-chat-apps" }
+sigo-attempts = { version = "0.1.0", path = "crates/sigo-attempts" }
 sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-chat-client = { version = "0.1.0", path = "crates/sigo-chat-client" }

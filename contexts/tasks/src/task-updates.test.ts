@@ -150,16 +150,29 @@ it("tells followers of a new status, until it is back where they knew it", async
 
 it("tells the person who gets a Task, until it is taken from them", async () => {
   const f = await openWorkspace();
-  await f.mutate("ada", "tasks.create", { id: "given", title: "Refund", ownerId: "bea" });
-  await f.mutate("ada", "tasks.updateMany", { ids: ["task"], patch: { ownerId: "bea" } });
+  await f.mutate("ada", "tasks.create", {
+    id: "given",
+    title: "Refund",
+    assignee: { kind: "member", accountId: "bea" },
+  });
+  await f.mutate("ada", "tasks.updateMany", {
+    ids: ["task"],
+    patch: { assignee: { kind: "member", accountId: "bea" } },
+  });
   expect(await f.updates("bea")).toMatchObject([
     { id: "given", news: { kind: "owner", actorId: "ada" } },
     { id: "task", news: { kind: "owner", actorId: "ada" } },
   ]);
-  await f.mutate("ada", "tasks.update", { id: "task", ownerId: "cem" });
+  await f.mutate("ada", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "cem" },
+  });
   expect(await f.updates("bea")).toMatchObject([{ id: "given" }]);
   // Taking a Task oneself is no news.
-  await f.mutate("bea", "tasks.update", { id: "task", ownerId: "bea" });
+  await f.mutate("bea", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   expect(await f.updates("bea")).toMatchObject([{ id: "given" }]);
   expect(await f.updates("cem")).toEqual([]);
 });
@@ -172,7 +185,7 @@ it("tells somebody who stopped following only that they are named", async () => 
   await f.mutate("cem", "tasks.update", {
     id: "task",
     statusId: "status_in_progress",
-    ownerId: "bea",
+    assignee: { kind: "member", accountId: "bea" },
   });
   expect(await f.updates("ada")).toEqual([]);
   expect(await f.updates("bea")).toEqual([]);
@@ -360,7 +373,7 @@ it("lets no other member learn what is new for a person, or what they have read"
     await f.mutate("cem", "tasks.update", {
       id: "task",
       statusId: "status_in_progress",
-      ownerId: "cem",
+      assignee: { kind: "member", accountId: "cem" },
     }),
     await f.mutate("bea", "tasks.editComment", { id: "why", body: `${naming("ada")} now` }),
     await f.mutate("bea", "tasks.deleteComment", { id: "why" }),

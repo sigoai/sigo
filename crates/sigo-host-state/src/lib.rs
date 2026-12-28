@@ -1,9 +1,11 @@
 //! Local Host daemon state, socket locations, startup health and supervision.
+mod attempt_recovery;
 mod core_discovery;
 mod health;
 mod paths;
 mod supervisor;
 
+pub use attempt_recovery::{has_unfinished_attempts, set_unfinished_attempts};
 pub use core_discovery::{local_core_directories, scan_local_core_sockets};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,

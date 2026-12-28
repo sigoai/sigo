@@ -17,6 +17,7 @@ import { WorkspaceStoreError, type WorkspaceStoreKernel } from "./workspace-stor
 
 export interface WorkspaceSyncRpcContext {
   readonly kernel: WorkspaceStoreKernel;
+  readonly executeMutation?: WorkspaceStoreKernel["executeMutation"];
   readonly accountId: string | undefined;
   readonly socketId?: string | undefined;
   /** Called by `sync` once the HibernationEventIterator assigns its stream id. */
@@ -163,7 +164,9 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
     mutate: syncOs.mutate.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
       try {
-        return await context.kernel.executeMutation({
+        const execute =
+          context.executeMutation ?? context.kernel.executeMutation.bind(context.kernel);
+        return await execute({
           accountId: context.accountId,
           mutationId: input.mutationId,
           type: input.type,

@@ -136,6 +136,13 @@ import {
   updateTaskViewInputSchema,
 } from "./task-views.ts";
 import {
+  START_TASK_WORK_MUTATION,
+  END_TASK_WORK_MUTATION,
+  startTaskWorkInputSchema,
+  endTaskWorkInputSchema,
+  taskWorkResultSchema,
+} from "./task-work.ts";
+import {
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
@@ -162,8 +169,9 @@ import {
   updateTaskResultSchema,
 } from "./tasks.ts";
 
-/** Every Task mutation also accepts the CLI's optional write attribution beside its own input. */
+/** Task edits accept the CLI's optional write attribution beside their own input. */
 const attribution = taskWriteAttributionSchema;
+const taskViewLifecycle = { input: taskViewIdInputSchema, attribution, result: z.null() };
 
 /** Task rows and mutations in the Workspace sync contract. */
 export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
@@ -181,6 +189,8 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
   },
   mutations: {
+    [START_TASK_WORK_MUTATION]: { input: startTaskWorkInputSchema, result: taskWorkResultSchema },
+    [END_TASK_WORK_MUTATION]: { input: endTaskWorkInputSchema, result: taskWorkResultSchema },
     [CREATE_TASK_MUTATION]: {
       input: createTaskInputSchema,
       attribution,
@@ -381,17 +391,13 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       attribution,
       result: undoTaskStatusDeleteResultSchema,
     },
-    [CREATE_TASK_VIEW_MUTATION]: {
-      input: createTaskViewInputSchema,
-      attribution,
-      result: z.null(),
-    },
+    [CREATE_TASK_VIEW_MUTATION]: { ...taskViewLifecycle, input: createTaskViewInputSchema },
     [UPDATE_TASK_VIEW_MUTATION]: {
       input: updateTaskViewInputSchema,
       attribution,
       result: z.null(),
     },
-    [DELETE_TASK_VIEW_MUTATION]: { input: taskViewIdInputSchema, attribution, result: z.null() },
-    [RESTORE_TASK_VIEW_MUTATION]: { input: taskViewIdInputSchema, attribution, result: z.null() },
+    [DELETE_TASK_VIEW_MUTATION]: taskViewLifecycle,
+    [RESTORE_TASK_VIEW_MUTATION]: taskViewLifecycle,
   },
 };

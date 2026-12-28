@@ -45,7 +45,7 @@ pub(super) fn describe_since(
     since_ms: i64,
 ) -> Result<String, AttemptsError> {
     let mut text = String::new();
-    for id in Attempts::tasks_since(conn, bot, since_ms)? {
+    for id in LocalTaskWork::tasks_since(conn, bot, since_ms)? {
         let task = work.tasks.read(conn, &id).map_err(of_task)?;
         let how = match task.outcome {
             TaskOutcome::Open => "open",
@@ -67,7 +67,7 @@ pub(super) fn describe_tasks(
     let mut text = String::new();
     let mut closed = String::new();
     let mut shown = 0;
-    for id in Attempts::tasks_of(conn, bot)? {
+    for id in LocalTaskWork::tasks_of(conn, bot)? {
         let task = work.tasks.read(conn, &id).map_err(of_task)?;
         if task.outcome == TaskOutcome::Open {
             write_task(&mut text, work, conn, &id)?;
@@ -165,7 +165,7 @@ fn write_requests(
         let Some(request) = work.request(&record.request) else {
             continue;
         };
-        let by_bot = request.asked_of == AskedOf::Bot;
+        let by_bot = request.asked_of == AskedOf::Supervisor;
         let answer = record.answer.as_deref().unwrap_or_default();
         let state = match request.status {
             RequestStatus::Open if by_bot => "it waits for you".to_owned(),
@@ -229,7 +229,7 @@ fn write_attempt(
         }
         (AttemptTerminal::Bot(_), None) => "in the terminal of an earlier Attempt".to_owned(),
     };
-    let evidence = Attempts::evidence_in(conn, &attempt.id)?;
+    let evidence = sigo_tasks::LocalTasks::evidence(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
         AttemptStatus::Queued if Attempts::waits_for_place(conn, &attempt.id)? => {
             ("waits for a free place, and Sigo starts it by itself", None)

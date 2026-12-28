@@ -337,27 +337,27 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 6,
         name: "create_bot_attempts",
-        sql: crate::attempts::CREATE_ATTEMPTS,
+        sql: include_str!("create_attempts.sql"),
     },
     Migration {
         version: 7,
         name: "capture_delivery_evidence",
-        sql: crate::attempts::CAPTURE_EVIDENCE,
+        sql: include_str!("capture_evidence.sql"),
     },
     Migration {
         version: 8,
         name: "record_attempt_requests",
-        sql: crate::attempts::RECORD_REQUESTS,
+        sql: include_str!("record_requests.sql"),
     },
     Migration {
         version: 9,
         name: "limit_attempts",
-        sql: crate::attempts::LIMIT_ATTEMPTS,
+        sql: include_str!("limit_attempts.sql"),
     },
     Migration {
         version: 10,
         name: "lend_terminals",
-        sql: crate::attempts::LEND_TERMINALS,
+        sql: include_str!("lend_terminals.sql"),
     },
     Migration {
         version: MOVES_TASKS,
@@ -367,27 +367,27 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 12,
         name: "keep_accepted_results",
-        sql: crate::attempts::KEEP_RESULTS,
+        sql: include_str!("keep_results.sql"),
     },
     Migration {
         version: 13,
         name: "note_earlier_work",
-        sql: crate::attempts::NOTE_EARLIER_WORK,
+        sql: include_str!("note_earlier_work.sql"),
     },
     Migration {
         version: 14,
         name: "note_message_waits",
-        sql: crate::attempts::NOTE_MESSAGE_WAITS,
+        sql: include_str!("note_message_waits.sql"),
     },
     Migration {
         version: 15,
         name: "offer_report_tokens",
-        sql: crate::attempts::OFFER_REPORT_TOKENS,
+        sql: include_str!("offer_report_tokens.sql"),
     },
     Migration {
         version: 16,
         name: "stopped_agents_are_requests",
-        sql: crate::attempts::DROP_QUIET_WAKES,
+        sql: include_str!("drop_quiet_wakes.sql"),
     },
     Migration {
         version: 17,
@@ -449,6 +449,54 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 22,
+        name: "move_deliveries_to_tasks",
+        sql: include_str!("move_deliveries.sql"),
+    },
+    Migration {
+        version: 23,
+        name: "local_task_assignees",
+        sql: include_str!("assignees.sql"),
+    },
+    Migration {
+        version: 24,
+        name: "attempt_supervision",
+        sql: include_str!("attempt_supervision.sql"),
+    },
+    Migration {
+        version: 25,
+        name: "move_attempts",
+        sql: concat!(
+            include_str!("../../../sigo-attempts/src/schema_25.sql"),
+            include_str!("move_attempts.sql")
+        ),
+    },
+    Migration {
+        version: 26,
+        name: "attempt_terminal_records",
+        sql: include_str!("../../../sigo-attempts/src/terminal_records.sql"),
+    },
+    Migration {
+        version: 27,
+        name: "queued_dispatch_source",
+        sql: include_str!("../../../sigo-attempts/src/queued_dispatch.sql"),
+    },
+    Migration {
+        version: 28,
+        name: "workspace_attempts",
+        sql: include_str!("../../../sigo-attempts/src/workspace.sql"),
+    },
+    Migration {
+        version: 29,
+        name: "workspace_cancellation",
+        sql: include_str!("../../../sigo-attempts/src/workspace_cancellation.sql"),
+    },
+    Migration {
+        version: 30,
+        name: "workspace_start_receipt",
+        sql: include_str!("../../../sigo-attempts/src/workspace_start_receipt.sql"),
+    },
+    Migration {
+        version: 31,
         name: "outside_replies",
         sql: include_str!("outside_replies.sql"),
     },

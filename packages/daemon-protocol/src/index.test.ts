@@ -77,6 +77,15 @@ describe("package entrypoint", () => {
       "sigo.environment.v1.PeerEnvironmentTargetService",
     );
     expect(entry.TerminalService.typeName).toBe("sigo.terminals.v1.TerminalService");
+    expect(entry.TasksService.method.listLocalTasks.path).toBe(
+      "/sigo.tasks.v1.TasksService/ListLocalTasks",
+    );
+    expect(entry.TasksService.method.reportAttempt.path).toBe(
+      "/sigo.tasks.v1.TasksService/ReportAttempt",
+    );
+    expect(entry.BotsService.method.deleteBot.path).toBe("/sigo.bots.v1.BotsService/DeleteBot");
+    expect(entry.BotsService.method).not.toHaveProperty("listLocalTasks");
+    expect(entry.BotsService.method).not.toHaveProperty("reportAttempt");
     expect(entry.LivePreviewService.method.openLivePreview.path).toBe(
       "/sigo.bots.v1.LivePreviewService/OpenLivePreview",
     );

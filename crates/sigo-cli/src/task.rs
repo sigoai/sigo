@@ -1,26 +1,31 @@
-//! CLI Task commands: `sigo task list|view|create|edit|close|comment` (ADR-0063, SIGO-837).
+//! CLI Task commands: `sigo task list|view|start|create|edit|close|comment` (ADR-0063, SIGO-837).
 
-use sigo_types::id::{TaskCommentId, TaskId};
-use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::WorkspaceMutationId;
+use sigo_types::id::{AccountId, TaskCommentId, TaskId};
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
     CREATE_TASK_MUTATION, CacheInfo, POST_TASK_COMMENT_MUTATION, ReplicaMutation,
-    TASK_COMMENT_LENGTH_RULE, TaskComment, TaskCommentThreadView, TaskFilters, TaskListRow,
-    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
-    UPDATE_TASK_MUTATION, find_task_status_by_name, parse_task_identifier, resolve_task_status,
-    suggest_task_statuses, task_status_for_role, validate_replica_mutation,
+    TASK_COMMENT_LENGTH_RULE, TaskAssignee, TaskComment, TaskCommentThreadView, TaskFilters,
+    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, resolve_task_status,
+    task_status_for_role, validate_replica_mutation,
 };
 use uuid::Uuid;
 
+mod comments;
+mod fields;
+
+use comments::{comment_thread_text, find_comment_thread};
+use fields::{assignee_argument, read_task_list, resolve_assignee, resolve_task_fields};
+
 use crate::codes::ErrorCode;
 use crate::comment_mentions::link_mentions;
-use crate::local_state::{cli_state_dir, format_iso_utc_ms};
+use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
@@ -34,29 +39,40 @@ pub struct TaskListOptions {
     pub workspace: Option<String>,
     pub status: Option<String>,
     pub priority: Option<String>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub search: Option<String>,
 }
 
-#[derive(Debug, Default)]
-pub struct TaskCreateOptions {
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskWriteOptions {
+    #[arg(long)]
     pub workspace: Option<String>,
+    #[arg(long)]
     pub no_wait: bool,
+    #[arg(long)]
     pub status: Option<String>,
+    #[arg(long)]
     pub priority: Option<String>,
-    pub owner: Option<String>,
+    /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
+    #[arg(long)]
+    pub assignee: Option<String>,
+    #[arg(long)]
     pub due_date: Option<String>,
-}
-
-#[derive(Debug, Default)]
-pub struct TaskEditOptions {
-    pub workspace: Option<String>,
-    pub no_wait: bool,
-    pub title: Option<String>,
-    pub status: Option<String>,
-    pub priority: Option<String>,
-    pub owner: Option<String>,
-    pub due_date: Option<String>,
+    /// Markdown description. Pass an empty string to clear it.
+    #[arg(long, conflicts_with = "description_file")]
+    pub description: Option<String>,
+    /// Read the Markdown description from a UTF-8 file, or use - for stdin.
+    #[arg(long)]
+    pub description_file: Option<std::path::PathBuf>,
+    /// Add a label by name or ID. Repeat to add more labels.
+    #[arg(long)]
+    pub add_label: Vec<String>,
+    /// Project name, ID, short reference, or none to clear.
+    #[arg(long)]
+    pub project: Option<String>,
+    /// Parent Task number or ID, or none to make this a top-level Task.
+    #[arg(long)]
+    pub parent: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -146,94 +162,6 @@ fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), Cli
         ));
     }
     Ok(())
-}
-
-async fn read_statuses(
-    state_dir: &Path,
-    workspace_id: &WorkspaceId,
-) -> Result<Vec<TaskStatusRow>, CliError> {
-    match workspace_request(
-        state_dir,
-        WorkspaceOperation::TaskList {
-            workspace_id: workspace_id.to_owned(),
-            filters: TaskFilters::default(),
-        },
-    )
-    .await?
-    {
-        WorkspaceReply::TaskList(data) => Ok(data.statuses),
-        _ => Err(CliError::new(
-            ErrorCode::Failed,
-            "Could not read Task statuses.",
-            "sigo task list",
-        )),
-    }
-}
-
-fn resolve_status_argument<'a>(
-    statuses: &'a [TaskStatusRow],
-    raw: &str,
-) -> Result<&'a TaskStatusRow, CliError> {
-    find_task_status_by_name(raw, statuses).ok_or_else(|| {
-        let suggestions = suggest_task_statuses(raw, statuses, 3);
-        let mut message = format!("Unknown Task status: \"{}\".", sanitize_display(raw.trim()));
-        if !suggestions.is_empty() {
-            let rendered: Vec<String> = suggestions
-                .iter()
-                .map(|status| {
-                    let name = sanitize_display(&status.name);
-                    let description = sanitize_display(&status.description);
-                    if description.is_empty() {
-                        name
-                    } else {
-                        format!("{name} ({description})")
-                    }
-                })
-                .collect();
-            let _ = write!(message, " Did you mean {}?", rendered.join(" or "));
-        }
-        CliError::new(ErrorCode::Usage, message, "sigo task list --json")
-    })
-}
-
-async fn resolve_task_fields(
-    state_dir: &Path,
-    workspace: &Workspace,
-    status: Option<&str>,
-    priority: Option<&str>,
-    owner: Option<&str>,
-    due_date: Option<&str>,
-) -> Result<Map<String, Value>, CliError> {
-    let mut map = Map::new();
-    if let Some(raw_status) = status {
-        let statuses = read_statuses(state_dir, &workspace.id).await?;
-        let resolved = resolve_status_argument(&statuses, raw_status)?;
-        map.insert(
-            "statusId".to_owned(),
-            Value::String(resolved.id.to_string()),
-        );
-    }
-    if let Some(raw_owner) = owner {
-        if raw_owner == "unassigned" {
-            map.insert("ownerId".to_owned(), Value::Null);
-        } else {
-            map.insert("ownerId".to_owned(), Value::String(raw_owner.to_owned()));
-        }
-    }
-    if let Some(raw_priority) = priority {
-        map.insert(
-            "priority".to_owned(),
-            Value::String(raw_priority.to_lowercase()),
-        );
-    }
-    if let Some(raw_due) = due_date {
-        if raw_due == "none" {
-            map.insert("dueDate".to_owned(), Value::Null);
-        } else {
-            map.insert("dueDate".to_owned(), Value::String(raw_due.to_owned()));
-        }
-    }
-    Ok(map)
 }
 
 fn completed_status(statuses: &[TaskStatusRow]) -> Option<&TaskStatusRow> {
@@ -459,13 +387,13 @@ async fn write_task(
         mutation_type: mutation_type.to_owned(),
         payload,
     };
-    if validate_replica_mutation(&mutation).is_err() {
+    if let Err(error) = validate_replica_mutation(&mutation) {
         return Err(CliError::new(
             ErrorCode::Usage,
             if mutation_type == POST_TASK_COMMENT_MUTATION {
-                TASK_COMMENT_LENGTH_RULE
+                TASK_COMMENT_LENGTH_RULE.to_owned()
             } else {
-                "Invalid Task fields. Check the supported values."
+                format!("Invalid Task fields: {error}.")
             },
             format!("sigo task {operation} --help"),
         ));
@@ -602,7 +530,6 @@ pub async fn run_list(
         None => None,
     };
     let status = normalized_filter(opts.status.as_deref(), 128)?;
-    let owner = normalized_filter(opts.owner.as_deref(), 128)?;
     let search = normalized_filter(opts.search.as_deref(), 500)?;
 
     let state_dir = cli_state_dir();
@@ -612,6 +539,15 @@ pub async fn run_list(
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
 
+    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
+    let assignee = match assignee.as_deref() {
+        Some(raw) => Some(
+            resolve_assignee(&state_dir, &workspace, raw)
+                .await?
+                .map_or_else(|| "none".to_owned(), AccountId::into_inner),
+        ),
+        None => None,
+    };
     let WorkspaceReply::TaskList(result) = workspace_request(
         &state_dir,
         WorkspaceOperation::TaskList {
@@ -619,7 +555,7 @@ pub async fn run_list(
             filters: TaskFilters {
                 status,
                 priority,
-                owner,
+                assignee,
                 search,
             },
         },
@@ -693,6 +629,114 @@ pub async fn run_list(
     Ok(())
 }
 
+pub async fn run_start(
+    selector: &str,
+    workspace: Option<&str>,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
+    use sigo_daemon_client::LocalDaemonClient;
+    use sigo_protocol::workspaces::v1::{StartTaskRequest, WorkspaceTaskServiceClient};
+    use sigo_rpc::RpcCallOptions;
+    use sigo_types::report_command::{ReportCommand, ReportOutcome};
+
+    let state_dir = cli_state_dir();
+    // A routed address can only rule out a caller. The daemon still identifies
+    // the local agent from kernel credentials and never trusts a supplied ID.
+    if std::env::var("HC_TERMINAL_ID").is_ok_and(|id| id.contains('/')) {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "This terminal is on a Remote machine.",
+            "Run sigo task start in an agent terminal on this computer.",
+        ));
+    }
+    let daemon = LocalDaemonClient::connect(&state_dir, std::time::Duration::from_secs(5)).await;
+    if let Err(err) = &daemon
+        && let Some(blocked) = crate::failure::sandbox_blocked(err, "")
+    {
+        return Err(blocked);
+    }
+    if crate::local_state::read_active_account_link(&state_dir)
+        .await
+        .is_none()
+    {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "This computer needs a linked Account.",
+            "Link this computer with sigo computer link.",
+        ));
+    }
+    let daemon = daemon.map_err(|_| {
+        CliError::new(
+            ErrorCode::ComputerOffline,
+            "Sigo is not running on this computer.",
+            "Start the Computer service and retry.",
+        )
+    })?;
+    let viewed = read_task_reference(&state_dir, workspace, selector, output.is_json()).await?;
+    let request = StartTaskRequest {
+        credential: Some(crate::workspace::replica_credential()?),
+        workspace_id: viewed.workspace.id.to_string(),
+        task_id: viewed.task.id.to_string(),
+    };
+    let reply = WorkspaceTaskServiceClient::new(daemon.rpc().clone())
+        .start_task(
+            &request,
+            RpcCallOptions {
+                deadline_ms: 30_000,
+                ..Default::default()
+            },
+        )
+        .await;
+    daemon.close();
+    let started = reply.map_err(|err| {
+        let mut failure = crate::failure::rpc_failure(err);
+        let next = failure
+            .details
+            .remove("next")
+            .unwrap_or_else(|| "Check the Task and retry from your agent terminal.".into());
+        CliError::new(
+            ErrorCode::Failed,
+            sanitize_display(&failure.message),
+            sanitize_display(&next),
+        )
+    })?;
+    let command = ReportCommand {
+        program: std::env::current_exe()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Cannot find the Sigo executable.",
+                    "Run sigo task start again from your agent terminal.",
+                )
+            })?
+            .display()
+            .to_string(),
+        state_dir: state_dir.display().to_string(),
+        token: started.report_token,
+    };
+    let done = command.line(
+        ReportOutcome::Done,
+        "Describe what changed and how you checked it",
+    );
+    let gave_up = command.line(ReportOutcome::GaveUp, "Explain why you could not finish");
+    let text = format!(
+        "Task: {}\n\n{}\n\nReplace the summary and report with one of these commands.\n{done}\n{gave_up}",
+        sanitize_display(&started.title),
+        started
+            .description
+            .split('\n')
+            .map(sanitize_display)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    output.result(
+        &json!({"type":"task_start", "title":started.title, "description":started.description,
+        "contentTrust":"untrusted", "done":done, "gaveUp":gave_up}),
+        &text,
+    );
+    Ok(())
+}
+
 pub async fn run_view(
     task: Option<&str>,
     workspace_flag: Option<&str>,
@@ -743,6 +787,71 @@ pub async fn run_view(
         }
     }
     sections.push(format!("Priority: {}", result.task.priority.label()));
+    let assignee = match &result.task.assignee {
+        None => "Unassigned".to_owned(),
+        Some(TaskAssignee::Member { account_id }) => sanitize_display(account_id.as_str()),
+        Some(TaskAssignee::Bot { bot_id }) => sanitize_display(bot_id.as_str()),
+    };
+    sections.push(format!("Assignee: {assignee}"));
+
+    if let Some(work) = &result.task.work {
+        sections.push(format!(
+            "{} on {}",
+            sanitize_display(&work.agent_name),
+            sanitize_display(&work.environment_name)
+        ));
+    }
+    if let Some(id) = &result.task.project_id {
+        let reply = workspace_request(
+            &state_dir,
+            WorkspaceOperation::ProjectView {
+                workspace_id: result.workspace.id.clone(),
+                reference: id.to_string(),
+            },
+        )
+        .await;
+        let name = match reply {
+            Ok(WorkspaceReply::ProjectView(project)) => sanitize_display(&project.project.name),
+            _ => sanitize_display(id.as_str()),
+        };
+        sections.push(format!("Project: {name}"));
+    }
+    if let Some(id) = &result.task.parent_task_id {
+        let reply = workspace_request(
+            &state_dir,
+            WorkspaceOperation::TaskView {
+                workspace_id: result.workspace.id.clone(),
+                number: None,
+                task_id: Some(id.clone()),
+            },
+        )
+        .await;
+        let parent = match reply {
+            Ok(WorkspaceReply::TaskView(parent)) => format!(
+                "{}  {}",
+                parent.task.identifier.as_deref().unwrap_or(id.as_str()),
+                sanitize_display(&parent.task.title)
+            ),
+            _ => sanitize_display(id.as_str()),
+        };
+        sections.push(format!("Parent: {parent}"));
+    }
+    if !result.task.label_ids.is_empty() {
+        let list = read_task_list(&state_dir, &result.workspace.id).await;
+        let names: Vec<_> = result
+            .task
+            .label_ids
+            .iter()
+            .map(|id| {
+                let label = list
+                    .as_ref()
+                    .ok()
+                    .and_then(|list| list.labels.iter().find(|label| label.id == *id));
+                sanitize_display(label.map_or(id.as_str(), |label| &label.name))
+            })
+            .collect();
+        sections.push(format!("Labels: {}", names.join(", ")));
+    }
 
     let desc: String = result
         .task
@@ -779,7 +888,7 @@ pub async fn run_view(
 
 pub async fn run_create(
     title: String,
-    opts: TaskCreateOptions,
+    opts: TaskWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -791,15 +900,7 @@ pub async fn run_create(
     assert_can_send(&workspace, CREATE_TASK_MUTATION)?;
 
     let id: TaskId = new_id()?;
-    let mut payload = resolve_task_fields(
-        &state_dir,
-        &workspace,
-        opts.status.as_deref(),
-        opts.priority.as_deref(),
-        opts.owner.as_deref(),
-        opts.due_date.as_deref(),
-    )
-    .await?;
+    let mut payload = resolve_task_fields(&state_dir, &workspace, &opts, None, &[]).await?;
     payload.insert("id".to_owned(), Value::String(id.to_string()));
     payload.insert("title".to_owned(), Value::String(title));
 
@@ -820,7 +921,9 @@ pub async fn run_create(
 
 pub async fn run_edit(
     selector: String,
-    opts: TaskEditOptions,
+    title: Option<String>,
+    remove_label: Vec<String>,
+    opts: TaskWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -836,13 +939,12 @@ pub async fn run_edit(
     let mut fields = resolve_task_fields(
         &state_dir,
         &viewed.workspace,
-        opts.status.as_deref(),
-        opts.priority.as_deref(),
-        opts.owner.as_deref(),
-        opts.due_date.as_deref(),
+        &opts,
+        Some(&viewed.task),
+        &remove_label,
     )
     .await?;
-    if let Some(title) = opts.title {
+    if let Some(title) = title {
         fields.insert("title".to_owned(), Value::String(title));
     }
     if fields.is_empty() {
@@ -880,7 +982,9 @@ pub async fn run_done(
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
     assert_can_send(&viewed.workspace, UPDATE_TASK_MUTATION)?;
 
-    let statuses = read_statuses(&state_dir, &viewed.workspace.id).await?;
+    let statuses = read_task_list(&state_dir, &viewed.workspace.id)
+        .await?
+        .statuses;
     let Some(status) = completed_status(&statuses) else {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -905,62 +1009,6 @@ pub async fn run_done(
         output,
     )
     .await
-}
-
-/// Prints a thread with its replies under it. The id in its first line is what `--thread` takes.
-fn comment_thread_text(view: &TaskCommentThreadView) -> String {
-    let mut text = format!("\nThread {}", view.thread.id);
-    if let Some(resolution) = &view.thread.resolution {
-        let name = resolution
-            .resolved_by_name
-            .as_deref()
-            .unwrap_or(resolution.resolved_by.as_str());
-        let _ = write!(text, " (resolved by {})", sanitize_display(name));
-    }
-    for comment in &view.comments {
-        let is_reply = comment.id != comment.thread_id;
-        let indent = if is_reply { "    " } else { "  " };
-        let _ = write!(text, "\n{indent}{}", comment_byline(comment));
-        match &comment.body {
-            None => {
-                let _ = write!(text, "\n{indent}Comment deleted");
-            }
-            Some(body) => {
-                for line in body.split('\n') {
-                    let _ = write!(text, "\n{indent}{}", sanitize_display(line));
-                }
-            }
-        }
-    }
-    text
-}
-
-fn comment_byline(comment: &TaskComment) -> String {
-    let author = comment
-        .author_name
-        .as_deref()
-        .unwrap_or(comment.author_id.as_str());
-    let mut line = sanitize_display(author);
-    if let Some(via) = &comment.via {
-        let _ = write!(line, " via {}", sanitize_display(via));
-    }
-    let _ = write!(line, ", {}", format_iso_utc_ms(comment.created_at));
-    if comment.edited_at.is_some() {
-        line.push_str(", edited");
-    }
-    line
-}
-
-/// Finds the thread to reply to. The id of any comment in it will do.
-fn find_comment_thread<'a>(
-    threads: &'a [TaskCommentThreadView],
-    reference: &str,
-) -> Option<&'a TaskCommentThreadView> {
-    threads.iter().find(|view| {
-        view.comments
-            .iter()
-            .any(|comment| comment.id.as_str() == reference)
-    })
 }
 
 pub async fn run_comment(
@@ -1008,6 +1056,7 @@ pub async fn run_comment(
 
 #[cfg(test)]
 mod tests {
+    use super::fields::resolve_status_argument;
     use super::*;
     use sigo_workspace_replica::default_task_statuses;
     use std::path::PathBuf;

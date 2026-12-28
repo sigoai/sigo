@@ -236,7 +236,7 @@ impl TaskCommand {
                 workspace,
                 status,
                 priority,
-                owner,
+                assignee,
                 search,
             } => {
                 task::run_list(
@@ -244,7 +244,7 @@ impl TaskCommand {
                         workspace,
                         status,
                         priority,
-                        owner,
+                        assignee,
                         search,
                     },
                     output,
@@ -256,54 +256,16 @@ impl TaskCommand {
                 workspace,
                 web,
             } => task::run_view(selector.as_deref(), workspace.as_deref(), web, output).await,
-            TaskCommand::Create {
-                title,
-                workspace,
-                no_wait,
-                status,
-                priority,
-                owner,
-                due_date,
-            } => {
-                task::run_create(
-                    title,
-                    task::TaskCreateOptions {
-                        workspace,
-                        no_wait,
-                        status,
-                        priority,
-                        owner,
-                        due_date,
-                    },
-                    output,
-                )
-                .await
+            TaskCommand::Start { task, workspace } => {
+                task::run_start(&task, workspace.as_deref(), output).await
             }
+            TaskCommand::Create { title, fields } => task::run_create(title, fields, output).await,
             TaskCommand::Edit {
                 task: selector,
-                workspace,
-                no_wait,
                 title,
-                status,
-                priority,
-                owner,
-                due_date,
-            } => {
-                task::run_edit(
-                    selector,
-                    task::TaskEditOptions {
-                        workspace,
-                        no_wait,
-                        title,
-                        status,
-                        priority,
-                        owner,
-                        due_date,
-                    },
-                    output,
-                )
-                .await
-            }
+                remove_label,
+                fields,
+            } => task::run_edit(selector, title, remove_label, fields, output).await,
             TaskCommand::Done {
                 task: selector,
                 workspace,

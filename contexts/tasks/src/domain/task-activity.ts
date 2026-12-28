@@ -1,4 +1,4 @@
-import type { TaskEvent, TaskEventPayload } from "./events.ts";
+import type { TaskActivityEntry, TaskEvent, TaskEventPayload } from "./events.ts";
 
 const LABEL_ACTIVITY_WINDOW_MS = 5 * 60_000;
 
@@ -6,11 +6,11 @@ type LabelChanges = Extract<TaskEventPayload, { addedLabels: unknown }>;
 type LabelSnapshot = LabelChanges["addedLabels"][number];
 type LabelChangeEvent = TaskEvent & { payload: LabelChanges };
 
-export interface TaskActivityEvent extends TaskEvent {
+export type TaskActivityEvent = TaskActivityEntry & {
   readonly mergedReasons?: readonly { readonly id: string; readonly text: string }[];
-}
+};
 
-function isLabelChange(event: TaskEvent): event is LabelChangeEvent {
+function isLabelChange(event: TaskActivityEntry): event is LabelChangeEvent {
   return event.kind === "labels_changed" && !!event.payload && "addedLabels" in event.payload;
 }
 
@@ -46,7 +46,7 @@ function mergeLabelChanges(run: readonly LabelChangeEvent[]): TaskActivityEvent 
 }
 
 /** Groups adjacent label changes from the same account and agent in chronological Activity. */
-export function mergeTaskLabelActivity(events: readonly TaskEvent[]): TaskActivityEvent[] {
+export function mergeTaskLabelActivity(events: readonly TaskActivityEntry[]): TaskActivityEvent[] {
   const activity: TaskActivityEvent[] = [];
   let run: LabelChangeEvent[] = [];
   function flush() {

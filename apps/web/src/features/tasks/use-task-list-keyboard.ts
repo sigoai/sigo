@@ -58,7 +58,7 @@ const PICKERS: ReadonlyMap<string, ActiveRowPickerKind> = new Map([
   ["l", "labels"],
   ["s", "status"],
   ["p", "priority"],
-  ["a", "owner"],
+  ["a", "assignee"],
 ]);
 const SHIFT_PICKERS: ReadonlyMap<string, ActiveRowPickerKind> = new Map([["d", "dueDate"]]);
 

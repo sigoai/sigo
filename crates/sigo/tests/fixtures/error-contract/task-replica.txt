@@ -1,0 +1,2 @@
+offline | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Workspace replica is unavailable. Wait for the Computer service and retry.","next":"sigo daemon status"}} | 
+first-sync | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Workspace replica is waiting for its first synchronization.","next":"sigo workspace list"}} | 

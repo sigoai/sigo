@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee, type TaskAssignee } from "@sigo/tasks/contract";
 import {
   findTaskStatusByRole,
   type TaskPriority,
@@ -22,7 +23,7 @@ import {
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
@@ -46,7 +47,7 @@ export interface NewTaskSubmitPayload {
   readonly description: string;
   readonly statusId: string;
   readonly priority: TaskPriority;
-  readonly ownerId: string | null;
+  readonly assignee: TaskAssignee;
   readonly dueDate: string | null;
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | undefined;
@@ -193,7 +194,7 @@ function NewTaskDialogBody({
     return {
       ...createBlankNewTaskDraft(defaultStatusId),
       ...(initialProjectId && { projectId: initialProjectId }),
-      ...(parent && { priority: initial.draft.priority, ownerId: initial.draft.ownerId }),
+      ...(parent && { priority: initial.draft.priority, assignee: initial.draft.assignee }),
     };
   }
 
@@ -217,7 +218,7 @@ function NewTaskDialogBody({
       description: draft.description,
       statusId: draft.statusId,
       priority: draft.priority,
-      ownerId: draft.ownerId,
+      assignee: draft.assignee,
       dueDate: draft.dueDate,
       ...(assigned.length > 0 && { labelIds: assigned.map(({ id }) => id) }),
       ...(draft.restoreLabelIds?.length && { restoreLabelIds: draft.restoreLabelIds }),
@@ -384,10 +385,10 @@ function NewTaskDialogBody({
             value={draft.priority}
             onChange={(priority) => updateDraft({ priority })}
           />
-          <TaskOwnerPicker
-            value={draft.ownerId}
+          <TaskAssigneePicker
+            value={assigneeAccountId(draft.assignee)}
             members={members}
-            onChange={(ownerId) => updateDraft({ ownerId })}
+            onChange={(accountId) => updateDraft({ assignee: memberAssignee(accountId) })}
           />
           <TaskDueDatePicker
             value={draft.dueDate}

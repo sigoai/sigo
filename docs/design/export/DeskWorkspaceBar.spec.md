@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:7115b82e2a473850`
+- Source hash: `sha256:3cffeafc610eb9c2`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 360
@@ -360,7 +360,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -371,9 +371,14 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “{{workspaceInitial}}”
     - “{{workspaceName}}”
     - svg
-  - div role=“tablist” aria-label=“{{workspaceName}} tabs”
-    - each `{{tabs}}` as `t`
-      - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.name}}”
+  - if `{{pageName}}`
+    - “/”
+    - if `{{pageMenu}}`
+      - button aria-label=“{{pageMenu}}” aria-expanded=“false” type=“button”
+        - “{{pageName}}”
+        - svg
+    - if `{{pageTitle}}`
+      - h1 “{{pageTitle}}”
   - if `{{isOffline}}`
     - span role=“status”
       - svg
@@ -438,7 +443,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “{{workspaceName}} tabs”
+- “/”
 - “Offline. 3 changes will be sent later”
 - “Sending 3 changes…”
 - “Workspaces”
@@ -473,6 +478,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken”
 - “Guest”
 - “Sam”
+- “, other pages of”
 - “, switch Workspace”
 - “New Task”
 - “New Project”

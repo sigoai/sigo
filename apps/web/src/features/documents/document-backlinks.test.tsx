@@ -213,7 +213,7 @@ describe("DocumentBacklinks query key scoping and sessionSeq refetch", () => {
       title: "Fix Safari pay click",
       statusId: "status_old_doing",
       priority: "high",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
       descriptionMarkdown: "",
       descriptionSource: "client",

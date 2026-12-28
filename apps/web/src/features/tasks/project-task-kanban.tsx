@@ -38,6 +38,7 @@ import {
   type BoardPlacement,
 } from "./task-board-selection.ts";
 import { TaskBoardGrid, toggleCollapsedLane } from "./task-board-swimlanes.tsx";
+import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
@@ -86,9 +87,7 @@ export function ProjectTaskKanban({
   const projected = boardTaskOccurrences(cells);
   const occurrences = new Map(projected.map((occurrence) => [occurrence.id, occurrence]));
   const columnsById = new Map(cells.map((column) => [column.id, column]));
-  const closed = ordered.filter(
-    (column) => isClosed(column) && (!hasFilters || column.tasks.length > 0),
-  );
+  const closed = ordered.filter((c) => isClosed(c) && (!hasFilters || c.tasks.length > 0));
   const setExpanded = (id: string, expanded: boolean) =>
     setOverrides((current) => new Map(current).set(id, expanded));
   const isExpanded = (id: string) => overrides.get(id) ?? onlyClosed;
@@ -186,12 +185,12 @@ export function ProjectTaskKanban({
       hasNews: updates?.has(task.id) ?? false,
       labels,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
-      hideOwner: column.group.dimension === "owner" || column.lane?.dimension === "owner",
+      hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
       excludedLabelId:
         column.label?.id ??
         (column.lane?.dimension.startsWith("label") ? (column.lane.value ?? undefined) : undefined),
       now,
-      ownerName: task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null,
+      assigneeName: assigneeName(task.assignee, memberNameById),
       onOpen: () => onOpenTask(task),
       onChangeStatus: (id) => onChangeStatus(task, id),
     };
@@ -230,7 +229,6 @@ export function ProjectTaskKanban({
           inLane && "max-h-96 min-h-14 pt-1.5",
           column.group.dimension.startsWith("label") &&
             column.group.value === null &&
-            // Without lanes this column stays at the right edge, so it leaves room for the others.
             cn("border-s border-line-hair", !inLane && "max-w-[45%]"),
           active && result?.allowed && "ring-1 ring-accent ring-inset",
           result && !result.allowed && (!sortedSource || active) && "opacity-50",

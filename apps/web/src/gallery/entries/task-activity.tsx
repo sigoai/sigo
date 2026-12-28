@@ -43,7 +43,7 @@ const TASK: TaskRow = {
   title: "Fix Safari pay click",
   statusId: "status_in_review",
   priority: "high",
-  ownerId: ME,
+  assignee: { kind: "member", accountId: ME },
   dueDate: null,
   descriptionMarkdown: "",
   descriptionSource: "client",

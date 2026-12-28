@@ -212,7 +212,9 @@ class DemoSeeder {
       title: task.title,
       statusId: task.status === "backlog" ? "status_backlog" : "status_planned",
       priority: task.priority ?? "none",
-      ownerId: task.owner ? this.#people[task.owner].accountId : null,
+      assignee: task.owner
+        ? { kind: "member", accountId: this.#people[task.owner].accountId }
+        : null,
       dueDate: task.due === undefined ? null : dateIn(task.due),
       labelIds: (task.labels ?? []).map((label) => lookup(this.#ids, `label:${label}`)),
       ...(task.project && { projectId: lookup(this.#ids, `project:${task.project}`) }),

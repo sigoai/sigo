@@ -17,13 +17,13 @@ date: 2026-12-24
 ## Decision
 
 - **The menu of a Bot ends with `Delete…`**, in `danger` after a separator, as the menu of an agent does.
-- **It asks once.** `Delete Iris?`, `Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.`, with the button `Delete Bot`.
+- **It asks once.** `Delete Iris?`, `Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.`, with the button `Delete Bot`.
 - When the Bot is deleted, its page closes. When it could not be deleted, the question stays and says why.
 - While its computer is offline the row is off and says so.
 
 ## Rationale
 
-A Bot works in worktrees of its own, and they are removed with it. The words of an agent, `the files it changed stay`, would be wrong here, so the question names what was not pushed.
+[ADR-0114](../../adr/0114-attempts-are-their-own-context.md) changes what happens to work when a Bot is deleted. The owner takes over its Tasks. A terminal that the Bot started still follows the usual cleanup rules when the work ends.
 
 ## Rejected alternatives
 
@@ -31,8 +31,7 @@ A Bot works in worktrees of its own, and they are removed with it. The words of 
 
 ## Not covered
 
-- The question in the settings of a Bot keeps its own words, which do not name tasks and unpushed changes.
-- Web and phone.
+- Web and phone use the same handover copy in their own confirmation controls.
 
 ## Superseded old decisions
 

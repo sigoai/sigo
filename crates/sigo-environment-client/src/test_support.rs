@@ -309,7 +309,7 @@ impl EnvironmentConnectionPort for FakeHost {
                     }
                     .encode_to_vec())
                 }
-                crate::bots::BOTS_GET_INBOX_PATH => {
+                crate::bots::TASKS_GET_INBOX_PATH => {
                     Ok(sigo_protocol::bots::v1::GetBotInboxResponse {
                         environment_id: self.environment_id.to_string(),
                         ..Default::default()

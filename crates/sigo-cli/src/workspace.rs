@@ -57,7 +57,8 @@ use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
 use crate::codes::ErrorCode;
 use crate::failure::{
-    FailureContext, local_client_failure, service_failure, unconfirmed_service_write,
+    FailureContext, local_client_failure, sandbox_blocked, service_failure,
+    unconfirmed_service_write,
 };
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
@@ -84,6 +85,7 @@ pub struct TaskListData {
     pub workspace: Workspace,
     pub tasks: Vec<TaskListRow>,
     pub statuses: Vec<TaskStatusRow>,
+    pub labels: Vec<sigo_workspace_replica::TaskLabel>,
     pub cache: Option<CacheInfo>,
 }
 
@@ -260,7 +262,7 @@ fn is_replica_offline(err: &LocalClientError) -> bool {
     )
 }
 
-fn replica_credential() -> Result<ReplicaScopeCredential, CliError> {
+pub(crate) fn replica_credential() -> Result<ReplicaScopeCredential, CliError> {
     let service = read_service_origin()?;
     let token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
     Ok(ReplicaScopeCredential {
@@ -277,7 +279,6 @@ pub async fn workspace_request(
     action: WorkspaceOperation,
 ) -> Result<WorkspaceReply, CliError> {
     let credential = replica_credential()?;
-
     match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {
             let result = call_daemon_replica(&client, credential, &action).await;
@@ -305,12 +306,19 @@ pub async fn workspace_request(
                 }
             }
         }
-        Err(err) if is_replica_offline(&err) => handle_offline_fallback(state_dir, action).await,
-        Err(_) => Err(CliError::new(
-            ErrorCode::Failed,
-            "Could not read the local Workspace replica.",
-            "sigo status",
-        )),
+        Err(err) => {
+            if let Some(blocked) = sandbox_blocked(&err, "") {
+                return Err(blocked);
+            }
+            if is_replica_offline(&err) {
+                return handle_offline_fallback(state_dir, action).await;
+            }
+            Err(CliError::new(
+                ErrorCode::Failed,
+                "Could not read the local Workspace replica.",
+                "sigo status",
+            ))
+        }
     }
 }
 

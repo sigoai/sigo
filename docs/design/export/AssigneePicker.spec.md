@@ -23,6 +23,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| state=unassigned / me / other / search / no-match / guest-match / several / filter | desktop | partial | 1 |
+| state=former / bots | desktop | not-started | 0 |
+| state=confirm-unassign / confirm-assign / confirm-several | desktop | partial | 1 |
+| state=unassigned / me / other / search / no-match / guest-match / several / filter | web | partial | 1 |
+| state=former / bots | web | not-started | 0 |
+| state=confirm-unassign / confirm-assign / confirm-several | web | partial | 1 |
 | state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several | desktop | not-started | 0 |
 | state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several | web | not-started | 0 |
 
@@ -36,8 +42,6 @@ State screenshots (run `pnpm design:render AssigneePicker` into `docs/design/exp
 | state=me | light | `AssigneePicker/state-me.light.png` |
 | state=other | dark | `AssigneePicker/state-other.dark.png` |
 | state=other | light | `AssigneePicker/state-other.light.png` |
-| state=former | dark | `AssigneePicker/state-former.dark.png` |
-| state=former | light | `AssigneePicker/state-former.light.png` |
 | state=search | dark | `AssigneePicker/state-search.dark.png` |
 | state=search | light | `AssigneePicker/state-search.light.png` |
 | state=no-match | dark | `AssigneePicker/state-no-match.dark.png` |
@@ -48,6 +52,8 @@ State screenshots (run `pnpm design:render AssigneePicker` into `docs/design/exp
 | state=several | light | `AssigneePicker/state-several.light.png` |
 | state=filter | dark | `AssigneePicker/state-filter.dark.png` |
 | state=filter | light | `AssigneePicker/state-filter.light.png` |
+| state=former | dark | `AssigneePicker/state-former.dark.png` |
+| state=former | light | `AssigneePicker/state-former.light.png` |
 | state=bots | dark | `AssigneePicker/state-bots.dark.png` |
 | state=bots | light | `AssigneePicker/state-bots.light.png` |
 | state=confirm-unassign | dark | `AssigneePicker/state-confirm-unassign.dark.png` |

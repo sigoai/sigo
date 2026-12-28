@@ -7,6 +7,7 @@
 //! `Drain -> SIGTERM -> SIGKILL` and reaps the child before returning.
 
 mod relay;
+mod rpc;
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -19,10 +20,10 @@ use crate::{
     PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate, TerminalLoan,
     WebhookResult,
 };
-use sigo_channel::session::{MuxSession, MuxStream};
+use sigo_channel::session::MuxSession;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process};
-use sigo_rpc::{OpenHeader, RpcClient, RpcError, StatusCode, in_rpc_span, new_trace_id};
+use sigo_rpc::{RpcClient, RpcError};
 
 use sigo_host_state::HostActivity;
 use sigo_types::id::{AttemptId, BotId};
@@ -205,6 +206,7 @@ struct RuntimeSupervisorActor {
     commands_rx: mpsc::Receiver<Command>,
     ops: JoinSet<OperationCompletion>,
     host_requests: TaskTracker,
+    workspace: Option<Arc<dyn crate::WorkspaceWorkPort>>,
     shutdown: CancellationToken,
     state: ActorState,
     drain_timeout: Duration,
@@ -250,6 +252,7 @@ impl RuntimeSupervisorActor {
             commands_rx,
             ops: JoinSet::new(),
             host_requests: TaskTracker::new(),
+            workspace: None,
             shutdown,
             drain_timeout: crate::drain_timeout(),
             sigterm_grace: crate::sigterm_grace(),
@@ -442,7 +445,8 @@ impl RuntimeSupervisorActor {
 
     /// Whether the last Runtime left work that must go on without anybody asking for it.
     fn has_unfinished_work(&self) -> bool {
-        self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
+        sigo_host_state::has_unfinished_attempts(&self.config.state_dir)
+            || self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
     }
 
     /// Wakes the Runtime once the backoff is over: at once after one crash, later after several in a
@@ -709,6 +713,7 @@ impl RuntimeSupervisorActor {
             session.clone(),
             self.config.state_dir.clone(),
             self.shutdown.child_token(),
+            self.workspace.clone(),
         ));
         let internal = RuntimeClient::new(RpcClient::for_routed_session(session.clone()));
 
@@ -886,7 +891,7 @@ pub struct RuntimeSupervisor {
 impl RuntimeSupervisor {
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
-        Self::build(config, supervision, None, CancellationToken::new())
+        Self::build(config, supervision, None, CancellationToken::new(), None)
     }
 
     /// Builds a supervisor whose Live Preview broker validates device trust against `access`.
@@ -895,8 +900,9 @@ impl RuntimeSupervisor {
         supervision: SupervisionRegistry,
         access: sigo_access::AccessManager,
         shutdown: CancellationToken,
+        workspace: Arc<dyn crate::WorkspaceWorkPort>,
     ) -> Self {
-        Self::build(config, supervision, Some(access), shutdown)
+        Self::build(config, supervision, Some(access), shutdown, Some(workspace))
     }
 
     fn build(
@@ -904,6 +910,7 @@ impl RuntimeSupervisor {
         supervision: SupervisionRegistry,
         live_preview_access: Option<sigo_access::AccessManager>,
         shutdown: CancellationToken,
+        workspace: Option<Arc<dyn crate::WorkspaceWorkPort>>,
     ) -> Self {
         let state_dir = config.state_dir.clone();
         // The actor is the sole writer. Subscribers see the latest state, even if
@@ -914,7 +921,7 @@ impl RuntimeSupervisor {
         // order and prevents a slow Runtime from accumulating pending calls.
         let (commands_tx, commands_rx) = mpsc::channel(64);
         let (activity_tx, activity_rx) = watch::channel(HostActivity::Idle);
-        let actor = RuntimeSupervisorActor::new(
+        let mut actor = RuntimeSupervisorActor::new(
             config,
             supervision,
             Arc::clone(&bots_changed),
@@ -923,6 +930,7 @@ impl RuntimeSupervisor {
             commands_rx,
             shutdown,
         );
+        actor.workspace = workspace;
         let inner = Arc::new(SupervisorShared {
             state_dir,
             live_preview: match live_preview_access {
@@ -1104,44 +1112,6 @@ impl RuntimeSupervisor {
         })
         .await
         .unwrap_or_else(|| Err(Self::stopped_error().into()))
-    }
-
-    /// Forwards a streaming RPC, bound to a per-call [`CancellationToken`].
-    pub async fn forward_rpc_stream_with_token(
-        &self,
-        incoming: MuxStream,
-        mut header: OpenHeader,
-        caller_kind: &'static str,
-        call_token: CancellationToken,
-    ) {
-        if header.trace_id.is_empty() {
-            header.trace_id = new_trace_id().to_string();
-        }
-        let trace_id = sigo_rpc::TraceId::from(header.trace_id.as_str());
-        let method = header.method.clone();
-        let stream_id = incoming.id();
-        let call = async {
-            let (reply_tx, reply_rx) = oneshot::channel();
-            self.ensure_actor_started();
-            if self
-                .inner
-                .commands_tx
-                .send(Command::Call(Call::Forward {
-                    incoming,
-                    header,
-                    call_token,
-                    reply: reply_tx,
-                }))
-                .await
-                .is_err()
-            {
-                tracing::debug!(status = ?StatusCode::Unavailable, "RPC finished");
-                return;
-            }
-            let _ = reply_rx.await;
-            tracing::debug!(status = ?StatusCode::Ok, "RPC finished");
-        };
-        in_rpc_span(&method, stream_id, &trace_id, caller_kind, call).await;
     }
 
     /// Gracefully drains and stops the active Runtime process (if any) and cancels timers.

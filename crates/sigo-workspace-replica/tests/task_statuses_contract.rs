@@ -161,7 +161,7 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             "title": id,
             "statusId": status_id,
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",

@@ -9,13 +9,13 @@ use sigo_types::time::UnixMs;
 
 use super::helpers::{
     parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comment_threads,
-    read_task_statuses, read_workspace_tx,
+    read_task_labels, read_task_statuses, read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use super::projects::read_projected_project_rows;
 use crate::comments::optimistic_task_comment_threads;
 use crate::model::{ReadContentError, TaskListSnapshot, TaskViewSnapshot};
-use crate::mutations::{CacheInfo, OutboxEntry, TaskFilters};
+use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, TaskFilters};
 use crate::optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
 use crate::projects::WorkspaceProject;
 use crate::store::WorkspaceReplicaStore;
@@ -24,7 +24,93 @@ use crate::types::{
     resolve_task_status,
 };
 
+pub(super) const START_REFUSED: &str = "The Service refused this start.";
+
 impl WorkspaceReplicaStore {
+    /// Read the receipt and authoritative Task in one snapshot. Optimistic edits and
+    /// a replica behind the start acknowledgement cannot revoke an Attempt.
+    pub async fn check_work(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace: &WorkspaceId,
+        task: &TaskId,
+        work: &sigo_types::id::WorkspaceMutationId,
+    ) -> Result<crate::WorkCheck, StoreError> {
+        let key = scope.scope_key();
+        let account = scope.account_id.clone();
+        let receipt = scope.receipt_id.clone();
+        let workspace = workspace.clone();
+        let task = task.clone();
+        let work = work.clone();
+        self.backend
+            .read(move |conn| {
+                if is_receipt_revoked(conn, &key, receipt.as_ref())? {
+                    return Ok(crate::WorkCheck::Pending);
+                }
+                if let Some(reason) = super::outbox::rejected_start(conn, &key, &workspace, &work)?
+                {
+                    return Ok(crate::WorkCheck::Rejected(reason));
+                }
+                let outcome = super::outbox::read_outcome(conn, &key, &workspace, &work)?;
+                if let Some(MutationOutcome::Rejected { code, message }) = &outcome
+                    && code != "unconfirmed"
+                {
+                    return Ok(crate::WorkCheck::Rejected(
+                        message.clone().unwrap_or_else(|| START_REFUSED.into()),
+                    ));
+                }
+                let Some((seq, _)) = read_task_checkpoint(conn, &key, &workspace)? else {
+                    return Ok(crate::WorkCheck::Pending);
+                };
+                match outcome {
+                    Some(MutationOutcome::Confirmed { seq: ack, .. }) if ack <= seq => (),
+                    // A confirmed receipt can be pruned only once its sequence is applied.
+                    None => (),
+                    _ => return Ok(crate::WorkCheck::Pending),
+                }
+                let Some(ws) = read_workspace_tx(conn, &key, &workspace)? else {
+                    return Ok(crate::WorkCheck::Pending);
+                };
+                let raw: Option<String> = conn.query_row(
+                    "SELECT data FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2
+                     AND collection = ?3 AND id = ?4",
+                    params![key, workspace.as_str(), TASKS_COLLECTION, task.as_str()],
+                    |row| row.get(0),
+                ).optional()?;
+                let row = raw.map(|raw| parse_replica_task(&ws, &raw)).transpose()?;
+                let Some(row) = row.filter(|row| row.deleted_at.is_none()) else {
+                    return Ok(crate::WorkCheck::Ended("The Task was deleted.".into()));
+                };
+                if let Some(active) = row.work {
+                    return Ok(if active.id == work {
+                        crate::WorkCheck::Active
+                    } else {
+                        crate::WorkCheck::Ended(format!(
+                            "This Task is already being worked on {}.",
+                            active.environment_name
+                        ))
+                    });
+                }
+                let statuses = read_task_statuses(conn, &key, &workspace)?;
+                let reason =
+                    match resolve_task_status(&row.status_id, &statuses).map(|s| s.category) {
+                        Some(crate::TaskStatusCategory::Completed) => "The Task was closed.",
+                        Some(crate::TaskStatusCategory::Canceled) => "The Task was canceled.",
+                        _ => match row.assignee {
+                            None => "The Task was unassigned.",
+                            Some(crate::TaskAssignee::Member { account_id })
+                                if account_id == account =>
+                            {
+                                "This work ended on the Workspace."
+                            }
+                            _ => "The Task was reassigned.",
+                        },
+                    };
+                Ok(crate::WorkCheck::Ended(reason.into()))
+            })
+            .await
+    }
+
     pub async fn read_task_list(
         &self,
         scope: &WorkspaceReplicaScope,
@@ -79,6 +165,7 @@ impl WorkspaceReplicaStore {
                     workspace,
                     tasks: selected,
                     statuses,
+                    labels: read_task_labels(conn, &scope_id, &workspace_id)?,
                     cache,
                 }))
             })
@@ -170,6 +257,7 @@ impl WorkspaceReplicaStore {
 
                 let needs_tree = overlay.iter().any(|entry| {
                     entry.mutation.mutation_type == MOVE_TASK_MUTATION
+                        || entry.mutation.payload.get("parentTaskId").is_some()
                         || entry.mutation.mutation_type == CREATE_TASK_MUTATION
                         || entry.mutation.mutation_type == "tasks.manualOrder"
                         || entry.mutation.mutation_type == "tasks.boardMove"
@@ -190,7 +278,11 @@ impl WorkspaceReplicaStore {
                     let matching: Vec<OutboxEntry> = overlay
                         .iter()
                         .filter(|entry| {
-                            entry.mutation.payload.get("id").and_then(Value::as_str)
+                            let payload = &entry.mutation.payload;
+                            payload
+                                .get("id")
+                                .or_else(|| payload.get("taskId"))
+                                .and_then(Value::as_str)
                                 == Some(id.as_str())
                         })
                         .cloned()

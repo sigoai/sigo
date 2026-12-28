@@ -1,3 +1,4 @@
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
@@ -14,9 +15,10 @@ import type { KeyboardEventHandler, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
+import { assigneeName } from "./task-detail-helpers.ts";
 import {
   formatShortDueDate,
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
@@ -28,18 +30,14 @@ import { TaskNewsTime, TaskRowEnd, TaskRowTitle, type TaskRowNews } from "./task
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
-
-// Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
-// Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
-// due date (only within 7 days or overdue), owner avatar, and updated relative time.
-// For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
@@ -72,7 +70,7 @@ export interface TaskListRowProps {
   readonly onOpenTask: () => void;
   readonly onChangeStatus: (statusId: string) => void;
   readonly onChangePriority: (priority: TaskPriority) => void;
-  readonly onChangeOwner: (ownerId: string | null) => void;
+  readonly onChangeAssignee: (accountId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly onDeleteTask: () => void;
   readonly onMoveToEdge?: ((edge: ManualOrderEdge) => void) | undefined;
@@ -108,7 +106,7 @@ export function TaskListRow({
   onOpenTask,
   onChangeStatus,
   onChangePriority,
-  onChangeOwner,
+  onChangeAssignee,
   onChangeDueDate,
   onDeleteTask,
   onMoveToEdge,
@@ -130,8 +128,7 @@ export function TaskListRow({
   const statusName = status?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
-  const indent = Math.min(depth, 3) * 6;
-  const gutter = selection ? 7 : 0;
+  const indent = Math.min(depth, 3) * 6 + (selection ? 7 : 0);
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
@@ -141,7 +138,7 @@ export function TaskListRow({
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
 
-  const ownerName = task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null;
+  const name = assigneeName(task.assignee, memberNameById);
 
   return (
     <div
@@ -166,9 +163,7 @@ export function TaskListRow({
         selection.toggle(true);
       }}
       style={
-        indent || gutter
-          ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent + gutter)})` }
-          : undefined
+        indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
       }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
@@ -195,7 +190,7 @@ export function TaskListRow({
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
           className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent + gutter)})` }}
+          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
         >
           <ChevronRight
             aria-hidden="true"
@@ -296,6 +291,7 @@ export function TaskListRow({
         <TaskRowTitle title={task.title} hasNews={hasNews} news={news} />
       </a>
 
+      {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <SubTaskProgressChip
         progress={news ? undefined : hierarchy?.progress}
         statuses={statuses}
@@ -376,32 +372,33 @@ export function TaskListRow({
 
       {news && <TaskNewsTime news={news} now={now} />}
 
-      {/* Owner avatar */}
+      {/* Assignee avatar */}
       {canMutate ? (
-        <TaskOwnerPicker
-          value={task.ownerId}
+        <TaskAssigneePicker
+          tasks={[task]}
+          value={assigneeAccountId(task.assignee)}
           members={members}
           align="end"
-          open={activePicker === "owner"}
-          onOpenChange={(open) => onActivePickerChange(open ? "owner" : null)}
-          onChange={onChangeOwner}
+          open={activePicker === "assignee"}
+          onOpenChange={(open) => onActivePickerChange(open ? "assignee" : null)}
+          onChange={onChangeAssignee}
           trigger={
             <button
               type="button"
-              aria-label={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
-              title={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
+              aria-label={name ? `Assignee: ${name}` : "Unassigned"}
+              title={name ? `Assignee: ${name}` : "Unassigned"}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectRow();
               }}
               className="grid size-6 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
             >
-              <TaskOwnerAvatar name={ownerName} withRole={false} />
+              <TaskAssigneeAvatar name={name} withRole={false} />
             </button>
           }
         />
       ) : (
-        <TaskOwnerAvatar name={ownerName} />
+        <TaskAssigneeAvatar name={name} />
       )}
 
       <TaskRowEnd updatedAt={task.updatedAt} news={news} now={now} />

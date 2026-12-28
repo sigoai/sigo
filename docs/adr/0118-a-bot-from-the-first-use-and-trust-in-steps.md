@@ -12,7 +12,7 @@ Two things stand between a person and a Bot that supervises. The first Bot has t
 
 ### The first Bot needs no step (P1)
 
-- **Sigo makes a person's first Bot on a computer the first time one is needed there:** the first `Assign`, the first `Lend to a Bot...`, or opening Bots. Until then the pickers show it as if it existed, so nobody meets an empty list or a form.
+- **Sigo makes a person's first Bot on a computer the first time one is needed there:** the first `Assign`, the first `Lend to a Bot...`, or the first message to it. Until then the pickers and Bots show it as if it existed, so nobody meets an empty list or a form. Opening Bots does not make it, because Bots is the first page ([Design Decision 0227](../design/decisions/0227-a-navigation-with-three-places.md)).
 - **It is made, not installed.** A computer whose owner never uses a Bot keeps no Bot and no running Runtime.
 - **It starts with a name and an avatar that can be changed, and with the best ready coding plan of that computer** as its model, as every new Bot does. Without a ready model, `Assign` shows what to fix, through the Model readiness that exists.
 - **It is an ordinary Bot.** Nothing marks it as the default, and more Bots are created as today.
@@ -38,7 +38,7 @@ The steps are how the product explains itself:
 
 ## Order
 
-Steps 0 and 1 and the first Bot ship with [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md). Planning follows `Blocked by`. Taking work comes last, after the two numbers of ADR-0104 have been read for some weeks.
+The first Bot in Bots ships with the navigation of Design Decision 0227. Steps 0 and 1 ship with [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md). Planning follows `Blocked by`. Taking work comes last, after the two numbers of ADR-0104 have been read for some weeks.
 
 ## Considered options
 

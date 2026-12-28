@@ -11,7 +11,9 @@ import {
 import {
   TASK_COMPLETIONS_COLLECTION,
   TASKS_COLLECTION,
-  canBeTaskOwner,
+  canBeTaskAssignee,
+  formatUnassignedNote,
+  memberAssignee,
   canRestoreTask,
   formatTaskIdentifier,
   taskRestoreDeadline,
@@ -20,10 +22,15 @@ import {
   type TaskEventKind,
   type TaskEventPayload,
   type TaskRow,
+  type TaskWork,
+  type TaskWorkOutcome,
 } from "../contract.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
+  parseStoredTaskRow,
+  storeAssignee,
+  parseWork,
   readStoredTask,
   toTaskRow,
   type StoredTaskRow,
@@ -41,8 +48,8 @@ export function recordTaskEvent(
     readonly actorName: string | null;
     readonly fromValue: string | null;
     readonly toValue: string | null;
-    readonly previousOwnerName?: string | null | undefined;
-    readonly nextOwnerName?: string | null | undefined;
+    readonly previousAssigneeName?: string | null | undefined;
+    readonly nextAssigneeName?: string | null | undefined;
     readonly payload?: TaskEventPayload;
     readonly note: string | null;
     readonly createdAt: number;
@@ -52,7 +59,7 @@ export function recordTaskEvent(
   tx.run(
     `INSERT INTO task_events (
        id, task_id, kind, actor_account_id, actor_name,
-       from_value, to_value, previous_owner_name, next_owner_name, note, created_at, payload_json,
+       from_value, to_value, previous_assignee_name, next_assignee_name, note, created_at, payload_json,
        via, reason
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
@@ -62,8 +69,8 @@ export function recordTaskEvent(
     event.actorName,
     event.fromValue,
     event.toValue,
-    event.previousOwnerName ?? null,
-    event.nextOwnerName ?? null,
+    event.previousAssigneeName ?? null,
+    event.nextAssigneeName ?? null,
     event.note,
     event.createdAt,
     event.payload ? JSON.stringify(event.payload) : null,
@@ -71,6 +78,34 @@ export function recordTaskEvent(
     taskWriteAttribution?.reason ?? null,
   );
   return id;
+}
+
+export function recordWorkEnd(
+  ctx: TaskEventContext & { now: number; actorAccountId?: string; actorName?: string | null },
+  taskId: string,
+  work: TaskWork,
+  outcome: TaskWorkOutcome,
+): void {
+  recordTaskEvent(ctx, {
+    taskId,
+    kind: "work_ended",
+    actorAccountId: ctx.actorAccountId ?? null,
+    actorName: ctx.actorName ?? null,
+    fromValue: work.id,
+    toValue: outcome,
+    payload: { work, outcome },
+    note: null,
+    createdAt: ctx.now,
+  });
+}
+
+export function cancelTaskWork(
+  ctx: WorkspaceMutationContext | WorkspaceSystemTxContext,
+  taskId: string,
+  workJson: string | null,
+): void {
+  const work = parseWork(workJson);
+  if (work) recordWorkEnd(ctx, taskId, work, "canceled");
 }
 
 export function emitTaskCompletion(
@@ -176,13 +211,19 @@ export function emitTaskDescendants(
   }
 }
 
-export function assertValidOwner(ctx: WorkspaceMutationContext, ownerId: string | null): void {
-  if (ownerId === null) return;
-  const member = ctx.getMember(ownerId);
-  if (!member || !canBeTaskOwner(member.role)) {
+export function assertValidAssignee(
+  ctx: WorkspaceMutationContext,
+  assignee: TaskRow["assignee"],
+): void {
+  if (assignee === null) return;
+  if (assignee.kind === "bot") {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Bot assignments are not supported yet.");
+  }
+  const member = ctx.getMember(assignee.accountId);
+  if (!member || !canBeTaskAssignee(member.role)) {
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
-      "Task owner must be a Workspace Owner or Member.",
+      "Task assignee must be a Workspace Owner or Member.",
     );
   }
 }
@@ -277,4 +318,49 @@ export function recordParentChange(
     note: null,
     createdAt: ctx.now,
   });
+}
+
+export function clearAssignments(
+  txCtx: WorkspaceSystemTxContext,
+  event: { accountId: string; previousName: string | null },
+  demoted: boolean,
+): void {
+  const affected = txCtx.tx.all(
+    `SELECT ${TASK_SELECT_COLUMNS}
+           FROM tasks
+           WHERE assignee = ? AND deleted_at IS NULL`,
+    storeAssignee(memberAssignee(event.accountId)),
+  );
+  if (affected.length === 0) return;
+
+  const memberLabel = event.previousName ?? event.accountId;
+  const note = formatUnassignedNote(memberLabel, demoted);
+
+  for (const raw of affected) {
+    const row = parseStoredTaskRow(raw);
+    cancelTaskWork(txCtx, row.id, row.work_json);
+    txCtx.tx.run(
+      "UPDATE tasks SET assignee = NULL, work_json = NULL, updated_at = ? WHERE id = ?",
+      txCtx.now,
+      row.id,
+    );
+    recordTaskEvent(txCtx, {
+      taskId: row.id,
+      kind: "unassigned",
+      actorAccountId: null,
+      actorName: null,
+      fromValue: event.accountId,
+      toValue: null,
+      previousAssigneeName: event.previousName,
+      nextAssigneeName: null,
+      note,
+      createdAt: txCtx.now,
+    });
+    const updatedTask = toTaskRow(
+      { ...row, assignee: null, work_json: null, updated_at: txCtx.now },
+      txCtx.workspaceKey,
+      projectForTask(txCtx.tx, row),
+    );
+    emitTask(txCtx, updatedTask);
+  }
 }

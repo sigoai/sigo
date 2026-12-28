@@ -36,6 +36,10 @@ impl WorkspaceReplicaStore {
                     return Ok(EnqueueResult::Guest);
                 }
                 prune_mutations_tx(&tx, &scope_id, now_ms)?;
+                if rejected_start(&tx, &scope_id, &workspace_id, &mutation.mutation_id)?.is_some() {
+                    tx.commit()?;
+                    return Ok(EnqueueResult::Conflict);
+                }
                 let serialized = serde_json::to_string(&mutation)
                     .map_err(|err| invalid_data(format!("serialize mutation: {err}")))?;
                 let existing: Option<String> = tx
@@ -79,23 +83,35 @@ impl WorkspaceReplicaStore {
         &self,
         scope: &WorkspaceReplicaScope,
     ) -> Result<Option<OutboxEntry>, StoreError> {
+        Ok(self.pending_mutations(scope).await?.into_iter().next())
+    }
+
+    /// Preserve order within each Workspace while allowing other Workspaces
+    /// to make progress during a retry.
+    pub async fn pending_mutations(
+        &self,
+        scope: &WorkspaceReplicaScope,
+    ) -> Result<Vec<OutboxEntry>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         self.backend.read(move |conn| {
             if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
-                return Ok(None);
+                return Ok(Vec::new());
             }
             let mut stmt = conn.prepare(
                 "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
                  FROM replica_outbox
-                 WHERE scope_id = ?1 AND finished_at IS NULL
-                 ORDER BY position LIMIT 1",
+                 WHERE position IN (
+                    SELECT MIN(position) FROM replica_outbox
+                    WHERE scope_id = ?1 AND finished_at IS NULL GROUP BY workspace_id
+                 ) ORDER BY position",
             )?;
             let mut rows = stmt.query(params![scope_id])?;
-            match rows.next()? {
-                Some(row) => Ok(Some(parse_outbox_row(row)?)),
-                None => Ok(None),
+            let mut entries = Vec::new();
+            while let Some(row) = rows.next()? {
+                entries.push(parse_outbox_row(row)?);
             }
+            Ok(entries)
         }).await
     }
     /// Withdraws a queued mutation that the Service has not accepted.
@@ -209,36 +225,14 @@ impl WorkspaceReplicaStore {
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
         let mutation_id = mutation_id.to_owned();
-        self.backend.read(move |conn| {
-            if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
-                return Ok(None);
-            }
-            let mut stmt = conn.prepare(
-                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
-                 FROM replica_outbox
-                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
-            )?;
-            let mut rows = stmt.query(params![scope_id, workspace_id.as_str(), mutation_id.as_str()])?;
-            let Some(row) = rows.next()? else {
-                return Ok(None);
-            };
-            let entry = parse_outbox_row(row)?;
-            if let Some(code) = entry.error_code {
-                let message = entry
-                    .result
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-                return Ok(Some(MutationOutcome::Rejected { code, message }));
-            }
-            if let Some(seq) = entry.ack_seq {
-                return Ok(Some(MutationOutcome::Confirmed {
-                    seq,
-                    result: entry.result.unwrap_or(Value::Null),
-                }));
-            }
-            Ok(Some(MutationOutcome::Pending))
-        }).await
+        self.backend
+            .read(move |conn| {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
+                    return Ok(None);
+                }
+                read_outcome(conn, &scope_id, &workspace_id, &mutation_id)
+            })
+            .await
     }
     pub async fn forget(&self, scope: &WorkspaceReplicaScope) -> Result<(), StoreError> {
         let scope_id = scope.scope_key();
@@ -283,6 +277,43 @@ pub(super) fn is_receipt_revoked(
         )
         .optional()?;
     Ok(found.is_some())
+}
+
+pub(super) fn read_outcome(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    mutation_id: &WorkspaceMutationId,
+) -> Result<Option<MutationOutcome>, StoreError> {
+    let mut stmt = conn.prepare(
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
+                 FROM replica_outbox
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+            )?;
+    let mut rows = stmt.query(params![
+        scope_id,
+        workspace_id.as_str(),
+        mutation_id.as_str()
+    ])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let entry = parse_outbox_row(row)?;
+    if let Some(code) = entry.error_code {
+        let message = entry
+            .result
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        return Ok(Some(MutationOutcome::Rejected { code, message }));
+    }
+    if let Some(seq) = entry.ack_seq {
+        return Ok(Some(MutationOutcome::Confirmed {
+            seq,
+            result: entry.result.unwrap_or(Value::Null),
+        }));
+    }
+    Ok(Some(MutationOutcome::Pending))
 }
 
 pub(super) fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, StoreError> {
@@ -384,6 +415,22 @@ pub(super) fn finish_mutation_tx(
     Ok(())
 }
 
+pub(super) fn rejected_start(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    mutation_id: &WorkspaceMutationId,
+) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT reason FROM replica_rejected_starts
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+            params![scope_id, workspace_id.as_str(), mutation_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// Whether `existing` is this write after `forget_replaced_comments_tx` took its text.
 fn is_without_text(existing: &str, mutation: &ReplicaMutation) -> Result<bool, StoreError> {
     let existing: ReplicaMutation = serde_json::from_str(existing)
@@ -458,6 +505,15 @@ pub(super) fn prune_mutations_tx(
     now_ms: i64,
 ) -> Result<(), StoreError> {
     let cutoff = now_ms - 24 * 60 * 60 * 1000;
+    // The Runtime may still need to cancel an offline report after the receipt expires.
+    conn.execute(
+        "INSERT INTO replica_rejected_starts (scope_id, workspace_id, mutation_id, reason)
+         SELECT scope_id, workspace_id, mutation_id, coalesce(json_extract(result, '$'), ?3)
+         FROM replica_outbox
+         WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0
+           AND error_code <> 'unconfirmed' AND json_extract(mutation, '$.type') = 'tasks.startWork'",
+        params![scope_id, cutoff, super::tasks::START_REFUSED],
+    )?;
     conn.execute(
         "DELETE FROM replica_outbox AS item
          WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0
