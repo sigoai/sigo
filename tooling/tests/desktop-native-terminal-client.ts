@@ -132,12 +132,6 @@ export class NativeTerminalInteractions {
       .parse(await this.client.call("pane.optionAsAlt", mode !== undefined ? { mode } : {}));
   }
 
-  async redraw(paneId: string) {
-    return z
-      .object({ triggered: z.boolean() })
-      .parse(await this.client.call("pane.redraw", { paneId }));
-  }
-
   async keyboardAccess(params: Record<string, unknown>) {
     return z
       .object({ mode: z.string() })

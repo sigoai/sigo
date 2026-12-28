@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:133f3eabf104d4de`
+- Source hash: `sha256:dee83369bfcf770c`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -573,8 +573,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Terminal”
 - “⌘T”
 - “Start an agent”
-- “OpenCode (Not installed)”
+- “OpenCode”
 - “M16 6H8v12h8V6zm4 16H4V2h16v20z”
+- “Pi (Not installed)”
+- “M2.610 2.610H16.690V12H12V16.690H7.310V21.390H2.610ZM7.310 7.310V12H12V7.310ZM16.690 12H21.390V21.390H16.690Z”
 - “New terminal…”
 - “New scratch terminal”
 - “(Running)”

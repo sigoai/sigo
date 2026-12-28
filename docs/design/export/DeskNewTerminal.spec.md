@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:5dba4bfde3b45773`
+- Source hash: `sha256:ee4dec511b296d94`
 - Page title: Desktop · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -138,7 +138,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “m9 6 6 6-6 6”
 - “Claude Code”
 - “Codex”
+- “OpenCode”
 - “Antigravity”
+- “Pi”
 - “No agent”
 - “item head”
 - “MacBook Pro”

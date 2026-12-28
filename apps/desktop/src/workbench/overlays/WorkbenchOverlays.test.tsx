@@ -25,13 +25,14 @@ test("new-terminal model names what is missing and builds the intents", () => {
     codex: "missing",
     opencode: "missing",
     antigravity: "missing",
+    pi: "available",
   });
-  expect(missing.map(({ key }) => key)).toEqual(["codex", "antigravity"]);
+  expect(missing.map(({ key }) => key)).toEqual(["codex", "opencode", "antigravity"]);
   expect(missingAgentsHint(missing.slice(0, 1), "Mac mini")).toBe(
     "Codex is not installed on Mac mini.",
   );
   expect(missingAgentsHint(missing, "Mac mini")).toBe(
-    "Codex and Antigravity are not installed on Mac mini.",
+    "Codex, OpenCode and Antigravity are not installed on Mac mini.",
   );
 
   const space = { environmentId: "local", coreId: "core", spaceId: "sp-1" };

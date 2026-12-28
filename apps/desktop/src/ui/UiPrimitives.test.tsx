@@ -11,6 +11,7 @@ test("theme switching, tab switching, list updates, overlays, toasts, and menu w
   expect(app.shows("id:brand-codex")).toBe(true);
   expect(app.shows("id:brand-opencode")).toBe(true);
   expect(app.shows("id:brand-antigravity")).toBe(true);
+  expect(app.shows("id:brand-pi")).toBe(true);
 
   const initialMountItems = app.workCounts().mountItems;
 

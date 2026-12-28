@@ -1,5 +1,5 @@
-//! Launch arguments that let Claude Code and Codex tell Sigo what they ask and use (ADR-0102): permission hooks, and
-//! for Claude Code a status line that also saves what it is given.
+//! Launch arguments that let agents tell Sigo what they ask and use (ADR-0102): permission hooks for Claude Code and
+//! Codex, for Claude Code a status line that also saves what it is given, and for Pi an extension.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::model::PermissionEntry;
-use crate::{CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL};
+use crate::{CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL, PI_CHAT_LABEL, pi};
 
 const STATE_PREFIX: &str = "/<session-flags>/config.toml";
 const TIMEOUT_SEC: u64 = 10;
@@ -242,6 +242,7 @@ pub fn prepare_agent_chat_hook(
     claude_home: &Path,
 ) -> Option<AgentChatHook> {
     let token = Uuid::new_v4().to_string();
+    let mut extension = None;
     let (args, label_key) = match agent {
         "claude" => (
             claude_launch_args(
@@ -261,6 +262,13 @@ pub fn prepare_agent_chat_hook(
             args.extend(codex_chat_hook_args(&permission)?);
             (args, CODEX_CHAT_LABEL)
         }
+        "pi" => {
+            let path = extension.insert(pi::extension_path(reports, &token)?);
+            (
+                vec!["-e".to_owned(), path.to_str()?.to_owned()],
+                PI_CHAT_LABEL,
+            )
+        }
         _ => return None,
     };
 
@@ -269,6 +277,9 @@ pub fn prepare_agent_chat_hook(
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(reports, std::fs::Permissions::from_mode(0o700));
+    }
+    if let Some(path) = extension {
+        std::fs::write(path, pi::REPORT_EXTENSION).ok()?;
     }
 
     Some(AgentChatHook {

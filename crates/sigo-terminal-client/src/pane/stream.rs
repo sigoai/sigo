@@ -1,9 +1,39 @@
 use super::{
-    CaptureScope, ControlHolder, ControlOwner, GridSize, LaneSender, Ordering, PaneCore,
-    ResumeDisposition, TakeResult, Terminal, TerminalEvent, TerminalGrid, TerminalPane,
-    TerminalResumeCursor, UnmountReason, forget_own_pty_size, map_control_holders,
-    map_control_owner, map_take_result, map_unmount_reason, read_input_modes,
+    CaptureScope, ControlHolder, ControlOwner, GridSize, LaneSender, PaneCore, ResumeDisposition,
+    TakeResult, Terminal, TerminalEvent, TerminalGrid, TerminalPane, TerminalResumeCursor,
+    UnmountReason, forget_own_pty_size, map_control_holders, map_control_owner, map_take_result,
+    map_unmount_reason, read_input_modes,
 };
+
+impl PaneCore {
+    /// Sizes the local VT: to the pane's own grid while it holds control, else to the PTY's, so an
+    /// observed screen is drawn as the program laid it out. Returns whether the size changed.
+    pub(super) fn fit_vt(&mut self) -> bool {
+        let own = self.machine.grid();
+        let target = if self.machine.is_controlled() {
+            own
+        } else {
+            self.pty_grid.or(own)
+        };
+        match target {
+            Some(grid) if grid != self.vt_grid => {
+                self.resize_vt(grid);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn resize_vt(&mut self, grid: GridSize) {
+        let (width, height) = self.vt_cell.map_or((0, 0), |cell| {
+            (u32::from(cell.width), u32::from(cell.height))
+        });
+        let _ = self.vt.resize(grid.cols, grid.rows, width, height);
+        self.vt_grid = grid;
+        let _ = self.scrollback.sync(&mut self.vt);
+        self.next_capture = CaptureScope::Full;
+    }
+}
 
 impl TerminalPane {
     pub(crate) fn on_resume_started(&self, cursor: TerminalResumeCursor, snapshot: bool) {
@@ -29,7 +59,6 @@ impl TerminalPane {
     }
 
     pub(crate) fn reattach_and_remount(&self, new_tx: LaneSender) {
-        self.pending_redraw_token.store(0, Ordering::Release);
         {
             let mut core = self.lock_core();
             *self
@@ -70,45 +99,12 @@ impl TerminalPane {
         {
             let mut core = self.lock_core();
             core.pty_grid = Some(grid);
-            if !self.fit_vt_locked(&mut core) {
+            if !core.fit_vt() {
                 return;
             }
             self.publish_view_model_locked(&core);
         }
         self.mark_dirty_and_wake();
-    }
-
-    /// Sizes the local VT: to the pane's own grid while it holds control, else to the PTY's, so an
-    /// observed screen is drawn as the program laid it out. Returns whether the size changed.
-    pub(super) fn fit_vt_locked(&self, core: &mut PaneCore) -> bool {
-        let own = core.machine.grid();
-        let target = if core.machine.is_controlled() {
-            own
-        } else {
-            core.pty_grid.or(own)
-        };
-        match target {
-            Some(grid) if grid != core.vt_grid => {
-                self.resize_vt_locked(core, grid);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(super) fn resize_vt_locked(&self, core: &mut PaneCore, grid: GridSize) {
-        let (width, height) = core.vt_cell.map_or((0, 0), |cell| {
-            (u32::from(cell.width), u32::from(cell.height))
-        });
-        let _ = core.vt.resize(grid.cols, grid.rows, width, height);
-        if core.vt_grid != grid {
-            // The new size replaces the one that a redraw still has to restore.
-            self.pending_redraw_token.store(0, Ordering::Release);
-        }
-        core.vt_grid = grid;
-        let PaneCore { vt, scrollback, .. } = core;
-        let _ = scrollback.sync(vt);
-        core.next_capture = CaptureScope::Full;
     }
 
     pub(crate) fn on_control(
@@ -120,9 +116,6 @@ impl TerminalPane {
         owner: ControlOwner,
         viewers: &[ControlHolder],
     ) {
-        if !matches!(owner, ControlOwner::SelfOwned) {
-            self.pending_redraw_token.store(0, Ordering::Release);
-        }
         let take_outcome = map_take_result(take);
         let lease_owner = map_control_owner(owner);
         let mapped_viewers = map_control_holders(viewers);
@@ -139,7 +132,7 @@ impl TerminalPane {
             let _ = core.machine.transition(TerminalEvent::ViewersUpdated {
                 viewers: mapped_viewers,
             });
-            let refitted = self.fit_vt_locked(&mut core);
+            let refitted = core.fit_vt();
             self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);
             self.send_waiting_uploads_locked(&mut core);
@@ -154,7 +147,6 @@ impl TerminalPane {
     }
 
     pub(crate) fn on_unmounted(&self, reason: UnmountReason) {
-        self.pending_redraw_token.store(0, Ordering::Release);
         let mut core = self.lock_core();
         core.unmounted_reason = Some(reason);
         forget_own_pty_size(&mut core);

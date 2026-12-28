@@ -100,6 +100,7 @@ pub(super) fn parse_agent_availability_output(output: &str) -> AgentAvailability
         codex: status_of("codex"),
         opencode: status_of("opencode"),
         antigravity: status_of("antigravity"),
+        pi: status_of("pi"),
     }
 }
 

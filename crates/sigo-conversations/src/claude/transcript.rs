@@ -3,9 +3,7 @@
 mod permission;
 mod tools;
 
-pub(crate) use permission::claude_permission_entry;
-#[cfg(test)]
-use permission::text_change_hunks;
+pub(crate) use permission::{EVERY_MATCH, change_file, claude_permission_entry, text_change_hunks};
 use tools::{
     build_tool_call_entry, build_tool_result_entry, parse_claude_plan_result,
     parse_claude_todo_plan,
@@ -97,7 +95,7 @@ fn refusal_reason(result: &str) -> &str {
         .trim()
 }
 
-fn text_of_content(value: Option<&Value>) -> String {
+pub(crate) fn text_of_content(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(arr)) => arr

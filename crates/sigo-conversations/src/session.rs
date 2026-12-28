@@ -396,7 +396,7 @@ impl Session {
             self.limits_asked = Some(Instant::now());
             self.work.push(Work::Limits(
                 adapter,
-                self.facts.clone(),
+                Box::new(self.facts.clone()),
                 seen.transcript.clone(),
             ));
         }
@@ -862,7 +862,8 @@ impl Session {
         let stopped = match adapter.keys.stop {
             None => host.port.stop(&terminal).await?,
             Some(key) => {
-                host.port.keys(&terminal, vec![key.to_owned()]).await?;
+                let keys = key.split(' ').map(str::to_owned).collect();
+                host.port.keys(&terminal, keys).await?;
                 let end = Instant::now() + STOPS_WITHIN;
                 loop {
                     self.refresh().await;

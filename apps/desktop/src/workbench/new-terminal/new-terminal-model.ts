@@ -3,7 +3,7 @@ import type { AgentAvailabilityVm } from "sigo-native";
 
 import { spaceIntent, type SpaceRef } from "../../shell/space-ref.ts";
 
-export type NewTerminalAgentKey = "claude" | "codex" | "antigravity" | "shell";
+export type NewTerminalAgentKey = "claude" | "codex" | "opencode" | "antigravity" | "pi" | "shell";
 export type NewTerminalPlacement = "newTab" | "splitRight" | "splitBelow";
 
 export interface NewTerminalAgent {
@@ -27,7 +27,9 @@ export const NO_AGENT: NewTerminalAgent = { key: "shell", label: "No agent", com
 export const NEW_TERMINAL_AGENTS: readonly NewTerminalAgent[] = [
   { key: "claude", label: "Claude Code", command: "claude" },
   { key: "codex", label: "Codex", command: "codex" },
+  { key: "opencode", label: "OpenCode", command: "opencode" },
   { key: "antigravity", label: "Antigravity", command: "agy" },
+  { key: "pi", label: "Pi", command: "pi" },
   NO_AGENT,
 ];
 

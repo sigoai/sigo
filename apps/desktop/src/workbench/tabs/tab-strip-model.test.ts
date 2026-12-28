@@ -84,10 +84,12 @@ test("the + menu waits for the first answer about agents, then numbers the ones 
       codex: "available",
       opencode: "unspecified",
       antigravity: "missing",
+      pi: "available",
     }),
   ).toEqual([
     "1 Codex",
     "2 OpenCode",
+    "3 Pi",
     "- Claude Code (not installed)",
     "- Antigravity (not installed)",
   ]);
@@ -99,6 +101,7 @@ test("agents keep their colors in a menu, which paints every SVG in the color of
     codex: "available",
     opencode: "available",
     antigravity: "missing",
+    pi: "available",
   };
   const isBitmap = (row: DesktopMenuEntry) =>
     Boolean(row && "icon" in row && typeof row.icon === "object" && row.icon.url.endsWith(".png"));
@@ -111,7 +114,7 @@ test("agents keep their colors in a menu, which paints every SVG in the color of
     toggleScratch: nothing,
     pickWorktree: nothing,
   });
-  // OpenCode's mark has one color, and one that is not installed is as gray as its name.
+  // The marks of OpenCode and Pi have one color, and one that is not installed is as gray as its name.
   expect(colored(rows)).toEqual(["create-agent-claude", "create-agent-codex"]);
 
   const hidden = [tab("a", { programKey: "antigravity", isAgent: true }), tab("b")];

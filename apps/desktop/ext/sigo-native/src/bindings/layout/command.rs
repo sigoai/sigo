@@ -74,6 +74,7 @@ pub enum JsAgentPreset {
     Codex,
     OpenCode,
     Antigravity,
+    Pi,
 }
 impl From<JsAgentPreset> for AgentPreset {
     fn from(value: JsAgentPreset) -> Self {
@@ -82,6 +83,7 @@ impl From<JsAgentPreset> for AgentPreset {
             JsAgentPreset::Codex => Self::Codex,
             JsAgentPreset::OpenCode => Self::OpenCode,
             JsAgentPreset::Antigravity => Self::Antigravity,
+            JsAgentPreset::Pi => Self::Pi,
         }
     }
 }

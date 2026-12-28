@@ -183,8 +183,8 @@ async function main(): Promise<number> {
   const profile = parsed.login === "pat" ? "login" : "default";
   if (parsed.resetState && !resetInstanceState(parsed.resetState, profile)) return 1;
   const branch = currentBranch();
+  ensureProtoGenerated();
   if (parsed.desktop) buildDesktop();
-  else ensureProtoGenerated();
   const cleanups: (() => Promise<void> | void)[] = [];
   let cleaning: Promise<void> | undefined;
   const cleanup = () =>

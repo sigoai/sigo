@@ -99,7 +99,11 @@ pub(super) fn parse_create_terminal(c: CreateTerminalIntent) -> Result<ParsedInt
             if trimmed.is_empty() || trimmed.chars().count() > MAX_COMMAND_LEN {
                 return Err(invalid_req("Invalid command launch."));
             }
-            ParsedTerminalLaunch::Command(trimmed)
+            // The New terminal dialog sends an agent as text. Started as the agent, it has its Chat hook too.
+            match ParsedAgentPreset::of_command(&trimmed) {
+                Some(preset) => ParsedTerminalLaunch::AgentPreset(preset, String::new()),
+                None => ParsedTerminalLaunch::Command(trimmed),
+            }
         }
         Some(terminal_launch::Kind::AgentPreset(ap)) => {
             let preset = match ProtoAgentPreset::try_from(ap.preset) {
@@ -107,6 +111,7 @@ pub(super) fn parse_create_terminal(c: CreateTerminalIntent) -> Result<ParsedInt
                 Ok(ProtoAgentPreset::Codex) => ParsedAgentPreset::Codex,
                 Ok(ProtoAgentPreset::Opencode) => ParsedAgentPreset::OpenCode,
                 Ok(ProtoAgentPreset::Antigravity) => ParsedAgentPreset::Antigravity,
+                Ok(ProtoAgentPreset::Pi) => ParsedAgentPreset::Pi,
                 _ => return Err(invalid_req("Invalid agent preset.")),
             };
             let prompt = ap.prompt.trim();

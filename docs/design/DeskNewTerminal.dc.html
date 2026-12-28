@@ -49,7 +49,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 @keyframes turn{to{transform:rotate(360deg)}}
 .spin{flex:none;animation:turn 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
-.who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 -4px}
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 -4px}
 .who button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 4px 12px;border:0;border-radius:var(--radius-card);background:transparent;color:var(--fg-muted);font-size:12px;line-height:16px}
 .who button:hover{background:var(--fill-hover)}
 .who button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
@@ -72,7 +72,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
     <div class="field">
       <span class="label" id="who">Start</span>
       <div class="who" role="radiogroup" aria-labelledby="who">
-        <sc-for list="{{agents}}" as="a" hint-placeholder-count="4">
+        <sc-for list="{{agents}}" as="a" hint-placeholder-count="6">
           <button type="button" role="radio" aria-checked="{{a.on}}" aria-disabled="{{a.off}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{a.who}}" size="20" quiet="{{a.off}}" hint-size="20px,20px"></dc-import>{{a.name}}</button>
         </sc-for>
       </div>
@@ -133,7 +133,7 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'ready';
     const gone = state === 'notInstalled';
     const icons = { plus: 'M5 12h14M12 5v14', laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6' };
-    const agents = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['shell', 'No agent']]
+    const agents = [['claude', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['agy', 'Antigravity'], ['pi', 'Pi'], ['shell', 'No agent']]
       .map(([who, name], i) => ({ who, name, on: String(!i), off: String(gone && who === 'codex') }));
     const head = (name, icon, note) => ({ head: name, icon: icons[icon], note: note ?? '', cls: 'item head' });
     const space = (name, o = {}) => ({ name, role: 'menuitemradio', checked: String(!!o.on), isChecked: !!o.on, off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' off' : ''), style: 'padding-left: 30px' });

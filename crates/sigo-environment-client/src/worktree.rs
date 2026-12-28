@@ -109,20 +109,22 @@ pub enum EnterWorktreeChoice {
 }
 
 /// Availability of one coding-agent CLI preset on a core (`WorktreeService/GetAgentAvailability`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AgentPresetAvailabilityInfo {
+    #[default]
     Unspecified,
     Available,
     Missing,
 }
 
 /// Domain view of `WorktreeService/GetAgentAvailability`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AgentAvailabilityInfo {
     pub claude: AgentPresetAvailabilityInfo,
     pub codex: AgentPresetAvailabilityInfo,
     pub opencode: AgentPresetAvailabilityInfo,
     pub antigravity: AgentPresetAvailabilityInfo,
+    pub pi: AgentPresetAvailabilityInfo,
 }
 
 /// Result of `WorktreeService/EnterWorktree` (`DP-078`).
@@ -296,6 +298,7 @@ pub(crate) fn map_get_agent_availability_response(
         codex: map_preset_availability(resp.codex),
         opencode: map_preset_availability(resp.opencode),
         antigravity: map_preset_availability(resp.antigravity),
+        pi: map_preset_availability(resp.pi),
     }
 }
 
@@ -657,10 +660,12 @@ mod tests {
             codex: AgentPresetAvailability::Missing as i32,
             opencode: AgentPresetAvailability::Available as i32,
             antigravity: AgentPresetAvailability::Unspecified as i32,
+            pi: AgentPresetAvailability::Available as i32,
         });
         assert_eq!(avail.claude, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Missing);
         assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.antigravity, AgentPresetAvailabilityInfo::Unspecified);
+        assert_eq!(avail.pi, AgentPresetAvailabilityInfo::Available);
     }
 }

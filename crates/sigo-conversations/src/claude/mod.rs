@@ -19,10 +19,10 @@ use crate::constants::truncate_chars;
 use crate::hooks::{
     claude_limits_path, claude_permission_path, claude_status_path, read_permission_report,
 };
-use crate::keys::{KeyFacts, OwnWords, Refusal};
+use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::{Line, Source};
-use crate::look::ScreenFacts;
+use crate::look::{Field, ScreenFacts};
 use crate::model::{Entry, MessageKind};
 use crate::paint::Screen;
 use crate::words;
@@ -36,6 +36,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         below: [3, 0, 0],
     },
     screen: ScreenFacts {
+        field: Field::Marked,
         marks: &['\u{276f}', '>'],
         examples: &["Try \""],
         suggests: true,
@@ -47,7 +48,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: None,
         hands_back: true,
-        completes: false,
+        completes: Completes::Nothing,
     },
     find,
     commands: commands::list,
@@ -107,10 +108,11 @@ fn find(
             parser: Box::new(|| Box::new(|line| parse_claude_line(line, None))),
             first_line_counts: false,
             before: None,
+            table: None,
         },
         permission: permission.map(|path| PermissionReport {
             path,
-            read: |path, session| {
+            read: |path, session, _| {
                 read_permission_report(path, |json, at| claude_permission_entry(json, session, at))
             },
         }),
@@ -130,6 +132,7 @@ pub(crate) fn subagent_source(file: &SubagentFile) -> Source {
         }),
         first_line_counts: false,
         before: None,
+        table: None,
     }
 }
 
@@ -394,6 +397,8 @@ mod tests {
             claude_home: home.join("claude"),
             codex_home: home.join("codex"),
             agy_home: home.join("agy"),
+            opencode_data: home.join("opencode"),
+            opencode_config: home.join("opencode-config"),
             reports: home.to_path_buf(),
         };
         let mut terminal = TerminalFacts::default();
@@ -442,6 +447,7 @@ mod tests {
             }),
             first_line_counts: false,
             before: None,
+            table: None,
         })
         .unwrap();
         let mut counts = [0; 5];
@@ -511,6 +517,8 @@ mod tests {
             claude_home: home.to_path_buf(),
             codex_home: PathBuf::new(),
             agy_home: PathBuf::new(),
+            opencode_data: PathBuf::new(),
+            opencode_config: PathBuf::new(),
             reports: home.join("reports"),
         };
         let terminal = TerminalFacts {

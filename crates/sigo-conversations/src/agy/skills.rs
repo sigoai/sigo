@@ -484,8 +484,7 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
 
 /// None when there is no `SKILL.md`, or Antigravity could not read it either.
 fn read_skill(folder: &Path, source: ChatCommandSource) -> Option<Skill> {
-    let head = read_start(&folder.join("SKILL.md"), HEAD_BYTES)?;
-    let fields = front_matter(&String::from_utf8_lossy(&head))?;
+    let fields = front_matter_of(&folder.join("SKILL.md"))?;
     let text = |key: &str| match fields.get(key) {
         None | Some(Value::Null) => Some(String::new()),
         Some(Value::String(text)) => Some(text.clone()),
@@ -506,6 +505,11 @@ fn read_skill(folder: &Path, source: ChatCommandSource) -> Option<Skill> {
             None | Some(Value::Null | Value::Bool(false))
         ),
     })
+}
+
+/// What stands above the text of a Markdown file.
+pub(crate) fn front_matter_of(file: &Path) -> Option<Value> {
+    front_matter(&String::from_utf8_lossy(&read_start(file, HEAD_BYTES)?))
 }
 
 fn front_matter(head: &str) -> Option<Value> {

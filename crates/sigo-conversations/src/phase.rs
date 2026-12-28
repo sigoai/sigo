@@ -153,6 +153,7 @@ pub(crate) fn request(
             let command = report
                 .and_then(|report| report.command.as_ref())
                 .unwrap_or(&list.command);
+            let told: Vec<_> = list.rows.iter().filter(|row| !row.untold).collect();
             Some(ChatRequest {
                 // The report stays the same when core notices that the agent waits.
                 id: list_id(list, report.map_or(terminal.state_ms, |report| report.at))?,
@@ -170,7 +171,7 @@ pub(crate) fn request(
                         _ => list.title.clone(),
                     },
                     several: false,
-                    options: numbered(&list.rows, |id, row| ChatOption {
+                    options: numbered(&told, |id, row| ChatOption {
                         id,
                         label: match kind {
                             ChatRequestKind::Permission => permission_label(&row.label, command),

@@ -341,6 +341,27 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     session.shutdown().await;
 }
 
+/// AppKit delivers the redraw shortcut on the main thread, which is outside the Tokio runtime.
+#[tokio::test]
+async fn redraw_works_from_a_thread_outside_the_runtime() {
+    let (session, pane, _down_tx, mut up_rx, mut dec) = setup_controlled_pane(60, 5).await;
+
+    let ui_pane = Arc::clone(&pane);
+    let triggered = std::thread::scope(|scope| scope.spawn(|| ui_pane.trigger_redraw()).join())
+        .expect("redraw must not panic outside the runtime");
+    assert!(triggered);
+
+    for expected_rows in [4, 5] {
+        let record = next_upstream(&mut up_rx, &mut dec).await;
+        assert!(
+            matches!(record, UpstreamRecord::Resize { cols: 60, rows, .. } if rows == expected_rows),
+            "expected {expected_rows} rows, got {record:?}"
+        );
+    }
+
+    session.shutdown().await;
+}
+
 #[tokio::test]
 async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
     let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;

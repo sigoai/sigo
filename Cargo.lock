@@ -3544,6 +3544,7 @@ dependencies = [
  "herdr-client",
  "proptest",
  "prost",
+ "rusqlite",
  "serde-saphyr",
  "serde_json",
  "sha2",

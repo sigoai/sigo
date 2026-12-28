@@ -478,6 +478,7 @@ fn build_edit_request(core_id: &CoreId, version: u64, intent: LayoutIntent) -> E
                             AgentPreset::Codex => ProtoAgentPreset::Codex as i32,
                             AgentPreset::OpenCode => ProtoAgentPreset::Opencode as i32,
                             AgentPreset::Antigravity => ProtoAgentPreset::Antigravity as i32,
+                            AgentPreset::Pi => ProtoAgentPreset::Pi as i32,
                         };
                         terminal_launch::Kind::AgentPreset(AgentPresetLaunch {
                             preset: proto_preset,

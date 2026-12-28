@@ -180,6 +180,15 @@ fn resolve_codex_home() -> PathBuf {
     agent_home(&["SIGO_CODEX_HOME", "CODEX_HOME"], ".codex")
 }
 
+/// `OpenCode` follows the XDG folders on every system.
+fn opencode_folder(own: &str, shared: &str, folder: &str) -> PathBuf {
+    let own = std::env::var_os(own).filter(|value| !value.is_empty());
+    own.map_or_else(
+        || agent_home(&[shared], folder).join("opencode"),
+        PathBuf::from,
+    )
+}
+
 impl AdapterPaths {
     /// `reports` is where the hooks of launched agents write.
     pub fn new(claude_home: PathBuf, reports: PathBuf) -> Self {
@@ -187,6 +196,8 @@ impl AdapterPaths {
             claude_home,
             codex_home: resolve_codex_home(),
             agy_home: crate::agy::resolve::resolve_agy_home(),
+            opencode_data: opencode_folder("SIGO_OPENCODE_DATA", "XDG_DATA_HOME", ".local/share"),
+            opencode_config: opencode_folder("SIGO_OPENCODE_CONFIG", "XDG_CONFIG_HOME", ".config"),
             reports,
         }
     }

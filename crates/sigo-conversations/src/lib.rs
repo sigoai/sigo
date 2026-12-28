@@ -21,8 +21,10 @@ mod lists;
 mod log;
 mod look;
 mod model;
+mod opencode;
 mod paint;
 mod phase;
+mod pi;
 mod ports;
 mod proc_files;
 mod proto;
@@ -44,7 +46,8 @@ pub use attempt_rpc::AttemptTerminals;
 pub use chats::Chats;
 pub use claude::claude_first_prompt;
 pub use constants::{
-    ANTIGRAVITY_APP, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL,
+    ANTIGRAVITY_APP, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL, OPENCODE_APP,
+    PI_APP, PI_CHAT_LABEL,
 };
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};

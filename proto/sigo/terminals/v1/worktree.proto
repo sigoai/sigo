@@ -138,6 +138,7 @@ message GetAgentAvailabilityResponse {
   AgentPresetAvailability codex = 2;
   AgentPresetAvailability opencode = 3;
   AgentPresetAvailability antigravity = 4;
+  AgentPresetAvailability pi = 5;
 }
 
 message ScratchTerminalTarget {

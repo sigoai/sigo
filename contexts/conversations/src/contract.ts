@@ -2,7 +2,7 @@
 // itself comes from the Host daemon (ADR-0102).
 
 /** An agent's runtime as host runtime discovery and Agent limits name it (ADR-0053). */
-export type ChatAgentRuntime = "claude-code" | "codex" | "antigravity";
+export type ChatAgentRuntime = "claude-code" | "codex" | "antigravity" | "opencode" | "pi";
 
 export interface ChatAgent {
   /** `status.app` the agent reports, verbatim. */
@@ -17,6 +17,8 @@ export const CHAT_AGENTS: readonly ChatAgent[] = [
   { app: "claude-code", name: "Claude Code", runtime: "claude-code", program: "claude" },
   { app: "codex", name: "Codex", runtime: "codex", program: "codex" },
   { app: "antigravity", name: "Antigravity", runtime: "antigravity", program: "antigravity" },
+  { app: "opencode", name: "OpenCode", runtime: "opencode", program: "opencode" },
+  { app: "pi", name: "Pi", runtime: "pi", program: "pi" },
 ];
 
 /** The agent reporting `app`, if Chat knows it. */

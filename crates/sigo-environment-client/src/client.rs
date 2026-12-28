@@ -1735,6 +1735,7 @@ mod tests {
                                 codex: AgentPresetAvailability::Available as i32,
                                 opencode: AgentPresetAvailability::Missing as i32,
                                 antigravity: AgentPresetAvailability::Missing as i32,
+                                pi: AgentPresetAvailability::Missing as i32,
                             }
                             .encode_to_vec())
                         }
@@ -1913,6 +1914,7 @@ mod tests {
         assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Missing);
         assert_eq!(avail.antigravity, AgentPresetAvailabilityInfo::Missing);
+        assert_eq!(avail.pi, AgentPresetAvailabilityInfo::Missing);
 
         client.shutdown().await;
     }

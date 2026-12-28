@@ -575,8 +575,10 @@ class Component extends DCLogic {
     const createMenu = [
       createItem('Terminal', icons.shell, '⌘T'),
       { rule: false, head: 'Start an agent', label: '' },
-      ...['claude', 'codex', 'agy'].map((key, i) => createItem(agentIcons[key].name, '', String(i + 1), { img: agentIcons[key].img })),
-      createItem('OpenCode (Not installed)', '', '', { fill: 'M16 6H8v12h8V6zm4 16H4V2h16v20z', disabled: 'true' }),
+      ...['claude', 'codex'].map((key, i) => createItem(agentIcons[key].name, '', String(i + 1), { img: agentIcons[key].img })),
+      createItem('OpenCode', '', '3', { fill: 'M16 6H8v12h8V6zm4 16H4V2h16v20z' }),
+      createItem(agentIcons.agy.name, '', '4', { img: agentIcons.agy.img }),
+      createItem('Pi (Not installed)', '', '', { fill: 'M2.610 2.610H16.690V12H12V16.690H7.310V21.390H2.610ZM7.310 7.310V12H12V7.310ZM16.690 12H21.390V21.390H16.690Z', disabled: 'true' }),
       createRule,
       createItem('New terminal…', icons.square), createItem('New scratch terminal' + (this.props.scratchRunning ? ' (Running)' : ''), icons.shell, '⌘J'),
       createRule,

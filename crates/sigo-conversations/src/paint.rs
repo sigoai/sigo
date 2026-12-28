@@ -42,6 +42,8 @@ pub(crate) struct Screen {
     pub(crate) rows: Vec<Vec<Span>>,
     /// Row and column, from 0.
     pub(crate) cursor: Option<(usize, usize)>,
+    /// The program does not show it.
+    pub(crate) cursor_hidden: bool,
 }
 
 impl Screen {
@@ -91,6 +93,7 @@ impl Screen {
         Self {
             rows,
             cursor: cursor.filter(|_| paint.contains('\x1b')),
+            cursor_hidden: paint.rfind("\x1b[?25l") > paint.rfind("\x1b[?25h"),
         }
     }
 

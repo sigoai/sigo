@@ -312,7 +312,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       await say(`note-${index}`, `Note ${index}.`, { taskId: "news" });
     await say("fresh", "Partial refunds keep the fee.", { taskId: "news", via: "Codex" });
     await say("after", "Noted.", { taskId: "news" });
-    const [workspaceRoute] = page.route.split("&");
+    const [workspaceRoute = ""] = page.route.split("&");
     await client.webviewOpenTab({
       tabId: "updates",
       route: `${workspaceRoute}&taskView=updates`,

@@ -1,6 +1,6 @@
 //! Multiplexed `TerminalService/Records` session manager with dual-lane priority support
 //! (`Interactive` for focused pane, `Background` for unfocused panes per ADR-0087 Gate 7) and
-//! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
+//! structured concurrency (`SessionTasks`, zero detached `tokio::spawn`).
 
 use sigo_types::id::{EnvironmentId, PaneId};
 use std::collections::HashMap;
@@ -15,12 +15,12 @@ use sigo_records::records::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
-use tokio_util::task::TaskTracker;
 use tracing::Instrument;
 
 use crate::pane::TerminalPane;
 use crate::presence::{SessionPresenceTracker, map_control_holders};
 use crate::recovery::{self, Request, Signals};
+use crate::tasks::SessionTasks;
 use crate::types::{TerminalClientError, TerminalPaneConfig};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -106,8 +106,7 @@ pub(crate) struct SessionInner {
     recovery: mpsc::Sender<Request>,
     /// Ends the recovery task with the session.
     _recovery_stop: DropGuard,
-    tracker: TaskTracker,
-    shutdown: CancellationToken,
+    tasks: SessionTasks,
 }
 
 /// Manages mounted [`TerminalPane`] instances over one Environment's terminal records streams.
@@ -131,11 +130,11 @@ impl TerminalSession {
         let (session, signals) = Self::open(interactive, Some(background))
             .instrument(streams_span(env))
             .await?;
-        drop(session.inner.tracker.spawn(recovery::follow(
+        session.inner.tasks.spawn(recovery::follow(
             Arc::downgrade(&session.inner),
             env.clone(),
             signals,
-        )));
+        ));
         Ok(session)
     }
 
@@ -156,16 +155,15 @@ impl TerminalSession {
         let mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let presence = Arc::new(SessionPresenceTracker::new());
-        let tracker = TaskTracker::new();
-        let shutdown = CancellationToken::new();
+        let tasks = SessionTasks::on_current_runtime();
 
         let interactive_lane = spawn_lane(
             Arc::from(interactive),
             "interactive",
             Arc::clone(&mounts_by_id),
             Arc::clone(&presence),
-            &tracker,
-            shutdown.child_token(),
+            &tasks,
+            tasks.child_token(),
         )
         .await?;
 
@@ -176,8 +174,8 @@ impl TerminalSession {
                     "background",
                     Arc::clone(&mounts_by_id),
                     Arc::clone(&presence),
-                    &tracker,
-                    shutdown.child_token(),
+                    &tasks,
+                    tasks.child_token(),
                 )
                 .await?,
             ),
@@ -186,7 +184,7 @@ impl TerminalSession {
 
         let (recovery, requests) = mpsc::channel(recovery::REQUEST_CAPACITY);
         let (streams_wanted, wanted) = watch::channel(true);
-        let stop = shutdown.child_token();
+        let stop = tasks.child_token();
         let session = Self {
             inner: Arc::new(SessionInner {
                 lanes: Mutex::new(ActiveLanes {
@@ -201,8 +199,7 @@ impl TerminalSession {
                 streams_wanted,
                 recovery,
                 _recovery_stop: stop.clone().drop_guard(),
-                tracker,
-                shutdown,
+                tasks,
             }),
         };
         let signals = Signals {
@@ -268,7 +265,7 @@ impl TerminalSession {
         config: TerminalPaneConfig,
         priority: TerminalStreamPriority,
     ) -> Result<Arc<TerminalPane>, TerminalClientError> {
-        if self.inner.shutdown.is_cancelled() || !*self.inner.streams_wanted.borrow() {
+        if self.inner.tasks.is_cancelled() || !*self.inner.streams_wanted.borrow() {
             return Err(TerminalClientError::StreamClosed);
         }
         let mut by_name = self
@@ -299,8 +296,7 @@ impl TerminalSession {
             mount_id,
             &config,
             tx,
-            self.inner.tracker.clone(),
-            self.inner.shutdown.clone(),
+            self.inner.tasks.clone(),
         )?);
         self.inner
             .mounts_by_id
@@ -439,7 +435,7 @@ impl TerminalSession {
     /// Gracefully closes all streams and joins tracked reader/writer tasks.
     pub async fn shutdown(&self) {
         self.inner.streams_wanted.send_replace(false);
-        self.inner.shutdown.cancel();
+        self.inner.tasks.cancel();
         let panes: Vec<Arc<TerminalPane>> = {
             let mut by_name = self
                 .inner
@@ -476,8 +472,7 @@ impl TerminalSession {
                 bg.stream.close();
             }
         }
-        self.inner.tracker.close();
-        self.inner.tracker.wait().await;
+        self.inner.tasks.join().await;
     }
 }
 
@@ -488,7 +483,7 @@ impl SessionInner {
         interactive: Box<dyn RecordsStreamPort>,
         background: Option<Box<dyn RecordsStreamPort>>,
     ) -> Result<(), TerminalClientError> {
-        if self.shutdown.is_cancelled() {
+        if self.tasks.is_cancelled() {
             return Err(TerminalClientError::StreamClosed);
         }
         let new_interactive = spawn_lane(
@@ -496,8 +491,8 @@ impl SessionInner {
             "interactive",
             Arc::clone(&self.mounts_by_id),
             Arc::clone(&self.presence),
-            &self.tracker,
-            self.shutdown.child_token(),
+            &self.tasks,
+            self.tasks.child_token(),
         )
         .await?;
         let new_background = match background {
@@ -507,8 +502,8 @@ impl SessionInner {
                     "background",
                     Arc::clone(&self.mounts_by_id),
                     Arc::clone(&self.presence),
-                    &self.tracker,
-                    self.shutdown.child_token(),
+                    &self.tasks,
+                    self.tasks.child_token(),
                 )
                 .await?,
             ),
@@ -525,7 +520,7 @@ impl SessionInner {
             .panes_by_name
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.shutdown.is_cancelled() {
+        if self.tasks.is_cancelled() {
             return Err(TerminalClientError::StreamClosed);
         }
         let old_lanes = {
@@ -634,7 +629,7 @@ async fn spawn_lane(
     label: &'static str,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
     presence: Arc<SessionPresenceTracker>,
-    tracker: &TaskTracker,
+    tasks: &SessionTasks,
     cancel: CancellationToken,
 ) -> Result<StreamLane, TerminalClientError> {
     let cancel_on_failure = cancel.clone().drop_guard();
@@ -651,153 +646,156 @@ async fn spawn_lane(
     let reader_mounts = Arc::clone(&mounts_by_id);
     let reader_shutdown = cancel.clone();
 
-    drop(tracker.spawn(async move {
-        let _cancel_on_exit = reader_shutdown.clone().drop_guard();
-        let mut decoder = RecordDecoder::downstream();
-        let mut hello_tx = Some(hello_tx);
-        'stream: loop {
-            let raw = tokio::select! {
-                () = reader_shutdown.cancelled() => {
-                    tracing::debug!(reason = "closed by this client", "terminal lane ended");
-                    break;
-                }
-                chunk = reader_stream.recv() => match chunk {
-                    Ok(Some(bytes)) => bytes,
-                    Ok(None) => {
-                        tracing::debug!(reason = "stream closed", "terminal lane ended");
+    tasks.spawn(
+        async move {
+            let _cancel_on_exit = reader_shutdown.clone().drop_guard();
+            let mut decoder = RecordDecoder::downstream();
+            let mut hello_tx = Some(hello_tx);
+            'stream: loop {
+                let raw = tokio::select! {
+                    () = reader_shutdown.cancelled() => {
+                        tracing::debug!(reason = "closed by this client", "terminal lane ended");
                         break;
                     }
-                    Err(err) => {
-                        tracing::debug!(reason = %err, "terminal lane ended");
-                        if let Some(hello_tx) = hello_tx.take() {
-                            let _ = hello_tx.send(Err(err.into()));
+                    chunk = reader_stream.recv() => match chunk {
+                        Ok(Some(bytes)) => bytes,
+                        Ok(None) => {
+                            tracing::debug!(reason = "stream closed", "terminal lane ended");
+                            break;
                         }
+                        Err(err) => {
+                            tracing::debug!(reason = %err, "terminal lane ended");
+                            if let Some(hello_tx) = hello_tx.take() {
+                                let _ = hello_tx.send(Err(err.into()));
+                            }
+                            break;
+                        }
+                    }
+                };
+                let records = match decoder.push(&raw) {
+                    Ok(recs) => recs,
+                    Err(err) => {
+                        tracing::warn!(reason = %err, "terminal lane ended");
                         break;
                     }
-                }
-            };
-            let records = match decoder.push(&raw) {
-                Ok(recs) => recs,
-                Err(err) => {
-                    tracing::warn!(reason = %err, "terminal lane ended");
-                    break;
-                }
-            };
-            for record in records {
-                match record {
-                    DownstreamRecord::Hello {
-                        version,
-                        max_record_bytes,
-                    } => {
-                        tracing::debug!(
+                };
+                for record in records {
+                    match record {
+                        DownstreamRecord::Hello {
                             version,
                             max_record_bytes,
-                            "terminal records hello received"
-                        );
-                        let supported = version == TERMINAL_RECORDS_VERSION;
-                        if let Some(hello_tx) = hello_tx.take() {
-                            let _ = hello_tx.send(if supported {
-                                Ok(())
-                            } else {
-                                Err(TerminalClientError::RecordsRevision {
-                                    daemon: version,
-                                    client: TERMINAL_RECORDS_VERSION,
-                                })
-                            });
-                        }
-                        if !supported {
-                            break 'stream;
-                        }
-                    }
-                    DownstreamRecord::Mounted { mount_id } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_mounted();
-                        }
-                    }
-                    DownstreamRecord::Control {
-                        mount_id,
-                        epoch,
-                        take_id,
-                        take,
-                        grid,
-                        owner,
-                        viewers,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            presence.update_pane(pane.pane_id(), map_control_holders(&viewers));
-                            pane.on_control(epoch, take_id, take, grid, owner, &viewers);
-                        }
-                    }
-                    DownstreamRecord::Output { mount_id, data } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_output(&data);
-                            pane.schedule_search_refresh();
-                        }
-                    }
-                    DownstreamRecord::Unmounted { mount_id, reason } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            presence.remove_pane(pane.pane_id());
-                            pane.on_unmounted(reason);
-                        }
-                    }
-                    DownstreamRecord::End { reason } => {
-                        tracing::debug!(?reason, "terminal lane ended by the Host daemon");
-                        break;
-                    }
-                    DownstreamRecord::ResumeStarted {
-                        mount_id,
-                        cursor,
-                        snapshot,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_resume_started(cursor, snapshot);
-                        }
-                    }
-                    DownstreamRecord::Paste {
-                        mount_id,
-                        paste_id,
-                        result,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_paste_result(paste_id, result);
-                        }
-                    }
-                    DownstreamRecord::FileUploaded {
-                        mount_id,
-                        paste_id,
-                        status,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_file_uploaded(paste_id, status);
-                        }
-                    }
-                    DownstreamRecord::Moved {
-                        mount_id,
-                        seq,
-                        cols,
-                        rows,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_pty_moved(
-                                seq,
-                                sigo_terminal_machine::GridSize::new(cols, rows),
+                        } => {
+                            tracing::debug!(
+                                version,
+                                max_record_bytes,
+                                "terminal records hello received"
                             );
+                            let supported = version == TERMINAL_RECORDS_VERSION;
+                            if let Some(hello_tx) = hello_tx.take() {
+                                let _ = hello_tx.send(if supported {
+                                    Ok(())
+                                } else {
+                                    Err(TerminalClientError::RecordsRevision {
+                                        daemon: version,
+                                        client: TERMINAL_RECORDS_VERSION,
+                                    })
+                                });
+                            }
+                            if !supported {
+                                break 'stream;
+                            }
                         }
-                    }
-                    DownstreamRecord::Size {
-                        mount_id,
-                        cols,
-                        rows,
-                    } => {
-                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_pty_size(sigo_terminal_machine::GridSize::new(cols, rows));
+                        DownstreamRecord::Mounted { mount_id } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_mounted();
+                            }
                         }
+                        DownstreamRecord::Control {
+                            mount_id,
+                            epoch,
+                            take_id,
+                            take,
+                            grid,
+                            owner,
+                            viewers,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                presence.update_pane(pane.pane_id(), map_control_holders(&viewers));
+                                pane.on_control(epoch, take_id, take, grid, owner, &viewers);
+                            }
+                        }
+                        DownstreamRecord::Output { mount_id, data } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_output(&data);
+                                pane.schedule_search_refresh();
+                            }
+                        }
+                        DownstreamRecord::Unmounted { mount_id, reason } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                presence.remove_pane(pane.pane_id());
+                                pane.on_unmounted(reason);
+                            }
+                        }
+                        DownstreamRecord::End { reason } => {
+                            tracing::debug!(?reason, "terminal lane ended by the Host daemon");
+                            break;
+                        }
+                        DownstreamRecord::ResumeStarted {
+                            mount_id,
+                            cursor,
+                            snapshot,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_resume_started(cursor, snapshot);
+                            }
+                        }
+                        DownstreamRecord::Paste {
+                            mount_id,
+                            paste_id,
+                            result,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_paste_result(paste_id, result);
+                            }
+                        }
+                        DownstreamRecord::FileUploaded {
+                            mount_id,
+                            paste_id,
+                            status,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_file_uploaded(paste_id, status);
+                            }
+                        }
+                        DownstreamRecord::Moved {
+                            mount_id,
+                            seq,
+                            cols,
+                            rows,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_pty_moved(
+                                    seq,
+                                    sigo_terminal_machine::GridSize::new(cols, rows),
+                                );
+                            }
+                        }
+                        DownstreamRecord::Size {
+                            mount_id,
+                            cols,
+                            rows,
+                        } => {
+                            if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                                pane.on_pty_size(sigo_terminal_machine::GridSize::new(cols, rows));
+                            }
+                        }
+                        DownstreamRecord::InputReceipt { .. } => {}
                     }
-                    DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }
-    }.instrument(span.clone())));
+        .instrument(span.clone()),
+    );
 
     // The reader drops the sender when the stream closes before `Hello`.
     tokio::time::timeout(HELLO_TIMEOUT, hello_rx)
@@ -807,7 +805,7 @@ async fn spawn_lane(
 
     let writer_stream = Arc::clone(&stream);
     let writer_shutdown = cancel.clone();
-    drop(tracker.spawn(async move {
+    tasks.spawn(async move {
         let _cancel_on_exit = writer_shutdown.clone().drop_guard();
         'writer: loop {
             let message = tokio::select! {
@@ -841,7 +839,7 @@ async fn spawn_lane(
                 }
             }
         }
-    }.instrument(span)));
+    }.instrument(span));
 
     let _ = cancel_on_failure.disarm();
     Ok(StreamLane { tx, stream, cancel })
@@ -939,14 +937,14 @@ mod tests {
             upstream_tx,
             downstream_rx: AsyncMutex::new(downstream_rx),
         });
-        let tracker = TaskTracker::new();
+        let tasks = SessionTasks::on_current_runtime();
         let cancel = CancellationToken::new();
         let lane = spawn_lane(
             stream,
             "interactive",
             Arc::default(),
             Arc::default(),
-            &tracker,
+            &tasks,
             cancel.clone(),
         )
         .await
@@ -993,8 +991,7 @@ mod tests {
             encode_upstream(&UpstreamRecord::Unmount { mount_id: 4 }).unwrap()
         );
         drop(lane);
-        tracker.close();
-        tracker.wait().await;
+        tasks.join().await;
     }
 
     #[tokio::test]
@@ -1014,14 +1011,14 @@ mod tests {
             upstream_tx,
             downstream_rx: AsyncMutex::new(downstream_rx),
         });
-        let tracker = TaskTracker::new();
+        let tasks = SessionTasks::on_current_runtime();
         let cancel = CancellationToken::new();
         let lane = spawn_lane(
             stream,
             "interactive",
             Arc::default(),
             Arc::default(),
-            &tracker,
+            &tasks,
             cancel.clone(),
         )
         .await
@@ -1036,8 +1033,7 @@ mod tests {
                 .is_err()
         );
         drop(lane);
-        tracker.close();
-        tracker.wait().await;
+        tasks.join().await;
     }
 
     #[tokio::test]
