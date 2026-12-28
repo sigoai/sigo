@@ -7819,8 +7819,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No reactions or `Attach a file` in the Activity.",
-          "reason": "They arrive with stage 2 of Design Decision 0215 (SIGO-1380, SIGO-1381).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7869,8 +7869,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No reactions or `Attach a file` in the Activity.",
-          "reason": "They arrive with stage 2 of Design Decision 0215 (SIGO-1380, SIGO-1381).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         },
         {
@@ -7928,8 +7928,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No reactions or `Attach a file` in the Activity.",
-          "reason": "They arrive with stage 2 of Design Decision 0215 (SIGO-1380, SIGO-1381).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7978,8 +7978,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No reactions or `Attach a file` in the Activity.",
-          "reason": "They arrive with stage 2 of Design Decision 0215 (SIGO-1380, SIGO-1381).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         },
         {
@@ -10283,9 +10283,9 @@
           "state": {
             "state": "open"
           },
-          "what": "No reaction chips under a comment.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
+          "what": "The emoji of a reaction is in color.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
         },
         {
           "state": {
@@ -10453,14 +10453,6 @@
           "state": {
             "state": "hover"
           },
-          "what": "The tools have no `React` button.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
-        },
-        {
-          "state": {
-            "state": "hover"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10479,14 +10471,6 @@
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The tools have no `React` button.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
-        },
         {
           "state": {
             "state": "menu"
@@ -10608,7 +10592,37 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|unread"
+        "state": "reacting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-reacting",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "The six emoji are in color, and are others than the stand-ins.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        },
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|attachments|unread"
       },
       "platform": "desktop",
       "target": {
@@ -10632,9 +10646,9 @@
           "state": {
             "state": "open"
           },
-          "what": "No reaction chips under a comment.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
+          "what": "The emoji of a reaction is in color.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
         },
         {
           "state": {
@@ -10802,14 +10816,6 @@
           "state": {
             "state": "hover"
           },
-          "what": "The tools have no `React` button.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
-        },
-        {
-          "state": {
-            "state": "hover"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10828,14 +10834,6 @@
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The tools have no `React` button.",
-          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1380"
-        },
         {
           "state": {
             "state": "menu"
@@ -10957,7 +10955,37 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|unread"
+        "state": "reacting"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-reacting",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "The six emoji are in color, and are others than the stand-ins.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        },
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|attachments|unread"
       },
       "platform": "web",
       "target": {

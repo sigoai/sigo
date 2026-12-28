@@ -1,5 +1,6 @@
 export * from "./contract/tasks.ts";
 export * from "./contract/task-comments.ts";
+export * from "./contract/task-comment-reactions.ts";
 export * from "./contract/task-followers.ts";
 export * from "./contract/task-status-settings.ts";
 export * from "./contract/task-labels.ts";

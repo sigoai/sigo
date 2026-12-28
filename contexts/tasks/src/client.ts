@@ -1,5 +1,6 @@
 export {
   TASK_SYNC_COLLECTIONS,
+  taskCommentReactionsCollectionDescriptor,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
@@ -20,6 +21,10 @@ export {
   postTaskCommentOptimistically,
   type PostTaskCommentOptimisticallyInput,
 } from "./client/task-comment-mutations.ts";
+export {
+  setTaskCommentReactionOptimistically,
+  type SetTaskCommentReactionOptimisticallyInput,
+} from "./client/task-comment-reactions.ts";
 export {
   setTaskCommentThreadResolutionOptimistically,
   type SetTaskCommentThreadResolutionOptimisticallyInput,

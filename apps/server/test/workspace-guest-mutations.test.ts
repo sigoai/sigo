@@ -12,6 +12,7 @@ const GUEST_MUTATIONS: ReadonlySet<string> = new Set([
   "tasks.deleteComment",
   "tasks.restoreComment",
   "tasks.setCommentThreadResolution",
+  "tasks.setCommentReaction",
   "tasks.setFollowing",
 ]);
 

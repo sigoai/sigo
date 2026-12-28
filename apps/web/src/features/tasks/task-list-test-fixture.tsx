@@ -4,6 +4,7 @@ import {
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_REACTIONS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_FOLLOWERS_COLLECTION,
@@ -11,6 +12,7 @@ import {
   TASK_LABEL_GROUPS_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskComment,
+  type TaskCommentReaction,
   type TaskCommentThread,
   type TaskLabelRow,
   type TaskRow,
@@ -166,6 +168,7 @@ export async function createSeededSession(options: {
   readonly comments?: readonly TaskComment[];
   /** How threads were resolved, by their id. The others are open. */
   readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
+  readonly reactions?: readonly TaskCommentReaction[];
   /** Account ids of who follows the first Task. */
   readonly followers?: readonly string[];
   readonly labels?: readonly TaskLabelRow[];
@@ -208,6 +211,7 @@ export async function createSeededSession(options: {
               taskId: options.tasks[0]?.id,
               resolution: options.resolutions?.[id] ?? null,
             })),
+          [TASK_COMMENT_REACTIONS_COLLECTION]: options.reactions ?? [],
           [TASK_COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
             Object.assign(comment, { taskId: options.tasks[0]?.id }),
           ),

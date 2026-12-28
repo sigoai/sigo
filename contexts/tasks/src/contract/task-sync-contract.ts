@@ -17,6 +17,12 @@ import {
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
 import {
+  SET_TASK_COMMENT_REACTION_MUTATION,
+  TASK_COMMENT_REACTIONS_COLLECTION,
+  setTaskCommentReactionInputSchema,
+  taskCommentReactionSchema,
+} from "./task-comment-reactions.ts";
+import {
   DELETE_TASK_COMMENT_MUTATION,
   EDIT_TASK_COMMENT_MUTATION,
   POST_TASK_COMMENT_MUTATION,
@@ -159,6 +165,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_COMPLETIONS_COLLECTION]: taskCompletionSchema,
     [TASK_COMMENT_THREADS_COLLECTION]: taskCommentThreadSchema,
     [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
+    [TASK_COMMENT_REACTIONS_COLLECTION]: taskCommentReactionSchema,
     [TASK_FOLLOWERS_COLLECTION]: taskFollowerSchema,
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
@@ -250,6 +257,12 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       input: setTaskCommentThreadResolutionInputSchema,
       attribution,
       result: setTaskCommentThreadResolutionResultSchema,
+    },
+    [SET_TASK_COMMENT_REACTION_MUTATION]: {
+      minimumRole: "guest",
+      input: setTaskCommentReactionInputSchema,
+      attribution,
+      result: z.null(),
     },
     [SET_TASK_FOLLOWING_MUTATION]: {
       minimumRole: "guest",

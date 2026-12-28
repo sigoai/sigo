@@ -1,5 +1,10 @@
 import { createTestQueryClient } from "@sigo/state/testing";
-import type { TaskComment, TaskCommentThread, TaskEvent } from "@sigo/tasks/contract";
+import type {
+  TaskComment,
+  TaskCommentReaction,
+  TaskCommentThread,
+  TaskEvent,
+} from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -26,6 +31,7 @@ export interface TaskPageProps {
   readonly offline?: boolean;
   readonly members?: readonly WorkspaceMember[];
   readonly resolution?: TaskCommentThread["resolution"];
+  readonly reactions?: readonly TaskCommentReaction[];
   /** Account ids of who follows the Task. */
   readonly followers?: readonly string[];
   readonly history?: readonly TaskEvent[];
@@ -51,6 +57,7 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
     comments,
     ...(initial.followers && { followers: initial.followers }),
     ...(initial.role && { role: initial.role }),
+    ...(initial.reactions && { reactions: initial.reactions }),
     // Of the thread that the first comment opens.
     ...(initial.resolution &&
       comments[0] && { resolutions: { [comments[0].id]: initial.resolution } }),

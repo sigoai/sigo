@@ -22,6 +22,11 @@ import {
   type TaskStatusRow,
 } from "../contract.ts";
 import {
+  TASK_COMMENT_REACTIONS_COLLECTION,
+  taskCommentReactionSchema,
+  type TaskCommentReaction,
+} from "../contract/task-comment-reactions.ts";
+import {
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
   isTaskComment,
@@ -223,6 +228,14 @@ export const taskCommentsCollectionDescriptor: WorkspaceSyncPartitionedCollectio
     partitionOf: (comment) => comment.taskId,
   });
 
+export const taskCommentReactionsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskCommentReaction> =
+  definePartitionedWorkspaceCollection({
+    name: TASK_COMMENT_REACTIONS_COLLECTION,
+    schema: taskCommentReactionSchema,
+    getKey: (reaction) => reaction.id,
+    partitionOf: (reaction) => reaction.taskId,
+  });
+
 export const taskFollowersCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskFollower> =
   definePartitionedWorkspaceCollection({
     name: TASK_FOLLOWERS_COLLECTION,
@@ -241,5 +254,6 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskViewsCollectionDescriptor,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
+  taskCommentReactionsCollectionDescriptor,
   taskFollowersCollectionDescriptor,
 ];

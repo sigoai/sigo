@@ -1,5 +1,8 @@
-import { setTaskFollowingOptimistically } from "@sigo/tasks/client";
-import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import {
+  setTaskCommentReactionOptimistically,
+  setTaskFollowingOptimistically,
+} from "@sigo/tasks/client";
+import type { TaskComment, TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
@@ -78,6 +81,20 @@ export function TaskActivityTimeline({
     sendTaskComment(session, commentDrafts, author, commentDrafts.send(target, task.id, body));
   }
 
+  function react({ id, taskId }: TaskComment, emoji: string, reacted: boolean) {
+    if (currentAccountId === null) return;
+    const sent = setTaskCommentReactionOptimistically(session, {
+      taskId,
+      commentId: id,
+      emoji,
+      reacted,
+      accountId: currentAccountId,
+      accountName: roster.get(currentAccountId) ?? null,
+    });
+    // A refusal is reported through `onMutationRejected`.
+    void sent.catch(() => undefined);
+  }
+
   function follow(following: boolean) {
     if (currentAccountId === null) return;
     // A refusal is reported through `onMutationRejected`.
@@ -107,6 +124,7 @@ export function TaskActivityTimeline({
           drafts: commentDrafts,
           now,
           actionsFor,
+          onReact: react,
           editing,
         }}
         loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}

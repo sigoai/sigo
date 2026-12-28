@@ -444,6 +444,55 @@
       ],
       "type": "object"
     },
+    "task_comment_reactions": {
+      "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "accountName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commentId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "createdAt": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "emoji": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "commentId",
+        "emoji",
+        "accountId",
+        "accountName",
+        "createdAt"
+      ],
+      "type": "object"
+    },
     "task_comment_threads": {
       "properties": {
         "id": {
@@ -11278,6 +11327,48 @@
           "comment"
         ],
         "type": "object"
+      }
+    },
+    "tasks.setCommentReaction": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "commentId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "emoji": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reacted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commentId",
+          "emoji",
+          "reacted"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
       }
     },
     "tasks.setCommentThreadResolution": {

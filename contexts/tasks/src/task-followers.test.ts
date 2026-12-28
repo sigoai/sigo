@@ -206,7 +206,7 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   await before.roster("ada", "bea", "gus");
   // As it was before anybody could follow a Task.
   store.exec("DROP TABLE task_followers");
-  store.run("DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version = 36");
+  store.run("DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version = 34");
   runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS], { allowUnregisteredObjects: true });
 
   const after = await openWorkspace(store);

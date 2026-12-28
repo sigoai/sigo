@@ -419,6 +419,10 @@ _Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (
 A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
+**Reaction**:
+One emoji that a person adds to a Task comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
+_Avoid_: Like, vote
+
 **Task follower**:
 A Workspace member or Guest who hears about a Workspace Task. Whoever creates, owns, comments on, or is mentioned in a Task follows it until they stop, and only they can then follow it again. Every member sees who follows a Task.
 _Avoid_: Subscriber, watcher
