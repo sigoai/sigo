@@ -1,5 +1,10 @@
 import { type Accessor, computed, effect, signal, View } from "nsh";
-import { SigoFiles, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-native";
+import {
+  type NextNameVm,
+  SigoFiles,
+  type SidebarInboxSliceVm,
+  type TerminalTargetVm,
+} from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
@@ -36,6 +41,7 @@ export interface ChatPaneProps {
   /** The conversation and what waits on every computer, for fixtures. */
   readonly session?: ChatSession;
   readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
+  readonly next?: Accessor<NextNameVm | null>;
 }
 
 /** What Undo asks the agent for: it takes its changes back itself. */
@@ -61,7 +67,7 @@ export function ChatPane(props: ChatPaneProps) {
     },
   });
   const { compose, answers } = chat;
-  const { approval, nextName } = createChatInbox(props.terminal, props.inbox);
+  const { approval, nextName } = createChatInbox(props.terminal, props.inbox, props.next);
 
   const idle = phaseOf(chat.status, "idle");
   const blank = computed(() => compose.value() === "" && compose.attachments.items().length === 0);

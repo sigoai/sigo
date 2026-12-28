@@ -4,7 +4,7 @@ use super::{
     EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView,
     LocalTaskInboxEntryInfo, PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme,
     SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection,
-    ensure_computer_record,
+    WorkspaceInbox, ensure_computer_record,
 };
 use super::{derive::ordered_computer_ids, spaces::machine_online};
 
@@ -120,23 +120,6 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Whether somebody who mentioned the person waits, as the Service says it.
-    pub(crate) fn set_mention_waiting(&self, waiting: bool) {
-        self.lock_state().mention_waiting = waiting;
-        self.recompute_all();
-    }
-
-    /// The same from the Web surface, which knows the open Workspace before the Service sums it up.
-    pub fn report_waiting_mentions(&self, waiting: bool) {
-        self.set_mention_waiting(waiting);
-        self.inner.mentions_reported.notify_one();
-    }
-
-    /// Resolves once the Web surface reported.
-    pub(crate) async fn mentions_reported(&self) {
-        self.inner.mentions_reported.notified().await;
-    }
-
     /// Updates the Explainers sidebar entry summary pushed from the Web SPA over
     /// `sigo.desktop_bridge.v1`.
     pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
@@ -149,15 +132,15 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Clears Web-bridge-sourced summaries (e.g. before SPA is ready or on sign-out).
+    /// Clears on sign-out what the pages of the account said.
     pub fn reset_web_bridge_summaries(&self) {
         {
             let mut state = self.lock_state();
             state.explainer_available = false;
             state.explainer_count = 0;
             state.explainer_has_unread = false;
-            state.mention_waiting = false;
             state.web_palette_results.clear();
+            state.workspace_inbox = WorkspaceInbox::default();
         }
         self.recompute_all();
     }
@@ -193,6 +176,9 @@ impl WorkbenchProjection {
             let mut state = self.lock_state();
             state.connection_state = connection_state.into();
             state.signed_in = signed_in;
+            if !signed_in {
+                state.workspace_inbox = WorkspaceInbox::default();
+            }
             state.reduced_motion = reduced_motion;
         }
         self.recompute_all();
@@ -427,13 +413,14 @@ impl WorkbenchProjection {
     }
 
     /// Flushes any due coalesced title/cwd/progress values at `now_ms`, and ends operation
-    /// approvals whose time ran out.
+    /// approvals and requests of new devices whose time ran out.
     pub fn flush_coalesced(&self, now_ms: u64) -> Vec<PaneId> {
         let (changed_panes, expired) = {
             let mut state = self.lock_state();
             let mut expired = false;
             for record in state.computers.values_mut() {
                 expired |= record.expire_approvals(now_ms);
+                expired |= record.expire_device_requests(now_ms.cast_signed());
             }
             (state.coalescer.flush_due(now_ms), expired)
         };

@@ -15,6 +15,7 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { countWaiting } from "./desktop-native-waiting.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // What waits on Local Tasks in the sidebar and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
@@ -30,7 +31,6 @@ time.sleep(600)
 `;
 
 const sidebarSchema = z.object({
-  needsYouCount: z.number(),
   entries: z.array(
     z.object({
       group: z.string(),
@@ -187,7 +187,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
     });
     await tellClients();
     const failure = cardOf(failed.id);
-    await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
+    await expect.poll(() => countWaiting(client), { timeout: 25_000 }).toBe(1);
     await next(1);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(failure);
 
@@ -221,7 +221,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
         timeout: 15_000,
       },
     );
-    await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(2);
+    await expect.poll(() => countWaiting(client), { timeout: 25_000 }).toBe(2);
     const agent = (await sidebar()).entries
       .map(({ target }) => target)
       .find((target) => target.kind === "terminal");

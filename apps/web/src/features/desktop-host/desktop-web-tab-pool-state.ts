@@ -153,6 +153,8 @@ export type ParsedDesktopWebRoute =
       /** Set while the page has not opened the Connectors of the Bot yet. */
       readonly connectors?: BotConnectorsRequest;
       readonly outside?: string;
+      /** What the person is asked there. */
+      readonly decision?: string;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
   /** The Bot that the first message makes (ADR-0118). */
@@ -169,6 +171,8 @@ export type ParsedDesktopWebRoute =
       readonly environmentId: string | undefined;
       readonly taskId: string;
     }
+  /** An invitation, a request to join, or an ownership transfer of a Workspace. */
+  | { readonly kind: "workspace-request"; readonly requestId: string }
   | {
       readonly kind: "explainers";
       readonly requested: string;
@@ -213,22 +217,26 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   const botId = params.get("bot");
   if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
   if (botId === FIRST_BOT) return { kind: "first-bot", environmentId };
-  // Matches `local_task_route` in `sigo-shell-client`.
+  // Matches `local_task_route` in `sigo-shell-client`. A Task that its owner supervises has an empty `bot`.
   const taskId = params.get("task");
-  if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
+  if (botId !== null && taskId) return { kind: "local-task", botId, environmentId, taskId };
   if (botId) {
-    const { connectors, outside } = botSearchSchema.parse(Object.fromEntries(params));
+    const { connectors, outside, decision } = botSearchSchema.parse(Object.fromEntries(params));
     return {
       kind: "bot",
       botId,
       environmentId,
       ...(connectors && { connectors }),
       ...(outside && { outside }),
+      ...(decision && { decision }),
     };
   }
 
   const connectionId = params.get("connector");
   if (connectionId) return { kind: "connector", connectionId, environmentId };
+
+  const requestId = params.get("request");
+  if (requestId) return { kind: "workspace-request", requestId };
 
   const explainers = params.get("explainers");
   if (explainers) {

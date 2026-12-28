@@ -30,18 +30,15 @@ export function inboxTargetKey(target: InboxTargetVm): string {
     : `${target.kind}:${target.environmentId}:${target.botId}:${target.taskId}`;
 }
 
+/** Identity of an operation that was asked for from outside a terminal. */
+export function requestKey(environmentId: string, requestId: string): string {
+  return `approval:${environmentId}:${requestId}`;
+}
+
 /** Who asks for approval: the agent of a terminal, or the request itself when it has no terminal. */
 export function approvalKey(approval: OperationApprovalSliceVm): string {
   const { environmentId, coreId, terminalId, id } = approval;
   return terminalId === ""
-    ? `approval:${environmentId}:${id}`
+    ? requestKey(environmentId, id)
     : inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId });
-}
-
-/** Whether two targets open the same place: the tasks of one Bot share its page. */
-export function sameDestination(one: InboxTargetVm, other: InboxTargetVm): boolean {
-  if (one.kind === "botConversation" && other.kind === "botConversation") {
-    return one.environmentId === other.environmentId && one.botId === other.botId;
-  }
-  return inboxTargetKey(one) === inboxTargetKey(other);
 }

@@ -3,9 +3,9 @@ use super::{
     Feature, InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
     PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, ProjectionState,
     SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice, TerminalId,
-    WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
+    WaitingSlice, WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
     project_active_tab_and_panes, project_computer_spaces, project_remote_machines,
-    project_sidebar_bots, project_unified_inbox, shows_bots,
+    project_sidebar_bots, project_unified_inbox, shows_bots, waiting::project_waiting,
 };
 
 type SpaceNames = BTreeMap<EnvironmentId, BTreeMap<(CoreId, TerminalId), String>>;
@@ -220,6 +220,7 @@ pub(super) struct Projection {
     pub(super) sidebar_spaces_slice: SidebarSpacesSlice,
     pub(super) sidebar_bots_slice: SidebarBotsSlice,
     pub(super) inbox_slice: SidebarInboxSlice,
+    pub(super) waiting_slice: WaitingSlice,
     pub(super) tab_bar_slice: TabBarSlice,
     pub(super) palette_slice: PaletteIndexSlice,
     pub(super) pane_slices: BTreeMap<PaneId, PaneChromeSlice>,
@@ -332,6 +333,7 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         sidebar_spaces_slice,
         sidebar_bots_slice,
         inbox_slice,
+        waiting_slice: project_waiting(state),
         tab_bar_slice,
         palette_slice,
         pane_slices,

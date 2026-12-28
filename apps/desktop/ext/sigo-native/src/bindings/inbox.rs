@@ -7,12 +7,13 @@ pub(crate) mod snapshot;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{
-    HandoffStateVm, InboxJumpResultVm, InboxTargetVm, ShellError, TerminalTargetVm, inbox,
+    HandoffStateVm, InboxJumpResultVm, InboxTargetVm, ShellError, TerminalTargetVm,
     operation_approvals,
 };
 use lending::{LendOutcome, LendableVm};
 use nsh_core::prelude::ModuleCx;
 use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, OperationId};
+use snapshot::{InFrontVm, NextNameVm, NextStopVm};
 
 #[derive(PropEnum)]
 pub enum InboxMark {
@@ -41,9 +42,14 @@ pub struct SigoInbox;
 
 #[module]
 impl SigoInbox {
-    /// Lists pending device approvals for the owner.
-    pub async fn device_approvals() -> Result<Vec<inbox::InboxDeviceApproval>, ShellError> {
-        run(|active| async move { active.inbox.read_device_approvals().await }).await?
+    /// Opens the next thing that waits, each where it is answered, round and round (decision 0227).
+    pub async fn open_next(front: InFrontVm) -> Result<NextStopVm, ShellError> {
+        run(|active| async move { active.inbox.open_next(front.into()).await }).await?
+    }
+
+    /// What `open_next` would open, for `Next: <name>`.
+    pub fn next_waiting(front: InFrontVm) -> Result<Option<NextNameVm>, ShellError> {
+        Ok(root()?.inbox.next_waiting(&front.into()))
     }
 
     /// Approves one device using the code and expiry shown in the Inbox.

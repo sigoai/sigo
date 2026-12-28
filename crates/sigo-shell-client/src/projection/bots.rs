@@ -14,9 +14,13 @@ pub fn bot_route(bot_id: &BotId, environment_id: &EnvironmentId) -> String {
 }
 
 fn bot_page(bot: &str, environment: &str) -> String {
+    page_route(&[("bot", bot), ("env", environment)])
+}
+
+/// Web surface route of what `query` names.
+pub(crate) fn page_route(query: &[(&str, &str)]) -> String {
     let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("bot", bot)
-        .append_pair("env", environment)
+        .extend_pairs(query)
         .finish();
     format!("/?{query}")
 }
@@ -24,12 +28,11 @@ fn bot_page(bot: &str, environment: &str) -> String {
 /// The card of a Local Task, which the page draws over the window.
 #[must_use]
 pub fn local_task_route(target: &LocalTaskTarget) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("bot", target.bot_id.as_str())
-        .append_pair("env", target.environment_id.as_str())
-        .append_pair("task", target.task_id.as_str())
-        .finish();
-    format!("/?{query}")
+    page_route(&[
+        ("bot", target.bot_id.as_str()),
+        ("env", target.environment_id.as_str()),
+        ("task", target.task_id.as_str()),
+    ])
 }
 
 /// Web surface route of the New Bot dialog on this computer.
@@ -149,7 +152,6 @@ pub(super) fn project_sidebar_bots(
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
         new_bot_route: new_bot_route(state),
-        mention_waiting: state.signed_in && state.mention_waiting,
         workspaces,
         explainer_entry_visible: state.explainer_available,
         explainer_count: state.explainer_count,
@@ -201,7 +203,7 @@ mod bots_projection_tests {
                 &environment_id,
                 vec![LocalTaskInboxEntryInfo {
                     task_id: "task-43".parse().unwrap(),
-                    bot_id: bot.parse().unwrap(),
+                    bot_id: Some(bot.parse().unwrap()),
                     title: "Which branch?".into(),
                     waits_for: LocalTaskWaitKind::Guardrail,
                     since: 0,
@@ -219,16 +221,16 @@ mod bots_projection_tests {
 
         assert_eq!(sidebar(), ["Iris"]);
         assert_eq!(palette(), ["Iris"]);
-        assert_eq!(proj.sidebar_inbox().needs_you_count, 1);
+        assert_eq!(proj.waiting().counts.bots, 1);
 
         proj.set_shell_flags("connected", true, false);
         assert_eq!(sidebar(), ["Iris", "Nova"]);
-        assert_eq!(proj.sidebar_inbox().needs_you_count, 2);
+        assert_eq!(proj.waiting().counts.bots, 2);
 
         proj.set_shell_flags("connected", false, false);
         assert_eq!(sidebar(), ["Iris"]);
         assert_eq!(palette(), ["Iris"]);
-        assert_eq!(proj.sidebar_inbox().needs_you_count, 1);
+        assert_eq!(proj.waiting().counts.bots, 1);
     }
 
     #[test]
@@ -257,7 +259,7 @@ mod bots_projection_tests {
             &"env-local".parse().unwrap(),
             vec![LocalTaskInboxEntryInfo {
                 task_id: "task-43".parse().unwrap(),
-                bot_id: "bot-1".parse().unwrap(),
+                bot_id: Some("bot-1".parse().unwrap()),
                 title: "Guardrail awaiting approval".into(),
                 waits_for: LocalTaskWaitKind::Guardrail,
                 since: 0,
@@ -313,7 +315,7 @@ mod bots_projection_tests {
 
         // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
         let inbox = proj.sidebar_inbox();
-        assert_eq!(inbox.needs_you_count, 1);
+        assert_eq!(proj.waiting().counts.bots, 1);
         assert_eq!(inbox.entries.len(), 1);
         assert_eq!(
             inbox.entries[0].target,

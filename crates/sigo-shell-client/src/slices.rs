@@ -536,9 +536,6 @@ pub struct SidebarInboxSlice {
     /// Why the agents of this computer cannot be followed, while the last known ones stay listed.
     pub problem: Option<FeatureProblem>,
     pub inbox_collapsed: bool,
-    /// Everything that waits for the person: `Needs you` and `Error` entries that are not snoozed
-    /// and whose Computer is online, and pending operation approvals.
-    pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSlice>,
     pub groups: Vec<InboxGroupSlice>,
@@ -747,8 +744,6 @@ pub struct SidebarBotsSlice {
     pub hidden_bot_ids: Vec<BotId>,
     /// Web surface route that opens New Bot on this computer.
     pub new_bot_route: String,
-    /// Somebody who mentioned the person waits in a Workspace. Ordinary updates never set it.
-    pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSlice>,
     pub explainer_entry_visible: bool,
     pub explainer_count: u32,

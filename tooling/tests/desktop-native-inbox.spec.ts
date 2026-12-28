@@ -20,6 +20,7 @@ import {
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
 import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
+import { countWaiting } from "./desktop-native-waiting.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { writeProbeSpaces } from "./space-switch-probe-layout.ts";
 
@@ -61,7 +62,6 @@ for line in commands():
 
 /** What the sidebar draws (`SigoProjection.sidebarInbox()`). */
 const sidebarSchema = z.object({
-  needsYouCount: z.number(),
   entries: z.array(
     z.object({
       target: z.object({
@@ -207,7 +207,7 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon, and 
         async () => {
           const snap = await getInbox();
           return {
-            needsYou: snap.needsYouCount,
+            needsYou: await countWaiting(desktop.client),
             titles: snap.entries.map((e) => e.title),
           };
         },
@@ -275,7 +275,7 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon, and 
 
     // A second agent enters `Needs you`: opening goes from `desk-ask` (Space) to `desk-busy` (Peek) and back.
     await report(busy, "b", "blocked");
-    await expect.poll(async () => (await getInbox()).needsYouCount, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => countWaiting(desktop.client), { timeout: 15_000 }).toBe(2);
 
     const beforeCycle = readInputLogs();
     const cycleToBusy = await openEntry(busy);

@@ -22,7 +22,9 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
   makeFixtureSidebarChrome,
+  makeFixtureApproval,
   makeFixtureSidebarInbox,
+  makeFixtureWaiting,
   makeFixtureSidebarSpaces,
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
@@ -85,6 +87,7 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
+const waiting = signal(makeFixtureWaiting());
 const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo", false, false, false));
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
@@ -240,16 +243,30 @@ mount(() => (
               onPress={() => runComponentCommand("toggle-sidebar")}
             />
             <Button
-              testID="btn-no-agent-waits"
+              testID="btn-request"
               size="sm"
-              label="No agent waits"
-              onPress={() => sidebarInbox.set({ ...sidebarInbox(), needsYouCount: 0 })}
+              label="Request"
+              onPress={() =>
+                sidebarInbox.set(
+                  makeFixtureSidebarInbox({
+                    approvals: [
+                      makeFixtureApproval({ id: "op-9", environmentId: "local", terminalId: "" }),
+                    ],
+                  }),
+                )
+              }
+            />
+            <Button
+              testID="btn-next"
+              size="sm"
+              label="Next"
+              onPress={() => runComponentCommand("next-attention")}
             />
             <Button
               testID="btn-mention"
               size="sm"
               label="Mention"
-              onPress={() => sidebarBots.set({ ...sidebarBots(), mentionWaiting: true })}
+              onPress={() => waiting.set(makeFixtureWaiting({ workspaces: 1 }))}
             />
             <Button
               testID="btn-toggle-recovery"
@@ -293,6 +310,7 @@ mount(() => (
           filesRail={filesRail}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
+          waiting={waiting}
           sidebarBots={sidebarBots}
           layout={layoutSnap}
           tabBar={tabBar}

@@ -5,7 +5,6 @@ import type {
   ComputersSnapshot,
   FilePeekSliceVm,
   FilesRailSliceVm,
-  InboxDeviceApproval,
   LayoutShellSnapshot,
   PaletteIndexSliceVm,
   ScratchSnapshot,
@@ -16,6 +15,7 @@ import type {
   SidebarSpacesSliceVm,
   TabBarSliceVm,
   UpdaterSnapshot,
+  WaitingSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -31,6 +31,8 @@ export interface DesktopShellProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
+  /** Everything that waits for the person, and how many things in each Place. */
+  readonly waiting?: Accessor<WaitingSliceVm>;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
   readonly filesRail?: Accessor<FilesRailSliceVm>;
   readonly filePeek?: Accessor<FilePeekSliceVm>;
@@ -46,8 +48,6 @@ export interface DesktopShellProps {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
-  /** Asks for the devices that wait for approval on this computer. */
-  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
   /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
   readonly chromeActions?: ShellChromeActions;
   readonly slots?: DeskShellSlots;

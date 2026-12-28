@@ -6,8 +6,11 @@ import {
   type RevokedOwnerDevice,
   SigoDevices,
   type SigoDevicesModule,
+  type WaitingDeviceVm,
+  type WaitingSliceVm,
 } from "sigo-native";
 
+import { waitingDevices } from "../inbox/next-waiting.ts";
 import {
   Icon,
   SettingsButton,
@@ -37,6 +40,8 @@ const SHORT_ID_LENGTH = 12;
 
 export interface DevicesSettingsPageProps {
   readonly computers?: Accessor<ComputersSnapshot>;
+  /** Everything that waits, for the new devices of the other computers. */
+  readonly waiting?: Accessor<WaitingSliceVm>;
   /** False while the Settings window is closed, which pauses refreshing. */
   readonly windowOpen?: Accessor<boolean>;
   readonly onNavigateSection?: (section: DesktopSettingsSection) => void;
@@ -53,6 +58,13 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
   const source = props.source ?? SigoDevices;
   const { data, readAtMs, readFailed, actionFailed, busy, refresh, decide } =
     createOwnerDevicesModel(source, () => props.windowOpen?.() ?? true);
+  // Those of this computer come with its own list.
+  const elsewhere = computed(() => {
+    const here = props.computers?.().computers.find(({ isSelf }) => isSelf)?.environmentId;
+    return waitingDevices(props.waiting?.()).filter(
+      ({ environmentId }) => here !== undefined && environmentId !== here,
+    );
+  });
   const linking = signal(false);
   const openedRevoked = signal(false);
   const revokedCount = computed(() => data()?.revoked.length ?? 0);
@@ -98,7 +110,27 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
         <View testID="desk-settings-page-devices" class="flex-col gap-[26px]">
           <OwnerDecisionFailed failed={actionFailed} />
           <Each of={data()?.approvals ?? []} key={(request) => request.deviceId}>
-            {(request) => <ApprovalNotice request={request} />}
+            {(request) => (
+              <ApprovalNotice
+                request={request}
+                approve={({ deviceId, code, expiresAtMs }) =>
+                  source.approve(deviceId, code, expiresAtMs)
+                }
+                deny={({ deviceId }) => source.deny(deviceId)}
+              />
+            )}
+          </Each>
+          <Each of={elsewhere()} key={(one) => `${one.environmentId}:${one.deviceId}`}>
+            {(request) => (
+              <ApprovalNotice
+                request={request}
+                computer={() => request().computerName}
+                approve={({ deviceId, code, expiresAtMs }) =>
+                  source.approveOn(request().environmentId, deviceId, code, expiresAtMs)
+                }
+                deny={({ deviceId }) => source.denyOn(request().environmentId, deviceId)}
+              />
+            )}
           </Each>
           {props.computers ? (
             <ComputersGroup
@@ -190,12 +222,19 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
     );
   }
 
-  function ApprovalNotice(notice: { readonly request: Accessor<OwnerDeviceApproval> }) {
+  function ApprovalNotice<Request extends OwnerDeviceApproval | WaitingDeviceVm>(notice: {
+    readonly request: Accessor<Request>;
+    /** The computer it wants to use, when that is not this one. */
+    readonly computer?: Accessor<string>;
+    readonly approve: (request: Request) => Promise<boolean>;
+    readonly deny: (request: Request) => Promise<boolean>;
+  }) {
     const name = () => deviceName(notice.request());
+    const place = () => (notice.computer ? ` to ${notice.computer()}` : "");
     return (
       <SettingsNotice
         testID={`device-approval-${notice.request().deviceId}`}
-        title={`${name()} wants to connect`}
+        title={`${name()} wants to connect${place()}`}
         description={
           <>
             {"Its screen should show "}
@@ -206,19 +245,16 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
         <SettingsButton
           inset
           label="Deny"
-          accessibilityLabel={`Deny ${name()}`}
+          accessibilityLabel={`Deny ${name()}${place()}`}
           disabled={busy()}
-          onPress={() => void decide(() => source.deny(notice.request().deviceId))}
+          onPress={() => void decide(() => notice.deny(notice.request()))}
         />
         <SettingsButton
           variant="primary"
           label="Approve"
-          accessibilityLabel={`Approve ${name()} with code ${notice.request().code}`}
+          accessibilityLabel={`Approve ${name()}${place()} with code ${notice.request().code}`}
           disabled={busy()}
-          onPress={() => {
-            const { deviceId, code, expiresAtMs } = notice.request();
-            void decide(() => source.approve(deviceId, code, expiresAtMs));
-          }}
+          onPress={() => void decide(() => notice.approve(notice.request()))}
         />
       </SettingsNotice>
     );

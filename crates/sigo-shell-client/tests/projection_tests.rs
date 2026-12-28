@@ -1397,9 +1397,10 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     assert!(!inbox.groups[0].collapsed); // Pinned
     assert!(inbox.groups[5].collapsed); // Snoozed
 
-    // t-parent once, although it also has a pending approval. t-err is on an offline Computer, and
+    // t-parent and its pending approval are two things. t-err is on an offline Computer, and
     // t-snoozed waits.
-    assert_eq!(inbox.needs_you_count, 1);
+    let counts = projection.waiting().counts;
+    assert_eq!((counts.terminals, counts.bots), (2, 0));
 
     // Verify exact flattened order & parent-child nesting depth.
     let ordered_ids: Vec<(&str, u32, bool)> = inbox
@@ -1964,7 +1965,7 @@ fn iris() -> BotSummaryInfo {
 fn question(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
     LocalTaskInboxEntryInfo {
         task_id: task_id.parse().unwrap(),
-        bot_id: "iris".parse().unwrap(),
+        bot_id: Some("iris".parse().unwrap()),
         title: format!("Task {task_id}"),
         waits_for: LocalTaskWaitKind::Question,
         since,
@@ -2063,7 +2064,8 @@ fn local_tasks_share_groups_order_and_count_with_agents() {
             ("Needs you", &terminal_target("env-local", "core", "old")),
         ]
     );
-    assert_eq!(inbox.needs_you_count, 3);
+    let counts = projection.waiting().counts;
+    assert_eq!((counts.terminals, counts.bots), (2, 1));
     assert_eq!(
         inbox.entries[1].bot_avatar,
         Some(BotAvatarSlice { seed: 7, tone: 3 })
@@ -2077,7 +2079,7 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
     projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()]);
     let waiting = |bot_id: &str, task_id: &str, waits_for, since| LocalTaskInboxEntryInfo {
         task_id: task_id.parse().unwrap(),
-        bot_id: bot_id.parse().unwrap(),
+        bot_id: Some(bot_id.parse().unwrap()),
         title: format!("Task {task_id}"),
         waits_for,
         since,
@@ -2106,7 +2108,8 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
             ("Needs you", "Iris", Some("Guardrail")),
         ]
     );
-    assert_eq!(inbox.needs_you_count, 3);
+    // It counts before its Bot has a row, as the browser counts it.
+    assert_eq!(projection.waiting().counts.bots, 4);
     assert_eq!(
         serde_json::to_value(&inbox.entries[1].target).expect("target JSON"),
         serde_json::json!({
@@ -2311,10 +2314,10 @@ fn only_pending_approvals_need_you_also_without_agents() {
         },
     );
     let inbox = projection.sidebar_inbox();
-    assert_eq!(inbox.needs_you_count, 1);
+    assert_eq!(projection.waiting().counts.terminals, 1);
     assert_eq!(inbox.approvals.len(), 7);
 
-    // Two requests of one agent are one row; one from outside a terminal is another.
+    // Each request is a decision of its own.
     let second = approval("env-local", "second", OperationApprovalStateKind::Pending);
     let outside = OperationApprovalInfo {
         terminal_id: None,
@@ -2331,7 +2334,7 @@ fn only_pending_approvals_need_you_also_without_agents() {
             ..fallback_snapshot("env-local", "t-shell")
         },
     );
-    assert_eq!(projection.sidebar_inbox().needs_you_count, 2);
+    assert_eq!(projection.waiting().counts.terminals, 3);
 
     // Decided on another client.
     projection.set_inbox_snapshot(
@@ -2345,7 +2348,7 @@ fn only_pending_approvals_need_you_also_without_agents() {
             ..fallback_snapshot("env-local", "t-shell")
         },
     );
-    assert_eq!(projection.sidebar_inbox().needs_you_count, 0);
+    assert_eq!(projection.waiting().counts.terminals, 0);
 }
 
 #[test]
@@ -2374,7 +2377,10 @@ fn a_request_expires_without_its_host_but_a_connected_computer_keeps_its_own_clo
             .filter(|one| one.state == "pending")
             .map(|one| one.id.into_inner())
             .collect();
-        assert_eq!(inbox.needs_you_count as usize, pending.len());
+        assert_eq!(
+            projection.waiting().counts.terminals as usize,
+            pending.len()
+        );
         pending
     };
     assert_eq!(waiting(120_999), ["env-local", "env-remote"]);
@@ -2409,13 +2415,13 @@ fn mute_stops_pushes_only_and_an_offline_computer_does_not_wait() {
         &"env-remote".parse().unwrap(),
         agent_snapshot(vec![ask("env-remote", "t2")]),
     );
-    assert_eq!(projection.sidebar_inbox().needs_you_count, 2);
+    assert_eq!(projection.waiting().counts.terminals, 2);
 
     projection.set_computer_offline(
         &"env-remote".parse().unwrap(),
         ComputerOfflineState::default(),
     );
-    assert_eq!(projection.sidebar_inbox().needs_you_count, 1);
+    assert_eq!(projection.waiting().counts.terminals, 1);
 }
 
 #[tokio::test]

@@ -30,6 +30,7 @@ export function DesktopBotSurface({
   environmentId = "",
   panelHost,
   request,
+  decision,
 }: {
   readonly service: URL;
   readonly botId: string;
@@ -37,6 +38,7 @@ export function DesktopBotSurface({
   /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  readonly decision?: string | undefined;
 }) {
   const session = buildDesktopEnvironmentSession(service, environmentId);
   return (
@@ -50,6 +52,7 @@ export function DesktopBotSurface({
           botId={botId}
           panelHost={panelHost}
           request={request}
+          decision={decision}
         />
       </div>
     </EnvironmentContext>

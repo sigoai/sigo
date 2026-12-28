@@ -19,6 +19,7 @@ import {
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeRightPanelState,
   type DesktopBridgeTheme,
+  type DesktopBridgeWorkspaceInboxInput,
   type OwnerAccessActionInit,
 } from "./types.ts";
 
@@ -35,7 +36,7 @@ export interface DesktopBridgeWebSurfaceSenders {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
-  reportWaitingMentions(waiting: boolean): void;
+  reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
 }
 
@@ -155,9 +156,24 @@ export function createWebSurfaceSenders(
         },
       });
     },
-    reportWaitingMentions(waiting: boolean) {
+    reportWorkspaceInbox({ requests, mentions }: DesktopBridgeWorkspaceInboxInput) {
       if (isDisposed()) return;
-      sendRaw({ requestId: "", payload: { case: "reportWaitingMentions", value: { waiting } } });
+      sendRaw({
+        requestId: "",
+        payload: {
+          case: "reportWorkspaceInbox",
+          value: {
+            requests: requests.map(({ since, ...request }) => ({
+              ...request,
+              sinceMs: BigInt(since),
+            })),
+            mentions: mentions.map(({ since, ...mention }) => ({
+              ...mention,
+              sinceMs: BigInt(since),
+            })),
+          },
+        },
+      });
     },
     respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput) {
       if (isDisposed()) return;

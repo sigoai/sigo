@@ -9,7 +9,7 @@ import type {
   SidebarTerminalSliceVm,
 } from "sigo-native";
 
-import { countNeedsYou } from "../inbox/needs-you.ts";
+import { waitingAgents } from "../inbox/needs-you.ts";
 import {
   makeFixtureApproval,
   makeFixtureInboxEntry,
@@ -611,10 +611,10 @@ test("sidebar agents: an operation to approve needs you, once and while it is pe
   expect(places(spaces, pending).map(says)).toContain("  web (needs) [develop ↓4]");
   const computerFolds = [{ environmentId: "local", open: false }];
   expect(places(spaces, pending, { computerFolds }).map(says)[0]).toBe("This computer (tail 1/0)");
-  expect(countNeedsYou(pending)).toBe(1);
+  expect(waitingAgents(pending)).toHaveLength(1);
 
   const decided = inboxOf(entries, [makeFixtureApproval({ terminalId: "t1", state: "approved" })]);
-  expect(countNeedsYou(decided)).toBe(0);
+  expect(waitingAgents(decided)).toHaveLength(0);
   expect(filled(groups(spaces, decided))).toEqual(["Working"]);
 
   // Its agent is in no list, so the approval brings the row.
@@ -636,7 +636,19 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
     ["Done", 0, null],
     ["Idle", 1, null],
   ]);
-  expect(countNeedsYou(inbox)).toBe(0);
+  expect(waitingAgents(inbox)).toHaveLength(0);
   expect(buildBotRows(bots, makeSpaces()).some((row) => row.extra === "Offline")).toBe(true);
   expect(buildBotRows(bots, makeSpaces()).every((row) => row.state === null)).toBe(true);
+});
+
+test("sidebar rows: a Bot stays selected while its page is open at one question", () => {
+  const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
+  const row = buildBotRows(bots, makeSpaces())[0]!;
+  const route = bots.activeBots.find((bot) => row.key.endsWith(bot.botId))?.route ?? "";
+  expect(route).not.toBe("");
+  const at = (front: string) => isInFront(row, { ...NOWHERE, route: front });
+  expect(at(route)).toBe(true);
+  expect(at(`${route}&decision=task%3Ad1`)).toBe(true);
+  expect(at(`${route}0`)).toBe(false);
+  expect(at("")).toBe(false);
 });

@@ -1,8 +1,8 @@
 //! Inbox operations use the requesting Computer's connection and the shared workbench projection.
 
 use crate::{
-    HandoffSnapshot, InboxTarget, LayoutShellIntent, LayoutTarget, LocalTaskTarget, TerminalTarget,
-    WorkbenchProjection, bot_route,
+    HandoffSnapshot, InFront, InboxTarget, LayoutShellIntent, LayoutTarget, LocalTaskTarget,
+    TerminalTarget, WaitingSubject, WorkbenchProjection, bot_route,
     computers::{ComputerError, ComputersManager},
     local_task_route, shown_agent_state,
 };
@@ -13,7 +13,7 @@ use sigo_environment_client::{
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, PaneId, TabId, TerminalId},
+    id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, PaneId, TabId, TerminalId},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -52,12 +52,15 @@ pub struct ReviewedDevice {
     pub expires_at_ms: i64,
 }
 
-pub struct DeviceApproval {
-    pub environment_id: EnvironmentId,
-    pub device_id: DeviceId,
-    pub name: String,
-    pub code: String,
-    pub expires_at_ms: i64,
+/// What the window still has to show after [`InboxActions::open_next`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum NextStop {
+    /// It is in front.
+    Opened,
+    /// The devices that wait to be let in.
+    Devices,
+    /// An operation that was asked for from outside a terminal.
+    Operation(EnvironmentId, ApprovalRequestId),
 }
 
 /// An approval is bound to the exact local Host whose identity was checked.
@@ -73,7 +76,6 @@ pub trait InboxPort: Clone + Send + Sync + 'static {
 
     fn projection(&self) -> &WorkbenchProjection;
     fn computers(&self) -> &ComputersManager;
-    fn local_environment(&self) -> Option<EnvironmentClient>;
     fn state_dir(&self) -> PathBuf;
     fn connect_local<'a>(
         &'a self,
@@ -130,32 +132,6 @@ impl<P: InboxPort> InboxActions<P> {
         &self.port
     }
 
-    pub async fn read_device_approvals(&self) -> Result<Vec<DeviceApproval>, P::Error> {
-        let Some(env) = self.port.local_environment() else {
-            return Ok(Vec::new());
-        };
-        let connection = env.snapshot();
-        let Some(environment_id) = connection.environment_id.filter(|_| connection.connected)
-        else {
-            return Ok(Vec::new());
-        };
-        let devices = env
-            .list_devices()
-            .await
-            .map_err(ComputerError::Environment)?;
-        Ok(devices
-            .approvals
-            .into_iter()
-            .map(|approval| DeviceApproval {
-                environment_id: environment_id.clone(),
-                device_id: approval.device_id,
-                name: approval.name.unwrap_or_default(),
-                code: approval.code,
-                expires_at_ms: approval.expires_at_ms,
-            })
-            .collect())
-    }
-
     pub async fn approve_device(&self, approval: ReviewedDevice) -> Result<bool, P::Error> {
         let state_dir = self.port.state_dir();
         let host = self.port.connect_local(&state_dir).await?;
@@ -182,6 +158,46 @@ impl<P: InboxPort> InboxActions<P> {
                 Ok(Jump::LocalTask(task.clone()))
             }
         }
+    }
+
+    /// Opens the next thing of the one list where it is answered (decision 0227). `None` when nothing
+    /// else waits.
+    pub async fn open_next(&self, front: InFront) -> Result<Option<NextStop>, P::Error> {
+        let Some(next) = self.port.projection().take_next_waiting(front) else {
+            return Ok(None);
+        };
+        if let Some(page) = next.subject.page() {
+            self.close_peek().await;
+            let title = match &next.subject {
+                WaitingSubject::BotAsk(ask) => ask
+                    .bot_id
+                    .as_ref()
+                    .and_then(|bot| self.port.projection().bot_name(&ask.environment_id, bot)),
+                _ => None,
+            };
+            self.port
+                .show_page(page.tab.parse().ok(), &page.route, title);
+            return Ok(Some(NextStop::Opened));
+        }
+        Ok(Some(match next.subject {
+            WaitingSubject::Agent(terminal)
+            | WaitingSubject::Operation {
+                terminal: Some(terminal),
+                ..
+            } => {
+                self.open(&InboxTarget::Terminal(terminal)).await?;
+                NextStop::Opened
+            }
+            WaitingSubject::Operation {
+                environment_id,
+                request_id,
+                terminal: None,
+            } => NextStop::Operation(environment_id, request_id),
+            WaitingSubject::Device { .. } => NextStop::Devices,
+            WaitingSubject::BotAsk(_)
+            | WaitingSubject::WorkspaceRequest { .. }
+            | WaitingSubject::Mention { .. } => NextStop::Opened,
+        }))
     }
 
     async fn close_peek(&self) {
