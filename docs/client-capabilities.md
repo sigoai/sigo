@@ -42,6 +42,14 @@ A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them th
 
 While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
 
+### The first Bot
+
+The computer says whether it has no Bot yet, and names the one that the first message makes; clients invent nothing ([ADR-0118](./adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md)). Opening its page makes no Bot and starts no Bot work.
+
+| Capability                        | Web                         | Mobile  | Desktop                                                 |
+| --------------------------------- | --------------------------- | ------- | ------------------------------------------------------- |
+| Write to it, and choose its model | From its row in the sidebar | Not yet | In the Web page `/?bot=first`; no native entry opens it |
+
 ### Lending a terminal to a Bot
 
 The computer decides whether a terminal can be lent and holds the loan; every client asks it and shows the same words ([decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md), [ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).

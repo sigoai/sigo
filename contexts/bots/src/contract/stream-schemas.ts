@@ -7,7 +7,12 @@ import {
   type BotReplyPart,
   type BotSummary,
 } from "./bot-summary-schemas.ts";
-import { getBotResponseSchema, type GetBotResponse } from "./bot-wire-schemas.ts";
+import {
+  firstBotSchema,
+  getBotResponseSchema,
+  type FirstBot,
+  type GetBotResponse,
+} from "./bot-wire-schemas.ts";
 import {
   botConversationItemSchema,
   botDocumentSchema,
@@ -41,12 +46,14 @@ export type BotStreamEvent =
       readonly revision: number;
       readonly environmentId: string;
       readonly bots: readonly BotSummary[];
+      readonly firstBot?: FirstBot | undefined;
       readonly conversation?: GetBotResponse | undefined;
     }
   | {
       readonly kind: "bots_updated";
       readonly revision: number;
       readonly bots: readonly BotSummary[];
+      readonly firstBot?: FirstBot | undefined;
     }
   | {
       readonly kind: "conversation_item";
@@ -121,12 +128,14 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     environmentId: z.string().min(1).max(128),
     bots: z.array(botSummarySchema),
+    firstBot: firstBotSchema.optional(),
     conversation: getBotResponseSchema.optional(),
   }),
   z.object({
     kind: z.literal("bots_updated"),
     revision: z.number().int().nonnegative(),
     bots: z.array(botSummarySchema),
+    firstBot: firstBotSchema.optional(),
   }),
   z
     .object({

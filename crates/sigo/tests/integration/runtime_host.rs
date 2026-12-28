@@ -45,7 +45,7 @@ pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
 
 /// Lists direct child PIDs of `parent_pid` whose command line includes `--internal-runtime`.
 #[cfg(unix)]
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -73,7 +73,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 
 pub(crate) struct SpawnedDaemon {
     child: Child,
-    pid: u32,
+    pub(crate) pid: u32,
 }
 
 impl SpawnedDaemon {
@@ -232,29 +232,30 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     );
     assert_eq!(runtime_child_pids(daemon.pid), Vec::<u32>::new());
 
-    // 2. First Bots RPC wakes Runtime on demand.
+    // 2. Asking for the Bots of a computer without one starts nothing (ADR-0118).
     let bots = BotsServiceClient::new(client.rpc().clone());
     let listed = bots
         .list_bots(
             &ListBotsRequest {},
             RpcCallOptions {
-                deadline_ms: 5_000,
-                trace_id: "e2e-list-bots".into(),
+                deadline_ms: 40_000,
                 ..Default::default()
             },
         )
         .await
         .expect("ListBots");
     assert_eq!(
+        listed.first_bot.map(|bot| bot.name),
+        Some("Nova".to_owned())
+    );
+    assert_eq!(
         listed.bots,
         Vec::<sigo_protocol::bots::v1::BotSummary>::new()
     );
 
-    let pids_after_wake = runtime_child_pids(daemon.pid);
-    assert_eq!(pids_after_wake.len(), 1, "expected 1 on-demand Runtime PID");
-    let first_runtime_pid = pids_after_wake[0];
+    assert_eq!(runtime_child_pids(daemon.pid), Vec::<u32>::new());
 
-    // 3. Create Bot, validate GetBot version check, UpdateBot, and Materials Get/Save.
+    // 3. The first change wakes Runtime on demand. Create Bot, validate GetBot version check, UpdateBot, and Materials Get/Save.
     let created = bots
         .create_bot(
             &CreateBotRequest {
@@ -275,6 +276,15 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .await
         .expect("CreateBot");
     let bot_id = created.bot.expect("bot").id;
+    let pids_after_wake = runtime_child_pids(daemon.pid);
+    assert_eq!(pids_after_wake.len(), 1, "expected 1 on-demand Runtime PID");
+    let first_runtime_pid = pids_after_wake[0];
+    let traced = RpcCallOptions {
+        trace_id: "e2e-list-bots".into(),
+        ..Default::default()
+    };
+    let listed = bots.list_bots(&ListBotsRequest {}, traced).await.unwrap();
+    assert_eq!((listed.bots.len(), listed.first_bot), (1, None));
 
     // Version mismatch returns structured FailedPrecondition + bot_conversation_version_mismatch.
     let mismatch = bots
@@ -507,7 +517,13 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
 
     let bots = BotsServiceClient::new(client.rpc().clone());
     let err = bots
-        .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
+        .get_bot(
+            &GetBotRequest {
+                bot_id: "bot_any".to_owned(),
+                protocol_version: 5,
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap_err();
     match err {
@@ -751,10 +767,13 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
     // While terminal output is streaming, wake Runtime, SIGKILL it, confirm daemon survives and
     // Runtime recovers cleanly on the next Bots request!
     let bots = BotsServiceClient::new(client.rpc().clone());
-    let _listed = bots
-        .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
+    let missing = GetBotRequest {
+        bot_id: "bot_missing".to_owned(),
+        protocol_version: 5,
+    };
+    bots.get_bot(&missing, RpcCallOptions::default())
         .await
-        .expect("initial ListBots");
+        .expect_err("no such Bot");
     let rt_pids = runtime_child_pids(daemon.pid);
     assert_eq!(rt_pids.len(), 1);
     let killed_pid = rt_pids[0];

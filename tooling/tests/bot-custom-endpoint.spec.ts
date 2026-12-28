@@ -106,7 +106,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
 
       // 1. Create a Bot and open Bot settings -> Add provider -> Custom endpoint.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await newBotDialog.getByLabel("Name").fill("Nova");

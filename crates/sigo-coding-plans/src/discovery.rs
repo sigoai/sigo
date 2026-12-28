@@ -4,11 +4,10 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::time::Duration;
 
-use crate::catalog::DetectedCliAgent;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::process::Command;
 
-use super::catalog::{CODING_PLAN_SETUPS, brain_adapter_for_cli_kind};
+use crate::plans::{CODING_PLAN_SETUPS, DetectedCliAgent, brain_adapter_for_cli_kind};
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 const BASE_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -19,7 +18,7 @@ const PASSED_VARIABLES: &[&str] = &[
 
 /// Wraps `command` in the user's login shell so profiles set `PATH` identically to new terminals,
 /// keeping original stdin/stdout/stderr open on file descriptors 3, 4, and 5 (`targetLoginArgv`).
-pub(crate) fn target_login_argv(command: &str) -> Vec<String> {
+pub fn target_login_argv(command: &str) -> Vec<String> {
     vec![
         "/bin/sh".to_owned(),
         "-c".to_owned(),
@@ -31,7 +30,7 @@ pub(crate) fn target_login_argv(command: &str) -> Vec<String> {
 }
 
 /// Builds the clean login-shell environment (no inherited daemon PATH so user profiles populate PATH).
-pub(crate) fn login_shell_environment() -> HashMap<String, String> {
+pub fn login_shell_environment() -> HashMap<String, String> {
     let mut env = HashMap::new();
     env.insert("PATH".to_owned(), BASE_PATH.to_owned());
     for &var in PASSED_VARIABLES {
@@ -118,7 +117,7 @@ fn parse_probe_lines(output: &str) -> HashMap<String, ProbeLine> {
 
 /// Runs the login-shell probe for all coding agent CLIs. Returns `None` if the login shell fails
 /// or times out so callers preserve their previously persisted discovery snapshot.
-pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
+pub async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
     let argv = target_login_argv(&build_discovery_command());
     let (program, args) = argv.split_first()?;
     let mut cmd = Command::new(program);

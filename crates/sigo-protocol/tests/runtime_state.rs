@@ -3,7 +3,8 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotList, RuntimeBotPushAlert, RuntimeBotPushAlertList, RuntimeDemand,
-    RuntimeLiveActivity, RuntimeStateSnapshot, RuntimeTerminalLoan, WatchRuntimeStateResponse,
+    RuntimeLimitedPlan, RuntimeLiveActivity, RuntimeModelFacts, RuntimeStateSnapshot,
+    RuntimeTerminalLoan, WatchRuntimeStateResponse,
 };
 use sigo_protocol::runtime_state::{
     RUNTIME_STATE_FILE, apply_runtime_state_update, diff_runtime_state, read_runtime_state,
@@ -69,6 +70,7 @@ fn sample_snapshot(revision: u64) -> RuntimeStateSnapshot {
         degraded_connectors: Vec::new(),
         bot_turn_running: false,
         loans: Vec::new(),
+        model_facts: None,
     }
 }
 
@@ -232,4 +234,26 @@ fn a_loan_alone_is_kept_and_its_end_reaches_the_host_daemon() {
     write_runtime_state(&dir, &lent, None).unwrap();
     assert_eq!(read_runtime_state(&dir).unwrap(), Some(lent));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn model_facts_travel_when_they_change_and_can_be_taken_back() {
+    let plain = sample_snapshot(1);
+    let mut limited = sample_snapshot(2);
+    limited.model_facts = Some(RuntimeModelFacts {
+        limited_plans: vec![RuntimeLimitedPlan {
+            coding_plan: "codex".to_owned(),
+            resets_at: Some(99),
+        }],
+        key_ready: true,
+    });
+    assert_eq!(diff_runtime_state(Some(&plain), &plain).model_facts, None);
+    let update = diff_runtime_state(Some(&plain), &limited);
+    let mut known = plain;
+    known = apply_runtime_state_update(&known, &update);
+    assert_eq!(known.model_facts, limited.model_facts);
+
+    let freed = sample_snapshot(3);
+    known = apply_runtime_state_update(&known, &diff_runtime_state(Some(&limited), &freed));
+    assert_eq!(known.model_facts, Some(RuntimeModelFacts::default()));
 }

@@ -91,7 +91,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
 
       // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the model has no answer yet, then create a Bot and open its Model page from Settings.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
@@ -410,7 +410,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();

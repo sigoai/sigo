@@ -114,6 +114,7 @@ fn snapshot_is_empty(snapshot: &RuntimeStateSnapshot) -> bool {
         && snapshot.push_alerts.is_empty()
         && snapshot.degraded_connectors.is_empty()
         && snapshot.loans.is_empty()
+        && snapshot.model_facts.is_none()
         && snapshot
             .live_activity
             .as_ref()
@@ -166,6 +167,7 @@ pub fn diff_runtime_state(
             loans: Some(RuntimeTerminalLoanList {
                 items: next.loans.clone(),
             }),
+            model_facts: next.model_facts.clone(),
         };
     };
     let mut update = WatchRuntimeStateResponse {
@@ -212,6 +214,10 @@ pub fn diff_runtime_state(
             items: next.loans.clone(),
         });
     }
+    if previous.model_facts != next.model_facts {
+        // An update without it means no change.
+        update.model_facts = Some(next.model_facts.clone().unwrap_or_default());
+    }
     update
 }
 
@@ -230,6 +236,9 @@ pub fn apply_runtime_state_update(
     }
     if update.demand.is_some() {
         next.demand = update.demand;
+    }
+    if update.model_facts.is_some() {
+        next.model_facts.clone_from(&update.model_facts);
     }
     if let Some(list) = &update.bots {
         next.bots.clone_from(&list.items);

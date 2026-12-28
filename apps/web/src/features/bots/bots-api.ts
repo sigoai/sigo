@@ -1,12 +1,14 @@
-import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest, FirstBot } from "@sigo/bots/contract";
 import {
   botMutationPolicy,
   createBotOnEnvironment,
+  firstBotOf,
   botListStatus,
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
   useLocalTaskCards,
+  useSendFirstBotMessage,
   type BotActionTarget,
   type BotsProblem,
   type LocalTaskReach,
@@ -58,6 +60,8 @@ export function useBotsSidebarHidden() {
     show: () => setBotSidebarHidden(false),
   };
 }
+
+const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 /** A stuck link must not leave a click without an answer. */
 const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
@@ -164,10 +168,13 @@ export function useAccountBotsFrom(
     live,
   );
   const unavailable: UnavailableBots[] = [];
+  const firstBots = new Map<string, FirstBot>();
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
     const data = catalogs[index]?.data;
     const problem = problems[index];
+    const firstBot = firstBotOf(data);
+    if (firstBot) firstBots.set(target.environmentId, firstBot);
     // The name in the account; a snapshot has the one from when it was written.
     const computerName =
       metaById.get(target.environmentId)?.name ??
@@ -195,6 +202,8 @@ export function useAccountBotsFrom(
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
   return {
     bots,
+    /** By computer without a Bot: the one that a first message makes there. */
+    firstBots,
     localTasks,
     /** Who was asked, and what they said, for a closer look at what waits. */
     targets,
@@ -227,6 +236,15 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
+/** Sends the message that makes the first Bot of the computer. */
+export function useFirstBotMessage(environmentId: string) {
+  const workbench = useEnvironmentContext();
+  return useSendFirstBotMessage(
+    webBotTarget(workbench, useDesktopHost(), environmentId),
+    newOperationId,
+  );
+}
+
 /** The computer of a Bot as far as the account knows it, and whether to leave it asleep. */
 export function useBotComputer(environmentId: string) {
   const usage = useCloudUsage().data;
@@ -250,8 +268,6 @@ function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
     topology.status === "approval"
   );
 }
-
-const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();

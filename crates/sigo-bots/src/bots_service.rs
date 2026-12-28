@@ -71,6 +71,8 @@ pub struct BotsServiceState {
     evidence: Result<EvidenceCapture, DomainError>,
     /// Set together with `local_tasks`.
     attempt_executor: Option<Arc<dyn AttemptExecutor>>,
+    /// Held while a first message looks for a Bot and makes one, so two devices get the same Bot.
+    pub(crate) first_bot: Arc<tokio::sync::Mutex<()>>,
     /// Ends the background work on Attempts.
     attempts_token: CancellationToken,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
@@ -90,6 +92,7 @@ impl BotsServiceState {
             &config.state_dir,
             Arc::clone(&config.clock),
             Arc::clone(&config.activity),
+            config.model_access.clone(),
         );
         drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(
@@ -136,6 +139,7 @@ impl BotsServiceState {
             local_tasks,
             evidence,
             attempt_executor,
+            first_bot: Arc::default(),
             attempts_token: config.attempts_token,
             skills: config.skills,
             routines: config.routines,
@@ -237,6 +241,24 @@ impl BotsServiceState {
     }
 
     pub(crate) async fn create(&self, req: BotDraft) -> Result<BotOverview, BotError> {
+        let (bot, items) = self.make(req).await?;
+        self.turns.auto_assign_ready_coding_plan(&bot.id).await;
+        self.turns.emit_bots_updated().await;
+        let documents = self.build_documents(&bot.id, &bot).await?;
+        let model_readiness_json = self.turns.model_readiness_json(&bot.id).await;
+        Ok(BotOverview {
+            bot,
+            items,
+            documents,
+            model_readiness_json,
+        })
+    }
+
+    /// Makes a Bot without a model and without telling the clients.
+    pub(crate) async fn make(
+        &self,
+        req: BotDraft,
+    ) -> Result<(BotSummary, Vec<BotConversationItem>), BotError> {
         let name = req.name.trim();
         let name_len = name.chars().count();
         if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
@@ -355,9 +377,8 @@ impl BotsServiceState {
                 .bind_preset_official_skill(&bot_id, &bot.preset)
                 .await;
         }
-        self.turns.auto_assign_ready_coding_plan(&bot_id).await;
-        let (bot, items) = if bot.preset == "blank" {
-            (bot, items)
+        if bot.preset == "blank" {
+            Ok((bot, items))
         } else {
             let onboarding_payload = build_onboarding_connect_payload(&bot.preset);
             let _ = self
@@ -372,17 +393,8 @@ impl BotsServiceState {
                 .await;
             let refreshed_bot = self.core.bot_store.get_bot(&bot_id).await?.unwrap_or(bot);
             let refreshed_items = self.core.bot_store.list_items(&bot_id).await?;
-            (refreshed_bot, refreshed_items)
-        };
-        self.turns.emit_bots_updated().await;
-        let documents = self.build_documents(&bot_id, &bot).await?;
-        let model_readiness_json = self.turns.model_readiness_json(&bot_id).await;
-        Ok(BotOverview {
-            bot,
-            items,
-            documents,
-            model_readiness_json,
-        })
+            Ok((refreshed_bot, refreshed_items))
+        }
     }
 
     pub(crate) async fn details(&self, bot_id: &BotId) -> Result<BotDetails, BotError> {

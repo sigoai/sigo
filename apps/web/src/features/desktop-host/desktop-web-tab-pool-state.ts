@@ -155,6 +155,8 @@ export type ParsedDesktopWebRoute =
       readonly outside?: string;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
+  /** The Bot that the first message makes (ADR-0118). */
+  | { readonly kind: "first-bot"; readonly environmentId: string | undefined }
   /** Signs in to a connection again or reviews it, for the native Settings window. */
   | {
       readonly kind: "connector";
@@ -187,6 +189,8 @@ export type ParsedDesktopWebRoute =
 
 /** `bot` value that opens New Bot instead of an existing Bot. */
 const NEW_BOT = "new";
+/** `bot` value for the Bot of a computer that has none yet. */
+const FIRST_BOT = "first";
 
 /** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
 export function desktopBotRoute(botId: string, environmentId: string, outside?: string): string {
@@ -208,6 +212,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
 
   const botId = params.get("bot");
   if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
+  if (botId === FIRST_BOT) return { kind: "first-bot", environmentId };
   // Matches `local_task_route` in `sigo-shell-client`.
   const taskId = params.get("task");
   if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };

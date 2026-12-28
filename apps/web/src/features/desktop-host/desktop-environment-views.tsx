@@ -3,6 +3,7 @@ import type { BotSummary } from "@sigo/bots/contract";
 import type { BotHomeRequest } from "../bots/bot-home-view.ts";
 import { BotPage } from "../bots/bot-page.tsx";
 import type { BotPanelHost } from "../bots/bot-panel-host.ts";
+import { FirstBotPage } from "../bots/first-bot-page.tsx";
 import { LocalTaskDialog } from "../bots/local-task-dialog.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { ConnectionFixDialog } from "../connectors/settings/connection-fix-dialog.tsx";
@@ -50,6 +51,29 @@ export function DesktopBotSurface({
           panelHost={panelHost}
           request={request}
         />
+      </div>
+    </EnvironmentContext>
+  );
+}
+
+/** Embedded `host: "desktop"` page of the Bot that the first message makes. */
+export function DesktopFirstBotSurface({
+  service,
+  environmentId = "",
+  onBot,
+}: {
+  readonly service: URL;
+  readonly environmentId?: string | undefined;
+  readonly onBot: (bot: BotSummary) => void;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div
+        data-slot="desktop-first-bot-surface"
+        className="absolute inset-0 flex flex-col bg-surface-ground text-fg"
+      >
+        <FirstBotPage environmentId={environmentId} onBot={onBot} />
       </div>
     </EnvironmentContext>
   );

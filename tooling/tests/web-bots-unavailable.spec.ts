@@ -8,6 +8,7 @@ import { z } from "zod";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -49,10 +50,17 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     const notice = sidebar.getByRole("status").filter({ hasText: "Bots unavailable" });
     const spaceRow = sidebar.locator('[data-slot="space-row"][data-space-id="sp-work"]');
 
-    // The first read creates the database, which then looks like the one of another build.
+    // The Bot creates the database, which then looks like the one of another build.
+    const owner = await env.owner();
+    const created = await owner(BOT_API_PATHS.create, {
+      name: "Iris",
+      preset: "blank",
+      avatar: { seed: 1, tone: 1 },
+    });
+    expect(created.status).toBe(200);
     await env.signIn(page);
     await page.goto(env.href, { waitUntil: "domcontentloaded" });
-    await expect(sidebar.locator('[data-slot="bots-empty-new"]')).toBeVisible({ timeout: 20_000 });
+    await expect(sidebar.locator('[data-slot="bot-row"]')).toBeVisible({ timeout: 20_000 });
     await expect(notice).toHaveCount(0);
     let migration = "";
     // The group can stand before the Host daemon has migrated the database.
@@ -77,7 +85,7 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     migrationName("from_another_build", migration);
     await env.linked.restartHostDaemon();
     await expect(notice).toHaveCount(0, { timeout: 40_000 });
-    await expect(sidebar.locator('[data-slot="bots-empty-new"]')).toBeVisible();
+    await expect(sidebar.locator('[data-slot="bot-row"]')).toBeVisible();
   } finally {
     await cleanUp(
       () => env?.dispose(),

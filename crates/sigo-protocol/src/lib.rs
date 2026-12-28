@@ -62,6 +62,7 @@ pub mod desktop_bridge {
     }
 }
 
+pub mod first_bot;
 pub mod runtime_state;
 
 pub mod environment {

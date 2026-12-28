@@ -6888,10 +6888,20 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+        "component": "apps/web/src/features/bots/first-bot-page.tsx#FirstBotPage"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/first-bot.spec.ts#opening its page makes nothing, the first message makes it, and deleting it brings it back",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "first"
+          },
+          "what": "The title row has no button for the pages beside the conversation, the message field has no + button, and the ideas are rows of one list.",
+          "reason": "Tasks and Settings belong to a Bot, which exists only after the first message. The field and the ideas are the ones of every Bot page.",
+          "ticket": "SIGO-1424"
+        }
+      ]
     },
     {
       "board": "DeskBotNew",
@@ -6901,10 +6911,20 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+        "component": "apps/web/src/features/bots/first-bot-page.tsx#FirstBotPage"
       },
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/first-bot.spec.ts#without a model it says what is missing, and goes on once one is there",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "firstNoModel"
+          },
+          "what": "The title row has no button for the pages beside the conversation, the message field has no + button, and the ideas are rows of one list.",
+          "reason": "Tasks and Settings belong to a Bot, which exists only after the first message. The field and the ideas are the ones of every Bot page.",
+          "ticket": "SIGO-1424"
+        }
+      ]
     },
     {
       "board": "DeskBotNew",

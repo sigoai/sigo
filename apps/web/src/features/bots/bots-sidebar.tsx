@@ -1,4 +1,9 @@
-import { formatBotRelativeTime, partitionSidebarBots, type BotSummary } from "@sigo/bots/contract";
+import {
+  formatBotRelativeTime,
+  partitionSidebarBots,
+  type BotSummary,
+  type FirstBot,
+} from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
 import { Link } from "@tanstack/react-router";
 import { EyeOff, Pause, Plus } from "lucide-react";
@@ -18,7 +23,7 @@ import {
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
-import { botLink } from "./bot-links.ts";
+import { botLink, firstBotLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta, UnavailableBots } from "./bots-api.ts";
 
 function BotRow({
@@ -114,6 +119,33 @@ function BotRow({
   );
 }
 
+/** The Bot that the first message makes there. Its page is this row's only use. */
+export interface SidebarFirstBot {
+  readonly environmentId: string;
+  readonly bot: FirstBot;
+  readonly selected: boolean;
+}
+
+function FirstBotRow({ environmentId, bot, selected }: SidebarFirstBot) {
+  return (
+    <Link
+      {...firstBotLink(environmentId)}
+      data-slot="first-bot-row"
+      aria-current={selected ? "page" : undefined}
+      aria-label={bot.name}
+      aria-description="Nothing to do"
+      title="Nothing to do"
+      className={cn(
+        "flex h-7.5 items-center gap-2 rounded-row px-2 text-body text-fg! no-underline! transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+        selected ? "bg-fill-selected" : "hover:bg-fill-hover",
+      )}
+    >
+      <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" className="size-4.5" />
+      <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+    </Link>
+  );
+}
+
 function DashedNewBotIcon() {
   return (
     <svg
@@ -164,9 +196,12 @@ export function BotsSidebarContent({
   unavailable,
   selectedBotId,
   signedOut = false,
+  firstBot,
   onNewBot,
 }: {
   bots: readonly BotSummary[];
+  /** Shown while there is no Bot. */
+  firstBot?: SidebarFirstBot | undefined;
   /** What an empty list means. Bots that are known show in every status. */
   status: BotListStatus;
   onRetry: () => void;
@@ -233,6 +268,13 @@ export function BotsSidebarContent({
     );
 
   if (bots.length === 0) {
+    if (firstBot)
+      return (
+        <>
+          {notices}
+          <FirstBotRow {...firstBot} />
+        </>
+      );
     if (notices.length > 0) return notices;
     if (!onNewBot) return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No Bots yet</p>;
     return (
@@ -295,6 +337,7 @@ export function BotsSidebarContent({
 /** Build the collapsible `SplitSidebarSection` descriptor for the sidebar `Bots` section. */
 export function buildBotsSidebarSection({
   bots,
+  firstBot,
   status,
   onRetry,
   presenceByEnv,
@@ -307,6 +350,7 @@ export function buildBotsSidebarSection({
   onHide,
 }: {
   bots: readonly BotSummary[];
+  firstBot: SidebarFirstBot | undefined;
   /** What an empty list means. Bots that are known show in every status. */
   status: BotListStatus;
   onRetry: () => void;
@@ -365,6 +409,7 @@ export function buildBotsSidebarSection({
     content: (
       <BotsSidebarContent
         bots={signedOut ? [] : bots}
+        firstBot={firstBot}
         status={status}
         onRetry={onRetry}
         presenceByEnv={presenceByEnv}

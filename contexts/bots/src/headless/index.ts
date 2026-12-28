@@ -35,6 +35,7 @@ export {
   BotReadOnlyError,
   type BotActionTarget,
 } from "./bot-actions.ts";
+export { firstBotOf, useSendFirstBotMessage } from "./use-first-bot.ts";
 export { useBotMutations, type BotMutations } from "./use-bot-mutations.ts";
 export { botCleanup, resetBotClientState } from "./bot-cache.ts";
 export { useBotLiveActivity } from "./bot-live-activity.ts";

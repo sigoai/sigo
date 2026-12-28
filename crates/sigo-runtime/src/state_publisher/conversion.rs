@@ -5,12 +5,13 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use sigo_bots::ShownLoan;
+use sigo_coding_plans::StoredModelFacts;
 use sigo_protocol::bots::v1::open_task_decision::Decision;
 use sigo_protocol::bots::v1::{LocalTask, LocalTaskState};
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
-    RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot, RuntimeTerminalLoan,
-    WatchRuntimeStateResponse,
+    RuntimeLimitedPlan, RuntimeLiveActivity, RuntimeModelFacts, RuntimeRoutine,
+    RuntimeStateSnapshot, RuntimeTerminalLoan, WatchRuntimeStateResponse,
 };
 use sigo_protocol::runtime_state::{diff_runtime_state, write_runtime_state};
 
@@ -39,11 +40,26 @@ impl RuntimeStatePublisher {
     }
 }
 
+fn model_facts(facts: &StoredModelFacts) -> RuntimeModelFacts {
+    RuntimeModelFacts {
+        limited_plans: facts
+            .limited
+            .iter()
+            .map(|limit| RuntimeLimitedPlan {
+                coding_plan: limit.coding_plan.clone(),
+                resets_at: limit.resets_at,
+            })
+            .collect(),
+        key_ready: facts.key_ready,
+    }
+}
+
 impl From<&Snapshot> for RuntimeStateSnapshot {
     fn from(snapshot: &Snapshot) -> Self {
         let activity = &snapshot.live_activity;
         Self {
             revision: snapshot.revision,
+            model_facts: snapshot.model_facts.as_ref().map(model_facts),
             has_configured_work: snapshot.has_unfinished_attempts
                 || !snapshot.bots.is_empty()
                 || !snapshot.routines.is_empty(),
@@ -338,6 +354,7 @@ mod tests {
             degraded_connectors: Vec::new(),
             bot_turn_running: false,
             loans: Vec::new(),
+            model_facts: None,
         };
         let previous = snapshot.clone();
         snapshot.revision = 4;

@@ -1,8 +1,8 @@
 import { useOwnerAsks } from "@sigo/bots/headless";
-import { useNavigate, useRouteContext } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { botLink } from "../bots/bot-links.ts";
+import { botLink, FIRST_BOT_ROUTE } from "../bots/bot-links.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
@@ -40,9 +40,21 @@ export function useBotsOfAccount(
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
   );
-  const { bots, localTasks, targets, catalogs, presenceByEnv, unavailable, status, retry } =
-    useSidebarBots(session ?? reach, opened, connected, directory);
+  const {
+    bots,
+    firstBots,
+    localTasks,
+    targets,
+    catalogs,
+    presenceByEnv,
+    unavailable,
+    status,
+    retry,
+  } = useSidebarBots(session ?? reach, opened, connected, directory);
   const asks = useOwnerAsks(targets, { catalogs, localTasks });
+  // The one of the open computer, or of the first one that announces it.
+  const first = [...firstBots].find(([id]) => id === opened) ?? [...firstBots][0];
+  const firstBotOpen = Boolean(useMatchRoute()({ to: FIRST_BOT_ROUTE }));
   const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
@@ -61,6 +73,11 @@ export function useBotsOfAccount(
               ).length,
             }),
           ),
+          firstBot: first && {
+            environmentId: first[0],
+            bot: first[1],
+            selected: firstBotOpen && first[0] === opened,
+          },
           status,
           onRetry: retry,
           presenceByEnv,
