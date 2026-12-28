@@ -17,7 +17,7 @@ function task(id: string, manualOrderKey: string, statusId: string): TaskRow {
     title: id,
     statusId,
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

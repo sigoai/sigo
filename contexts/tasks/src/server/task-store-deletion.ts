@@ -1,4 +1,5 @@
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import { z } from "zod";
 
 import {
   TASKS_COLLECTION,
@@ -17,6 +18,7 @@ import {
 } from "./task-parent-recovery.ts";
 import {
   buildDeletedTaskConflictError,
+  cancelTaskWork,
   emitTask,
   projectForTask,
   recordTaskEvent,
@@ -68,17 +70,19 @@ export function handleDeleteTask(
   if (!root) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   if (root.deleted_at !== null) throw buildDeletedTaskConflictError(root, ctx.workspaceKey);
 
-  const descendants = ctx.tx.all(
-    `WITH RECURSIVE subtree(id) AS (
+  const descendants = z.array(z.object({ id: z.string(), work_json: z.string().nullable() })).parse(
+    ctx.tx.all(
+      `WITH RECURSIVE subtree(id) AS (
        SELECT ?
        UNION
        SELECT child.id FROM tasks child JOIN subtree parent ON child.parent_task_id = parent.id
        WHERE child.deleted_at IS NULL
      )
-     SELECT tasks.id FROM tasks JOIN subtree USING (id)
+     SELECT tasks.id, tasks.work_json FROM tasks JOIN subtree USING (id)
      WHERE tasks.id != ? ORDER BY tasks.number`,
-    root.id,
-    root.id,
+      root.id,
+      root.id,
+    ),
   );
   if (descendants.length > 0 && parsed.data.subtree !== true) {
     throw new WorkspaceStoreError(
@@ -87,7 +91,8 @@ export function handleDeleteTask(
       { reason: "task_subtree_delete_required" },
     );
   }
-  const deletedTaskIds = [root.id, ...descendants.map(({ id }) => String(id))];
+  const subtree = [root, ...descendants];
+  const deletedTaskIds = subtree.map(({ id }) => id);
   if (restrictToTaskIds && deletedTaskIds.some((id) => !restrictToTaskIds.has(id))) {
     throw new WorkspaceStoreError(
       "CONFLICT",
@@ -104,10 +109,11 @@ export function handleDeleteTask(
     projectForTask(ctx.tx, root),
   );
 
-  for (const id of deletedTaskIds) {
+  for (const { id, work_json } of subtree) {
     const announceUpdates = watchTaskUpdates(ctx, id);
+    cancelTaskWork(ctx, id, work_json);
     ctx.tx.run(
-      `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL,
+      `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL, work_json = NULL,
         deleted_by = ?, deleted_by_name = ?, updated_at = ? WHERE id = ?`,
       ctx.now,
       root.id,

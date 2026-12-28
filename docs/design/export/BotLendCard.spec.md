@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:4ebf8547f20f377a`
+- Source hash: `sha256:02cf85f9925f5521`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -298,7 +298,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The agent gets this when it next waits for a message. Until then it goes on with what it does.”
 - “Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.”
 - “The agent got this 2 minutes ago.”
-- “You took the terminal back. Its agent goes on, and nobody works on this Task now.”
+- “You took the terminal back. The agent is still working on this Task.”
 - “The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task.”
 - “Nobody works on this Task now. Tell PR acceptance what to do next, or cancel it.”
 - “The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.”

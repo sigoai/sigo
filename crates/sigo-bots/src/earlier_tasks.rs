@@ -100,7 +100,56 @@ pub(crate) fn import(
             params![result.to_string(), bot.as_str(), now_ms],
         )?;
     }
-    conn.execute_batch(CONVERT)?;
+    // Migration 11 is immutable. Stage its work roots and deliveries in temporary tables,
+    // then transfer them to the current schema before the imported work becomes visible.
+    conn.execute_batch("
+        CREATE TEMP TABLE bot_task_work (task_id, bot_id, created_at, updated_at);
+
+        CREATE TEMP TABLE bot_delivery_evidence (id, attempt_id, summary, captured_at, changes, commands, checks);
+        CREATE TEMP TABLE bot_delivery_revisions (task_id, number, attempt_id, review, presented_at, answered_at);
+        CREATE TEMP TABLE bot_delivery_patches (attempt_id, path, patch);
+        CREATE TEMP TABLE bot_delivery_previews (attempt_id, preview);
+    ")?;
+    // The main work roots must exist before the first Attempt references them.
+    let (roots, attempts) = CONVERT
+        .split_once("INSERT INTO bot_attempts")
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    conn.execute_batch(roots)?;
+    conn.execute_batch(
+        "
+        UPDATE task_tasks SET assignee_bot = work.bot_id
+        FROM temp.bot_task_work work WHERE task_tasks.id = work.task_id;
+        INSERT INTO main.attempt_work (task_id, created_at, updated_at)
+        SELECT task_id, created_at, updated_at FROM temp.bot_task_work;
+    ",
+    )?;
+    // The published migration materializes the original role names. Snapshot imports
+    // write directly into the current schema, including the author of delegated answers.
+    let attempts = attempts
+        .replace("bot_attempts", "attempt_history")
+        .replace("bot_task_terminals", "attempt_terminals")
+        .replace("bot_attempt_effects", "attempt_effects")
+        .replace("bot_attempt_launches", "attempt_launches")
+        .replace("bot_attempt_baselines", "attempt_baselines")
+        .replace("bot_attempt_feedback", "attempt_feedback")
+        .replace("bot_attempt_asked", "attempt_asked")
+        .replace("bot_attempt_requests", "attempt_requests")
+        .replace("attempt_id, 'bot',", "attempt_id, 'supervisor',")
+        .replace(
+            "request.asked_of != 'bot'",
+            "request.asked_of != 'supervisor'",
+        )
+        .replace("json_object('wake_bot',", "json_object('wake_supervisor',");
+    conn.execute_batch(&format!("INSERT INTO attempt_history{attempts}"))?;
+    conn.execute(
+        "UPDATE attempt_asked SET answered_by_bot = ?1
+         WHERE task_id IN (SELECT task_id FROM temp.bot_task_work)",
+        [bot.as_str()],
+    )?;
+    conn.execute_batch("DROP TABLE temp.bot_task_work;")?;
+    conn.execute_batch(
+        &include_str!("store/move_deliveries.sql").replace("bot_attempts", "attempt_history"),
+    )?;
     conn.execute_batch(DROP_SNAPSHOT_TABLES)
 }
 

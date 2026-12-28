@@ -119,7 +119,7 @@ export function BotHomeSettings({
           onPress={() =>
             confirm({
               title: `Delete ${name}?`,
-              message: `This removes ${name} with its conversation, its rules and what it has learned. It cannot be undone.`,
+              message: `Its Tasks are assigned to you. Work in progress continues. This removes ${name} with its conversation, its rules and what it has learned. It cannot be undone.`,
               confirmLabel: "Delete",
               onConfirm: () => void change("Not deleted.", onDeleteBot),
             })

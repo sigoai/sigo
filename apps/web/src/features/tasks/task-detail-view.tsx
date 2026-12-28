@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   findTaskStatusByRole,
   indexLiveTaskChildren,
@@ -6,7 +7,6 @@ import {
   selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState } from "react";
@@ -38,12 +38,13 @@ import { TaskPageScroll } from "./task-page-scroll.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
-// Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `owner-cleared`, `guest`,
+// Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `former-member`, `guest`,
 // `width=narrow`; Decisions 0066, 0072, 0075, 0124; SIGO-654).
 // Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
 // collaborative editing and Description history with minimal diff.
@@ -108,6 +109,9 @@ export function TaskDetailView({
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
+  const confirmation = useTaskWorkConfirmation(members, (id) =>
+    id === task.id ? task : undefined,
+  );
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [subTaskComposerOpen, setSubTaskComposerOpen] = useState(false);
@@ -135,14 +139,8 @@ export function TaskDetailView({
   }
 
   const now = fixedNow ?? clockNow;
-  const statusById = new Map<string, TaskStatusRow>();
-  for (const status of statuses) {
-    statusById.set(status.id, status);
-  }
-  const memberNameById = new Map<string, string>();
-  for (const member of members) {
-    memberNameById.set(member.accountId, member.name);
-  }
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const pendingNumber = task.number === null;
@@ -170,14 +168,16 @@ export function TaskDetailView({
     updateTask(task, { priority }, `${refLabel} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
   }
 
-  function handleChangeOwner(ownerId: string | null) {
+  function handleChangeAssignee(accountId: string | null) {
     setActivePicker(null);
-    if (!canMutate || ownerId === task.ownerId) return;
+    if (!canMutate || accountId === assigneeAccountId(task.assignee)) return;
     const message =
-      ownerId === null
+      accountId === null
         ? `${refLabel} unassigned`
-        : `${refLabel} assigned to ${memberNameById.get(ownerId) ?? "member"}`;
-    updateTask(task, { ownerId }, message);
+        : `${refLabel} assigned to ${memberNameById.get(accountId) ?? "member"}`;
+    confirmation.request([task], accountId, () =>
+      updateTask(task, { assignee: memberAssignee(accountId) }, message),
+    );
   }
 
   function handleChangeDueDate(dueDate: string | null) {
@@ -256,7 +256,7 @@ export function TaskDetailView({
     onActivePickerChange: setActivePicker,
     onChangeStatus: handleChangeStatus,
     onChangePriority: handleChangePriority,
-    onChangeOwner: handleChangeOwner,
+    onChangeAssignee: handleChangeAssignee,
     onChangeDueDate: handleChangeDueDate,
     projects,
     project,
@@ -423,6 +423,7 @@ export function TaskDetailView({
           ))}
       </div>
 
+      {confirmation.dialog}
       {toastNotice && toastNotice.aboutTaskId !== task.id && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}

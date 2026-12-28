@@ -26,7 +26,8 @@ use crate::mutations::{ReplicaMutation, TaskFilters};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
     document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
-    status_to_proto, task_to_proto, unsent_change_to_proto, workspace_to_proto,
+    status_to_proto, task_label_to_proto, task_to_proto, unsent_change_to_proto,
+    workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -135,7 +136,7 @@ where
         let filters = TaskFilters {
             status: (!filters.status.is_empty()).then_some(filters.status),
             priority: None,
-            owner: (!filters.owner.is_empty()).then_some(filters.owner),
+            assignee: (!filters.assignee.is_empty()).then_some(filters.assignee),
             search: (!filters.search.is_empty()).then_some(filters.search),
         };
         let snapshot = self
@@ -151,6 +152,11 @@ where
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
             statuses: snapshot.statuses.iter().map(status_to_proto).collect(),
+            labels: snapshot
+                .labels
+                .into_iter()
+                .map(task_label_to_proto)
+                .collect(),
             cache: Some(cache_to_proto(snapshot.cache)),
         })
     }

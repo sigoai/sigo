@@ -2,6 +2,112 @@
   "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|search|no-match|guest-match|several|filter"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-assignee-picker.tsx#TaskAssigneePicker"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "unassigned|me|other|search|no-match|guest-match|several|filter"
+          },
+          "what": "The picker uses the Workspace roster, labels each choice for screen readers, and shows matching names without bolding the search text.",
+          "reason": "Members and the Workspace name vary. The search highlights the active option and the selected state follows the live roster.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "former|bots"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-work-confirmation.tsx#useTaskWorkConfirmation"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm-unassign|confirm-assign|confirm-several"
+          },
+          "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
+          "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
+          "ticket": "SIGO-1401"
+        }
+      ]
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|search|no-match|guest-match|several|filter"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-assignee-picker.tsx#TaskAssigneePicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-assignee.spec.ts#Assign, unassign, open a migrated View and see a member leave",
+      "exceptions": [
+        {
+          "state": {
+            "state": "unassigned|me|other|search|no-match|guest-match|several|filter"
+          },
+          "what": "The picker uses the Workspace roster, labels each choice for screen readers, and shows matching names without bolding the search text.",
+          "reason": "Members and the Workspace name vary. The search highlights the active option and the selected state follows the live roster.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "former|bots"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-work-confirmation.tsx#useTaskWorkConfirmation"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm-unassign|confirm-assign|confirm-several"
+          },
+          "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
+          "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
+          "ticket": "SIGO-1401"
+        }
+      ]
+    },
+    {
       "board": "DeskSidebarMenus",
       "state": {},
       "platform": "desktop",
@@ -7224,7 +7330,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7250,7 +7356,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7276,7 +7382,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
+          "what": "Deleted Task page, Unassignment history, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
@@ -7328,7 +7434,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
+          "what": "Deleted Task page, Unassignment history, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
@@ -7380,7 +7486,7 @@
             "platform": "desktop",
             "width": "narrow"
           },
-          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, and Bot delegation/runs/review cards.",
+          "what": "Narrow Task detail folds Status, Priority, Assignee, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, and Bot delegation/runs/review cards.",
           "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, and Bot delegation/review cards past v1.",
           "ticket": "SIGO-647"
         }
@@ -8035,24 +8141,98 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "state": "unassigned|former-member|assignee-picker",
         "platform": "desktop",
         "width": "wide|narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "unassigned|former-member|assignee-picker"
+          },
+          "what": "The detail pane shows the Assignee property, Task history and Former member labels. A departure leaves a live Task unassigned.",
+          "reason": "The shared Workspace shell owns the layout. The Service clears live assignments on departure. The Activity keeps the historical member name.",
+          "ticket": "SIGO-1396"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "state": "working|confirm-unassign|confirm-assign",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign"
+          },
+          "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
+          "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
+          "ticket": "SIGO-1401"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "unassigned|former-member|assignee-picker",
         "platform": "web",
         "width": "wide|narrow"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-assignee.spec.ts#Assign, unassign, open a migrated View and see a member leave",
+      "exceptions": [
+        {
+          "state": {
+            "state": "unassigned|former-member|assignee-picker"
+          },
+          "what": "The detail pane shows the Assignee property, Task history and Former member labels. A departure leaves a live Task unassigned.",
+          "reason": "The shared Workspace shell owns the layout. The Service clears live assignments on departure. The Activity keeps the historical member name.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "working|confirm-unassign|confirm-assign",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign"
+          },
+          "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
+          "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -8072,7 +8252,7 @@
           "state": {
             "state": "project-filter"
           },
-          "what": "The toolbar contains the existing Owner, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
+          "what": "The toolbar contains the existing Assignee, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
           "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
           "ticket": "SIGO-944"
         }
@@ -8109,7 +8289,7 @@
           "state": {
             "state": "project-filter"
           },
-          "what": "The toolbar contains the existing Owner, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
+          "what": "The toolbar contains the existing Assignee, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
           "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
           "ticket": "SIGO-944"
         }
@@ -8863,7 +9043,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together",
+      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Assignee columns and undo together",
       "status": "partial"
     },
     {
@@ -9139,22 +9319,94 @@
     {
       "board": "DeskTaskList",
       "state": {
-        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "state": "assignee-filter|assignee-picker|bulk-assign",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignee-filter|assignee-picker|bulk-assign"
+          },
+          "what": "The Assignee panel opens beside the selected row, filter chip or bulk bar. The list uses live Tasks and member names.",
+          "reason": "The shared Workspace shell owns navigation and the picker anchors to its trigger. The sample has two Tasks and no Bot assignments.",
+          "ticket": "SIGO-1396"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
       "state": {
-        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "state": "bulk-confirm",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
+          "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "assignee-filter|assignee-picker|bulk-assign",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-assignee.spec.ts#Assign, unassign, open a migrated View and see a member leave",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignee-filter|assignee-picker|bulk-assign"
+          },
+          "what": "The Assignee panel opens beside the selected row, filter chip or bulk bar. The list uses live Tasks and member names.",
+          "reason": "The shared Workspace shell owns navigation and the picker anchors to its trigger. The sample has two Tasks and no Bot assignments.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "bulk-confirm",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
+          "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -9174,7 +9426,7 @@
             "state": "blank|filled",
             "platform": "desktop"
           },
-          "what": "New Task v1 includes Title, Description draft input, Status, Priority, Task owner (members only), Due date, Create more, and per-Workspace draft restore/Discard; Labels, Relations, and Import GitHub Issue are omitted.",
+          "what": "New Task v1 includes Title, Description draft input, Status, Priority, Assignee (members only), Due date, Create more, and per-Workspace draft restore/Discard; Labels, Relations, and Import GitHub Issue are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope New Task v1 to core Task fields; Yjs Description persistence ships in Task detail (SIGO-654/SIGO-655) and Labels/Relations/GitHub import are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -9198,7 +9450,7 @@
             "state": "blank|filled",
             "platform": "web"
           },
-          "what": "New Task v1 includes Title, Description draft input, Status, Priority, Task owner (members only), Due date, Create more, and per-Workspace draft restore/Discard; Labels, Relations, and Import GitHub Issue are omitted.",
+          "what": "New Task v1 includes Title, Description draft input, Status, Priority, Assignee (members only), Due date, Create more, and per-Workspace draft restore/Discard; Labels, Relations, and Import GitHub Issue are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope New Task v1 to core Task fields; Yjs Description persistence ships in Task detail (SIGO-654/SIGO-655) and Labels/Relations/GitHub import are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -9270,7 +9522,7 @@
           "state": {
             "state": "sub-task"
           },
-          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "what": "The New sub-task dialog shows inherited Project, status, priority, Assignee, and due date controls.",
           "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
           "ticket": "SIGO-647"
         }
@@ -9294,7 +9546,7 @@
           "state": {
             "state": "sub-task"
           },
-          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "what": "The New sub-task dialog shows inherited Project, status, priority, Assignee, and due date controls.",
           "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
           "ticket": "SIGO-647"
         }
@@ -10383,6 +10635,72 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "assignments"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignments"
+          },
+          "what": "The Activity timeline uses the existing event rows, Former member labels, and a control for earlier events.",
+          "reason": "Assignments share the timeline with other Task events. The Service records the reason for automatic unassignment.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "work"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "work"
+          },
+          "what": "The timeline includes changes to Task status and Assignee in Service order and shows the agent as the actor for work events.",
+          "reason": "The fixture uses live events. The cancellation and assignment are separate Activity entries, with the reason when they belong to the same change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "assignments"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-assignee.spec.ts#Assign, unassign, open a migrated View and see a member leave",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignments"
+          },
+          "what": "The Activity timeline uses the existing event rows, Former member labels, and a control for earlier events.",
+          "reason": "Assignments share the timeline with other Task events. The Service records the reason for automatic unassignment.",
+          "ticket": "SIGO-1396"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "open|empty|offline"
       },
       "platform": "desktop",
@@ -10981,6 +11299,28 @@
         "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
       },
       "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "work"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "work"
+          },
+          "what": "The timeline includes changes to Task status and Assignee in Service order and shows the agent as the actor for work events.",
+          "reason": "The fixture uses live events. The cancellation and assignment are separate Activity entries, with the reason when they belong to the same change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceStatuses",

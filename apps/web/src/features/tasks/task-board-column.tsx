@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
 import type { TaskBoardColumn } from "./task-board-projection.ts";
-import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskAssigneeAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
@@ -46,8 +46,8 @@ export function BoardColumnHeading({
       {group.dimension === "priority" && (
         <TaskPriorityIcon priority={(group.value ?? "none") as TaskPriority} size="sm" />
       )}
-      {group.dimension === "owner" && (
-        <TaskOwnerAvatar
+      {group.dimension === "assignee" && (
+        <TaskAssigneeAvatar
           name={group.value ? (memberNameById.get(group.value) ?? name) : null}
           size="sm"
         />

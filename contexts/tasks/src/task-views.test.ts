@@ -176,7 +176,7 @@ const row = (id: string, statusId: string, change: Partial<TaskRow> = {}): TaskR
   title: id,
   statusId,
   priority: "none",
-  ownerId: null,
+  assignee: null,
   dueDate: null,
   descriptionMarkdown: "",
   descriptionSource: "client",
@@ -196,9 +196,9 @@ const row = (id: string, statusId: string, change: Partial<TaskRow> = {}): TaskR
 it("shows each built-in View's Tasks, with My tasks following whoever looks", () => {
   const tasks = [
     row("idea", "status_backlog"),
-    row("next", "status_planned", { ownerId: "ada" }),
-    row("now", "status_in_progress", { ownerId: "bea" }),
-    row("done", "status_accepted", { ownerId: "ada" }),
+    row("next", "status_planned", { assignee: { kind: "member", accountId: "ada" } }),
+    row("now", "status_in_progress", { assignee: { kind: "member", accountId: "bea" } }),
+    row("done", "status_accepted", { assignee: { kind: "member", accountId: "ada" } }),
   ];
   const shown = (viewId: string, currentAccountId: string | null) =>
     queryTasks({

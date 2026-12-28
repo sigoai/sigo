@@ -118,6 +118,8 @@ fn disallowed_edges_are_reported() {
         ("sigo-relay-host", "sigo-runtime-supervisor"),
         ("sigo-daemon", "sigo-runtime"),
         ("sigo-daemon", "sigo-bots"),
+        ("sigo-attempts", "sigo-bots"),
+        ("sigo-attempts", "sigo-model-access"),
         ("sigo-daemon", "sigo-updater"),
         ("sigo-peer-environment", "sigo-updater"),
         ("sigo-daemon", "sigo-os-service"),

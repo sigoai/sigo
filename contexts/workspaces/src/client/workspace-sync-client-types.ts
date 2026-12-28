@@ -111,6 +111,8 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly leaderLeaseMs?: number | undefined;
   /** Leader heartbeat interval in ms for multi-tab coordination (default: `1_500`). */
   readonly leaderHeartbeatMs?: number | undefined;
+  /** Refresh the separately queried member list after roster changes and reconnects. */
+  readonly onRosterUpdated?: (() => void) | undefined;
   readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
   /** Reports synced rows or events that do not match the contract this client reads (ADR-0090). */

@@ -1,5 +1,6 @@
 import {
   BotsService,
+  TasksService,
   LocalTaskWait as ProtoLocalTaskWait,
   type BotInboxChange as ProtoBotInboxChange,
   type DaemonRpcClient,
@@ -89,6 +90,6 @@ export async function listBotInbox(
   rpc: DaemonRpcClient,
   signal?: AbortSignal,
 ): Promise<BotInboxResponse> {
-  const reply = await rpc.unary(BotsService.method.getBotInbox, {}, signal && { signal });
+  const reply = await rpc.unary(TasksService.method.getBotInbox, {}, signal && { signal });
   return decodeGetBotInboxResponse(reply);
 }

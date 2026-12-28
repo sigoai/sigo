@@ -290,6 +290,10 @@ export interface WorkspaceContentModule {
   readonly migrations?: NamespaceMigrationSet | undefined;
   /** Needs at least a Member; `minimumRole` in `syncContract` opens a mutation to Guests. */
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
+  /** Resolve external data before a synchronous SQLite write. Access is checked again in the transaction. */
+  readonly prepareMutations?: Readonly<
+    Record<string, (accountId: string, payload: unknown) => Promise<unknown>>
+  >;
   /** The collections that the first view of a Workspace needs. */
   readonly readSnapshot?: WorkspaceSnapshotReader | undefined;
   /** Collections that may arrive after it, such as comments. They are sent last (ADR-0112). */

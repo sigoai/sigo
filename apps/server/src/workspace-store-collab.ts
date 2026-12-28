@@ -2,19 +2,29 @@ import type { CollabAdmissionResult } from "@sigo/collab/room";
 import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
   extractWorkspaceAttachmentIds,
+  formatCollabRoomObjectName,
+  formatTaskDescriptionRoomId,
+  redactExplainerMentionMarkdown,
   type CollabRevisionSummary,
   type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
-import { CREATE_MANY_TASKS_MUTATION } from "@sigo/tasks/contract";
+import {
+  CREATE_MANY_TASKS_MUTATION,
+  UPDATE_TASK_MUTATION,
+  taskWriteAttributionSchema,
+  updateTaskInputSchema,
+} from "@sigo/tasks/contract";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
+import { workspaceMutateOutputSchema, type WorkspaceMutateOutput } from "@sigo/workspaces/contract";
 import {
   WorkspaceStoreError,
   type WorkspaceEntityBodySnapshotInput,
   type WorkspaceStoreKernel,
 } from "@sigo/workspaces/server";
 
+import type { CollabRoom } from "./collab-room.ts";
 import { COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER } from "./collab-rooms-module.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
@@ -155,4 +165,59 @@ export async function undoCollabDescriptionConversion(
     if (!(error instanceof WorkspaceStoreError) || error.code === "STORE_UNAVAILABLE") throw error;
     return { kind: "rejected" as const, message: error.message };
   }
+}
+
+export async function executeCollabTaskMutation(
+  kernel: WorkspaceStoreKernel,
+  rooms: DurableObjectNamespace<CollabRoom> | undefined,
+  input: Parameters<WorkspaceStoreKernel["executeMutation"]>[0],
+): Promise<WorkspaceMutateOutput> {
+  if (input.type !== UPDATE_TASK_MUTATION) return kernel.executeMutation(input);
+  const parsed = updateTaskInputSchema
+    .extend(taskWriteAttributionSchema.shape)
+    .safeParse(input.payload);
+  if (
+    !parsed.success ||
+    parsed.data.descriptionMarkdown === undefined ||
+    parsed.data.expectedDescriptionMarkdown === undefined ||
+    kernel.hasMutationReceipt(input.mutationId, input.accountId, input.type)
+  ) {
+    return kernel.executeMutation(input);
+  }
+  const role = kernel.getMemberRole(input.accountId);
+  if (role === "guest")
+    throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
+  if (!role) throw new WorkspaceStoreError("NOT_FOUND", "Workspace not found.");
+  const workspaceId = kernel.getWorkspaceId();
+  if (!workspaceId || !rooms)
+    throw new WorkspaceStoreError("STORE_UNAVAILABLE", "Task descriptions cannot sync yet.");
+  const room = rooms.getByName(
+    formatCollabRoomObjectName(workspaceId, formatTaskDescriptionRoomId(parsed.data.id)),
+  );
+  const edit = await room.editTaskDescription(input, {
+    mutationId: input.mutationId,
+    accountId: input.accountId,
+    markdown: redactExplainerMentionMarkdown(parsed.data.descriptionMarkdown),
+    expected: parsed.data.expectedDescriptionMarkdown,
+  });
+  if (edit.kind === "conflict")
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "The description changed. Read the Task again before editing.",
+    );
+  if (edit.kind === "too_large")
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "The description exceeds the collaboration size limit.",
+    );
+  if (edit.kind !== "committed")
+    throw new WorkspaceStoreError("STORE_UNAVAILABLE", "Task descriptions cannot sync yet.");
+  if (edit.result.code !== undefined) {
+    throw new WorkspaceStoreError(
+      edit.result.code,
+      edit.result.message,
+      edit.result.data && JSON.parse(edit.result.data),
+    );
+  }
+  return workspaceMutateOutputSchema.parse(JSON.parse(edit.result.output));
 }

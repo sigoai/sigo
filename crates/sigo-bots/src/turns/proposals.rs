@@ -146,7 +146,7 @@ pub(crate) fn record_proposal_lines(
     }
     let Some(card) = conn
         .query_row(
-            "SELECT proposal_id FROM bot_task_work WHERE task_id = ?1 AND proposal_id IS NOT NULL",
+            "SELECT proposal_id FROM bot_task_proposals WHERE task_id = ?1 AND proposal_id IS NOT NULL",
             [task.as_str()],
             |row| row.get::<_, String>(0),
         )
@@ -164,13 +164,7 @@ pub(crate) fn record_proposal_lines(
     }
     let (kind, pr) = match first.map(|attempt| &attempt.status) {
         Some(AttemptStatus::Ended(AttemptEnd::Delivered(evidence))) => {
-            let summary = conn
-                .query_row(
-                    "SELECT summary FROM bot_delivery_evidence WHERE id = ?1",
-                    [evidence.as_str()],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?;
+            let summary = sigo_tasks::LocalTasks::summary(conn, evidence)?;
             (
                 "delivered",
                 summary

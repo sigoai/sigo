@@ -28,8 +28,14 @@ const VALUE_OPTIONS: &[&str] = &[
     "--workspace",
     "--status",
     "--priority",
-    "--owner",
+    "--assignee",
     "--due-date",
+    "--description",
+    "--description-file",
+    "--add-label",
+    "--remove-label",
+    "--project",
+    "--parent",
     "--title",
     "--text",
     "--key",
@@ -140,11 +146,15 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
     if prefix.len() > MAX_PREFIX_LEN {
         return 0;
     }
-    let Some(request) = parse_target(words) else {
+    let candidates = if let Some(options) = task_assignee_options(words, prefix) {
+        options
+    } else if let Some(request) = parse_target(words) {
+        collect_candidates(state, &request, prefix)
+    } else {
         return 0;
     };
 
-    let mut items: Vec<Candidate> = collect_candidates(state, &request, prefix)
+    let mut items: Vec<Candidate> = candidates
         .into_iter()
         .filter(|candidate| {
             is_valid_candidate(candidate)
@@ -179,6 +189,38 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
 
 fn cli_state_dir() -> PathBuf {
     sigo_host_state::default_state_dir()
+}
+
+fn task_assignee_options(words: &[String], prefix: &str) -> Option<Vec<Candidate>> {
+    let [noun, verb, rest @ ..] = words else {
+        return None;
+    };
+    if noun != "task"
+        || !matches!(verb.as_str(), "list" | "create" | "edit")
+        || rest.iter().any(|word| word == "--")
+    {
+        return None;
+    }
+    let values: &[&str] = if rest.last().is_some_and(|word| word == "--assignee") {
+        &["me", "none"]
+    } else if prefix.starts_with('-')
+        && !rest
+            .iter()
+            .any(|word| word == "--assignee" || word.starts_with("--assignee="))
+    {
+        &["--assignee"]
+    } else {
+        return None;
+    };
+    Some(
+        values
+            .iter()
+            .map(|value| Candidate {
+                value: (*value).to_owned(),
+                label: (*value).to_owned(),
+            })
+            .collect(),
+    )
 }
 
 fn parse_target(words: &[String]) -> Option<TargetRequest> {
@@ -250,7 +292,12 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
         "computer" if matches!(verb, "view" | "connect" | "update" | "rename" | "unlink") => {
             CompletionKind::Computer
         }
-        "task" if matches!(verb, "view" | "edit" | "done" | "close" | "comment") => {
+        "task"
+            if matches!(
+                verb,
+                "view" | "start" | "edit" | "done" | "close" | "comment"
+            ) =>
+        {
             CompletionKind::Task
         }
         "agent" if matches!(verb, "view" | "reply" | "stop" | "wait") => CompletionKind::Agent,

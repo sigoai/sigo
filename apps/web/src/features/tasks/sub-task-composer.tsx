@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   MAX_CREATE_TASK_BATCH_SIZE,
   findTaskStatusByRole,
@@ -19,7 +20,7 @@ import {
 } from "./sub-task-paste.ts";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
-import { TaskOwnerPicker, TaskPriorityPicker } from "./task-pickers.tsx";
+import { TaskAssigneePicker, TaskPriorityPicker } from "./task-pickers.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
 export function SubTaskComposer({
@@ -95,7 +96,7 @@ export function SubTaskComposer({
       description: draft.description,
       statusId: draft.statusId,
       priority: draft.priority,
-      ownerId: draft.ownerId,
+      assignee: draft.assignee,
       dueDate: draft.dueDate,
       ...(draft.labelIds?.length && { labelIds: draft.labelIds }),
     });
@@ -216,10 +217,10 @@ export function SubTaskComposer({
           value={draft.priority}
           onChange={(priority) => updateDraft({ priority })}
         />
-        <TaskOwnerPicker
-          value={draft.ownerId}
+        <TaskAssigneePicker
+          value={assigneeAccountId(draft.assignee)}
           members={members}
-          onChange={(ownerId) => updateDraft({ ownerId })}
+          onChange={(accountId) => updateDraft({ assignee: memberAssignee(accountId) })}
         />
         <span className="flex-1" />
         {!paste && (

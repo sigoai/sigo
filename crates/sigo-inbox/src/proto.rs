@@ -159,8 +159,10 @@ pub(crate) fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
             pinned: entry.mark.pinned,
         }),
         loan: entry.loan.as_ref().map(|loan| ProtoInboxLoan {
-            bot_id: loan.bot_id.to_string(),
-            bot_name: loan.bot_name.clone(),
+            assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+                loan.bot_id.to_string(),
+                loan.bot_name.clone(),
+            )),
             avatar_seed: loan.avatar_seed,
             avatar_tone: loan.avatar_tone,
             task_id: loan.task_id.to_string(),

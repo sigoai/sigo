@@ -20,6 +20,12 @@ pub enum Command {
 }
 
 pub enum Call {
+    StartWorkspaceTask {
+        request: Box<sigo_protocol::runtime::v1::StartWorkspaceTaskRequest>,
+        reply: oneshot::Sender<
+            Result<sigo_protocol::runtime::v1::StartWorkspaceTaskResponse, sigo_rpc::Trailer>,
+        >,
+    },
     Wake {
         source: RuntimeWakeSource,
         detail: Option<String>,
@@ -71,12 +77,17 @@ impl Call {
             Self::DeliverWebhook { .. } | Self::SyncRelayWebhooks { .. } => {
                 RuntimeWakeSource::Webhook
             }
-            Self::PrepareLivePreview { .. } | Self::Forward { .. } => RuntimeWakeSource::Request,
+            Self::StartWorkspaceTask { .. }
+            | Self::PrepareLivePreview { .. }
+            | Self::Forward { .. } => RuntimeWakeSource::Request,
         }
     }
 
     pub async fn refuse(self, error: RuntimeUnavailable) {
         match self {
+            Self::StartWorkspaceTask { reply, .. } => {
+                let _ = reply.send(Err(error.into_trailer()));
+            }
             Self::Wake { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
@@ -100,6 +111,10 @@ impl Call {
 
     pub async fn execute(self, client: RuntimeClient, session: MuxSession) -> OperationCompletion {
         match self {
+            Self::StartWorkspaceTask { request, reply } => {
+                let _ = reply.send(client.start_workspace_task(*request).await);
+                None
+            }
             Self::Wake {
                 source,
                 detail,

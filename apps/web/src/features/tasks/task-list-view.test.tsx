@@ -275,7 +275,7 @@ describe("TaskListView", () => {
         title: "In progress task",
         statusId: "status_in_progress",
         priority: "high",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
         dueDate: "2026-12-15", // within 7 days
       }),
       makeTask({
@@ -386,7 +386,7 @@ describe("TaskListView", () => {
     expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
   });
 
-  it("switches between My tasks and All tasks and applies Status, Priority, Owner, and Due date filters", async () => {
+  it("switches between My tasks and All tasks and applies Status, Priority, Assignee, and Due date filters", async () => {
     const tasks: TaskRow[] = [
       makeTask({
         id: "t-mine",
@@ -395,7 +395,7 @@ describe("TaskListView", () => {
         title: "My urgent task",
         statusId: "status_in_progress",
         priority: "urgent",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
         dueDate: "2026-12-08",
       }),
       makeTask({
@@ -405,7 +405,7 @@ describe("TaskListView", () => {
         title: "Mei planned task",
         statusId: "status_planned",
         priority: "low",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     ];
     const { session } = await createSeededSession({ tasks });
@@ -422,6 +422,15 @@ describe("TaskListView", () => {
     // Switch back to All tasks and filter by Priority -> Low.
     await user.click(screen.getByRole("button", { name: "All tasks" }));
     expect(screen.getByText("Mei planned task")).toBeVisible();
+
+    await pickFilter(user, "Assignee");
+    const picker = within(await screen.findByRole("dialog", { name: "Filter by Assignee" }));
+    await user.click(picker.getByRole("option", { name: "Me" }));
+    expect(screen.queryByText("Mei planned task")).toBeNull();
+    await user.click(picker.getByRole("option", { name: "Mei" }));
+    expect(screen.getByText("Mei planned task")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Clear the Assignee filter" }));
 
     await pickFilter(user, "Priority");
     chooseInSubmenu("Low");
@@ -680,7 +689,7 @@ describe("TaskListView", () => {
         title: "Update pricing copy",
         statusId: "status_planned",
         priority: "medium",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
       }),
     ];
     const { session } = await createSeededSession({ tasks });
@@ -709,10 +718,10 @@ describe("TaskListView", () => {
       });
     });
 
-    // Press `A` -> Owner menu never lists Guest.
+    // Press `A` -> Assignee menu never lists Guest.
     fireEvent.keyDown(window, { key: "a" });
-    expect(await screen.findByRole("menuitem", { name: "Mei" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: "Assign to Mei" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Sam Guest/ })).toBeNull();
     await user.keyboard("{Escape}");
 
     // Delete via Meta+Backspace -> disappears and Undo restores it.
@@ -733,7 +742,7 @@ describe("TaskListView", () => {
         title: "Fix Safari pay click",
         statusId: "status_in_review",
         priority: "urgent",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     ];
     const { session } = await createSeededSession({ tasks, role: "guest" });

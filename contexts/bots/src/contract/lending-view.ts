@@ -176,7 +176,9 @@ export function lendTaskSays(
   if (!inUse)
     return lostTerminal(task, lent)
       ? "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it."
-      : "You took the terminal back. Its agent goes on, and nobody works on this Task now.";
+      : task.state === "working"
+        ? "You took the terminal back. The agent is still working on this Task."
+        : "You took the terminal back. This Task is assigned to you.";
   switch (giving) {
     case "drafting":
       return `${botName} already answers this agent.`;

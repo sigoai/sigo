@@ -62,11 +62,18 @@ async function openWorkspace(store = openStore()) {
 
 it("makes the creator, every owner and everyone who comments follow a Task", async () => {
   const f = await openWorkspace();
-  await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers", ownerId: "bea" });
+  await f.mutate("ada", "tasks.create", {
+    id: "task",
+    title: "Pay suppliers",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   expect(await f.followers()).toEqual(["ada", "bea"]);
-  await f.mutate("ada", "tasks.update", { id: "task", ownerId: "cem" });
+  await f.mutate("ada", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "cem" },
+  });
   expect(await f.followers()).toEqual(["ada", "bea", "cem"]);
-  const { seq } = await f.mutate("ada", "tasks.update", { id: "task", ownerId: null });
+  const { seq } = await f.mutate("ada", "tasks.update", { id: "task", assignee: null });
   await f.comment("gus", "why");
   await f.comment("gus", "again");
   expect(await f.followers()).toEqual(["ada", "bea", "cem", "gus"]);
@@ -103,14 +110,14 @@ it("makes people follow the Tasks that a batch creates or gives them", async () 
   await f.mutate("ada", "tasks.createMany", {
     tasks: [
       { id: "task", title: "Pay suppliers" },
-      { id: "other", title: "Refund", ownerId: "bea" },
+      { id: "other", title: "Refund", assignee: { kind: "member", accountId: "bea" } },
     ],
   });
   expect(await f.followers()).toEqual(["ada"]);
   expect(await f.followers("other")).toEqual(["ada", "bea"]);
   await f.mutate("ada", "tasks.updateMany", {
     ids: ["task", "other"],
-    patch: { ownerId: "cem" },
+    patch: { assignee: { kind: "member", accountId: "cem" } },
   });
   expect(await f.followers()).toEqual(["ada", "cem"]);
   expect(await f.followers("other")).toEqual(["ada", "bea", "cem"]);
@@ -118,7 +125,11 @@ it("makes people follow the Tasks that a batch creates or gives them", async () 
 
 it("keeps a person who stopped out until they follow the Task again", async () => {
   const f = await openWorkspace();
-  await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers", ownerId: "bea" });
+  await f.mutate("ada", "tasks.create", {
+    id: "task",
+    title: "Pay suppliers",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   const stopped = await f.setFollowing("bea", false);
   expect(stopped.result).toEqual({ following: false });
   // Saying no before there was a reason to follow counts as well.
@@ -126,8 +137,14 @@ it("keeps a person who stopped out until they follow the Task again", async () =
 
   await f.comment("bea", "why");
   await f.comment("cem", "because");
-  await f.mutate("ada", "tasks.update", { id: "task", ownerId: "cem" });
-  await f.mutate("ada", "tasks.update", { id: "task", ownerId: "bea" });
+  await f.mutate("ada", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "cem" },
+  });
+  await f.mutate("ada", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   expect(await f.followers()).toEqual(["ada"]);
 
   await f.setFollowing("bea", true);
@@ -153,7 +170,11 @@ it("tells a replica that is behind who follows and who stopped", async () => {
 
 it("follows nothing for a person who left, also after they come back", async () => {
   const f = await openWorkspace();
-  await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers", ownerId: "bea" });
+  await f.mutate("ada", "tasks.create", {
+    id: "task",
+    title: "Pay suppliers",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   const { seq } = await f.mutate("bea", "tasks.create", { id: "other", title: "Refund" });
   await f.setFollowing("cem", false);
   await f.roster("ada", "gus");
@@ -214,15 +235,28 @@ it("drops the followers of a Task that is purged", async () => {
 it("makes creators, owners and commenters of existing Tasks follow them, except those who left", async () => {
   const store = openStore();
   const before = await openWorkspace(store);
-  await before.mutate("ada", "tasks.create", { id: "task", title: "Pay", ownerId: "bea" });
+  await before.mutate("ada", "tasks.create", {
+    id: "task",
+    title: "Pay",
+    assignee: { kind: "member", accountId: "bea" },
+  });
   await before.comment("gus", "why");
   await before.comment("ada", "because");
   await before.mutate("cem", "tasks.create", { id: "other", title: "Refund" });
   await before.roster("ada", "bea", "gus");
   // As it was before anybody could follow a Task.
-  store.exec("DROP TABLE task_followers");
+  store.exec(`
+    DROP TABLE task_followers;
+    UPDATE tasks SET assignee = json_extract(assignee, '$.accountId');
+    ALTER TABLE tasks RENAME COLUMN assignee TO owner_id;
+  `);
   store.run("DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version = 34");
   runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS], { allowUnregisteredObjects: true });
+  store.exec(`
+    ALTER TABLE tasks RENAME COLUMN owner_id TO assignee;
+    UPDATE tasks SET assignee = json_object('kind', 'member', 'accountId', assignee)
+      WHERE assignee IS NOT NULL;
+  `);
 
   const after = await openWorkspace(store);
   expect(await after.followers()).toEqual(["ada", "bea", "gus"]);

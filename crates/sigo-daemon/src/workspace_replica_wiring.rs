@@ -1,5 +1,8 @@
 //! Host daemon wiring and Port adapters for the Layer 3 `sigo-workspace-replica` crate.
 
+mod rpc;
+pub(crate) use rpc::{WorkspaceTasks, WorkspaceWork};
+
 use std::path::Path;
 use std::sync::Arc;
 

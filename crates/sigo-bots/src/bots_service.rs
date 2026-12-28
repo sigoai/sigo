@@ -120,9 +120,10 @@ impl BotsServiceState {
         let evidence = match &local_tasks {
             Ok(work) => Ok(EvidenceCapture {
                 attempts: work.attempts.clone(),
-                bots: core.bot_store.clone(),
+                profiles: Arc::new(core.bot_store.clone()),
                 state_dir: config.state_dir,
                 terminals: config.attempt_terminals,
+                workspace_work: config.workspace_work,
             }),
             Err(drift) => Err(drift.clone()),
         };
@@ -154,6 +155,14 @@ impl BotsServiceState {
 
     pub async fn wait_for_active_turns(&self) {
         self.turns.wait_for_active_turns().await;
+    }
+
+    pub async fn has_unfinished_attempts(&self) -> Result<bool, DomainError> {
+        let attempts = &self.local_tasks()?.attempts;
+        Ok(attempts
+            .sqlite()
+            .read_async(crate::attempts::has_unfinished_attempts)
+            .await?)
     }
 
     pub async fn has_pending_durable_work(&self) -> Result<bool, DomainError> {
@@ -451,27 +460,11 @@ impl BotsServiceState {
         Ok(bot)
     }
 
-    /// Ends the work of a Bot that is about to be deleted and stops the terminals it started.
-    pub(crate) async fn stop_bot_terminals(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
-        let (Ok(work), Some(executor)) = (&self.local_tasks, &self.attempt_executor) else {
-            return Ok(());
-        };
-        for task in work.end_work_of(bot_id).await? {
-            work.attempts.carry_out(&task, &**executor).await?;
-        }
-        Ok(())
-    }
-
     pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
-        let deleted = match &self.local_tasks {
-            Ok(work) => work.delete_bot(bot_id, self.migration.clone()).await?,
-            Err(_) => {
-                self.core
-                    .bot_store
-                    .delete_with_extensions(bot_id, self.migration.clone())
-                    .await?
-            }
-        };
+        let deleted = self
+            .local_tasks()?
+            .delete_bot(bot_id, self.migration.clone())
+            .await?;
         if !deleted {
             return Err(AttemptsError::Task(BotError::NotFound.into_domain_error()));
         }

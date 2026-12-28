@@ -28,7 +28,7 @@ export function useShellLocalTasks(
       tasks,
       // What was said before is part of an answer to an agent, so its card is in the conversation (decision 0208).
       onOpen: (task: AccountLocalTask) => {
-        if (task.waitsFor === "question" || task.waitsFor === "guardrail")
+        if (task.bot && (task.waitsFor === "question" || task.waitsFor === "guardrail"))
           void navigate(botLink(task.environmentId, task.botId));
         else setOpened(task);
       },

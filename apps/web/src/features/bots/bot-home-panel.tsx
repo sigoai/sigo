@@ -131,8 +131,8 @@ export function BotHomePanel(props: BotHomePanelProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes {bot.name} with its conversation, its rules and what it has learned. It
-              cannot be undone.
+              Its Tasks are assigned to you. Work in progress continues. This removes {bot.name}{" "}
+              with its conversation, its rules and what it has learned. It cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

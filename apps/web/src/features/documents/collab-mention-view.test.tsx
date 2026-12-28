@@ -204,7 +204,7 @@ describe("MentionChipNodeView member navigation (SIGO-787 US #45)", () => {
       title: "Safari pay button",
       statusId: "status_old_doing",
       priority: "high",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
       descriptionMarkdown: "",
       descriptionSource: "client",

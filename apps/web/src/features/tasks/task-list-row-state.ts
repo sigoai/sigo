@@ -2,7 +2,7 @@ import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useState } from "react";
 
-export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
+export type ActiveRowPickerKind = "status" | "priority" | "assignee" | "dueDate" | "labels";
 
 export interface ActiveTaskRow {
   /** Occurrence of the row that shortcuts act on; a label grouping can show one Task several times. */

@@ -7,12 +7,13 @@ use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 use sigo_types::id::ReceiptId;
-use sigo_types::id::{DocumentId, ProjectId, TaskId, TaskStatusId};
+use sigo_types::id::{DocumentId, ProjectId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
 pub const TASKS_COLLECTION: &str = "tasks";
+pub const TASK_LABELS_COLLECTION: &str = "task_labels";
 pub const TASK_STATUSES_COLLECTION: &str = "task_statuses";
 pub const DOCUMENTS_COLLECTION: &str = "documents";
 pub const PROJECTS_COLLECTION: &str = "projects";
@@ -60,6 +61,7 @@ pub fn is_replica_collection(collection: &str) -> bool {
     matches!(
         collection,
         TASKS_COLLECTION
+            | TASK_LABELS_COLLECTION
             | TASK_STATUSES_COLLECTION
             | TASK_COMMENT_THREADS_COLLECTION
             | TASK_COMMENTS_COLLECTION
@@ -101,7 +103,15 @@ pub fn parse_task_identifier(raw: &str) -> Option<(String, i64)> {
 /// Validates a calendar date in `YYYY-MM-DD` format (rejecting impossible dates such as `2026-02-29`).
 pub fn is_valid_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
+    if bytes.len() != 10
+        || !bytes.iter().enumerate().all(|(index, byte)| {
+            if matches!(index, 4 | 7) {
+                *byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+    {
         return false;
     }
     let Ok(year) = value[0..4].parse::<i32>() else {
@@ -743,6 +753,47 @@ pub fn suggest_task_statuses<'a>(
         .collect()
 }
 
+/// The Workspace contract reserves Bot assignments for a later release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum TaskAssignee {
+    Member { account_id: AccountId },
+    Bot { bot_id: WorkspaceBotId },
+}
+
+/// Label catalog entry used for Task writes and display.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskLabel {
+    pub id: TaskLabelId,
+    pub name: String,
+    pub archived_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+    pub merged_into_id: Option<TaskLabelId>,
+}
+
+impl TaskLabel {
+    pub fn is_live(&self) -> bool {
+        self.deleted_at.is_none() && self.merged_into_id.is_none()
+    }
+}
+
+/// The shared record of who started work. Private Attempt data stays on the computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskWork {
+    pub id: sigo_types::id::WorkspaceMutationId,
+    pub environment_id: sigo_types::id::EnvironmentId,
+    pub environment_name: String,
+    pub agent_name: String,
+    pub started_at: u64,
+}
+
 /// Full Task row matching `taskRowSchema`.
 ///
 /// NOTE: `deleted_at` MUST always serialize (including `null`) so `crates/sigo-cli/src/completion.rs`'s
@@ -756,7 +807,9 @@ pub struct TaskRow {
     pub title: String,
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<AccountId>,
+    pub assignee: Option<TaskAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<TaskWork>,
     pub due_date: Option<String>,
     pub description_markdown: String,
     pub description_source: String,
@@ -765,7 +818,7 @@ pub struct TaskRow {
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
-    pub label_ids: Vec<String>,
+    pub label_ids: Vec<TaskLabelId>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -783,7 +836,9 @@ pub struct TaskListRow {
     pub title: String,
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<AccountId>,
+    pub assignee: Option<TaskAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<TaskWork>,
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
@@ -791,7 +846,7 @@ pub struct TaskListRow {
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
-    pub label_ids: Vec<String>,
+    pub label_ids: Vec<TaskLabelId>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -808,7 +863,8 @@ impl From<TaskRow> for TaskListRow {
             title: task.title,
             status_id: task.status_id,
             priority: task.priority,
-            owner_id: task.owner_id,
+            assignee: task.assignee,
+            work: task.work,
             due_date: task.due_date,
             description_source: task.description_source,
             project_id: task.project_id,

@@ -165,7 +165,14 @@ export const lendingGalleryEntries: readonly GalleryEntry[] = [
     states: [
       { label: "state=reading", render: () => renderTask({ phase: "reading", time: "just now" }) },
       { label: "state=draft", render: () => renderTask({}) },
-      { label: "state=takenBack", render: () => renderTask({ phase: "ended" }) },
+      {
+        label: "state=takenBack",
+        render: () =>
+          renderTask({
+            phase: "ended",
+            says: "You took the terminal back. The agent is still working on this Task.",
+          }),
+      },
       {
         label: "state=lost",
         render: () =>

@@ -1,4 +1,4 @@
-use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId};
+use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
@@ -10,8 +10,8 @@ use crate::sort_key::{
     task_siblings,
 };
 use crate::types::{
-    CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskPriority, TaskRow, TaskStatusCategory,
-    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses,
+    CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskAssignee, TaskPriority, TaskRow,
+    TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses,
     find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
@@ -70,33 +70,16 @@ pub fn optimistic_task_rows(
                             task.priority = priority;
                             task.updated_at = entry.queued_at;
                         }
-                        if let Some(owner) = position.get("ownerId") {
-                            task.owner_id = owner.as_str().and_then(|id| id.parse().ok());
+                        if let Some(assignee) = position.get("assignee") {
+                            task.assignee =
+                                Option::<TaskAssignee>::deserialize(assignee).ok().flatten();
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(project) = position.get("projectId") {
                             task.project_id = project.as_str().and_then(|id| id.parse().ok());
                             task.updated_at = entry.queued_at;
                         }
-                        if let Some(removes) =
-                            position.get("removeLabelIds").and_then(Value::as_array)
-                        {
-                            task.label_ids.retain(|id| {
-                                !removes
-                                    .iter()
-                                    .any(|value| value.as_str() == Some(id.as_str()))
-                            });
-                            task.updated_at = entry.queued_at;
-                        }
-                        if let Some(adds) = position.get("addLabelIds").and_then(Value::as_array) {
-                            for label in adds.iter().filter_map(Value::as_str) {
-                                if !task.label_ids.iter().any(|id| id == label) {
-                                    task.label_ids.push(label.to_owned());
-                                }
-                            }
-                            task.label_ids.sort();
-                            task.updated_at = entry.queued_at;
-                        }
+                        apply_label_edits(task, position, entry.queued_at);
                     }
                 }
                 let project_moves: Vec<(TaskId, Option<ProjectId>)> = rows
@@ -137,29 +120,16 @@ pub fn optimistic_task_rows(
             } else if let Ok(mv) =
                 serde_json::from_value::<MoveTaskPositionInput>(mutation.payload.clone())
             {
-                let snapshot: Vec<TaskRow> = rows.values().cloned().collect();
-                let patches = preview_task_move(&snapshot, &mv, entry.queued_at);
-                for (id, patch) in patches {
-                    if let Some(task) = rows.get_mut(&id) {
-                        if let Some(parent_task_id) = patch.parent_task_id {
-                            task.parent_task_id = parent_task_id;
-                        }
-                        if let Some(sub_task_order_key) = patch.sub_task_order_key {
-                            task.sub_task_order_key = sub_task_order_key;
-                        }
-                        if let Some(project_id) = patch.project_id {
-                            task.project_id = project_id;
-                        }
-                        if let Some(updated_at) = patch.updated_at {
-                            task.updated_at = updated_at;
-                        }
-                    }
-                }
+                apply_move(&mut rows, &mv, entry.queued_at);
             }
             continue;
         }
         if mutation.mutation_type != CREATE_TASK_MUTATION
             && mutation.mutation_type != UPDATE_TASK_MUTATION
+            && !matches!(
+                mutation.mutation_type.as_str(),
+                "tasks.startWork" | "tasks.endWork"
+            )
         {
             continue;
         }
@@ -195,15 +165,19 @@ pub fn optimistic_task_rows(
                 else {
                     continue;
                 };
+                let (parent_task_id, sub_task_order_key, project_id) =
+                    new_task_position(obj, &rows);
                 let priority = obj
                     .get("priority")
                     .and_then(Value::as_str)
                     .and_then(TaskPriority::parse)
+                    .or_else(|| {
+                        parent_task_id
+                            .as_ref()
+                            .and_then(|id| rows.get(id))
+                            .map(|parent| parent.priority)
+                    })
                     .unwrap_or(TaskPriority::None);
-                let owner_id = obj
-                    .get("ownerId")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse().ok());
                 let due_date = obj
                     .get("dueDate")
                     .and_then(Value::as_str)
@@ -218,8 +192,13 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let (parent_task_id, sub_task_order_key, project_id) =
-                    new_task_position(obj, &rows);
+                let assignee = match obj.get("assignee") {
+                    Some(value) => Option::<TaskAssignee>::deserialize(value).ok().flatten(),
+                    None => parent_task_id
+                        .as_ref()
+                        .and_then(|id| rows.get(id))
+                        .and_then(|parent| parent.assignee.clone()),
+                };
                 let first = rows
                     .values()
                     .filter(|task| task.deleted_at.is_none())
@@ -235,7 +214,8 @@ pub fn optimistic_task_rows(
                         title,
                         status_id,
                         priority,
-                        owner_id,
+                        assignee,
+                        work: None,
                         due_date,
                         description_markdown,
                         description_source,
@@ -248,8 +228,7 @@ pub fn optimistic_task_rows(
                             .and_then(Value::as_array)
                             .map(|ids| {
                                 ids.iter()
-                                    .filter_map(Value::as_str)
-                                    .map(ToOwned::to_owned)
+                                    .filter_map(|id| TaskLabelId::deserialize(id).ok())
                                     .collect()
                             })
                             .unwrap_or_default(),
@@ -261,14 +240,70 @@ pub fn optimistic_task_rows(
                     },
                 );
             }
-        } else if let Some(current) = rows.get_mut(&id)
-            && current.deleted_at.is_none()
-        {
-            apply_task_update(current, obj, entry.queued_at);
+        } else {
+            if let Some(parent) = obj.get("parentTaskId") {
+                let movement = MoveTaskPositionInput {
+                    ids: vec![id.clone()],
+                    parent_task_id: parent.as_str().and_then(|id| id.parse().ok()),
+                    before_task_id: None,
+                    keep_position_in_parent: Some(true),
+                };
+                apply_move(&mut rows, &movement, entry.queued_at);
+            }
+            if let Some(current) = rows.get_mut(&id)
+                && current.deleted_at.is_none()
+            {
+                apply_task_update(current, obj, entry.queued_at);
+                apply_label_edits(current, &mutation.payload, entry.queued_at);
+            }
         }
     }
 
     rows.into_values().collect()
+}
+
+fn apply_move(rows: &mut HashMap<TaskId, TaskRow>, mv: &MoveTaskPositionInput, queued_at: i64) {
+    let snapshot: Vec<TaskRow> = rows.values().cloned().collect();
+    let patches = preview_task_move(&snapshot, mv, queued_at);
+    for (id, patch) in patches {
+        if let Some(task) = rows.get_mut(&id) {
+            if let Some(parent_task_id) = patch.parent_task_id {
+                task.parent_task_id = parent_task_id;
+            }
+            if let Some(sub_task_order_key) = patch.sub_task_order_key {
+                task.sub_task_order_key = sub_task_order_key;
+            }
+            if let Some(project_id) = patch.project_id {
+                task.project_id = project_id;
+            }
+            if let Some(updated_at) = patch.updated_at {
+                task.updated_at = updated_at;
+            }
+        }
+    }
+}
+
+fn apply_label_edits(task: &mut TaskRow, fields: &Value, queued_at: i64) {
+    if let Some(removes) = fields.get("removeLabelIds").and_then(Value::as_array) {
+        task.label_ids.retain(|id| {
+            !removes
+                .iter()
+                .any(|value| value.as_str() == Some(id.as_str()))
+        });
+        task.updated_at = queued_at;
+    }
+    if let Some(adds) = fields.get("addLabelIds").and_then(Value::as_array) {
+        for label in adds
+            .iter()
+            .filter_map(|id| TaskLabelId::deserialize(id).ok())
+        {
+            if !task.label_ids.contains(&label) {
+                task.label_ids.push(label);
+            }
+        }
+        task.label_ids.sort();
+        task.updated_at = queued_at;
+    }
 }
 
 fn new_task_position(
@@ -304,6 +339,9 @@ fn new_task_position(
 }
 
 fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>, queued_at: i64) {
+    if let Some(description) = obj.get("descriptionMarkdown").and_then(Value::as_str) {
+        description.clone_into(&mut current.description_markdown);
+    }
     if let Some(title) = obj.get("title").and_then(Value::as_str) {
         title.clone_into(&mut current.title);
     }
@@ -321,8 +359,8 @@ fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>
     {
         current.priority = priority;
     }
-    if let Some(owner_val) = obj.get("ownerId") {
-        current.owner_id = owner_val.as_str().and_then(|id| id.parse().ok());
+    if let Some(assignee) = obj.get("assignee") {
+        current.assignee = Option::<TaskAssignee>::deserialize(assignee).ok().flatten();
     }
     if let Some(due_val) = obj.get("dueDate") {
         current.due_date = due_val.as_str().map(ToOwned::to_owned);
@@ -376,16 +414,6 @@ pub fn select_task_rows(
         None
     };
 
-    let owner_filter: Option<Option<&str>> = filters.owner.as_deref().map(|raw| {
-        if raw == "me" {
-            Some(account_id.as_str())
-        } else if raw == "unassigned" {
-            None
-        } else {
-            Some(raw)
-        }
-    });
-
     let normalized_search = filters
         .search
         .as_deref()
@@ -413,8 +441,14 @@ pub fn select_task_rows(
         {
             continue;
         }
-        if let Some(expected_owner) = owner_filter
-            && task.owner_id.as_ref().map(AccountId::as_str) != expected_owner
+        if let Some(filter) = filters.assignee.as_deref()
+            && !match (&task.assignee, filter) {
+                (None, "none") => true,
+                (Some(TaskAssignee::Member { account_id: id }), "me") => id == account_id,
+                (_, "none") => false,
+                (Some(TaskAssignee::Member { account_id: id }), raw) => id.as_str() == raw,
+                _ => false,
+            }
         {
             continue;
         }

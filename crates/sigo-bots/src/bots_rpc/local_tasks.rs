@@ -56,17 +56,37 @@ impl LocalTaskWork {
         &self,
         request: ListLocalTasksRequest,
     ) -> Result<ListLocalTasksResponse, Trailer> {
-        let bot = BotId::try_from(request.bot_id)
+        let bot = (!request.bot_id.is_empty())
+            .then(|| BotId::try_from(request.bot_id))
+            .transpose()
             .map_err(|_| invalid_request("Choose the Bot whose Tasks to list."))?;
         let work = self.clone();
         self.attempts
             .snapshot(move |_, conn| {
+                // The owner's list serves personal Reviews. The original lending card
+                // remains in its conversation so the owner can lend again or cancel.
+                let mut tasks = Vec::new();
+                let mut proposals = Vec::new();
+                if let Some(bot) = &bot {
+                    tasks = LocalTaskWork::tasks_of(conn, bot)?;
+                    proposals = proposals_in(conn, bot)?;
+                }
+                let personal = conn.prepare_cached(
+                    "SELECT task.id FROM task_tasks task JOIN attempt_work work ON work.task_id = task.id
+                     WHERE task.assignee_bot IS NULL AND (?1 IS NULL OR (
+                         task.created_by_bot = ?1 AND EXISTS (
+                             SELECT 1 FROM attempt_terminals terminal
+                             WHERE terminal.task_id = task.id AND terminal.attached_at IS NOT NULL
+                         )
+                     )) ORDER BY work.created_at DESC, task.id"
+                )?.query_map([bot.as_ref().map(BotId::as_str)], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for id in personal {
+                    tasks.push(TaskId::try_from(id).map_err(|error| AttemptsError::Task(error.into()))?);
+                }
                 Ok(ListLocalTasksResponse {
-                    tasks: Attempts::tasks_of(conn, &bot)?
-                        .iter()
-                        .map(|task| work.show(conn, task))
-                        .collect::<Result<_, _>>()?,
-                    lend_proposals: proposals_in(conn, &bot)?,
+                    tasks: tasks.iter().map(|task| work.show(conn, task)).collect::<Result<_, _>>()?,
+                    lend_proposals: proposals,
                 })
             })
             .await
@@ -76,9 +96,14 @@ impl LocalTaskWork {
     /// The open Local Tasks of every Bot.
     pub(crate) async fn open_tasks(&self) -> Result<Vec<LocalTask>, AttemptsError> {
         let work = self.clone();
-        let read = self.attempts.snapshot(move |attempts, conn| {
-            let open = attempts.open_tasks(conn)?;
-            open.iter().map(|task| work.show(conn, task)).collect()
+        let read = self.attempts.snapshot(move |_, conn| {
+            let mut open = Vec::new();
+            for id in Self::local_ids(conn)? {
+                if work.tasks.read(conn, &id)?.outcome == TaskOutcome::Open {
+                    open.push(work.show(conn, &id)?);
+                }
+            }
+            Ok(open)
         });
         read.await
     }
@@ -91,11 +116,11 @@ impl LocalTaskWork {
         let edited = RequirementsVersion(request.requirements_version);
         let work = self.clone();
         self.attempts
-            .transaction(move |_, tx, now_ms| {
+            .transaction(move |attempts, tx, now_ms| {
                 work.tasks
                     .edit(tx, &task, edited, &title, &description, now_ms)
                     .map_err(of_task)?;
-                Attempts::words_changed(tx, &task, now_ms)?;
+                attempts.words_changed(tx, &task, now_ms)?;
                 work.show(tx, &task)
             })
             .await
@@ -112,7 +137,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+            |_, _, _| Ok(()),
         )
         .await
     }
@@ -137,7 +162,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+            |_, _, _| Ok(()),
         )
         .await
     }
@@ -235,7 +260,7 @@ impl LocalTaskWork {
             id: id.to_string(),
             outside_origin: conn
                 .query_row(
-                    "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_work w
+                    "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_proposals w
                  JOIN bot_decision_cards c ON c.id = w.proposal_id WHERE w.task_id = ?1",
                     [id.as_str()],
                     |row| row.get::<_, String>(0),
@@ -252,7 +277,10 @@ impl LocalTaskWork {
                     })
                 })
                 .transpose()?,
-            bot_id: Attempts::bot_of(conn, id)?.to_string(),
+            bot_id: match &task.assignee {
+                sigo_tasks::LocalAssignee::Person => String::new(),
+                sigo_tasks::LocalAssignee::Bot(bot) => bot.to_string(),
+            },
             title: requirements.title.as_str().to_owned(),
             checklist: requirements
                 .description
@@ -289,10 +317,10 @@ impl LocalTaskWork {
                 .revisions
                 .iter()
                 .map(|revision| {
-                    let summary = Attempts::evidence_in(conn, &revision.attempt)?
+                    let summary = sigo_tasks::LocalTasks::evidence(conn, &revision.attempt)?
                         .map_or_else(String::new, |evidence| evidence.summary);
                     let (presented_at, answered_at) =
-                        Attempts::review_times_in(conn, id, revision.number)?;
+                        sigo_tasks::LocalTasks::review_times(conn, id, revision.number)?;
                     Ok(TaskDeliveryRevision {
                         number: revision.number.0,
                         attempt_id: revision.attempt.as_str().to_owned(),
@@ -336,8 +364,14 @@ impl LocalTaskWork {
             core_unreachable: work
                 .unfinished_attempt()
                 .is_some_and(|it| self.attempts.waits_for_core(&it.id)),
-            lent: Attempts::loan_for(conn, id)?
-                .map(|loan| show_loan(loan, task.requirements.version, work.outcome)),
+            lent: Attempts::loan_for(conn, id)?.map(|loan| {
+                show_loan(
+                    loan,
+                    task.requirements.version,
+                    work.outcome,
+                    &task.assignee,
+                )
+            }),
             // The owner may have removed it since.
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())
@@ -456,7 +490,7 @@ fn show_attempt(
             AttemptStatus::WaitingForLimit { resets_at_ms } => Some(resets_at_ms),
             _ => None,
         },
-        evidence: match Attempts::evidence_in(conn, &attempt.id)? {
+        evidence: match sigo_tasks::LocalTasks::evidence(conn, &attempt.id)? {
             Some(evidence) => Some(DeliveryEvidence {
                 preview: shown_preview(conn, &attempt.id, task_title)?,
                 ..show_evidence(evidence)
@@ -467,7 +501,7 @@ fn show_attempt(
         failure: failure.map(Into::into),
         origin: match attempt.origin {
             AttemptOrigin::Dispatched => TaskAttemptOrigin::Dispatched,
-            AttemptOrigin::Lent => TaskAttemptOrigin::Lent,
+            AttemptOrigin::Lent | AttemptOrigin::Started => TaskAttemptOrigin::Lent,
             AttemptOrigin::SentBack(_) => TaskAttemptOrigin::SentBack,
             AttemptOrigin::ChangesRequested(_) => TaskAttemptOrigin::ChangesRequested,
             AttemptOrigin::Restarted => TaskAttemptOrigin::Restarted,

@@ -93,12 +93,20 @@ impl BotsServiceState {
     ) -> Result<CheckLendableResponse, Trailer> {
         let terminal = wanted(request.terminal)?;
         let asked = terminal.clone();
-        let read = self.local_tasks()?.attempts.snapshot(move |_, conn| {
-            Ok((
-                Attempts::loan_of(conn, &asked)?,
-                Attempts::last_lent_to(conn)?,
-            ))
-        });
+        let read = self
+            .local_tasks()?
+            .attempts
+            .snapshot(move |attempts, conn| {
+                Ok((
+                    attempts
+                        .terminal_at(conn, &asked)?
+                        .and_then(|held| match held.assignee {
+                            sigo_tasks::LocalAssignee::Bot(bot) => Some((held.loan, bot)),
+                            sigo_tasks::LocalAssignee::Person => None,
+                        }),
+                    LocalTaskWork::last_lent_to(conn)?,
+                ))
+            });
         let (loan, last) = read.await.map_err(trailer)?;
         let seen = self
             .agent_terminals()?
@@ -114,13 +122,14 @@ impl BotsServiceState {
             (None, None) if bots.is_empty() => Some(LendObstacle::NoBotHere),
             (None, None) => None,
         };
-        let loan = loan.map(|loan| TerminalLoan {
+        let loan = loan.map(|(loan, id)| TerminalLoan {
             terminal: Some(lent_ref(&loan.terminal.0)),
-            bot_name: bots
-                .iter()
-                .find(|bot| bot.id == loan.bot)
-                .map_or_else(String::new, |bot| bot.name.clone()),
-            bot_id: loan.bot.to_string(),
+            assignee: Some(sigo_protocol::terminals::v1::LocalTaskAssignee::bot(
+                id.to_string(),
+                bots.iter()
+                    .find(|bot| bot.id == id)
+                    .map_or_else(String::new, |bot| bot.name.clone()),
+            )),
             task_id: loan.task.to_string(),
             since: loan.lent_at_ms,
             lent_on: loan.lent_on,
@@ -190,7 +199,7 @@ impl BotsServiceState {
         work.lend(lend, LocalTaskWork::show).await.map_err(trailer)
     }
 
-    /// Ends the loan. When this returns, nothing is being typed there any more.
+    /// Assigns the Task to its owner and waits for in-flight terminal input to finish.
     pub(crate) async fn take_back(
         &self,
         request: TakeBackTerminalRequest,
@@ -203,10 +212,16 @@ impl BotsServiceState {
             if let Some(task) = Attempts::task_of_operation(tx, event.as_str())? {
                 return work.show(tx, &task).map(|shown| Some((task, shown)));
             }
-            let Some(loan) = Attempts::loan_of(tx, &terminal)? else {
+            let Some(held) = attempts.terminal_at(tx, &terminal)? else {
                 return Ok(None);
             };
-            let back = AttemptInput::Owner(OwnerCommand::TakeBack { terminal });
+            if held.assignee == sigo_tasks::LocalAssignee::Person {
+                return Ok(None);
+            }
+            let loan = held.loan;
+            let back = AttemptInput::Owner(OwnerCommand::Assign {
+                assignee: sigo_tasks::LocalAssignee::Person,
+            });
             attempts.apply_in(tx, &loan.task, event, back, now_ms)?;
             work.show(tx, &loan.task)
                 .map(|shown| Some((loan.task, shown)))
@@ -305,6 +320,7 @@ pub(super) fn show_loan(
     loan: Loan,
     current: RequirementsVersion,
     outcome: TaskOutcome,
+    assignee: &sigo_tasks::LocalAssignee,
 ) -> LentWork {
     LentWork {
         giving: match loan.giving(current) {
@@ -315,7 +331,9 @@ pub(super) fn show_loan(
         }
         .into(),
         terminal: Some(lent_ref(&loan.terminal.0)),
-        in_use: loan.ended_at_ms.is_none() && outcome == TaskOutcome::Open,
+        in_use: matches!(assignee, sigo_tasks::LocalAssignee::Bot(_))
+            && loan.ended_at_ms.is_none()
+            && outcome == TaskOutcome::Open,
         terminal_title: loan.title,
         lent_at: loan.lent_at_ms,
         lent_on: loan.lent_on,

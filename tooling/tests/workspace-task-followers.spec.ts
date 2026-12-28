@@ -72,7 +72,10 @@ test("people who have to do with a Task follow it until they say otherwise", asy
     await expect(control(member, "Follow")).toBeVisible();
     await comment(guest, "It fails for me too.");
     await expect(control(guest, "Following")).toBeVisible();
-    await leen(UPDATE_TASK_MUTATION, { id: "pay-click", ownerId: mei });
+    await leen(UPDATE_TASK_MUTATION, {
+      id: "pay-click",
+      assignee: { kind: "member", accountId: mei },
+    });
     await expect(control(member, "Following")).toBeVisible();
     await expectOthers(owner, "Guest observer and Mei follow it too");
 
@@ -87,8 +90,11 @@ test("people who have to do with a Task follow it until they say otherwise", asy
 
     // Nothing but Mei makes her follow it again.
     await comment(member, "I looked at it.");
-    await leen(UPDATE_TASK_MUTATION, { id: "pay-click", ownerId: null });
-    await leen(UPDATE_TASK_MUTATION, { id: "pay-click", ownerId: mei });
+    await leen(UPDATE_TASK_MUTATION, { id: "pay-click", assignee: null });
+    await leen(UPDATE_TASK_MUTATION, {
+      id: "pay-click",
+      assignee: { kind: "member", accountId: mei },
+    });
     await sender(fixture, fixture.member)(POST_TASK_COMMENT_MUTATION, {
       id: "last",
       taskId: "pay-click",

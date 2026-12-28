@@ -16,12 +16,12 @@ import {
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
 import { taskIdSchema, type TaskStatusMoveNotice } from "../contract/tasks.ts";
-import { canBeTaskOwner } from "../domain/permissions.ts";
+import { canBeTaskAssignee } from "../domain/permissions.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { readTaskFieldWrite } from "./task-status-writes.ts";
 import { handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
-import { readStoredTask } from "./task-store-schema.ts";
+import { readStoredTask, parseAssignee, storeAssignee } from "./task-store-schema.ts";
 
 const inverseSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("update"), tasks: z.array(taskBulkInverseSchema) }),
@@ -46,7 +46,9 @@ export function applyUndoableTaskBatch(
     const patch = {
       ...(before.status_id !== after.statusId && { statusId: before.status_id }),
       ...(before.priority !== after.priority && { priority: before.priority }),
-      ...(before.owner_id !== after.ownerId && { ownerId: before.owner_id }),
+      ...(before.assignee !== storeAssignee(after.assignee) && {
+        assignee: parseAssignee(before.assignee),
+      }),
     };
     if (Object.keys(patch).length > 0) inverse.push({ id, patch });
     return after;
@@ -64,8 +66,8 @@ function recordBatch(ctx: WorkspaceMutationContext, inverse: z.infer<typeof inve
   );
 }
 
-const fieldLabels = { statusId: "status", priority: "priority", ownerId: "owner" } as const;
-const fields: readonly TaskBulkField[] = ["statusId", "priority", "ownerId"];
+const fieldLabels = { statusId: "status", priority: "priority", assignee: "assignee" } as const;
+const fields: readonly TaskBulkField[] = ["statusId", "priority", "assignee"];
 
 function assertStillOwned(
   ctx: WorkspaceMutationContext,
@@ -90,15 +92,15 @@ function assertStillOwned(
         : `The ${label} on ${ref} changed after you edited it. Nothing was changed.`,
     );
   }
-  const { ownerId, statusId } = inverse.patch;
-  const owner = ownerId ? ctx.getMember(ownerId) : null;
+  const { assignee, statusId } = inverse.patch;
+  const member = assignee?.kind === "member" ? ctx.getMember(assignee.accountId) : null;
   if (
-    (ownerId && (!owner || !canBeTaskOwner(owner.role))) ||
+    (assignee && (!member || !canBeTaskAssignee(member.role))) ||
     (statusId && !resolveTaskStatusForTaskWrite(ctx, statusId))
   ) {
     throw new WorkspaceStoreError(
       "CONFLICT",
-      `The previous owner or status on ${ref} is unavailable. Nothing was changed.`,
+      `The previous assignee or status on ${ref} is unavailable. Nothing was changed.`,
     );
   }
 }

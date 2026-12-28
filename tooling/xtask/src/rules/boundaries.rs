@@ -148,6 +148,10 @@ impl Checks<'_> {
     }
 
     fn wire(&mut self, at: usize, path: &str) {
+        if self.krate == "sigo-attempts" && (path == "sigo_bots" || path.starts_with("sigo_bots::"))
+        {
+            self.report(at, "sigo-attempts must not import sigo_bots (ADR-0114); implement the port in sigo-bots");
+        }
         if !self.module.rpc
             && !matches!(self.krate, "sigo-rpc" | "sigo-protocol")
             && ["sigo_rpc::Trailer", "sigo_rpc::wire::Trailer"]

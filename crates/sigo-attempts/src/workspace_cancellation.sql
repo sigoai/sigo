@@ -1,0 +1,1 @@
+ALTER TABLE attempt_workspace_requirements ADD COLUMN cancellation_reason TEXT;

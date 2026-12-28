@@ -34,7 +34,7 @@ async function verifyTaskAttribution(browser: Browser, platform: ProjectPlatform
       id: taskId,
       title: "Fix Safari pay click",
       priority: "high",
-      ownerId: fixture.member.accountId,
+      assignee: { kind: "member", accountId: fixture.member.accountId },
       dueDate: "2026-12-12",
       descriptionSource: "markdown",
       descriptionMarkdown: "The checkout page does not respond to clicks in Safari 17.",

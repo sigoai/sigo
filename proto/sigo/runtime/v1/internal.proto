@@ -3,12 +3,16 @@ syntax = "proto3";
 package sigo.runtime.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/assignee.proto";
 
 // Private Host daemon <-> Runtime control channel over an inherited Unix socketpair (ADR-0081).
 // Excluded from TypeScript codegen and never mounted on any external RPC router.
 service RuntimeInternalService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
 
+  rpc StartWorkspaceTask(StartWorkspaceTaskRequest) returns (StartWorkspaceTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc Wake(WakeRequest) returns (WakeResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -33,9 +37,59 @@ service RuntimeInternalService {
 service RuntimeHostService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
 
+  rpc QueueWorkspaceWork(QueueWorkspaceWorkRequest) returns (QueueWorkspaceWorkResponse);
+  rpc CheckWorkspaceWork(CheckWorkspaceWorkRequest) returns (CheckWorkspaceWorkResponse);
   rpc GetLinkedIdentity(GetLinkedIdentityRequest) returns (GetLinkedIdentityResponse);
   rpc AuthorizeRelayRequest(AuthorizeRelayRequestRequest) returns (AuthorizeRelayRequestResponse);
   rpc GetSavedCoreSocket(GetSavedCoreSocketRequest) returns (GetSavedCoreSocketResponse);
+}
+
+message StartWorkspaceTaskRequest {
+  string service = 1;
+  string account_id = 2;
+  string workspace_id = 3;
+  string task_id = 4;
+  string environment_id = 5;
+  string agent_name = 6;
+  string title = 7;
+  string description = 8;
+  string core_id = 9;
+  string terminal_id = 10;
+  string conversation_id = 11;
+  optional string active_work_id = 12;
+}
+
+message StartWorkspaceTaskResponse {
+  string title = 1;
+  string description = 2;
+  string report_token = 3;
+}
+
+// Only the public start and end payloads cross back to the Host.
+message QueueWorkspaceWorkRequest {
+  string service = 1;
+  string account_id = 2;
+  string workspace_id = 3;
+  string mutation_id = 4;
+  string mutation_type = 5;
+  string payload_json = 6;
+}
+
+message QueueWorkspaceWorkResponse {}
+
+// A missing or lagging replica cannot cancel an offline start.
+message CheckWorkspaceWorkRequest {
+  string service = 1;
+  string account_id = 2;
+  string workspace_id = 3;
+  string task_id = 4;
+  string work_id = 5;
+}
+
+message CheckWorkspaceWorkResponse {
+  optional string cancellation_reason = 1;
+  // A confirmed start can subsequently end normally, even before the Runtime checks it.
+  bool start_accepted = 2;
 }
 
 message GetLinkedIdentityRequest {}
@@ -208,8 +262,9 @@ message WatchRuntimeStateResponse {
 message RuntimeTerminalLoan {
   string core_id = 1;
   string terminal_id = 2;
-  string bot_id = 3;
-  string bot_name = 4;
+  reserved 3, 4;
+  reserved "bot_id", "bot_name";
+  sigo.terminals.v1.LocalTaskAssignee assignee = 11;
   uint32 avatar_seed = 5;
   uint32 avatar_tone = 6;
   string task_id = 7;

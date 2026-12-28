@@ -84,6 +84,17 @@ impl RuntimeClient {
         Self(RuntimeInternalServiceClient::new(client))
     }
 
+    pub async fn start_workspace_task(
+        &self,
+        request: sigo_protocol::runtime::v1::StartWorkspaceTaskRequest,
+    ) -> Result<sigo_protocol::runtime::v1::StartWorkspaceTaskResponse, Trailer> {
+        self.0.start_workspace_task(&request, options(15_000)).await.map_err(|error| match error {
+            RpcError::Status { status, domain_code, message, details } => Trailer { status, domain_code, message, details },
+            _ => Trailer::error(StatusCode::Unavailable, codes::RUNTIME_UNAVAILABLE,
+                "Sigo could not confirm the start. Repeat sigo task start in the same terminal."),
+        })
+    }
+
     pub async fn wake_on_boot(&self, timeout: std::time::Duration) -> bool {
         let request = self.wake(
             RuntimeWakeSource::Request,
@@ -261,11 +272,12 @@ impl State {
             .loans
             .iter()
             .filter_map(|loan| {
+                let bot = loan.assignee.clone()?.into_bot()?;
                 Some(TerminalLoan {
                     core_id: loan.core_id.parse().ok()?,
                     terminal_id: loan.terminal_id.parse().ok()?,
-                    bot_id: loan.bot_id.parse().ok()?,
-                    bot_name: loan.bot_name.clone(),
+                    bot_id: bot.id.parse().ok()?,
+                    bot_name: bot.name,
                     avatar_seed: loan.avatar_seed,
                     avatar_tone: loan.avatar_tone,
                     task_id: loan.task_id.parse().ok()?,

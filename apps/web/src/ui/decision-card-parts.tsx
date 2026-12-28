@@ -29,7 +29,7 @@ export type DecisionCardPlace =
 /** Over the page, from its row under `Needs you` in `Agents`. */
 export interface NeedsYouPlace {
   readonly kind: "needsYou";
-  readonly bot: AskingBotView;
+  readonly bot: AskingBotView | undefined;
   readonly computer: TaskComputerView;
   readonly onOpenChat: () => void;
   /** Shows the words of the Task, which can be changed there. */
@@ -114,13 +114,17 @@ export function CardHeader({
       data-slot="decision-card-header"
       className="mb-3 flex items-center gap-2.5 text-fg-subtle"
     >
-      <BotAvatar
-        seed={place.bot.avatar.seed}
-        tone={place.bot.avatar.tone}
-        aria-hidden="true"
-        className="flex-none"
-      />
-      <span className="-mr-0.5 flex-none font-semibold text-fg">{place.bot.name}</span>
+      {place.bot && (
+        <>
+          <BotAvatar
+            seed={place.bot.avatar.seed}
+            tone={place.bot.avatar.tone}
+            aria-hidden="true"
+            className="flex-none"
+          />
+          <span className="-mr-0.5 flex-none font-semibold text-fg">{place.bot.name}</span>
+        </>
+      )}
       {mark}
       <span className="min-w-0 flex-1 truncate">{what}</span>
       <span className="flex-none text-label tabular-nums">{waiting}</span>
@@ -380,8 +384,14 @@ export function CardSmallButton({ className, ...props }: Omit<ComponentProps<"bu
 
 /** From a page to the conversation; never an answer, so it is plain text. */
 export function CardWayOut({ place }: { readonly place: DecisionCardPlace }) {
-  if (place.kind !== "needsYou") return null;
-  return <CardQuietButton onClick={place.onOpenChat}>Open chat</CardQuietButton>;
+  const away = place.kind === "needsYou";
+  const open = away
+    ? place.bot && place.onOpenChat
+    : place.kind === "bottom"
+      ? place.onOpenTerminal
+      : undefined;
+  if (!open) return null;
+  return <CardQuietButton onClick={open}>{away ? "Open chat" : "Open terminal"}</CardQuietButton>;
 }
 
 /** Plain text at the start of the footer, away from the answers. */

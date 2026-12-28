@@ -1,12 +1,13 @@
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::{AttemptId, BotId, TaskId};
 use thiserror::Error;
 
+use crate::delivery::{DeliveryRevision, ReviewStatus};
 use crate::task::{
-    Kept, RequirementsVersion, RevisionNumber, Task, TaskAuthor, TaskDescription, TaskOutcome,
-    TaskRequirements, TaskTextError, TaskTitle,
+    Kept, LocalAssignee, RequirementsVersion, RevisionNumber, Task, TaskAuthor, TaskDescription,
+    TaskOutcome, TaskRequirements, TaskTextError, TaskTitle,
 };
 
 const CREATE_LOCAL_TASKS: &str = "
@@ -34,11 +35,24 @@ CREATE TABLE task_requirements (
 );
 ";
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "create_local_tasks",
-    sql: CREATE_LOCAL_TASKS,
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "create_local_tasks",
+        sql: CREATE_LOCAL_TASKS,
+    },
+    Migration {
+        version: 2,
+        name: "local_task_deliveries",
+        sql: include_str!("delivery.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "local_task_assignee",
+        sql: "ALTER TABLE task_tasks ADD COLUMN assignee_bot TEXT CHECK (assignee_bot != '');
+              UPDATE task_tasks SET assignee_bot = created_by_bot;",
+    },
+];
 
 const PLAN: SchemaPlan = SchemaPlan {
     namespace: "tasks",
@@ -118,6 +132,7 @@ pub struct LocalTasks(());
 
 struct TaskRow {
     created_by_bot: Option<String>,
+    assignee_bot: Option<String>,
     version: u32,
     presented: Option<u32>,
     outcome: String,
@@ -128,11 +143,21 @@ impl TaskRow {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             created_by_bot: row.get(0)?,
+            assignee_bot: row.get(5)?,
             version: row.get(1)?,
             presented: row.get(2)?,
             outcome: row.get(3)?,
             accepted: row.get(4)?,
         })
+    }
+
+    fn assignee(&self, id: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
+        match &self.assignee_bot {
+            None => Ok(LocalAssignee::Person),
+            Some(bot) => BotId::try_from(bot.clone())
+                .map(LocalAssignee::Bot)
+                .map_err(|error| unreadable(id, "assignee_bot", error)),
+        }
     }
 
     fn outcome(&self, id: &TaskId) -> Result<TaskOutcome, LocalTaskError> {
@@ -182,9 +207,9 @@ impl LocalTasks {
             TaskAuthor::Bot(bot) => Some(bot.as_str()),
         };
         conn.execute(
-            "INSERT INTO task_tasks (id, created_by_bot, requirements_version, outcome,
+            "INSERT INTO task_tasks (id, created_by_bot, assignee_bot, requirements_version, outcome,
                 created_at, updated_at)
-             VALUES (?1, ?2, 1, 'open', ?3, ?3)",
+             VALUES (?1, ?2, ?2, 1, 'open', ?3, ?3)",
             params![new.id.as_str(), created_by_bot, now_ms],
         )?;
         let first = TaskRequirements {
@@ -210,7 +235,49 @@ impl LocalTasks {
             requirements: self.requirements(conn, id, RequirementsVersion(row.version))?,
             outcome: row.outcome(id)?,
             created_by,
+            assignee: row.assignee(id)?,
         })
+    }
+
+    /// Who supervises work on this Task now.
+    pub fn assignee(conn: &Connection, id: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
+        row(conn, id)?.assignee(id)
+    }
+
+    /// Assigns the Task in the same transaction that starts its work.
+    pub fn assign_to_bot(
+        conn: &Connection,
+        id: &TaskId,
+        bot: &BotId,
+    ) -> Result<(), LocalTaskError> {
+        Self::assign(conn, id, &LocalAssignee::Bot(bot.clone()))
+    }
+
+    pub fn assign(
+        conn: &Connection,
+        id: &TaskId,
+        assignee: &LocalAssignee,
+    ) -> Result<(), LocalTaskError> {
+        open_row(conn, id)?;
+        let bot = match assignee {
+            LocalAssignee::Bot(bot) => Some(bot.as_str()),
+            LocalAssignee::Person => None,
+        };
+        conn.execute(
+            "UPDATE task_tasks SET assignee_bot = ?2 WHERE id = ?1",
+            params![id.as_str(), bot],
+        )?;
+        Ok(())
+    }
+
+    /// Release the remaining Tasks of a deleted Bot, including closed Tasks and those
+    /// without work. Open work must first go through the Attempt handover.
+    pub fn release_bot(conn: &Connection, bot: &BotId) -> Result<(), LocalTaskError> {
+        conn.execute(
+            "UPDATE task_tasks SET assignee_bot = NULL WHERE assignee_bot = ?1",
+            [bot.as_str()],
+        )?;
+        Ok(())
     }
 
     /// What the Task asked for at `version`, also after later edits.
@@ -276,25 +343,97 @@ impl LocalTasks {
         Ok(next)
     }
 
-    /// Makes `revision` the current result, with an open **Review request** to the owner. An
-    /// earlier revision can no longer be accepted.
+    /// Presents a result to the computer's owner. Only the newest review can stay open.
     pub fn present(
         &self,
+        conn: &Transaction<'_>,
+        id: &TaskId,
+        attempt: &AttemptId,
+        now_ms: i64,
+    ) -> Result<DeliveryRevision, LocalTaskError> {
+        let current = open_row(conn, id)?.presented;
+        if current == Some(u32::MAX) {
+            return Err(unreadable(
+                id,
+                "presented_revision",
+                "No further revision number is available.",
+            ));
+        }
+        let revision = DeliveryRevision::next(current.map(RevisionNumber), attempt.clone());
+        if let Some(current) = current {
+            close_review(
+                conn,
+                id,
+                RevisionNumber(current),
+                ReviewStatus::Superseded {
+                    by: revision.number,
+                },
+                None,
+            )?;
+        }
+        let review = serde_json::to_string(&revision.review)
+            .map_err(|error| unreadable(id, "review", error))?;
+        conn.execute(
+            "INSERT INTO task_delivery_revisions (task_id, number, attempt_id, review, presented_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id.as_str(), revision.number.0, attempt.as_str(), review, now_ms],
+        )?;
+        conn.execute(
+            "UPDATE task_tasks SET presented_revision = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), revision.number.0, now_ms],
+        )?;
+        Ok(revision)
+    }
+
+    /// All revisions of this Task, oldest first.
+    pub fn revisions(
+        &self,
         conn: &Connection,
+        id: &TaskId,
+    ) -> Result<Vec<DeliveryRevision>, LocalTaskError> {
+        let mut query = conn.prepare_cached(
+            "SELECT number, attempt_id, review, reviewer FROM task_delivery_revisions
+             WHERE task_id = ?1 ORDER BY number",
+        )?;
+        let mut rows = query.query([id.as_str()])?;
+        let mut revisions = Vec::new();
+        while let Some(row) = rows.next()? {
+            let reviewer: String = row.get(3)?;
+            if reviewer != "computer_owner" {
+                return Err(unreadable(id, "reviewer", reviewer));
+            }
+            revisions.push(DeliveryRevision {
+                number: RevisionNumber(row.get(0)?),
+                attempt: AttemptId::try_from(row.get::<_, String>(1)?)
+                    .map_err(|error| unreadable(id, "attempt", error))?,
+                review: serde_json::from_str(&row.get::<_, String>(2)?)
+                    .map_err(|error| unreadable(id, "review", error))?,
+                reviewer: crate::Reviewer::ComputerOwner,
+            });
+        }
+        Ok(revisions)
+    }
+
+    /// Answers the current Review request and leaves the Task open for another result.
+    pub fn request_changes(
+        &self,
+        conn: &Transaction<'_>,
         id: &TaskId,
         revision: RevisionNumber,
         now_ms: i64,
     ) -> Result<(), LocalTaskError> {
-        let current = open_row(conn, id)?.presented;
-        if current.is_some_and(|current| current >= revision.0) {
-            return Err(LocalTaskError::StaleRevision {
-                asked: revision,
-                current: current.map(RevisionNumber),
-            });
-        }
+        let current = open_row(conn, id)?.presented.map(RevisionNumber);
+        answer_review(
+            conn,
+            id,
+            current,
+            revision,
+            ReviewStatus::ChangesRequested,
+            now_ms,
+        )?;
         conn.execute(
-            "UPDATE task_tasks SET presented_revision = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id.as_str(), revision.0, now_ms],
+            "UPDATE task_tasks SET updated_at = ?2 WHERE id = ?1",
+            params![id.as_str(), now_ms],
         )?;
         Ok(())
     }
@@ -308,7 +447,7 @@ impl LocalTasks {
     /// Closes the Task for good. `Open` changes nothing.
     pub fn settle(
         &self,
-        conn: &Connection,
+        conn: &Transaction<'_>,
         id: &TaskId,
         outcome: TaskOutcome,
         now_ms: i64,
@@ -316,14 +455,27 @@ impl LocalTasks {
         let row = open_row(conn, id)?;
         let (outcome, accepted) = match outcome {
             TaskOutcome::Open => return Ok(()),
-            TaskOutcome::Canceled => ("canceled", None),
-            TaskOutcome::Accepted(revision) => {
-                if row.presented != Some(revision.0) {
-                    return Err(LocalTaskError::StaleRevision {
-                        asked: revision,
-                        current: row.presented.map(RevisionNumber),
-                    });
+            TaskOutcome::Canceled => {
+                if let Some(current) = row.presented {
+                    close_review(
+                        conn,
+                        id,
+                        RevisionNumber(current),
+                        ReviewStatus::Expired,
+                        None,
+                    )?;
                 }
+                ("canceled", None)
+            }
+            TaskOutcome::Accepted(revision) => {
+                answer_review(
+                    conn,
+                    id,
+                    row.presented.map(RevisionNumber),
+                    revision,
+                    ReviewStatus::Accepted,
+                    now_ms,
+                )?;
                 ("accepted", Some(revision.0))
             }
         };
@@ -337,10 +489,42 @@ impl LocalTasks {
     }
 }
 
+fn answer_review(
+    conn: &Connection,
+    id: &TaskId,
+    current: Option<RevisionNumber>,
+    revision: RevisionNumber,
+    status: ReviewStatus,
+    now_ms: i64,
+) -> Result<(), LocalTaskError> {
+    if current != Some(revision) || !close_review(conn, id, revision, status, Some(now_ms))? {
+        return Err(LocalTaskError::StaleRevision {
+            asked: revision,
+            current,
+        });
+    }
+    Ok(())
+}
+
+fn close_review(
+    conn: &Connection,
+    id: &TaskId,
+    revision: RevisionNumber,
+    status: ReviewStatus,
+    answered_at: Option<i64>,
+) -> Result<bool, LocalTaskError> {
+    let review = serde_json::to_string(&status).map_err(|error| unreadable(id, "review", error))?;
+    Ok(conn.execute(
+        "UPDATE task_delivery_revisions SET review = ?3, answered_at = ?4
+         WHERE task_id = ?1 AND number = ?2 AND review = '\"open\"'",
+        params![id.as_str(), revision.0, review, answered_at],
+    )? == 1)
+}
+
 fn row(conn: &Connection, id: &TaskId) -> Result<TaskRow, LocalTaskError> {
     conn.query_row(
         "SELECT created_by_bot, requirements_version, presented_revision, outcome,
-            accepted_revision
+            accepted_revision, assignee_bot
          FROM task_tasks WHERE id = ?1",
         [id.as_str()],
         TaskRow::read,

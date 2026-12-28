@@ -68,14 +68,8 @@ export function createTasksOptimistically(
     const projectId =
       parentTaskId === null ? (task.projectId ?? null) : (parent?.projectId ?? null);
     const siblings = [...existing.values()].filter((row) => row.parentTaskId === parentTaskId);
-    const inherited = parent
-      ? resolveSubTaskDefaults(
-          parent,
-          siblings.map((row) => row.ownerId),
-          input.actorAccountId ?? null,
-        )
-      : undefined;
-    const ownerId = task.ownerId === undefined ? (inherited?.ownerId ?? null) : task.ownerId;
+    const inherited = parent ? resolveSubTaskDefaults(parent) : undefined;
+    const assignee = task.assignee === undefined ? (inherited?.assignee ?? null) : task.assignee;
     const priority = task.priority ?? inherited?.priority ?? "none";
     const statusId = task.statusId ?? defaultStatusId;
     const positioned = parentTaskId === null ? [] : taskSiblings(siblings, parentTaskId);
@@ -94,7 +88,7 @@ export function createTasksOptimistically(
       descriptionMarkdown: task.descriptionMarkdown ?? "",
       statusId,
       priority,
-      ownerId,
+      assignee,
       dueDate: task.dueDate ?? null,
       parentTaskId,
       projectId,
@@ -118,7 +112,7 @@ export function createTasksOptimistically(
       ...task,
       title: row.title,
       priority,
-      ownerId,
+      assignee,
       ...(parent &&
         parent.deletedAt === null &&
         !batchIds.has(parent.id) && {

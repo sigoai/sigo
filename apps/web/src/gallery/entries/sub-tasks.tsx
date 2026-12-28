@@ -49,7 +49,11 @@ const PROJECT = createWorkspaceProject(
   MEI.accountId,
   NOW,
 );
-const DRAFT = { ...createBlankNewTaskDraft(), priority: "high" as const, ownerId: MEI.accountId };
+const DRAFT = {
+  ...createBlankNewTaskDraft(),
+  priority: "high" as const,
+  assignee: { kind: "member" as const, accountId: MEI.accountId },
+};
 
 function noop() {}
 
@@ -66,7 +70,7 @@ function fixtureTask(
     title,
     statusId: "status_planned",
     priority: "high",
-    ownerId: MEI.accountId,
+    assignee: { kind: "member" as const, accountId: MEI.accountId },
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

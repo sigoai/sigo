@@ -1,4 +1,4 @@
-import { openCollabDocument } from "@sigo/collab/client";
+import { clearWorkspaceCollabStorage, openCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { parseDocumentMoveCycleConflict } from "@sigo/documents/contract";
 import {
@@ -32,7 +32,11 @@ import type { ReactNode } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { eraseWorkspaceDocumentOfflineReasons } from "../documents/document-offline-manager.ts";
+import { eraseWorkspaceDocumentSearchIndex } from "../documents/document-search-registry.ts";
+import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
+import { clearWorkspaceTaskDrafts, clearPendingNewTaskCollabIds } from "./task-draft-storage.ts";
 
 export const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;
@@ -61,7 +65,6 @@ export function selectOpenTaskRoomsForPrefetch(
 
     if (top.length < batchLimit) {
       top.push({ roomId, updatedAt: task.updatedAt });
-      // Keep `top` sorted descending by `updatedAt` (small bounded array, <= 20 elements).
       for (let i = top.length - 1; i > 0; i -= 1) {
         if (top[i]!.updatedAt > top[i - 1]!.updatedAt) {
           const tmp = top[i - 1]!;
@@ -157,7 +160,6 @@ export async function syncOneCollabRoom(options: {
     if (timer !== undefined) clearTimeout(timer);
     if (!syncedOrTimedOut || options.signal.aborted) return false;
     await docSession.flushPersistence();
-    // Yield briefly so our SyncStep2 update frame flushes cleanly to CollabRoom before socket close.
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 60);
     });
@@ -182,7 +184,7 @@ export function buildRevertPatch(
     ...(patch.title !== undefined && { title: task.title }),
     ...(patch.statusId !== undefined && { statusId: task.statusId }),
     ...(patch.priority !== undefined && { priority: task.priority }),
-    ...(patch.ownerId !== undefined && { ownerId: task.ownerId }),
+    ...(patch.assignee !== undefined && { assignee: task.assignee }),
     ...(patch.dueDate !== undefined && { dueDate: task.dueDate }),
     ...(patch.projectId !== undefined && { projectId: task.projectId }),
   };
@@ -310,6 +312,7 @@ export interface WorkspaceTasksSyncProviderProps {
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId?: string | null | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onRosterUpdated?: (() => void) | undefined;
   readonly onRoleChanged?: ((role: WorkspaceRole) => void) | undefined;
   /** Optional externally managed sync session (for tests and Gallery fixtures). */
   readonly sessionOverride?: WorkspaceSyncSession | undefined;
@@ -402,12 +405,9 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
       ? "Guests can open Views but cannot change them."
       : rejection.reason || "Could not save that View.";
   }
-  if (COMMENT_CHANGES.has(rejection.type)) {
+  if (COMMENT_CHANGES.has(rejection.type))
     return rejection.reason || "Could not save that comment.";
-  }
-  if (rejection.code === "GUEST_READ_ONLY") {
-    return "Guests can view Tasks but cannot edit them.";
-  }
+  if (rejection.code === "GUEST_READ_ONLY") return "Guests can view Tasks but cannot edit them.";
   if (rejection.code === "FORBIDDEN") {
     return "You no longer have permission to edit Tasks in this Workspace.";
   }
@@ -428,4 +428,13 @@ export function formatTaskMoveRejection(
     message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",
     detail: formatMutationRejectionMessage(rejection),
   };
+}
+
+export function clearRevokedWorkspaceData(serviceOrigin: string, workspaceId: string) {
+  clearWorkspaceTaskDrafts(serviceOrigin, workspaceId);
+  clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
+  clearExpandedDocumentIds(serviceOrigin, workspaceId);
+  void clearWorkspaceCollabStorage(workspaceId);
+  void eraseWorkspaceDocumentSearchIndex(workspaceId);
+  void eraseWorkspaceDocumentOfflineReasons(workspaceId);
 }

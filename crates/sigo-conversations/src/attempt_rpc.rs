@@ -22,6 +22,7 @@ use sigo_protocol::runtime::v1::{
     LookAtAttemptResponse, ReadAttemptRecordRequest, ReadAttemptRecordResponse,
     SendToAttemptRequest, SendToAttemptResponse, WatchAttemptRequest, WatchAttemptResponse,
 };
+use sigo_protocol::terminals::v1::local_task_assignee::Target;
 use sigo_rpc::{LocalOwnerCall, ResponseSink, RpcAuthorizer, StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::id::{ChatRequestId, ChatSendId, CliSessionId, IdError, WorkbenchSession};
@@ -38,8 +39,8 @@ use crate::session::Typist;
 /// The live terminal of an Attempt.
 struct Found {
     terminal: ChatTerminal,
-    /// Who types there.
-    bot: WorkbenchSession,
+    /// The Assignee for whom the Runtime types.
+    assignee: WorkbenchSession,
     /// The conversation that was lent. A Bot terminal has only the agent that the Bot started.
     only: Option<CliSessionId>,
 }
@@ -76,12 +77,15 @@ impl AttemptTerminals {
         terminal: Option<AttemptTerminal>,
     ) -> Result<Found, Trailer> {
         self.check_runtime(caller)?;
-        let AttemptTerminal {
-            bot_id,
-            bot_name,
-            place,
-        } = terminal.ok_or_else(nameless)?;
-        let bot = WorkbenchSession::Bot(bot_name);
+        let AttemptTerminal { assignee, place } = terminal.ok_or_else(nameless)?;
+        let (bot_id, assignee) = match assignee.and_then(|assignee| assignee.target) {
+            Some(Target::Bot(bot)) => {
+                let id = bot.id.parse::<sigo_types::id::BotId>().map_err(invalid)?;
+                (Some(id), WorkbenchSession::Bot(bot.name))
+            }
+            Some(Target::Person(_)) => (None, WorkbenchSession::Local),
+            None => return Err(nameless()),
+        };
         // One names its terminal by the address, the other by the labels, and neither stands in for
         // the other: a label on a Lent terminal or an address of a Bot terminal proves nothing.
         let attempt_id = match place {
@@ -91,17 +95,19 @@ impl AttemptTerminals {
                 let terminal = lent.terminal.ok_or_else(nameless)?;
                 return Ok(Found {
                     terminal: self.find_lent(terminal).await?,
-                    bot,
+                    assignee,
                     only: Some(only),
                 });
             }
-            Some(Place::AttemptId(id)) if !id.is_empty() && !bot_id.is_empty() => id,
+            Some(Place::AttemptId(id)) if !id.is_empty() => id,
             _ => return Err(nameless()),
         };
-        let labels = BTreeMap::from([
-            (SIGO_BOT_LABEL.to_owned(), bot_id),
-            (SIGO_BOT_ATTEMPT_LABEL.to_owned(), attempt_id),
-        ]);
+        // The first Attempt labels the terminal for its lifetime. A person taking over has no
+        // Bot ID, but the Runtime still needs to read the same terminal and its evidence.
+        let mut labels = BTreeMap::from([(SIGO_BOT_ATTEMPT_LABEL.to_owned(), attempt_id)]);
+        if let Some(id) = bot_id {
+            labels.insert(SIGO_BOT_LABEL.to_owned(), id.into_inner());
+        }
         let mut unknown = false;
         for (core_id, session) in self.port.cores().await {
             let listed = session
@@ -126,7 +132,7 @@ impl AttemptTerminals {
                 };
                 return Ok(Found {
                     terminal,
-                    bot,
+                    assignee,
                     only: None,
                 });
             }
@@ -209,7 +215,7 @@ fn nameless() -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
         codes::INVALID_ARGUMENT,
-        "Name the Bot and the Attempt, or the Lent terminal.",
+        "Name the Task Assignee and either the Attempt or the terminal.",
     )
 }
 
@@ -331,8 +337,8 @@ where
         let send_id = request.send_id.parse();
         let sent = self
             .chats
-            .send_for_bot(
-                &found.bot,
+            .send_for_assignee(
+                &found.assignee,
                 &found.terminal,
                 found.only.as_ref(),
                 send_id,
@@ -353,8 +359,8 @@ where
         let request_id = request.request_id.parse();
         let answered = self
             .chats
-            .answer_for_bot(
-                &found.bot,
+            .answer_for_assignee(
+                &found.assignee,
                 &found.terminal,
                 found.only.as_ref(),
                 request_id,
@@ -435,24 +441,24 @@ impl Chats {
         }
     }
 
-    /// Sends a message for the Bot behind `bot`. It refuses while the message field holds text.
-    async fn send_for_bot(
+    /// Sends for the current Assignee without replacing a draft, including a correction after Take back.
+    async fn send_for_assignee(
         &self,
-        bot: &WorkbenchSession,
+        assignee: &WorkbenchSession,
         terminal: &ChatTerminal,
         only: Option<&CliSessionId>,
         send_id: Result<ChatSendId, IdError>,
         text: &str,
     ) -> Result<(), wire::ChatRefusal> {
-        self.send_message(bot, terminal, send_id, text, &[], Typist::Bot { only })
+        self.send_message(assignee, terminal, send_id, text, &[], Typist::Bot { only })
             .await
             .map_err(Into::into)
     }
 
-    /// Answers for the Bot behind `bot`. It refuses while somebody types another answer.
-    async fn answer_for_bot(
+    /// Answers for the current Assignee. It refuses while somebody types another answer.
+    async fn answer_for_assignee(
         &self,
-        bot: &WorkbenchSession,
+        assignee: &WorkbenchSession,
         terminal: &ChatTerminal,
         only: Option<&CliSessionId>,
         request_id: Result<ChatRequestId, IdError>,
@@ -462,9 +468,15 @@ impl Chats {
             .into_iter()
             .map(ChatQuestionAnswer::try_from)
             .collect();
-        self.answer_request(bot, terminal, request_id, answers, Typist::Bot { only })
-            .await
-            .map_err(Into::into)
+        self.answer_request(
+            assignee,
+            terminal,
+            request_id,
+            answers,
+            Typist::Bot { only },
+        )
+        .await
+        .map_err(Into::into)
     }
 }
 

@@ -115,7 +115,9 @@ export function TaskActivityList({
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const statusNames = new Map(statuses.map(({ id, name }) => [id, name]));
   const { roster, now } = reader;
-  const items = taskActivityItems(history.events ?? [], threads);
+  const events = history.events ?? [];
+  const nextEvent = new Map(events.map((event, index) => [event.id, events[index + 1]]));
+  const items = taskActivityItems(events, threads);
   const { starts, count, first } = countLines(items, unfolded, pointed?.id);
   const drawn = useDrawnLines(count, first, settled);
 
@@ -162,6 +164,8 @@ export function TaskActivityList({
       <ActivityEventRow
         key={entry.id}
         event={entry.event}
+        next={nextEvent.get(entry.event.id)}
+        currentAccountId={reader.accountId}
         statusNames={statusNames}
         roster={roster}
         now={now}
@@ -176,6 +180,7 @@ export function TaskActivityList({
           <ActivityEventRow
             key={event.id}
             event={event}
+            currentAccountId={reader.accountId}
             statusNames={statusNames}
             roster={roster}
             now={now}

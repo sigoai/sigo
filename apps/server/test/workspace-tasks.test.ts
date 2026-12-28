@@ -309,7 +309,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     }
   });
 
-  it("enforces Guest read-only, forbids Guest as Task owner, and clears owner + records event when member is removed", async () => {
+  it("enforces Guest read-only, forbids Guest as Assignee, and clears the assignment + records event when member is removed", async () => {
     const service = await startService();
     activeService = service;
     const d1 = await service.d1();
@@ -365,20 +365,20 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     try {
       await Promise.all([sessionMei.ready, sessionLeen.ready, sessionViewer.ready]);
 
-      // Assigning Guest as Task owner is rejected.
+      // Assigning Guest as Assignee is rejected.
       await expect(
         createTaskOptimistically(sessionMei, {
           title: "Cannot assign guest",
-          ownerId: viewer.accountId,
+          assignee: { kind: "member", accountId: viewer.accountId },
         }).confirmed,
       ).rejects.toThrow(/Owner or Member/i);
 
-      // Assign Leen as Task owner.
+      // Assign Leen as Assignee.
       const created = await createTaskOptimistically(sessionMei, {
         title: "Owned by Leen",
-        ownerId: leen.accountId,
+        assignee: { kind: "member", accountId: leen.accountId },
       }).confirmed;
-      expect(created.ownerId).toBe(leen.accountId);
+      expect(created.assignee).toEqual({ kind: "member", accountId: leen.accountId });
 
       // Guest cannot update or delete the Task.
       await expect(
@@ -405,8 +405,8 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
         if (sessionLeen.getStatus() === "revoked") revokedReason = "revoked";
       });
 
-      // Owner removes Leen -> Leen's session is revoked, Task owner becomes null live on Mei & Viewer,
-      // and Activity records "Owner cleared: Leen left the Workspace".
+      // Owner removes Leen -> Leen's session is revoked, Assignee becomes null live on Mei & Viewer,
+      // and Activity records "Leen left the Workspace, so the Task is unassigned".
       const removeRes = await service.fetch(
         `/v1/workspaces/${workspace.id}/members/${leen.accountId}`,
         {
@@ -419,19 +419,21 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       await expect.poll(() => revokedReason).toBe("revoked");
       expect(sessionLeen.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
       await expect
-        .poll(() => sessionMei.getCollection(tasksCollectionDescriptor).get(created.id)?.ownerId)
+        .poll(() => sessionMei.getCollection(tasksCollectionDescriptor).get(created.id)?.assignee)
         .toBeNull();
       await expect
-        .poll(() => sessionViewer.getCollection(tasksCollectionDescriptor).get(created.id)?.ownerId)
+        .poll(
+          () => sessionViewer.getCollection(tasksCollectionDescriptor).get(created.id)?.assignee,
+        )
         .toBeNull();
 
       const events = await listTaskEvents(sessionMei, created.id);
       expect(events.at(-1)).toMatchObject({
-        kind: "owner_cleared",
+        kind: "unassigned",
         actorAccountId: null,
         fromValue: leen.accountId,
         toValue: null,
-        note: "Owner cleared: Leen left the Workspace",
+        note: "Leen left the Workspace, so the Task is unassigned",
       });
     } finally {
       sessionMei.close();
@@ -548,7 +550,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     activeService = service;
     const d1 = await service.d1();
 
-    const owner = await createTestAccount(d1, { name: "Owner", email: "owner@example.com" });
+    const owner = await createTestAccount(d1, { name: "Assignee", email: "owner@example.com" });
     const outsider = await createTestAccount(d1, {
       name: "Outsider",
       email: "outsider@example.com",
@@ -629,7 +631,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
         task: null,
         deletedInfo: {
           identifier: "PAY-2",
-          deletedByName: "Owner",
+          deletedByName: "Assignee",
           canRestore: true,
         },
       });
@@ -662,7 +664,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     activeService = service;
     const d1 = await service.d1();
 
-    const owner = await createTestAccount(d1, { name: "Owner", email: "owner@example.com" });
+    const owner = await createTestAccount(d1, { name: "Assignee", email: "owner@example.com" });
     const workspace = await createWorkspaceViaApi(service, owner.sessionToken, {
       name: "Lifecycle",
       key: "LIF",

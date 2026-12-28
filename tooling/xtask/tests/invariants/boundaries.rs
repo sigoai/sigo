@@ -353,3 +353,15 @@ fn run() -> Trailer { let _ = channel(); }
     assert!(errors.iter().any(|error| error.contains("Trailer")));
     assert!(errors.iter().any(|error| error.contains("// Unbounded:")));
 }
+
+#[test]
+fn attempts_cannot_import_bots() {
+    let fixture = Fixture::new("attempts-bots");
+    fixture.member("sigo-attempts", "").write(
+        "crates/sigo-attempts/src/lib.rs",
+        "use sigo_bots as supervisor;",
+    );
+    let errors = violations(&fixture);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("sigo-attempts must not import sigo_bots"));
+}

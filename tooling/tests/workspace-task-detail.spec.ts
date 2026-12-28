@@ -122,7 +122,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         title: "Fix Safari pay click",
         statusId: "status_planned",
         priority: "high",
-        ownerId: mei.accountId,
+        assignee: { kind: "member", accountId: mei.accountId },
         dueDate: "2026-12-12",
         descriptionSource: "markdown",
         descriptionMarkdown: [
@@ -140,14 +140,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         title: "Checkout button redesign",
         statusId: "status_in_review",
         priority: "medium",
-        ownerId: departing.accountId,
+        assignee: { kind: "member", accountId: departing.accountId },
         descriptionSource: "markdown",
         descriptionMarkdown:
           "Double click guard with quasar-offline-token kept for Safari 17 webviews.",
       });
       expect(pay2.identifier).toBe("PAY-2");
 
-      // Remove Tariq via Workspace API so WorkspaceStore clears owner on PAY-2 & writes Owner cleared event!
+      // Remove Tariq via Workspace API so WorkspaceStore clears the assignment on PAY-2 & writes an unassigned event!
       const removeRes = await service.fetch(
         `/v1/workspaces/${workspace.id}/members/${departing.accountId}`,
         {
@@ -214,7 +214,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       ).toBeVisible();
 
       // 3. Edit all 4 properties via shortcuts (S, P, A, Shift+D) to generate > 3 Activity system lines
-      //    including `marked accepted without review`, verifying Guest excluded from Owner picker!
+      //    including `marked accepted without review`, verifying Guest excluded from Assignee picker!
       await page.keyboard.press("p");
       await page.getByRole("menuitem", { name: "Urgent" }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText(
@@ -223,13 +223,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("menu")).toHaveCount(0);
 
       await page.keyboard.press("a");
-      await expect(page.getByRole("menuitem", { name: /Sam Guest/ })).toHaveCount(0);
-      await page.getByRole("menuitem", { name: /Leen/ }).click();
+      await expect(page.getByRole("option", { name: /Sam Guest/ })).toHaveCount(0);
+      await page.getByRole("option", { name: "Assign to me", exact: true }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText(
         "PAY-1 assigned to Leen",
       );
       await expect(page.getByRole("menu")).toHaveCount(0);
 
+      await expect(page.getByRole("button", { name: "Assignee: Leen" })).toBeFocused();
       await page.keyboard.press("Shift+D");
       await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText("PAY-1 due");
@@ -263,7 +264,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       });
       await page.setViewportSize({ width: 1440, height: 900 });
 
-      // 5. Open PAY-2 directly via URL link -> shows `Owner cleared: Tariq left the Workspace` & `Former member`.
+      // 5. Open PAY-2 directly via URL link -> shows `Tariq left the Workspace, so the Task is unassigned` & `Former member`.
       await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.id, "PAY-2");
       await expect(
         page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
@@ -271,12 +272,12 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       const pay2Props = page.getByRole("complementary", { name: "Properties" });
       await expect(pay2Props).toContainText("Unassigned");
       const pay2Activity = page.getByRole("region", { name: "Activity" });
-      await expect(pay2Activity).toContainText("Owner cleared:");
+      await expect(pay2Activity).toContainText("so the Task is unassigned");
       await expect(pay2Activity).toContainText("Tariq left the Workspace");
       await expect(pay2Activity).toContainText("Former member");
       await recordDesignShot(page, {
         board: "DeskTaskDetail",
-        state: { platform: "web", state: "owner-cleared", width: "wide" },
+        state: { platform: "web", state: "former-member", width: "wide" },
         theme: "light",
       });
 
@@ -656,7 +657,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       {
         title: "Safari checkout fixes",
         priority: "high",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         statusId: "status_in_review",
       },
     );
@@ -677,11 +678,11 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await expect(title).toBeFocused();
     const composer = page.getByRole("group", { name: "Sub-task composer" });
     await expect(composer.getByRole("button", { name: "Priority: High" })).toBeVisible();
-    await expect(composer.getByRole("button", { name: "Owner: Mei" })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Assignee: Mei" })).toBeVisible();
     await composer.getByRole("button", { name: "Priority: High" }).click();
     await page.getByRole("menuitem", { name: "Medium", exact: true }).click();
-    await composer.getByRole("button", { name: "Owner: Mei" }).click();
-    await page.getByRole("menuitem", { name: "Leen", exact: true }).click();
+    await composer.getByRole("button", { name: "Assignee: Mei" }).click();
+    await page.getByRole("option", { name: "Assign to Leen", exact: true }).click();
     await title.fill("结账测试");
     await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
     await expect(page.getByRole("button", { name: "结账测试", exact: true })).toHaveCount(0);
@@ -691,7 +692,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await expect(title).toBeFocused();
     await expect(title).toBeEmpty();
     await expect(composer.getByRole("button", { name: "Priority: Medium" })).toBeVisible();
-    await expect(composer.getByRole("button", { name: "Owner: Leen" })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Assignee: Leen" })).toBeVisible();
 
     await title.fill("Check the Apple Pay sheet");
     await title.press("Escape");
@@ -759,10 +760,10 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await expect(
       row("Checkout test matrix").getByRole("button", { name: "Priority: Urgent" }),
     ).toBeVisible();
-    await row("Checkout test matrix").getByRole("button", { name: "Owner: Leen" }).click();
-    await page.getByRole("menuitem", { name: "Unassigned" }).click();
+    await row("Checkout test matrix").getByRole("button", { name: "Assignee: Leen" }).click();
+    await page.getByRole("option", { name: "Unassign" }).click();
     await expect(
-      row("Checkout test matrix").getByRole("button", { name: "Owner: Unassigned" }),
+      row("Checkout test matrix").getByRole("button", { name: "Assignee: Unassigned" }),
     ).toBeVisible();
     await row("Checkout test matrix").getByRole("button", { name: "Status: Planned" }).click();
     await page.getByRole("option", { name: "Accepted" }).click();

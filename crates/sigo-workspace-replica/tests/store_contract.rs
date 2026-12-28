@@ -59,7 +59,7 @@ fn sample_task_entity(id: &str, number: i64, title: &str, priority: &str) -> Rep
             "title": title,
             "statusId": "status_planned",
             "priority": priority,
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": format!("Details for {title}"),
             "descriptionSource": "client",
@@ -87,6 +87,126 @@ fn status_entities() -> Vec<ReplicaEntity> {
                 .unwrap()
         })
         .collect()
+}
+
+#[test]
+fn task_writes_reject_unknown_fields_and_invalid_values_before_queueing() {
+    for (kind, payload, field) in [
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","titel":"wrong"}),
+            "titel",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","descriptionMarkdown":"Text"}),
+            "descriptionMarkdown",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","parentTaskId":42}),
+            "parentTaskId",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","labelIds":[""]}),
+            "labelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","projectId":false}),
+            "projectId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","parentTaskId":"a"}),
+            "parentTaskId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","descriptionMarkdown":null}),
+            "descriptionMarkdown",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","addLabelIds":"bug"}),
+            "addLabelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","removeLabelIds":[null]}),
+            "removeLabelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","labelIds":["bug"]}),
+            "labelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"  ", "title":"Title"}),
+            "id",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","parentTaskId":"  "}),
+            "parentTaskId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","projectId":"\t"}),
+            "projectId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","statusId":" "}),
+            "statusId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","dueDate":"0099-01-01"}),
+            "dueDate",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","dueDate":"+100-01-01"}),
+            "dueDate",
+        ),
+        (UPDATE_TASK_MUTATION, json!({"id":"a"}), "field"),
+        (
+            POST_TASK_COMMENT_MUTATION,
+            json!({"id":"a","taskId":"b","body":"test","title":"bad"}),
+            "title",
+        ),
+    ] {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: kind.to_owned(),
+            payload,
+        };
+        let error = validate_replica_mutation(&mutation)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(field), "{error} should identify {field}");
+    }
+}
+
+#[test]
+fn invalid_assignees_are_rejected_before_queueing() {
+    for payload in [
+        json!({"id": "task-1", "ownerId": "acct-a"}),
+        json!({"id": "task-1", "assignee": "acct-a"}),
+        json!({"id": "task-1", "assignee": {"kind": "member", "accountId": ""}}),
+        json!({"id": "task-1", "assignee": {"kind": "member", "accountId": "acct-a", "botId": "bot-a"}}),
+        json!({"id": "task-1", "assignee": {"kind": "bot", "botId": "bot-a"}}),
+    ] {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: UPDATE_TASK_MUTATION.to_owned(),
+            payload,
+        };
+        assert!(validate_replica_mutation(&mutation).is_err());
+    }
 }
 
 #[tokio::test]
@@ -194,7 +314,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 ReplicaMutation {
                     mutation_id: m1.parse().unwrap(),
                     mutation_type: CREATE_TASK_MUTATION.to_owned(),
-                    payload: json!({ "id": new_task_id, "title": "Queued offline task" }),
+                    payload: json!({ "id": new_task_id, "title": "Queued offline task", "assignee": {"kind": "member", "accountId": "acct-b"} }),
                 }
             )
             .await
@@ -210,7 +330,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 ReplicaMutation {
                     mutation_id: m2.parse().unwrap(),
                     mutation_type: UPDATE_TASK_MUTATION.to_owned(),
-                    payload: json!({ "id": "task-1", "title": "Updated offline title" }),
+                    payload: json!({ "id": "task-1", "title": "Updated offline title", "assignee": {"kind": "member", "accountId": "acct-a"} }),
                 }
             )
             .await
@@ -241,6 +361,10 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap()
         .unwrap();
     assert_eq!(viewed.task.title, "Updated offline title");
+    assert_eq!(
+        serde_json::to_value(&viewed.task).unwrap()["assignee"],
+        json!({"kind": "member", "accountId": "acct-a"})
+    );
     assert_eq!(viewed.comment_threads.len(), 1);
     assert_eq!(
         viewed.comment_threads[0].comments[0].body.as_deref(),
@@ -259,6 +383,10 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap();
     assert_eq!(queued_view.task.title, "Queued offline task");
     assert_eq!(queued_view.task.number, None);
+    assert_eq!(
+        serde_json::to_value(&queued_view.task).unwrap()["assignee"],
+        json!({"kind": "member", "accountId": "acct-b"})
+    );
 
     // Verify offline completion SQL query matches `crates/sigo-cli/src/completion.rs` verbatim.
     let db_path = dir.join(REPLICA_DATABASE_FILE);
@@ -669,7 +797,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Parent",
             "statusId": "status_accepted",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -696,7 +824,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Child",
             "statusId": "status_planned",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -723,7 +851,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Duplicate",
             "statusId": "status_duplicate",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -895,6 +1023,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
              ALTER TABLE replica_outbox DROP COLUMN told_at;
              DROP TABLE replica_contract;
+             DROP TABLE replica_rejected_starts;
              DROP TABLE IF EXISTS replica_snapshot_staging;
              DROP INDEX replica_comment_threads_by_task;
              DROP INDEX replica_comments_by_thread;
@@ -1093,7 +1222,7 @@ async fn subtasks_move_optimistic_tree() {
             "title": id,
             "statusId": "status_planned",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -1354,6 +1483,143 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         .unwrap();
     assert!(kept.contains("Edited before the update"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn workspace_heads_survive_restart_and_rejection_is_visible_before_the_first_pull() {
+    let dir = temp_state_dir("sigo-work-heads");
+    let scope = WorkspaceReplicaScope {
+        service: "http://127.0.0.1:4000".into(),
+        account_id: acct("acct-a"),
+        receipt_id: Some("receipt-a".parse().unwrap()),
+    };
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    store
+        .save_catalog(
+            &scope,
+            vec![
+                sample_workspace("pay", "PAY", "Payments", WorkspaceRole::Owner),
+                sample_workspace("ops", "OPS", "Operations", WorkspaceRole::Owner),
+            ],
+        )
+        .await
+        .unwrap();
+    for (workspace, id) in [("pay", "one"), ("pay", "two"), ("ops", "three")] {
+        let mutation = ReplicaMutation {
+            mutation_id: id.parse().unwrap(),
+            mutation_type: "tasks.startWork".into(),
+            payload: json!({"taskId":"task","agentName":"Claude Code","environmentId":"mac","startedAt":1}),
+        };
+        store
+            .enqueue(&scope, &workspace.parse().unwrap(), mutation)
+            .await
+            .unwrap();
+    }
+    store.close().await;
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    let entries = store.pending_mutations(&scope).await.unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].mutation.mutation_id.as_str(), "one");
+    let other = &entries[1];
+    assert_eq!(other.mutation.mutation_id.as_str(), "three");
+    let task = "task".parse().unwrap();
+    let reason = "This Task is already being worked on Office PC.";
+    store
+        .finish_mutation(
+            &scope,
+            other,
+            MutationOutcome::Rejected {
+                code: "usage".into(),
+                message: Some(reason.into()),
+            },
+        )
+        .await
+        .unwrap();
+    let check = async |store: &WorkspaceReplicaStore| {
+        store
+            .check_work(
+                &scope,
+                &other.workspace_id,
+                &task,
+                &other.mutation.mutation_id,
+            )
+            .await
+            .unwrap()
+    };
+    assert_eq!(check(&store).await, WorkCheck::Rejected(reason.into()));
+    assert_eq!(store.pending_mutations(&scope).await.unwrap().len(), 1);
+    // The offline report follows the refused start while the Runtime is away.
+    let report = ReplicaMutation {
+        mutation_id: "report".parse().unwrap(),
+        mutation_type: "tasks.endWork".into(),
+        payload: json!({"taskId":"task","workId":"three","environmentId":"mac","outcome":"abandoned"}),
+    };
+    store
+        .enqueue(&scope, &other.workspace_id, report.clone())
+        .await
+        .unwrap();
+    let end = store
+        .pending_mutations(&scope)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(end.mutation, report);
+    store
+        .finish_mutation(
+            &scope,
+            &end,
+            MutationOutcome::Rejected {
+                code: "usage".into(),
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
+    store.close().await;
+
+    let clock = test_clock();
+    clock.advance(Duration::from_hours(48));
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
+        .await
+        .unwrap();
+    let mut next = other.mutation.clone();
+    next.mutation_id = "later".parse().unwrap();
+    store
+        .enqueue(&scope, &other.workspace_id, next)
+        .await
+        .unwrap();
+    store.close().await;
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock)
+        .await
+        .unwrap();
+    for id in [&other.mutation.mutation_id, &report.mutation_id] {
+        assert_eq!(
+            store
+                .outcome(&scope, &other.workspace_id, id)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+    assert_eq!(
+        store
+            .enqueue(&scope, &other.workspace_id, other.mutation.clone())
+            .await
+            .unwrap(),
+        EnqueueResult::Conflict
+    );
+    assert_eq!(check(&store).await, WorkCheck::Rejected(reason.into()));
+    store
+        .remove_workspace(&scope, &other.workspace_id)
+        .await
+        .unwrap();
+    assert_eq!(check(&store).await, WorkCheck::Pending);
+    store.close().await;
 }
 
 fn synced_thread(id: &str, task_id: &str) -> ReplicaEntity {

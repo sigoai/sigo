@@ -13,12 +13,14 @@ import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { signOutFromSidebar } from "./web-shell-page.ts";
 
-// ADR-0108 requires one protocol for every service. Use the stand-in for protocol 3 or
+// ADR-0108 requires one protocol for every service. Use the stand-in for protocol 7 or
 // set SIGO_TEST_RELEASED_CLI to a released binary that speaks it.
 const released = process.env.SIGO_TEST_RELEASED_CLI;
 const executable =
   released ??
-  fileURLToPath(new URL("../../target/debug/examples/incompatible_daemon", import.meta.url));
+  (process.env.CARGO_TARGET_DIR
+    ? join(process.env.CARGO_TARGET_DIR, "debug/examples/incompatible_daemon")
+    : fileURLToPath(new URL("../../target/debug/examples/incompatible_daemon", import.meta.url)));
 
 const listSchema = z.object({
   devices: z.array(z.object({ id: z.string() })),
@@ -36,14 +38,14 @@ let core: Awaited<ReturnType<typeof startCore>> | undefined;
 let linked: LinkedEnvironment | undefined;
 
 test.beforeEach(async ({ browser }) => {
-  root = mkdtempSync("/tmp/hb-protocol-3-");
-  core = await startCore(join(root, "core"), "protocol-3-probe");
+  root = mkdtempSync("/tmp/hb-protocol-7-");
+  core = await startCore(join(root, "core"), "protocol-7-probe");
   linked = await startLinkedEnvironment({
     browser,
     root,
     coreSocket: core.socketPath,
     hostDaemonExecutable: executable,
-    env: { SIGO_FIXTURE_PROTOCOL_VERSION: "3" },
+    env: { SIGO_FIXTURE_PROTOCOL_VERSION: "7" },
   });
 });
 

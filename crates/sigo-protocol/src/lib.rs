@@ -151,6 +151,12 @@ pub mod skills {
     }
 }
 
+pub mod tasks {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.tasks.v1.rs"));
+    }
+}
+
 pub mod terminals {
     #[expect(
         clippy::struct_excessive_bools,
@@ -159,6 +165,21 @@ pub mod terminals {
     )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminals.v1.rs"));
+
+        impl LocalTaskAssignee {
+            pub fn bot(id: String, name: String) -> Self {
+                Self {
+                    target: Some(local_task_assignee::Target::Bot(AssigneeBot { id, name })),
+                }
+            }
+
+            pub fn into_bot(self) -> Option<AssigneeBot> {
+                match self.target? {
+                    local_task_assignee::Target::Bot(bot) => Some(bot),
+                    local_task_assignee::Target::Person(_) => None,
+                }
+            }
+        }
     }
 }
 
@@ -183,6 +204,7 @@ pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
     model_access::v1::model_access_service::SERVICE_NAME,
     routines::v1::routines_service::SERVICE_NAME,
     skills::v1::skills_service::SERVICE_NAME,
+    tasks::v1::tasks_service::SERVICE_NAME,
 ];
 
 /// Returns `true` when `method` belongs to a Runtime-owned external Protobuf service.
@@ -201,6 +223,7 @@ const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
     model_access::v1::model_access_service::PERSON_ONLY_METHODS,
     routines::v1::routines_service::PERSON_ONLY_METHODS,
     skills::v1::skills_service::PERSON_ONLY_METHODS,
+    tasks::v1::tasks_service::PERSON_ONLY_METHODS,
 ];
 
 /// Returns `true` when the Host daemon must refuse `method` to an agent or a Bot. The Runtime
@@ -231,7 +254,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 5: Bot messages and Question answers carry their source, and Questions specify where to answer.
 /// - 6: Bot conversations have independent identities, transcripts and turns (ADR-0105).
 /// - 7: Chat apps and Telegram pairing (ADR-0109).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[7];
+/// - 8: Tasks and Attempts have their own service, and terminals carry the Task Assignee (ADR-0114).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[8];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;
@@ -383,7 +407,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in [1, 2, 3, 4, 5, 6] {
+        for older in [1, 2, 3, 4, 5, 6, 7] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)
@@ -393,6 +417,20 @@ mod tests {
                 Err(codes::UPDATE_DAEMON)
             );
         }
+    }
+
+    #[test]
+    fn task_calls_keep_their_workbench_permissions() {
+        use tasks::v1::tasks_service::methods;
+        assert!(is_runtime_method(methods::REPORT_ATTEMPT));
+        assert!(!is_person_only_runtime_method(methods::REPORT_ATTEMPT));
+        assert!(is_person_only_runtime_method(methods::ACCEPT_DELIVERY));
+        assert!(is_person_only_runtime_method(
+            methods::DECIDE_AGENT_GUARDRAIL
+        ));
+        assert!(is_person_only_runtime_method(
+            bots::v1::bots_service::methods::DELETE_BOT
+        ));
     }
 
     #[test]

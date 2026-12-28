@@ -14,7 +14,7 @@ use sigo_types::error::IntoDomainError;
 use sigo_types::id::{BotId, IdError, TaskId};
 use sigo_types::secret::SecretString;
 
-use crate::attempts::{Attempts, AttemptsError};
+use crate::attempts::AttemptsError;
 use crate::bots_service::BotsServiceState;
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::is_valid_runtime_target;
@@ -102,7 +102,7 @@ impl LocalTaskWork {
         let (work, bot) = (self.clone(), bot.clone());
         let read = self.attempts.snapshot(move |_, conn| {
             let mut under_way = WorkUnderWay::default();
-            for id in Attempts::tasks_of(conn, &bot)? {
+            for id in LocalTaskWork::tasks_of(conn, &bot)? {
                 let task = work.show(conn, &id)?;
                 under_way.for_owner += u32::from(task.state() == LocalTaskState::NeedsYou);
                 let unfinished =

@@ -426,11 +426,16 @@ impl Fixture {
 
     /// Runs the CLI and renders one fixture line.
     fn run(&self, name: &str, args: &[&str], stdin: &str) -> String {
+        self.run_with_env(name, args, stdin, &[])
+    }
+
+    fn run_with_env(&self, name: &str, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> String {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sigo"));
         command
             .args(args)
             .current_dir(&self.root)
             .env_clear()
+            .envs(env.iter().copied())
             .env(
                 "PATH",
                 concat!(
@@ -817,6 +822,98 @@ async fn local_daemon_failures_after_a_successful_catalog_read() {
         .await;
     }
     assert_contract("local-daemon-writes.txt", &actual);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn task_commands_stop_when_the_sandbox_blocks_the_daemon() {
+    let mut fixture = Fixture::new();
+    // A valid token and a reachable Service would allow a daemonless fallback.
+    let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    service.set_nonblocking(true).unwrap();
+    fixture.origin = format!("http://{}", service.local_addr().unwrap());
+    fixture.token = Some(
+        generate_personal_access_token()
+            .unwrap()
+            .expose_secret()
+            .to_owned(),
+    );
+
+    // Deny traversal to a private socket without changing its own permissions.
+    let blocked = fixture.state.clone();
+    fixture.state = blocked.join("private");
+    fs::create_dir(&fixture.state).unwrap();
+    fs::set_permissions(&fixture.state, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = sigo_host_state::resolve_socket_endpoint(&fixture.state)
+        .unwrap()
+        .path;
+    let daemon = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    daemon.set_nonblocking(true).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).unwrap();
+    let actual = on_worker(move || {
+        let mut output = String::new();
+        for (verb, tail) in [
+            ("list", &[][..]),
+            ("view", &["PAY-1"]),
+            ("start", &["PAY-1"]),
+            ("create", &["Pay", "--no-wait"]),
+            ("edit", &["PAY-1", "--title", "Pay"]),
+            ("done", &["PAY-1"]),
+            ("comment", &["PAY-1", "Ready"]),
+        ] {
+            let args = [&["task", verb][..], tail].concat();
+            output += &fixture.run(verb, &args, "");
+        }
+        output += &fixture.run("json", &["task", "create", "Pay", "--json"], "");
+        fs::set_permissions(blocked, fs::Permissions::from_mode(0o700)).unwrap();
+        output
+    })
+    .await;
+    assert_contract("task-sandbox.txt", &actual);
+    assert_eq!(
+        service.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        daemon.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn task_start_requires_a_local_linked_computer() {
+    let fixture = Fixture::new();
+    let args = ["task", "start", "PAY-1", "--json"];
+    let actual = on_worker(move || {
+        let remote = fixture.run_with_env("remote", &args, "", &[("HC_TERMINAL_ID", "build/t1")]);
+        format!(
+            "{}\n{}\n",
+            remote.trim_end(),
+            fixture.run("unlinked", &args, "").trim_end()
+        )
+    })
+    .await;
+    assert_contract("task-start.txt", &actual);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn task_list_distinguishes_offline_and_first_sync_from_a_blocked_connection() {
+    let offline = Fixture::new().held();
+    let pending = Fixture::new().daemon(Daemon::failing(Trailer::error(
+        StatusCode::FailedPrecondition,
+        "sync_pending",
+        "The Workspace replica is waiting for its first synchronization.",
+    )));
+    let actual = on_worker(move || {
+        let args = ["task", "list", "--json"];
+        [
+            offline.run("offline", &args, ""),
+            pending.run("first-sync", &args, ""),
+        ]
+        .concat()
+    })
+    .await;
+    assert_contract("task-replica.txt", &actual);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -644,6 +644,9 @@ pub async fn start_daemon_speaking(
         supervision.clone(),
         access.clone(),
         daemon_token.child_token(),
+        Arc::new(crate::workspace_replica_wiring::WorkspaceWork(
+            workspace_replica.clone(),
+        )),
     );
     let (origin, listener_mode) = tokio::join!(
         inbox_origin(&options.state_dir),
@@ -899,6 +902,7 @@ async fn start_outbox(
             let read = (reader.0)(service);
             Box::pin(async move {
                 read.await
+                    .filter(|credential| credential.receipt_id.is_some())
                     .map(|credential| sigo_explainers::PublicationCredential {
                         account_id: credential.account_id,
                         bearer: credential.bearer,

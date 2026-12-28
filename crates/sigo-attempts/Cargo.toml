@@ -1,0 +1,33 @@
+[package]
+name = "sigo-attempts"
+description = "Attempt state, terminal work, evidence and durable effects on this computer (ADR-0114)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+herdr-client.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sigo-git.workspace = true
+sigo-host-state.workspace = true
+sigo-platform = { workspace = true, features = ["digest"] }
+sigo-store.workspace = true
+tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+serde = { workspace = true, features = ["derive"] }
+sigo-types = { workspace = true, features = ["serde"] }
+sigo-tasks.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+proptest.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

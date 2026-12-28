@@ -17,6 +17,7 @@ use sigo_protocol::runtime::v1 as wire;
 use sigo_protocol::runtime::v1::AttemptTerminalServiceClient;
 use sigo_protocol::runtime::v1::attempt_terminal::Place;
 use sigo_protocol::runtime::v1::read_attempt_record_response::Result as RecordResult;
+use sigo_protocol::terminals::v1::{ComputerOwner, LocalTaskAssignee, local_task_assignee::Target};
 use sigo_rpc::generated::Message as _;
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_types::BoxFuture;
@@ -273,8 +274,14 @@ fn named(terminal: BotsTerminal) -> wire::AttemptTerminal {
         }),
     };
     wire::AttemptTerminal {
-        bot_id: terminal.bot_id.into_inner(),
-        bot_name: terminal.bot_name,
+        assignee: Some(match terminal.assignee {
+            sigo_bots::TerminalAssignee::Person => LocalTaskAssignee {
+                target: Some(Target::Person(ComputerOwner::default())),
+            },
+            sigo_bots::TerminalAssignee::Bot { id, name } => {
+                LocalTaskAssignee::bot(id.into_inner(), name)
+            }
+        }),
         place: Some(place),
     }
 }

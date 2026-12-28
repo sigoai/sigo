@@ -286,7 +286,7 @@ describe("self-host single-Worker Workspace Tasks smoke", () => {
     const createdHandle = createTaskOptimistically(ownerSync, {
       title: "Verify self-host single Worker",
       priority: "high",
-      ownerId: owner.accountId,
+      assignee: { kind: "member", accountId: owner.accountId },
       actorAccountId: owner.accountId,
     });
     const confirmedTask = await createdHandle.confirmed;

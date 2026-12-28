@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee, sameAssignee } from "@sigo/tasks/contract";
 import {
   planTaskLabelEdits,
   TASK_UPDATE_MANY_LIMIT,
@@ -12,12 +13,12 @@ import { cn, Kbd } from "../../ui/index.ts";
 import { TaskBulkLabelPicker } from "./task-bulk-label-picker.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
-import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import { TaskAssigneePicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
 import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
 import type { TaskBulkLabelDraft, useTaskBulkActions } from "./use-task-bulk-actions.ts";
 
-export type TaskBulkPicker = "status" | "priority" | "owner" | "labels";
+export type TaskBulkPicker = "status" | "priority" | "assignee" | "labels";
 
 function sharedValue<K extends keyof TaskRow>(
   tasks: readonly TaskRow[],
@@ -25,6 +26,13 @@ function sharedValue<K extends keyof TaskRow>(
 ): TaskRow[K] | undefined {
   const first = tasks[0]?.[field];
   return tasks.every((task) => task[field] === first) ? first : undefined;
+}
+
+function sharedAssignee(tasks: readonly TaskRow[]) {
+  const first = tasks[0];
+  if (!first || !tasks.every((task) => sameAssignee(task.assignee, first.assignee)))
+    return undefined;
+  return assigneeAccountId(first.assignee);
 }
 
 function sharedStatusId(
@@ -143,14 +151,20 @@ export function TaskBulkBar({
             onCommit={commitLabels}
             trigger={actionButton("Labels", "L", <Tag aria-hidden="true" className={icon} />)}
           />
-          <TaskOwnerPicker
-            value={sharedValue(tasks, "ownerId")}
+          <TaskAssigneePicker
+            value={sharedAssignee(tasks)}
+            count={tasks.length}
+            canUnassign={tasks.some((task) => task.assignee !== null)}
             members={members}
             side="top"
-            open={picker === "owner"}
-            onOpenChange={(open) => setPicker(open ? "owner" : null)}
-            onChange={(ownerId) => edit({ ownerId }, "Owner")}
-            trigger={actionButton("Owner", "A", <UserRound aria-hidden="true" className={icon} />)}
+            open={picker === "assignee"}
+            onOpenChange={(open) => setPicker(open ? "assignee" : null)}
+            onChange={(accountId) => edit({ assignee: memberAssignee(accountId) }, "Assignee")}
+            trigger={actionButton(
+              "Assign…",
+              "A",
+              <UserRound aria-hidden="true" className={icon} />,
+            )}
           />
           <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-overlay" />
           <button

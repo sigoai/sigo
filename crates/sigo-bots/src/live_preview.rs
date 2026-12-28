@@ -43,7 +43,7 @@ pub(crate) enum PreviewState {
     Unavailable,
 }
 
-/// The stored form of one row of `bot_delivery_previews`.
+/// The stored form of one row of `task_delivery_previews`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeliveryPreview {
@@ -69,7 +69,7 @@ pub(crate) fn preview_in(
 ) -> rusqlite::Result<Option<DeliveryPreview>> {
     let stored: Option<String> = conn
         .query_row(
-            "SELECT preview FROM bot_delivery_previews WHERE attempt_id = ?1",
+            "SELECT preview FROM task_delivery_previews WHERE attempt_id = ?1",
             [attempt.as_str()],
             |row| row.get(0),
         )
@@ -84,12 +84,12 @@ fn find(conn: &Connection, bot: &BotId, attempt: &AttemptId) -> Result<Option<Fo
     Ok(conn
         .query_row(
             "SELECT words.title, launch.core_id, launch.terminal_id
-             FROM bot_attempts attempt
-             JOIN bot_task_work work USING (task_id)
+             FROM attempt_history attempt
+             JOIN task_tasks work ON work.id = attempt.task_id
              JOIN task_requirements words ON words.task_id = attempt.task_id
                 AND words.version = attempt.requirements_version
-             LEFT JOIN bot_attempt_launches launch ON launch.attempt_id = attempt.id
-             WHERE attempt.id = ?1 AND work.bot_id = ?2",
+             LEFT JOIN attempt_launches launch ON launch.attempt_id = attempt.id
+             WHERE attempt.id = ?1 AND work.assignee_bot = ?2",
             [attempt.as_str(), bot.as_str()],
             |row| {
                 let core: Option<CoreId> = row_optional_id(row, 1)?;
@@ -145,7 +145,7 @@ pub(crate) async fn prepare(
             sqlite
                 .write_async(move |conn| {
                     conn.execute(
-                        "UPDATE bot_delivery_previews SET preview = ?2 WHERE attempt_id = ?1",
+                        "UPDATE task_delivery_previews SET preview = ?2 WHERE attempt_id = ?1",
                         params![of_attempt.as_str(), text],
                     )?;
                     Ok(())

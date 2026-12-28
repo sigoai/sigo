@@ -19,7 +19,7 @@ import {
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
-import { CREATE_TASK_MUTATION } from "@sigo/tasks/contract";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -366,11 +366,37 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       await prodRoom.synced;
       await expect.poll(() => prodRoom.getMarkdown()).toBe("# Production seed");
 
+      const edit = {
+        mutationId: "edit-prod-description",
+        type: UPDATE_TASK_MUTATION,
+        payload: {
+          id: botTaskId,
+          expectedDescriptionMarkdown: "# Production seed",
+          descriptionMarkdown: "New requirements",
+        },
+      };
+      await syncSession.mutate(edit);
+      await expect.poll(() => prodRoom.getMarkdown()).toBe("New requirements");
       prodRoom.appendParagraph("Edited through wired bodyAdapter");
       const tasksCollection = syncSession.getCollection(tasksCollectionDescriptor);
       await expect
         .poll(() => tasksCollection.get(botTaskId)?.descriptionMarkdown, { timeout: 5_000 })
         .toContain("Edited through wired bodyAdapter");
+      await syncSession.mutate(edit);
+      expect(prodRoom.getMarkdown()).toContain("Edited through wired bodyAdapter");
+      await expect(
+        syncSession.mutate({
+          ...edit,
+          mutationId: "stale-prod-description",
+          payload: {
+            ...edit.payload,
+            title: "Too late",
+            expectedDescriptionMarkdown: "New requirements",
+          },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(tasksCollection.get(botTaskId)?.title).toBe("Bot task in production WorkspaceStore");
+      expect(prodRoom.getMarkdown()).toContain("Edited through wired bodyAdapter");
     } finally {
       await prodRoom.destroy();
       syncSession.close();

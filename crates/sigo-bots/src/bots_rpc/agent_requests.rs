@@ -58,7 +58,7 @@ impl LocalTaskWork {
             task,
             &request.operation_id,
             command,
-            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms),
+            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms, None),
         )
         .await
     }
@@ -94,7 +94,7 @@ impl LocalTaskWork {
             task,
             &request.operation_id,
             command,
-            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms),
+            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms, None),
         )
         .await
     }
@@ -164,7 +164,7 @@ pub(crate) fn show_requests(
     let effects = pending_effects(conn, task)?;
     let corrects = |id: &RequestId| {
         effects.iter().any(|pending| {
-            matches!(&pending.effect, AttemptEffect::SendCorrection { request, .. } if request == id)
+            matches!(pending, AttemptEffect::SendCorrection { request, .. } if request == id)
         })
     };
     let mut shown = Vec::new();
@@ -172,7 +172,7 @@ pub(crate) fn show_requests(
         let Some(request) = work.request(&record.request) else {
             continue;
         };
-        let by_bot = request.asked_of == AskedOf::Bot;
+        let by_bot = request.asked_of == AskedOf::Supervisor;
         let state = match request.status {
             RequestStatus::Open if by_bot => AgentRequestState::WithBot,
             RequestStatus::Open => AgentRequestState::WaitsForOwner,

@@ -161,7 +161,10 @@ describe("the Task of a Lent terminal", () => {
     [{ giving: "waits_for_agent" }, "when it next waits for a message"],
     [{ giving: "waits_for_field" }, "Your text is in the message field"],
     [{ giving: "given", givenAt: NOW - 120_000 }, "The agent got this 2 minutes ago."],
-    [{ giving: "given", inUse: false }, "You took the terminal back."],
+    [
+      { giving: "given", inUse: false },
+      "You took the terminal back. The agent is still working on this Task.",
+    ],
   ] as const)("%j says what the agent has", (change, says) => {
     expect(lendTaskView(task(change), context)?.says).toContain(says);
   });

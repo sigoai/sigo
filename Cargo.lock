@@ -3352,6 +3352,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-attempts"
+version = "0.1.0"
+dependencies = [
+ "herdr-client",
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-git",
+ "sigo-host-state",
+ "sigo-platform",
+ "sigo-store",
+ "sigo-tasks",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-bots"
 version = "0.1.0"
 dependencies = [
@@ -3365,6 +3388,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-attempts",
  "sigo-channel",
  "sigo-connectors",
  "sigo-git",
@@ -4388,6 +4412,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "serde",
+ "serde_json",
  "sigo-store",
  "sigo-types",
  "thiserror",

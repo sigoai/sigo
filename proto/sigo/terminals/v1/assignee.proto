@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+// The Assignee of a Local Task at the time of the call. It may change while the Attempt runs.
+message LocalTaskAssignee {
+  oneof target {
+    ComputerOwner person = 1;
+    AssigneeBot bot = 2;
+  }
+}
+
+message ComputerOwner {}
+
+message AssigneeBot {
+  string id = 1;
+  // Display name for attribution when the Bot answers.
+  string name = 2;
+}

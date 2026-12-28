@@ -47,7 +47,7 @@ pub use manager::WorkspaceReplicaManager;
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
     ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,
-    TaskViewSnapshot, UnsentChange,
+    TaskViewSnapshot, WorkCheck,
 };
 pub use mutations::{
     CacheInfo, MutationOutcome, OutboxEntry, ReplicaChange, ReplicaEntity, ReplicaMutation,
@@ -77,8 +77,8 @@ pub use proto::{
     document_from_proto, document_list_item_from_proto, document_list_item_to_proto,
     document_to_proto, project_context_from_proto, project_context_to_proto, project_from_proto,
     project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
-    status_to_proto, task_from_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
-    workspace_role_to_str, workspace_to_proto,
+    status_to_proto, task_from_proto, task_label_from_proto, task_to_proto, workspace_from_proto,
+    workspace_role_from_str, workspace_role_to_str, workspace_to_proto,
 };
 pub use rpc::WorkspaceReplicaRpc;
 pub use sort_key::{
@@ -94,13 +94,14 @@ pub use store::{
 pub use types::{
     CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY,
     MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE,
-    StoredProjectProjection, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskListRow, TaskPriority,
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
-    UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
-    WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses,
-    find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
-    is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
-    task_status_for_role, task_status_name_key, task_status_names_similar, workspace_scope_key,
+    StoredProjectProjection, TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskAssignee, TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
+    TaskStatusCategory, TaskStatusRole, TaskStatusRow, TaskWork, UPDATE_TASK_MUTATION,
+    WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument, WorkspaceDocumentListItem,
+    WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses, find_task_status_by_name,
+    format_task_identifier, is_replica_collection, is_valid_iso_date, is_valid_workspace_key,
+    parse_task_identifier, resolve_task_status, suggest_task_statuses, task_status_for_role,
+    task_status_name_key, task_status_names_similar, workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

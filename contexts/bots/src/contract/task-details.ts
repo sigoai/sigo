@@ -45,7 +45,7 @@ export function taskDetailsView(
       ? { offline: `You can change or cancel this when ${computer} is back.` }
       : says !== undefined && { says }),
     canEdit: !(task.lent?.inUse && task.lent.giving === "drafting"),
-    canTell: state === "nobody_working",
+    canTell: state === "nobody_working" && !!task.botId,
   };
 }
 
@@ -64,7 +64,9 @@ function detailsSay(
       ? `${botName} still writes this Task from the conversation in the terminal.`
       : lendTaskSays(task, lent, botName, now);
   if (task.state === "nobody_working")
-    return `Nobody works on this Task now. Tell ${botName} what to do next, or cancel it.`;
+    return task.botId
+      ? `Nobody works on this Task now. Tell ${botName} what to do next, or cancel it.`
+      : "Nobody works on this Task now. You can cancel it.";
   return atWork(task)
     ? "The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task."
     : undefined;
@@ -79,7 +81,9 @@ export interface CancelTaskQuestion {
 
 /** Asked before a Task is canceled, because a canceled Task cannot be opened again. */
 export function cancelTaskQuestion(task: LocalTask, botName: string): CancelTaskQuestion {
-  const stops = `${botName} stops working on \u201c${task.title}\u201d`;
+  const stops = task.botId
+    ? `${botName} stops working on \u201c${task.title}\u201d`
+    : `This cancels \u201c${task.title}\u201d`;
   const agent = task.lent
     ? ". The terminal and its agent stay as they are."
     : atWork(task)

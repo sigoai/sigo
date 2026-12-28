@@ -1,4 +1,4 @@
-import type { TaskEvent, TaskEventPayload } from "@sigo/tasks/contract";
+import type { TaskActivityEntry, TaskEventPayload } from "@sigo/tasks/contract";
 import { Link } from "@tanstack/react-router";
 import { Link2 } from "lucide-react";
 
@@ -40,7 +40,7 @@ export function TaskMentionedRow({
   roster,
   now,
 }: {
-  readonly event: TaskEvent;
+  readonly event: TaskActivityEntry;
   readonly source: MentionedIn;
   readonly roster: TaskActivityRoster;
   readonly now: number;

@@ -1,17 +1,19 @@
 import {
   TASK_PRIORITY_LABELS,
-  formatOwnerClearedNote,
+  UNKNOWN_TASK_EVENT_ACTION,
+  formatUnassignedNote,
   formatTaskEventSummary,
+  formatTaskWorkEvent,
   type TaskActivityEvent,
-  type TaskEvent,
+  type TaskActivityEntry,
   type TaskEventPayload,
   type TaskPriority,
 } from "@sigo/tasks/contract";
 import { Unlink, UserX } from "lucide-react";
 import { Fragment } from "react";
 
-import { cn } from "../../ui/index.ts";
-import { PersonMark, hasLeft, type TaskActivityRoster } from "./task-activity-people.tsx";
+import { AgentMark, cn } from "../../ui/index.ts";
+import { PersonMark, type TaskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityGlyph, TaskActivityRow } from "./task-activity-row.tsx";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskMentionedRow } from "./task-mentioned-row.tsx";
@@ -62,7 +64,7 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 }
 
 interface FormattedActivityLine {
-  readonly kind: "person" | "owner-cleared" | "parent-recovered";
+  readonly kind: "person" | "unassigned" | "parent-recovered" | "agent";
   readonly actor: string;
   readonly isFormerMember: boolean;
   readonly actionText: string;
@@ -70,27 +72,35 @@ interface FormattedActivityLine {
 }
 
 function formatActivityLine(
-  event: TaskEvent,
+  event: TaskActivityEntry,
   options: {
     readonly statusNames: ReadonlyMap<string, string>;
     readonly roster: TaskActivityRoster;
+    readonly currentAccountId: string | null;
+    readonly next: TaskActivityEntry | undefined;
   },
 ): FormattedActivityLine {
-  if (event.kind === "owner_cleared") {
-    const rawNote =
-      event.note ??
-      formatOwnerClearedNote(
-        (event.fromValue ? options.roster.get(event.fromValue) : undefined) ??
-          event.actorName ??
-          "Former member",
-      );
-    const prefix = "Owner cleared:";
-    const rest = rawNote.startsWith(prefix) ? rawNote.slice(prefix.length).trim() : rawNote;
+  const work = formatTaskWorkEvent(event, options.next);
+  if (work) {
     return {
-      kind: "owner-cleared",
-      actor: prefix,
+      kind: "agent",
+      actor: work.agentName,
       isFormerMember: false,
-      actionText: rest,
+      actionText: work.action,
+    };
+  }
+  if (event.kind === "unassigned" && event.actorAccountId === null) {
+    const name =
+      event.previousAssigneeName ??
+      (event.fromValue ? options.roster.get(event.fromValue) : undefined) ??
+      "Former member";
+    const note = event.note ?? formatUnassignedNote(name);
+    return {
+      kind: "unassigned",
+      actor: name,
+      isFormerMember:
+        options.roster.size > 0 && event.fromValue !== null && !options.roster.has(event.fromValue),
+      actionText: note.startsWith(name) ? note.slice(name.length).trim() : note,
     };
   }
 
@@ -105,8 +115,13 @@ function formatActivityLine(
 
   const activeName = event.actorAccountId ? options.roster.get(event.actorAccountId) : undefined;
   const isFormerMember =
-    event.actorAccountId !== null && hasLeft(options.roster, event.actorAccountId);
-  const actor = activeName ?? event.actorName ?? "Former member";
+    options.roster.size > 0 &&
+    event.actorAccountId !== null &&
+    !options.roster.has(event.actorAccountId);
+  const actor =
+    activeName ??
+    event.actorName ??
+    (event.kind === "unknown" && event.actorAccountId === null ? "System" : "Former member");
 
   const statusLabel = (id: string | null): string =>
     id === null ? "None" : (options.statusNames.get(id) ?? id);
@@ -122,6 +137,9 @@ function formatActivityLine(
   let actionText: string;
   let targetFormerMember = false;
   switch (event.kind) {
+    case "unknown":
+      actionText = UNKNOWN_TASK_EVENT_ACTION;
+      break;
     case "created":
       actionText = "created the Task";
       break;
@@ -142,15 +160,29 @@ function formatActivityLine(
       actionText = `set priority to ${label}`;
       break;
     }
-    case "owner_changed": {
-      if (event.toValue === null) {
-        actionText = "cleared the Task owner";
-      } else {
-        const isDepartedAssignee = hasLeft(options.roster, event.toValue);
-        const assigneeName = memberLabel(event.toValue, event.nextOwnerName);
-        actionText = `assigned to ${assigneeName}`;
-        targetFormerMember = isDepartedAssignee && Boolean(event.nextOwnerName?.trim());
+    case "unassigned":
+    case "assigned": {
+      const assigning = event.kind === "assigned";
+      const id = assigning ? event.toValue : event.fromValue;
+      const saved = assigning ? event.nextAssigneeName : event.previousAssigneeName;
+      const name = memberLabel(id, saved);
+      targetFormerMember =
+        options.roster.size > 0 &&
+        id !== event.actorAccountId &&
+        id !== null &&
+        !options.roster.has(id) &&
+        name !== "Former member";
+      if (assigning && id === event.actorAccountId && id === options.currentAccountId) {
+        return {
+          kind: "person",
+          actor: "You",
+          isFormerMember: false,
+          actionText: "assigned it to yourself",
+        };
       }
+      actionText = assigning
+        ? `assigned it to ${id === event.actorAccountId ? "themselves" : name}`
+        : `unassigned ${name}`;
       break;
     }
     case "due_date_changed":
@@ -192,13 +224,17 @@ function formatActivityLine(
 
 export function ActivityEventRow({
   event,
+  next,
   statusNames,
   roster,
+  currentAccountId,
   now,
 }: {
   readonly event: TaskActivityEvent;
+  readonly next?: TaskActivityEntry | undefined;
   readonly statusNames: ReadonlyMap<string, string>;
   readonly roster: TaskActivityRoster;
+  readonly currentAccountId: string | null;
   readonly now: number;
 }) {
   if (event.payload && "mentionedIn" in event.payload)
@@ -211,8 +247,10 @@ export function ActivityEventRow({
       />
     );
   const line = formatActivityLine(event, {
+    next,
     statusNames,
     roster,
+    currentAccountId,
   });
 
   const subTasks = event.payload && "subTasks" in event.payload ? event.payload.subTasks : null;
@@ -223,9 +261,11 @@ export function ActivityEventRow({
   const reasons =
     event.mergedReasons ?? (event.reason ? [{ id: event.id, text: event.reason }] : []);
   const summary = (
-    <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-subtle">
-      <span className="text-fg-muted">{line.actor}</span>
-      {line.isFormerMember && (
+    <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-muted">
+      <strong className={line.kind === "agent" ? "font-normal" : "font-semibold text-fg"}>
+        {line.actor}
+      </strong>
+      {line.kind === "person" && line.isFormerMember && (
         <span
           data-slot="former-member-label"
           className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
@@ -240,7 +280,7 @@ export function ActivityEventRow({
         </>
       )}{" "}
       {labels ? <LabelActivity labels={labels} /> : <span>{line.actionText}</span>}
-      {line.targetFormerMember && (
+      {(line.targetFormerMember || (line.kind === "unassigned" && line.isFormerMember)) && (
         <span
           data-slot="former-member-label"
           className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
@@ -260,11 +300,13 @@ export function ActivityEventRow({
       event={event}
       now={now}
       mark={
-        line.kind === "person" ? (
+        line.kind === "agent" ? (
+          <AgentMark agent={line.actor.replaceAll(" ", "-")} aria-hidden className="size-5" />
+        ) : line.kind === "person" ? (
           <PersonMark name={line.actor} />
         ) : (
           <TaskActivityGlyph>
-            {line.kind === "owner-cleared" ? (
+            {line.kind === "unassigned" ? (
               <UserX className="size-3.5" strokeWidth={1.5} />
             ) : (
               <Unlink className="size-3.5" strokeWidth={1.5} />

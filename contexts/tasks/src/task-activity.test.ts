@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { formatTaskEventSummary, mergeTaskLabelActivity, type TaskEvent } from "./contract.ts";
+import {
+  formatTaskEventSummary,
+  listTaskEventsResultSchema,
+  mergeTaskLabelActivity,
+  type TaskEvent,
+} from "./contract.ts";
 
 const bug = { id: "bug", name: "Bug" };
 const safari = { id: "safari", name: "Safari" };
@@ -26,6 +31,19 @@ function labelEvent(
     ...overrides,
   };
 }
+
+describe("Task Activity query", () => {
+  it("rejects a known event with an invalid payload even alongside a future kind", () => {
+    const event = labelEvent(1, [bug], []);
+    const response = {
+      events: [
+        { ...event, kind: "future_event" },
+        { ...event, id: "2", kind: "sub_tasks_added", payload: { subTasks: [] } },
+      ],
+    };
+    expect(listTaskEventsResultSchema.safeParse(response).success).toBe(false);
+  });
+});
 
 describe("Task label Activity", () => {
   it("combines consecutive changes through one agent for five minutes from the first change", () => {

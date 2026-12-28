@@ -14,16 +14,14 @@ impl From<domain::BotAvatar> for wire::BotAvatar {
     }
 }
 
-impl From<domain::BotGuardrailRule> for wire::BotGuardrailRule {
-    fn from(value: domain::BotGuardrailRule) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            label: value.label,
-            description: value.description,
-            enabled: value.enabled,
-            non_delegable: value.non_delegable,
-            pattern: value.pattern.unwrap_or_default(),
-        }
+fn wire_guardrail(value: domain::BotGuardrailRule) -> wire::BotGuardrailRule {
+    wire::BotGuardrailRule {
+        id: value.id.into_inner(),
+        label: value.label,
+        description: value.description,
+        enabled: value.enabled,
+        non_delegable: value.non_delegable,
+        pattern: value.pattern.unwrap_or_default(),
     }
 }
 
@@ -57,7 +55,7 @@ impl From<domain::BotSummary> for wire::BotSummary {
             memory_updated_by: value.memory_updated_by,
             memory_note_count: value.memory_note_count,
             autonomy_level: value.autonomy_level,
-            guardrails: value.guardrails.into_iter().map(Into::into).collect(),
+            guardrails: value.guardrails.into_iter().map(wire_guardrail).collect(),
         }
     }
 }
@@ -118,17 +116,15 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
     }
 }
 
-impl TryFrom<wire::BotGuardrailRule> for domain::BotGuardrailRule {
-    type Error = sigo_types::id::IdError;
-
-    fn try_from(value: wire::BotGuardrailRule) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: value.id.parse()?,
-            label: value.label,
-            description: value.description,
-            enabled: value.enabled,
-            non_delegable: value.non_delegable,
-            pattern: (!value.pattern.is_empty()).then_some(value.pattern),
-        })
-    }
+pub(crate) fn domain_guardrail(
+    value: wire::BotGuardrailRule,
+) -> Result<domain::BotGuardrailRule, sigo_types::id::IdError> {
+    Ok(domain::BotGuardrailRule {
+        id: value.id.parse()?,
+        label: value.label,
+        description: value.description,
+        enabled: value.enabled,
+        non_delegable: value.non_delegable,
+        pattern: (!value.pattern.is_empty()).then_some(value.pattern),
+    })
 }

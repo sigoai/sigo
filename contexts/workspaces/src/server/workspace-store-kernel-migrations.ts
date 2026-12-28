@@ -86,5 +86,6 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
     { version: 7, name: "add_change_audience", sql: syncSql.addChangeAudience },
     { version: 8, ...dropHistoryBeforeContract(3) },
     { version: 9, name: "add_change_never_shared", sql: syncSql.addChangeNeverShared },
+    { version: 10, ...dropHistoryBeforeContract(4) },
   ],
 };

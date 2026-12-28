@@ -7,9 +7,19 @@ use super::guardrails::{RequestText, hit};
 use super::judge::describe;
 use super::options::{NotForBot, of_permission, of_question, what_it_asks};
 use super::record::{Asked, AskedKind, AskedOption, AskedQuestion};
-use super::sort;
 use crate::attempt_machine::RequestClass;
 use crate::foreman::state::fence;
+use sigo_attempts::intake::Sorted;
+
+fn sort(
+    asked: &Asked,
+    rules: &[crate::attempts::guardrails::GuardrailRule],
+    directory: Option<&std::path::Path>,
+) -> Sorted {
+    sigo_attempts::intake::sort(asked, rules, directory, |asked| {
+        crate::foreman::state::fits_fence(&describe(asked))
+    })
+}
 
 fn command_hits(command: &str) -> Option<String> {
     hits(&RequestText {

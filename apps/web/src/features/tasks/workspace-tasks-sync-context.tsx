@@ -91,6 +91,7 @@ function ActiveWorkspaceTasksSyncProvider({
   members,
   currentAccountId: explicitAccountId,
   onAccessRevoked,
+  onRosterUpdated,
   onRoleChanged,
   onManageLabels,
   viewLink,
@@ -154,6 +155,7 @@ function ActiveWorkspaceTasksSyncProvider({
     initialProgress,
     initialToast,
     onAccessRevoked,
+    onRosterUpdated,
     onRoleChanged,
     undoStackRef,
   });

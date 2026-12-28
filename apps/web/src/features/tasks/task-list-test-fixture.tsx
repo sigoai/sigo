@@ -131,7 +131,7 @@ export function makeTask(
     identifier: "PAY-1",
     statusId: "status_planned",
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

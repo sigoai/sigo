@@ -66,7 +66,7 @@ fn task_value(
         "title": title,
         "statusId": "status_planned",
         "priority": priority,
-        "ownerId": null,
+        "assignee": null,
         "dueDate": null,
         "descriptionMarkdown": format!("Details for {title}"),
         "descriptionSource": "client",
@@ -444,10 +444,10 @@ impl Model {
                                 .and_then(Value::as_str)
                                 .and_then(TaskPriority::parse)
                                 .unwrap_or(TaskPriority::None),
-                            owner_id: obj
-                                .get("ownerId")
-                                .and_then(Value::as_str)
-                                .map(|id| id.parse().unwrap()),
+                            work: None,
+                            assignee: obj
+                                .get("assignee")
+                                .and_then(|value| serde_json::from_value(value.clone()).unwrap()),
                             due_date: obj
                                 .get("dueDate")
                                 .and_then(Value::as_str)
@@ -498,8 +498,8 @@ impl Model {
                         {
                             current.priority = priority;
                         }
-                        if let Some(owner) = obj.get("ownerId") {
-                            current.owner_id = owner.as_str().map(|id| id.parse().unwrap());
+                        if let Some(assignee) = obj.get("assignee") {
+                            current.assignee = serde_json::from_value(assignee.clone()).unwrap();
                         }
                         if let Some(due) = obj.get("dueDate") {
                             current.due_date = due.as_str().map(ToOwned::to_owned);

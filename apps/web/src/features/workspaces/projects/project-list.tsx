@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { Button, cn, EmptyPage } from "../../../ui/index.ts";
-import { formatShortDueDate, TaskOwnerAvatar } from "../../tasks/task-glyphs.tsx";
+import { formatShortDueDate, TaskAssigneeAvatar } from "../../tasks/task-glyphs.tsx";
 import { projectLink } from "../workspaces-links.ts";
 import {
   groupProjects,
@@ -49,7 +49,7 @@ function ProjectRow({
           )}
         </span>
         <span className="hidden sm:flex sm:justify-center">
-          <TaskOwnerAvatar name={lead?.name} size="xs" />
+          <TaskAssigneeAvatar label="Lead" name={lead?.name} size="xs" />
         </span>
         <span
           className={cn(

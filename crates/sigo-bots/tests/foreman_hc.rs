@@ -37,6 +37,7 @@ const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
 struct Office {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: String,
     _session: sigo_channel::session::MuxSession,
     _revocation: watch::Sender<bool>,
@@ -55,10 +56,11 @@ impl Office {
     }
 
     fn serve(state: Arc<BotsServiceState>, bot: String) -> Self {
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, tasks, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
             client,
+            tasks,
             bot,
             _session: session,
             _revocation: revocation,
@@ -120,7 +122,7 @@ impl Office {
         let request = ListLocalTasksRequest {
             bot_id: self.bot.clone(),
         };
-        let listed = self.client.list_local_tasks(&request, options()).await;
+        let listed = self.tasks.list_local_tasks(&request, options()).await;
         listed.unwrap().tasks
     }
 
@@ -186,7 +188,7 @@ impl Office {
             outcome: outcome.into(),
             summary: summary.to_owned(),
         };
-        let reported = self.client.report_attempt(&request, options()).await;
+        let reported = self.tasks.report_attempt(&request, options()).await;
         reported.unwrap();
     }
 
@@ -196,7 +198,7 @@ impl Office {
             revision,
             operation_id: "accept".to_owned(),
         };
-        let accepted = self.client.accept_delivery(&request, options()).await;
+        let accepted = self.tasks.accept_delivery(&request, options()).await;
         accepted.unwrap().task.unwrap()
     }
 }
@@ -391,19 +393,19 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
                     let (id, task): (i64, String) = db
                         .query_row(
                             "SELECT CAST(substr(operation_id, 6) AS INTEGER),
-                                (SELECT task_id FROM bot_task_work)
+                                (SELECT task_id FROM attempt_work)
                              FROM bot_turns WHERE operation_id LIKE 'wake:%'",
                             [],
                             |row| Ok((row.get(0)?, row.get(1)?)),
                         )
                         .unwrap();
                     let attempt: String = db
-                        .query_row("SELECT id FROM bot_attempts", [], |row| row.get(0))
+                        .query_row("SELECT id FROM attempt_history", [], |row| row.get(0))
                         .unwrap();
-                    let effect = json!({ "wake_bot": { "attempt_ended": attempt } });
+                    let effect = json!({ "wake_supervisor": { "attempt_ended": attempt } });
                     // It is still there when the store closed before the turn was noted as over.
                     db.execute(
-                        "INSERT OR IGNORE INTO bot_attempt_effects (id, task_id, effect, created_at)
+                        "INSERT OR IGNORE INTO attempt_effects (id, task_id, effect, created_at)
                          VALUES (?1, ?2, ?3, 0)",
                         rusqlite::params![id, task, effect.to_string()],
                     )
@@ -642,7 +644,7 @@ fn a_bot_restarts_failed_work_once_and_then_the_owner_is_asked() {
                 restart: true,
                 text: String::new(),
             };
-            let working = office.client.answer_task_failure(&again, options()).await;
+            let working = office.tasks.answer_task_failure(&again, options()).await;
             let working = working.unwrap().task.unwrap();
             assert_eq!(working.state(), LocalTaskState::Working);
             assert_eq!(working.open_decisions, []);
@@ -1122,7 +1124,7 @@ fn leftovers_are_deleted_only_as_the_owner_saw_them() {
                     attempt_id: kept.attempt_id.clone(),
                     discard_token: token.unwrap(),
                 };
-                let discarded = office.client.discard_kept_worktree(&request, options());
+                let discarded = office.tasks.discard_kept_worktree(&request, options());
                 discarded.await.map(|response| response.task.unwrap())
             };
             std::fs::write(place.join("later.txt"), "more than that\n").unwrap();
@@ -1156,7 +1158,7 @@ fn a_follow_up_goes_on_in_the_worktree_and_shows_what_was_left() {
                     description: String::new(),
                     operation_id: operation.to_owned(),
                 };
-                let opened = office.client.open_follow_up_task(&request, options()).await;
+                let opened = office.tasks.open_follow_up_task(&request, options()).await;
                 opened.map(|response| response.task.unwrap())
             };
             let opened = open("click").await.unwrap();
@@ -1270,7 +1272,7 @@ fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
                 attempt_id: kept.attempt_id.clone(),
                 discard_token: kept.discard_token.clone().unwrap(),
             };
-            let refused = office.client.discard_kept_worktree(&request, options());
+            let refused = office.tasks.discard_kept_worktree(&request, options());
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
             assert!(place.join("login.txt").exists());
 
@@ -1278,7 +1280,7 @@ fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
             std::fs::remove_file(&lock).unwrap();
             let args: Vec<_> = command.split(' ').skip(1).collect();
             git(&repository, &args);
-            let discarded = office.client.discard_kept_worktree(&request, options());
+            let discarded = office.tasks.discard_kept_worktree(&request, options());
             let done = discarded.await.unwrap().task.unwrap();
             assert_eq!(done.kept_worktrees, []);
             assert!(!place.exists());
@@ -1311,7 +1313,7 @@ async fn is_only_in_the_worktree(bench: TestBench, work: Vec<Step>) {
         attempt_id: kept.attempt_id.clone(),
         discard_token: kept.discard_token.clone().unwrap_or("any".to_owned()),
     };
-    let refused = office.client.discard_kept_worktree(&request, options());
+    let refused = office.tasks.discard_kept_worktree(&request, options());
     let refused = refused.await.unwrap_err().to_string();
     for told in [problem, &refused] {
         assert!(told.contains("clip"), "{told}");
@@ -1505,7 +1507,7 @@ fn a_directory_the_owner_named_is_never_deleted() {
                 attempt_id: task.attempts[0].id.clone(),
                 discard_token: "any".to_owned(),
             };
-            let refused = office.client.discard_kept_worktree(&request, options());
+            let refused = office.tasks.discard_kept_worktree(&request, options());
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
             let done = office.tasks().await.remove(0);
             assert_eq!(done.kept_worktrees, []);
@@ -1516,13 +1518,13 @@ fn a_directory_the_owner_named_is_never_deleted() {
             rusqlite::Connection::open(bench.state_dir().join("bots.sqlite"))
                 .unwrap()
                 .execute(
-                    "INSERT INTO bot_kept_worktrees (attempt_id, directory, reason, changes,
+                    "INSERT INTO attempt_kept_worktrees (attempt_id, directory, reason, changes,
                         content_token, kept_at)
                      VALUES (?1, ?2, 'Forged.', '\"no_repository\"', 'any', 1)",
                     [&request.attempt_id, place.to_str().unwrap()],
                 )
                 .unwrap();
-            let refused = office.client.discard_kept_worktree(&request, options());
+            let refused = office.tasks.discard_kept_worktree(&request, options());
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
             assert!(place.join("login.txt").exists());
             office.stop().await;

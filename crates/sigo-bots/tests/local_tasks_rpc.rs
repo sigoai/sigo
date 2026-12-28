@@ -1,4 +1,4 @@
-//! What a person reads and decides about Local Tasks through `BotsService`.
+//! What a person reads and decides about Local Tasks through `TasksService`.
 
 mod common;
 
@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use common::{FakeActivity, clock, open_state, start_rpc};
 use sigo_bots::{
-    AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, EvidenceId,
-    LentTerminal, OwnerCommand, SystemEvent as System, WorkDirectory,
+    AttemptId, AttemptInput as Input, BotsServiceState, EventId, EvidenceId, LentTerminal,
+    OwnerCommand, SupervisorCommand as Bot, SystemEvent as System, WorkDirectory,
 };
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, BotAvatar, BotsServiceClient,
@@ -25,6 +25,7 @@ use uuid::Uuid;
 struct Bench {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
+    tasks: sigo_protocol::tasks::v1::TasksServiceClient,
     bot: BotId,
     database: std::path::PathBuf,
     _session: sigo_channel::session::MuxSession,
@@ -48,7 +49,7 @@ impl Bench {
             common::SavedSocket(None),
         )
         .await;
-        let (client, session, revocation, _dispatch) = start_rpc(&state);
+        let (client, task_rpc, session, revocation, _dispatch) = start_rpc(&state);
         let bot = client
             .create_bot(
                 &CreateBotRequest {
@@ -73,21 +74,20 @@ impl Bench {
         };
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task(), move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            })
+            .register(&task(), move |conn, now| Ok(tasks.create(conn, &new, now)?))
             .await
             .unwrap();
         let bench = Self {
             state,
             client,
+            tasks: task_rpc,
             bot,
             database: dir.join("bots.sqlite"),
             _session: session,
             _revocation: revocation,
         };
         bench
-            .apply(Input::Bot(Bot::Dispatch {
+            .apply(Input::Supervisor(Bot::Dispatch {
                 attempt: AttemptId::from_static("a1"),
                 directory: WorkDirectory::Named("/repo".into()),
             }))
@@ -112,17 +112,17 @@ impl Bench {
         rusqlite::Connection::open(&self.database)
             .unwrap()
             .execute(
-                "INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at)
-                 VALUES (?1, ?1, 'Fixed it', 0)",
-                [attempt],
+                "INSERT INTO task_delivery_evidence (task_id, id, attempt_id, summary, captured_at)
+                 VALUES (?2, ?1, ?1, 'Fixed it', 0)",
+                [attempt, task().as_str()],
             )
             .unwrap();
         self.apply(Input::System(System::ReportedDone {
             attempt: AttemptId::try_from(attempt).unwrap(),
-            evidence: EvidenceId::new(attempt),
+            evidence: EvidenceId::try_from(attempt).unwrap(),
         }))
         .await;
-        self.apply(Input::Bot(Bot::Present {
+        self.apply(Input::Supervisor(Bot::Present {
             result: AttemptId::try_from(attempt).unwrap(),
         }))
         .await;
@@ -133,7 +133,7 @@ impl Bench {
             bot_id: self.bot.to_string(),
         };
         let mut tasks = self
-            .client
+            .tasks
             .list_local_tasks(&request, RpcCallOptions::default())
             .await
             .unwrap()
@@ -148,7 +148,7 @@ impl Bench {
             revision,
             operation_id: operation.to_owned(),
         };
-        self.client
+        self.tasks
             .accept_delivery(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -161,7 +161,7 @@ impl Bench {
             feedback: "Add a test.".to_owned(),
             operation_id: operation.to_owned(),
         };
-        self.client
+        self.tasks
             .request_delivery_changes(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -250,7 +250,7 @@ async fn a_canceled_task_has_no_open_decision() {
         operation_id: "click".to_owned(),
     };
     let canceled = bench
-        .client
+        .tasks
         .cancel_local_task(&request, RpcCallOptions::default())
         .await
         .unwrap()
@@ -262,7 +262,7 @@ async fn a_canceled_task_has_no_open_decision() {
 }
 
 #[tokio::test]
-async fn deleting_a_bot_deletes_its_local_tasks() {
+async fn deleting_a_bot_hands_its_local_tasks_and_reviews_to_the_owner() {
     let bench = Bench::new().await;
     let request = DeleteBotRequest {
         bot_id: bench.bot.to_string(),
@@ -272,19 +272,18 @@ async fn deleting_a_bot_deletes_its_local_tasks() {
         .delete_bot(&request, RpcCallOptions::default())
         .await
         .unwrap();
-    let work = bench.state.local_tasks().unwrap();
-    let kept: i64 = work
-        .attempts
-        .sqlite()
-        .read(|conn| {
-            Ok(conn.query_row(
-                "SELECT (SELECT count(*) FROM task_tasks) + (SELECT count(*) FROM bot_attempts)",
-                [],
-                |row| row.get(0),
-            )?)
-        })
-        .unwrap();
-    assert_eq!(kept, 0);
+    let tasks = bench
+        .tasks
+        .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
+        .await
+        .unwrap()
+        .tasks;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, task().as_str());
+    assert_eq!(tasks[0].bot_id, "");
+    assert_eq!(tasks[0].attempts[0].id, "a1");
+    assert_eq!(tasks[0].revisions[0].review(), Review::Open);
+    assert_eq!(bench.accept(1, "click").await.unwrap().state(), State::Done);
 }
 
 #[tokio::test]
@@ -293,7 +292,7 @@ async fn a_damaged_task_that_is_closed_hides_no_open_one() {
     bench.accept(1, "click").await.unwrap();
     rusqlite::Connection::open(&bench.database)
         .unwrap()
-        .execute("UPDATE bot_attempts SET origin = '\"unknown\"'", [])
+        .execute("UPDATE attempt_history SET origin = '\"unknown\"'", [])
         .unwrap();
     assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
 }
@@ -309,7 +308,7 @@ async fn an_edit_names_the_version_it_was_made_on() {
             description: "- [ ] Safari works\n- [ ] Chrome works".to_owned(),
         };
         bench
-            .client
+            .tasks
             .edit_local_task(&request, RpcCallOptions::default())
             .await
             .map(|response| response.task.unwrap())
@@ -339,7 +338,7 @@ async fn unusable_requests_are_refused() {
         operation_id: "click".to_owned(),
     };
     let error = bench
-        .client
+        .tasks
         .accept_delivery(&missing, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -351,7 +350,7 @@ async fn unusable_requests_are_refused() {
         ..AnswerTaskFailureRequest::default()
     };
     let error = bench
-        .client
+        .tasks
         .answer_task_failure(&nameless, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -363,7 +362,7 @@ async fn unusable_requests_are_refused() {
         operation_id: "click".to_owned(),
     };
     let error = bench
-        .client
+        .tasks
         .correct_agent_answer(&nameless, RpcCallOptions::default())
         .await
         .unwrap_err();
@@ -380,7 +379,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
             discard_token: "any".to_owned(),
         };
         bench
-            .client
+            .tasks
             .discard_kept_worktree(&request, RpcCallOptions::default())
             .await
             .map(drop)
@@ -401,9 +400,11 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         created_by: TaskAuthor::Person,
     };
     let tasks = work.tasks;
+    let bot = bench.bot.clone();
     work.attempts
-        .take_on(&bench.bot, &lent, move |conn, now| {
-            Ok(tasks.create(conn, &new, now)?)
+        .register(&lent, move |conn, now| {
+            tasks.create(conn, &new, now)?;
+            Ok(sigo_tasks::LocalTasks::assign_to_bot(conn, &new.id, &bot)?)
         })
         .await
         .unwrap();

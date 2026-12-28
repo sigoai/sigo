@@ -103,6 +103,34 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     ).undoTaskDescriptionConversion(identity.workspaceId, identity.entityId, input);
   }
 
+  async editTaskDescription(
+    input: Parameters<WorkspaceStore["commitTaskEdit"]>[1],
+    edit: { mutationId: string; accountId: string; markdown: string; expected: string },
+  ) {
+    const identity = this.resolveIdentity();
+    if (!identity) return { kind: "unavailable" as const };
+    return this.withTaskEdit(edit, async () => {
+      const result = await this.roomEnv.WORKSPACE_STORE.getByName(
+        identity.workspaceId,
+      ).commitTaskEdit(identity.workspaceId, input);
+      return "output" in result
+        ? { output: result.output }
+        : { code: result.code, message: result.message, data: result.data };
+    });
+  }
+
+  protected override hasTaskEditReceipt(
+    identity: CollabRoomIdentity,
+    mutationId: string,
+    accountId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).hasTaskEditReceipt(
+      identity.workspaceId,
+      mutationId,
+      accountId,
+    );
+  }
+
   protected override async reserveBodyWrite(
     identity: CollabRoomIdentity,
     accountId: string,

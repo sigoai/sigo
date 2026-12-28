@@ -1,6 +1,6 @@
 import { queryKeys } from "@sigo/state/react";
 import { listTaskEvents } from "@sigo/tasks/client";
-import type { TaskEvent, TaskRow } from "@sigo/tasks/contract";
+import type { TaskActivityEntry, TaskRow } from "@sigo/tasks/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
@@ -8,7 +8,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface TaskActivityEvents {
   /** Undefined until they are known. */
-  readonly events: readonly TaskEvent[] | undefined;
+  readonly events: readonly TaskActivityEntry[] | undefined;
   readonly problem?: "offline" | "failed" | undefined;
   readonly retry: () => void;
 }
@@ -20,7 +20,7 @@ export interface TaskActivityEvents {
 export function useTaskActivityEvents(
   task: TaskRow,
   subTaskIds: string,
-  override: readonly TaskEvent[] | undefined,
+  override: readonly TaskActivityEntry[] | undefined,
 ): TaskActivityEvents {
   const { serviceOrigin, workspace, session, syncStatus, isOffline } = useWorkspaceTasksSession();
   const enabled = override === undefined && !isOffline;

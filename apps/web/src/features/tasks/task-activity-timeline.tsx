@@ -2,7 +2,7 @@ import {
   setTaskCommentReactionOptimistically,
   setTaskFollowingOptimistically,
 } from "@sigo/tasks/client";
-import type { TaskComment, TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import type { TaskComment, TaskActivityEntry, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
@@ -34,7 +34,7 @@ export interface TaskActivityTimelineProps {
   readonly statuses: readonly TaskStatusRow[];
   readonly now: number;
   /** Optional static events for tests and Gallery fixtures. */
-  readonly eventsOverride?: readonly TaskEvent[] | undefined;
+  readonly eventsOverride?: readonly TaskActivityEntry[] | undefined;
   /** The comment that a link leads to. */
   readonly linkedCommentId?: string | undefined;
 }

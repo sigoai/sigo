@@ -1122,18 +1122,18 @@ fn seed_running_task(source: &Computer, bot: &BotId) {
         .sqlite()
         .write(move |conn| {
             conn.execute_batch(&format!(
-                r#"INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
-                    VALUES ('t1', 1, 'open', 1, 1);
+                r#"INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+                    VALUES ('t1', '{id}', 1, 'open', 1, 1);
                 INSERT INTO task_requirements VALUES ('t1', 1, 'Fix the login page', '', 1);
-                INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at) VALUES ('t1', '{id}', 1, 1);
-                INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                INSERT INTO attempt_work (task_id, created_at, updated_at) VALUES ('t1', 1, 1);
+                INSERT INTO attempt_history (id, task_id, position, terminal, origin,
                     requirements_version, directory, status, created_at, started_at, placed)
                 VALUES ('a1', 't1', 0, '{{"bot":"a1"}}', '"dispatched"', 1, '{{"named":"/work"}}',
                     'running', 1, 1, 1);
-                INSERT INTO bot_task_terminals VALUES ('t1', '{{"bot":"a1"}}', 'held');
-                INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
+                INSERT INTO attempt_terminals (task_id, terminal, hold) VALUES ('t1', '{{"bot":"a1"}}', 'held');
+                INSERT INTO attempt_launches (attempt_id, core_id, directory)
                     VALUES ('a1', 'core', '/work');
-                INSERT INTO bot_attempt_requests VALUES ('t1', 'r1', 0, 'a1', 'owner_question',
+                INSERT INTO attempt_requests VALUES ('t1', 'r1', 0, 'a1', 'owner_question',
                     'open', 1);"#
             ))?;
             Ok(())
@@ -1252,7 +1252,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
         .sqlite()
         .read(|conn| {
             Ok(
-                conn.query_row("SELECT patch FROM bot_delivery_patches", [], |row| {
+                conn.query_row("SELECT patch FROM task_delivery_patches", [], |row| {
                     row.get(0)
                 })?,
             )

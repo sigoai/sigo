@@ -56,17 +56,6 @@ impl WorkspaceRole {
     }
 }
 
-/// A person in a Workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceMember {
-    pub account_id: AccountId,
-    pub name: String,
-    #[serde(default)]
-    pub email: Option<String>,
-    pub role: WorkspaceRole,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -81,6 +70,16 @@ pub struct Workspace {
     pub can_invite: bool,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMember {
+    pub account_id: AccountId,
+    #[serde(default)]
+    pub name: String,
+    pub role: WorkspaceRole,
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

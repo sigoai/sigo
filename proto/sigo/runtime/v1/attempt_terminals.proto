@@ -5,6 +5,7 @@ package sigo.runtime.v1;
 import "sigo/bots/v1/bots.proto";
 import "sigo/chat/v1/chat.proto";
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/assignee.proto";
 
 // What a Bot does in the terminal of one of its Attempts (ADR-0104). The Host daemon serves it on
 // its local socket and refuses every process but the Runtime it started. Chat reads and types for
@@ -35,12 +36,12 @@ service AttemptTerminalService {
   rpc ListAgentTerminals(ListAgentTerminalsRequest) returns (ListAgentTerminalsResponse);
 }
 
-// The terminal a Bot started for an Attempt, or one a person lent. Attempts that go on in the same
-// terminal name the first one.
+// The terminal of an Attempt. Its place identifies it independently of the current Assignee.
+// Attempts that go on in the same terminal name the first one.
 message AttemptTerminal {
-  string bot_id = 1;
-  // Shown as the one who answered.
-  string bot_name = 2;
+  reserved 1, 2;
+  reserved "bot_id", "bot_name";
+  sigo.terminals.v1.LocalTaskAssignee assignee = 5;
   oneof place {
     // The Bot terminal that has the label of this Attempt.
     string attempt_id = 3;

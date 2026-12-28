@@ -8,15 +8,16 @@ use sigo_protocol::bots::v1::{
     AgentPermissionMode, CannotLendReason as ProtoReason, CheckLendableRequest,
     CheckLendableResponse, LendTerminalRequest, LentTerminalRef, TakeBackTerminalRequest,
 };
+use sigo_protocol::tasks::v1::tasks_service::methods;
 use sigo_types::id::{BotId, CoreId, OperationId, TerminalId};
 
 use crate::EnvironmentClient;
 use crate::bots::BotAvatarInfo;
 use crate::error::{CallError, EnvironmentClientError};
 
-pub(crate) const BOTS_CHECK_LENDABLE_PATH: &str = "/sigo.bots.v1.BotsService/CheckLendable";
-pub(crate) const BOTS_LEND_PATH: &str = "/sigo.bots.v1.BotsService/LendTerminal";
-pub(crate) const BOTS_TAKE_BACK_PATH: &str = "/sigo.bots.v1.BotsService/TakeBackTerminal";
+pub(crate) const TASKS_CHECK_LENDABLE_PATH: &str = methods::CHECK_LENDABLE;
+pub(crate) const TASKS_LEND_PATH: &str = methods::LEND_TERMINAL;
+pub(crate) const TASKS_TAKE_BACK_PATH: &str = methods::TAKE_BACK_TERMINAL;
 
 /// How much an agent does without asking anyone, as its own conversation says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,9 +133,15 @@ fn decode_lendable(raw: &[u8]) -> Result<LendableInfo, EnvironmentClientError> {
         loan: response
             .loan
             .map(|loan| {
+                let bot = loan
+                    .assignee
+                    .and_then(sigo_protocol::terminals::v1::LocalTaskAssignee::into_bot)
+                    .ok_or_else(|| {
+                        CallError::invalid_response("A Lent terminal needs a Bot Assignee.")
+                    })?;
                 Ok::<_, EnvironmentClientError>(TerminalLoanInfo {
-                    bot_id: loan.bot_id.parse()?,
-                    bot_name: loan.bot_name,
+                    bot_id: bot.id.parse()?,
+                    bot_name: bot.name,
                     since: loan.since,
                     lent_on: loan.lent_on,
                 })
@@ -154,7 +161,7 @@ impl EnvironmentClient {
             terminal: Some(address(core_id, terminal_id)),
         };
         let raw = self
-            .unary_rpc_bytes(BOTS_CHECK_LENDABLE_PATH, request.encode_to_vec(), true)
+            .unary_rpc_bytes(TASKS_CHECK_LENDABLE_PATH, request.encode_to_vec(), true)
             .await?;
         decode_lendable(&raw)
     }
@@ -177,7 +184,7 @@ impl EnvironmentClient {
             device_label: device_label.to_owned(),
             operation_id: operation_id.to_string(),
         };
-        self.unary_rpc_bytes(BOTS_LEND_PATH, request.encode_to_vec(), true)
+        self.unary_rpc_bytes(TASKS_LEND_PATH, request.encode_to_vec(), true)
             .await?;
         Ok(())
     }
@@ -193,7 +200,7 @@ impl EnvironmentClient {
             terminal: Some(address(core_id, terminal_id)),
             operation_id: operation_id.to_string(),
         };
-        self.unary_rpc_bytes(BOTS_TAKE_BACK_PATH, request.encode_to_vec(), true)
+        self.unary_rpc_bytes(TASKS_TAKE_BACK_PATH, request.encode_to_vec(), true)
             .await?;
         Ok(())
     }

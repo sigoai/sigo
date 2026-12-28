@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
@@ -29,9 +30,9 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
   test("a remote computer of another version says which side to update in its row, and connects after its update", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC for isolated herdr-core.");
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
-    const incompatibleDaemon = fileURLToPath(
-      new URL("../../target/debug/examples/incompatible_daemon", import.meta.url),
-    );
+    const incompatibleDaemon = process.env.CARGO_TARGET_DIR
+      ? join(process.env.CARGO_TARGET_DIR, "debug/examples/incompatible_daemon")
+      : fileURLToPath(new URL("../../target/debug/examples/incompatible_daemon", import.meta.url));
     expect(
       existsSync(incompatibleDaemon),
       "Build cargo build -p sigo-daemon --example incompatible_daemon",
@@ -62,7 +63,7 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
 
     for (const { version, label, refusal, menu } of [
       {
-        version: "3",
+        version: "7",
         label: "Needs an update",
         refusal: "update_computer",
         menu: ["Try again", "Update Sigo on vps-tokyo (off)"],

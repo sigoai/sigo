@@ -3,10 +3,12 @@ import {
   updateTaskBatchLabels,
   type TaskBulkMutationHandle,
 } from "@sigo/tasks/client";
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   TASK_UPDATE_MANY_LIMIT,
   planTaskBoardMove,
   type TaskBoardMember,
+  type TaskBoardPosition,
   type TaskStatusRow,
   type TaskBoardGroup,
   type TaskBulkPatch,
@@ -16,7 +18,6 @@ import {
 } from "@sigo/tasks/contract";
 import { useState } from "react";
 
-import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import type { TaskBulkPicker } from "./task-bulk-bar.tsx";
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-context.tsx";
 
@@ -34,6 +35,7 @@ export function useTaskBulkActions(
   clear: () => void,
   statuses: readonly TaskStatusRow[],
   members: readonly TaskBoardMember[],
+  onBoardMove: (positions: readonly TaskBoardPosition[], message: string) => void,
 ) {
   const selectionKey =
     selected.length > 0 ? JSON.stringify(selected.map(({ id }) => id).sort()) : "";
@@ -70,8 +72,8 @@ export function useTaskBulkActions(
         ? { dimension: "status", value: patch.statusId }
         : patch.priority !== undefined
           ? { dimension: "priority", value: patch.priority }
-          : patch.ownerId !== undefined
-            ? { dimension: "owner", value: patch.ownerId }
+          : patch.assignee !== undefined
+            ? { dimension: "assignee", value: assigneeAccountId(patch.assignee) }
             : undefined;
     if (!column) return;
     const plan = planTaskBoardMove({
@@ -84,12 +86,7 @@ export function useTaskBulkActions(
       canMutate: true,
     });
     if (plan.allowed && plan.positions.length)
-      moveWorkspaceBoardTasks(
-        session,
-        plan.positions,
-        recordUndo,
-        field + " changed on " + taskCount(plan.positions.length),
-      );
+      onBoardMove(plan.positions, field + " changed on " + taskCount(plan.positions.length));
   }
 
   function commitLabels() {
@@ -143,7 +140,7 @@ export function useTaskBulkActions(
         if (canApply) setPicker("labels");
         return true;
       case "a":
-        if (canApply) setPicker("owner");
+        if (canApply) setPicker("assignee");
         return true;
       default:
         return false;

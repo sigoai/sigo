@@ -40,14 +40,24 @@ const taskBatchLabelEditSchema: z.ZodObject<
 
 export const updateManyTasksInputSchema: z.ZodObject<{
   ids: typeof taskBatchIdsSchema;
-  patch: z.ZodObject<Omit<typeof updateTaskInputSchema.shape, "id">>;
+  patch: z.ZodObject<
+    Omit<
+      typeof updateTaskInputSchema.shape,
+      "id" | "descriptionMarkdown" | "expectedDescriptionMarkdown" | "parentTaskId"
+    >
+  >;
   labelEdits: z.ZodOptional<z.ZodArray<typeof taskBatchLabelEditSchema>>;
   createLabels: z.ZodOptional<z.ZodArray<typeof createBatchTaskLabelSchema>>;
   undoable: z.ZodOptional<z.ZodLiteral<true>>;
   closeDescendantsOf: z.ZodOptional<typeof parentOperationSchema>;
 }> = z.strictObject({
   ids: taskBatchIdsSchema,
-  patch: updateTaskInputSchema.omit({ id: true }),
+  patch: updateTaskInputSchema.omit({
+    id: true,
+    descriptionMarkdown: true,
+    expectedDescriptionMarkdown: true,
+    parentTaskId: true,
+  }),
   labelEdits: z.array(taskBatchLabelEditSchema).min(1).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
   createLabels: z.array(createBatchTaskLabelSchema).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
   undoable: z.literal(true).optional(),

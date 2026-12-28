@@ -1,4 +1,4 @@
-import type { TaskEvent } from "@sigo/tasks/contract";
+import type { TaskActivityEntry } from "@sigo/tasks/contract";
 import type { ReactNode } from "react";
 
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
@@ -10,7 +10,7 @@ export function TaskActivityRow({
   now,
   children,
 }: {
-  readonly event: TaskEvent;
+  readonly event: TaskActivityEntry;
   readonly mark: ReactNode;
   readonly now: number;
   readonly children: ReactNode;
