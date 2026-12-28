@@ -44,6 +44,7 @@ pub(crate) struct CodexSessionMeta {
     pub cwd: Option<String>,
     pub version: Option<String>,
     pub base: Option<CodexBaseRef>,
+    pub subagent: bool,
 }
 
 pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
@@ -88,6 +89,7 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
         cwd,
         version,
         base,
+        subagent: payload.get("thread_source").and_then(Value::as_str) == Some("subagent"),
     })
 }
 

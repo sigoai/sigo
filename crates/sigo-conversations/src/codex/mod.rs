@@ -163,12 +163,17 @@ fn is_rollout(path: &Path) -> bool {
 }
 
 /// `rollout-<time>-<id>.jsonl`: the name sorts by when the conversation began. After `/new` the
-/// process may still hold the one before.
-fn newest_rollout(paths: Vec<PathBuf>, sessions: &Path) -> Option<PathBuf> {
-    paths
-        .into_iter()
-        .filter(|path| path.starts_with(sessions) && is_rollout(path))
-        .max_by(|a, b| a.file_name().cmp(&b.file_name()))
+/// process may still hold the one before. It also holds those of its subagents, which begin later.
+fn newest_rollout(mut paths: Vec<PathBuf>, sessions: &Path) -> Option<PathBuf> {
+    paths.retain(|path| path.starts_with(sessions) && is_rollout(path));
+    paths.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    paths.into_iter().find(|path| !is_subagent(path))
+}
+
+fn is_subagent(rollout: &Path) -> bool {
+    read_first_line(rollout)
+        .and_then(|head| codex_session_meta(&head))
+        .is_some_and(|meta| meta.subagent)
 }
 
 /// Codex keeps its model catalog here, with the levels each model takes.
@@ -470,6 +475,25 @@ mod tests {
             sessions,
         );
         assert_eq!(picked, Some(newer));
+    }
+
+    #[test]
+    fn passes_over_the_rollouts_of_subagents() {
+        let sessions = TestDir::new();
+        let write = |name: &str, source: &str| {
+            let path = sessions.join(name);
+            let head = format!(
+                r#"{{"type":"session_meta","payload":{{"id":"{source}","thread_source":"{source}"}}}}"#
+            );
+            fs::write(&path, head + "\n").unwrap();
+            path
+        };
+        let own = write("rollout-2026-12-28T08-59-24-a.jsonl", "user");
+        let subagent = write("rollout-2026-12-28T09-03-36-b.jsonl", "subagent");
+        assert_eq!(
+            newest_rollout(vec![subagent, own.clone()], &sessions),
+            Some(own)
+        );
     }
 
     #[test]
