@@ -75,6 +75,15 @@ pub enum ReplicaChange {
     Delete { collection: String, id: String },
 }
 
+impl ReplicaChange {
+    pub(crate) fn collection(&self) -> &str {
+        match self {
+            Self::Upsert(entity) => &entity.collection,
+            Self::Delete { collection, .. } => collection,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceSyncMetadata {
     pub key: String,

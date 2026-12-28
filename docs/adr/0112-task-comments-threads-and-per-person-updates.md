@@ -30,7 +30,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 - A delete stamps the comment and sends no body. A deleted comment stays as a placeholder only while its thread has other live comments; otherwise the thread leaves every replica.
 - The person who deleted it may restore it. The store keeps the body for the 30 days a deleted Task has, then removes it.
-- The body is also removed from the retained change log and the recorded mutation results when the comment is deleted, so a client that catches up never receives it.
+- The body is also removed from the retained change log and the recorded mutation results when the comment is deleted, so a client that catches up never receives it. The queue of finished writes on a device lets go of it too, also when the comment was deleted or edited somewhere else.
 - A reply that was written offline to a thread deleted meanwhile brings the thread back with its placeholder. Nobody loses text to someone else's delete.
 
 ### Each mutation names the lowest role that may send it (P2, P5)
@@ -81,7 +81,7 @@ The threads change the shape of `task_comments`, so the sync contract is raised 
 
 ## Consequences
 
-- `via` is reported by the client. It says how a comment was written and never grants or removes a right.
+- `via` is reported by the client. It says how a comment was written and never grants or removes a right. The CLI needs the running Host daemon for it, because only the daemon sees which process called. Without the daemon, an agent's comment looks like one that the person typed, and its mention of that person notifies nobody. The CLI does not guess from its environment, which anybody can set.
 - A Workspace with 10,000 Tasks and 50,000 comments of 500 bytes adds about 25 MB to a first replica (an estimate). The first stage measures it against the budgets in Design Decision 0124 before it ships.
 - `@sigo/sync-client` owns the rule, for every collection whose rows each belong to one page. `definePartitionedSyncCollection` names the page of a row, the Service sends the collection as deferred, and only `getPartition` reads it, so asking for all rows does not compile. A partition is read when a page opens it, stays live, and goes 30 seconds after the last page closed it. A change to a closed one is written to the device without loading it. A device that cannot store them keeps them in memory.
 - A later collection that belongs to a discussion, such as reactions, is in the partition of its Task. What a page needs from all Tasks at once, such as a count or `Updates`, comes from its own rows and never from the comments.
