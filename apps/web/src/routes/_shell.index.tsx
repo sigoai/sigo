@@ -47,5 +47,9 @@ export const Route = createFileRoute("/_shell/")({
     );
   },
   errorComponent: AccountLoadError,
-  component: ComputersHome,
+  component: HomePage,
 });
+
+function HomePage() {
+  return <ComputersHome search={Route.useSearch()} />;
+}

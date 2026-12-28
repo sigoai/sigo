@@ -13,10 +13,9 @@ import { useWebAccessState } from "../security/access-scopes.ts";
 /** What names the Task of a card that is open over the page. */
 type OpenedTask = Pick<AccountLocalTask, "environmentId" | "botId" | "taskId">;
 
-/** The Local Tasks under `Needs you`, and the card that a row opens over any page. */
+/** The card of a Local Task, which opens over any page. */
 export function useShellLocalTasks(
   service: URL,
-  tasks: readonly AccountLocalTask[],
   computerName: (environmentId: string) => string | undefined,
 ) {
   const context = useRouteContext({ from: "__root__" });
@@ -28,15 +27,6 @@ export function useShellLocalTasks(
   const close = () => setOpened(undefined);
   return {
     openCard: setOpened,
-    rows: {
-      tasks,
-      // What was said before is part of an answer to an agent, so its card is in the conversation (decision 0208).
-      onOpen: (task: AccountLocalTask) => {
-        if (task.bot && (task.waitsFor === "question" || task.waitsFor === "guardrail"))
-          void navigate(botLink(task.environmentId, task.botId));
-        else setOpened(task);
-      },
-    },
     dialog: opened && session && (
       <EnvironmentContext value={session}>
         <LocalTaskDialog
@@ -55,5 +45,3 @@ export function useShellLocalTasks(
     ),
   };
 }
-
-export type ShellLocalTasks = ReturnType<typeof useShellLocalTasks>["rows"];

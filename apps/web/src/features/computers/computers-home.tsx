@@ -1,29 +1,33 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import type { z } from "zod";
 
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import type { explainerSearchSchema } from "../explainers/explainer-links.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
+import {
+  linkedWorkspaceResource,
+  type workspaceBrowserSearchSchema,
+} from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
 
-// Page for the `/` route: My computers, Workspaces or Explainers inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
+// Page for the `/` and `/computers` routes: My computers, Workspaces or Explainers inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
 
-const route = getRouteApi("/_shell/");
+type HomeSearch = z.infer<typeof workspaceBrowserSearchSchema> &
+  z.infer<typeof explainerSearchSchema> & { readonly service?: string | undefined };
 
-export function ComputersHome() {
+export function ComputersHome({ search }: { search: HomeSearch }) {
   const desktopHost = useDesktopHost();
-  const service = selectedService(route.useSearch(), desktopHost);
+  const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
-  return <AccountHome service={service} />;
+  return <AccountHome service={service} search={search} />;
 }
 
-function AccountHome({ service }: { service: URL }) {
-  const search = route.useSearch();
+function AccountHome({ service, search }: { service: URL; search: HomeSearch }) {
   const desktopHost = useDesktopHost();
   const session = useSuspenseQuery(accountSessionQuery(service, desktopHost)).data;
   if (desktopHost) {

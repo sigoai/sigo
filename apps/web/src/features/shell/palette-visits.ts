@@ -3,13 +3,13 @@ import { useEffect, useEffectEvent } from "react";
 
 import { usePaletteAccount } from "../preferences/palette-account.ts";
 import { recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
-import type { PageInFront } from "./sidebar/sidebar.tsx";
+import { FIRST_BOT, type PageInFront } from "./navigation/page-in-front.ts";
 
 /** What shows now, as the Palette items that lead to it, the closest one first. */
-export function placesInFront(inFront: PageInFront, botId: string | undefined): readonly ItemRef[] {
+export function placesInFront(inFront: PageInFront): readonly ItemRef[] {
   if (inFront.kind !== "computer") return [];
-  const { environmentId, terminal, space, computer } = inFront;
-  if (botId) return [{ kind: "bot", environmentId, botId }];
+  const { environmentId, terminal, space, computer, bot } = inFront;
+  if (bot) return bot === FIRST_BOT ? [] : [{ kind: "bot", environmentId, botId: bot }];
   const places: ItemRef[] = [];
   if (terminal) {
     const { coreId, terminalId } = terminal;

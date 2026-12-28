@@ -12,21 +12,20 @@ import {
   AgentMark,
   cn,
   nestGuideLevels,
-  SplitSidebarNestGuide,
+  NestGuide,
   StatusDot,
   statusLabel,
-  statusTone,
   UnreadTitle,
 } from "../../ui/index.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
 import { LoanMark } from "../lending/loan-mark.tsx";
 import { useAccountInbox } from "./account-inbox.ts";
+import { elapsed } from "./elapsed.ts";
 import { EntryContextMenu, EntryMenuButton, type MarkEntry } from "./inbox-entry-menu.tsx";
 import { entryFolder, type AccountInboxView, type InboxListGroup } from "./inbox-view.ts";
 
-// Agent rows of the sidebar (DeskShell board, `agentSort=need`): 26px group heads in the color of
-// their state, 30px rows, 26px rows for helpers. A row only opens its terminal; answers are given on
-// the first page.
+// Agent rows of Terminals (DeskShell board, `agentSort=need`): quiet 26px group heads, rows with the title and the
+// Space under it, 26px rows for helpers. A row opens its terminal, where the agent is answered.
 
 const META = "text-label text-fg-subtle";
 const HIDDEN_BY_MENU =
@@ -41,21 +40,7 @@ export function inboxGroupLabel(group: InboxListGroup): string {
   return group === "snoozed" ? "Snoozed" : statusLabel(group);
 }
 
-function groupTone(group: InboxListGroup): string {
-  return group === "pinned" || group === "snoozed" || group === "idle"
-    ? "text-fg-muted"
-    : statusTone(group);
-}
-
-function elapsed(since: number | null, now: number) {
-  if (since === null) return "";
-  const minutes = Math.floor(Math.max(0, now - since) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / (24 * 60))}d`;
-}
-
+/** Agents in one state. An empty one keeps its place, with nothing to fold. */
 export function InboxGroup({
   group,
   count,
@@ -70,6 +55,13 @@ export function InboxGroup({
   children: ReactNode;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
+  const words = (
+    <>
+      <span>{inboxGroupLabel(group)}</span>
+      <span className="flex-1 text-left text-fg-subtle tabular-nums">{count}</span>
+    </>
+  );
+  const head = "flex h-6.5 w-full items-center gap-1.5 px-2.25 text-label text-fg-subtle";
   return (
     <section
       aria-label={inboxGroupLabel(group)}
@@ -77,19 +69,22 @@ export function InboxGroup({
       data-group={group}
       className="flex flex-col gap-px"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={cn(
-          "flex h-6.5 w-full cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2.25 text-label font-medium outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-          groupTone(group),
-        )}
-      >
-        <span>{inboxGroupLabel(group)}</span>
-        <span className="flex-1 text-left font-normal text-fg-subtle">{count}</span>
-        <Chevron aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
-      </button>
+      {count === 0 ? (
+        <div className={head}>{words}</div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className={cn(
+            head,
+            "cursor-pointer rounded-row border-0 bg-transparent outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+          )}
+        >
+          {words}
+          <Chevron aria-hidden="true" className="size-3 flex-none" />
+        </button>
+      )}
       {open && children}
     </section>
   );
@@ -99,17 +94,20 @@ export function InboxGroup({
 export function AgentRows({
   row: { entry, helpers },
   computer,
+  space,
   current,
 }: {
   row: InboxRow;
   computer: string | undefined;
+  /** The Space that shows its terminal, when this browser knows it. */
+  space: string | undefined;
   /** Terminal of the page in front. */
   current: string | undefined;
 }) {
   const depths = helpers.map(({ depth }) => depth);
   return (
     <>
-      <EntryRow entry={entry} computer={computer} current={current} />
+      <EntryRow entry={entry} computer={computer} space={space} current={current} />
       {helpers.length > 0 && (
         <div role="group" aria-label={`Helpers of ${entry.title}`} className="flex flex-col gap-px">
           {helpers.map((helper, index) => (
@@ -135,17 +133,19 @@ function question({ group, permission, message }: InboxEntry): string | undefine
 function EntryRow({
   entry,
   computer,
+  space,
   current,
 }: {
   entry: InboxEntry;
   computer: string | undefined;
+  space: string | undefined;
   current: string | undefined;
 }) {
   const { mark: onMarkEntry, now } = useAccountInbox();
   const onMark: MarkEntry = (action) => onMarkEntry(entry, action);
   const key = rowKey(entry.reference);
   const unread = !entry.mark.read;
-  const place = entryFolder(entry);
+  const place = space ?? (entryFolder(entry) || computer);
   const asks = question(entry);
   return (
     <EntryContextMenu entry={entry} onMark={onMark}>
@@ -159,31 +159,24 @@ function EntryRow({
           onClick={() => {
             if (unread) onMark("read");
           }}
-          className="flex h-7.5 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
         >
           <AgentMark agent={entry.agent} fallback="agent" />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1">
-            {(place || computer) && (
-              <span data-slot="inbox-place" className="max-w-1/2 flex-none truncate">
-                {place || computer}
-              </span>
-            )}
-            {(place || computer) && (
-              <span aria-hidden="true" className="flex-none text-fg-subtle">
-                ·
-              </span>
-            )}
-            <UnreadTitle
-              data-slot="inbox-title"
-              unread={unread}
-              className={unread ? "text-fg" : "text-fg-muted"}
-            >
-              {entry.title}
-            </UnreadTitle>
-            {entry.mark.muted && (
-              <span className="flex flex-none self-center text-fg-subtle" title="Muted">
-                <BellOff className="size-3" aria-hidden="true" />
-                <span className="sr-only">Muted</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-1">
+              <UnreadTitle data-slot="inbox-title" unread={unread} className="text-fg">
+                {entry.title}
+              </UnreadTitle>
+              {entry.mark.muted && (
+                <span className="flex flex-none text-fg-subtle" title="Muted">
+                  <BellOff className="size-3" aria-hidden="true" />
+                  <span className="sr-only">Muted</span>
+                </span>
+              )}
+            </span>
+            {place && (
+              <span data-slot="inbox-place" className="truncate text-label text-fg-muted">
+                {place}
               </span>
             )}
           </span>
@@ -228,7 +221,7 @@ function HelperRow({
       style={helperInset(entry.depth)}
       className="relative flex h-6.5 items-center gap-2 rounded-row pr-2.25 text-body text-fg-muted! no-underline! outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
     >
-      <SplitSidebarNestGuide continues={guide} />
+      <NestGuide continues={guide} />
       <AgentMark agent={entry.agent} fallback="agent" size="sm" />
       <UnreadTitle data-slot="inbox-title" unread={unread} className="min-w-0 flex-1">
         {entry.title}

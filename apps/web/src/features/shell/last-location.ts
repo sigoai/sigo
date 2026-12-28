@@ -1,4 +1,3 @@
-import { isRelayId } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import {
@@ -6,26 +5,19 @@ import {
   paletteOriginKey,
   type PaletteAccount,
 } from "../preferences/palette-account.ts";
+import { lastLocationSchemas } from "./location-schemas.ts";
 
 // Where a person was, so that a new page or a new sign-in returns there. Ids only, one value for
 // each Service and account in `localStorage`. An expired session keeps it; signing out clears it.
 
 const PREFIX = "sigo:last-location:v1:";
 
-const id = z.string().min(1).max(256);
-const environmentId = z.string().refine(isRelayId);
 const lastLocationSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("computer"),
-    environmentId,
-    core: id.optional(),
-    space: id.optional(),
-    layoutTab: id.optional(),
-  }),
-  z.object({ kind: z.literal("terminal"), environmentId, coreId: id, terminalId: id }),
-  z.object({ kind: z.literal("bot"), environmentId, botId: id }),
-  z.object({ kind: z.literal("workspace"), workspaceId: id }),
-  z.object({ kind: z.literal("explainer"), explainerId: id }),
+  lastLocationSchemas.computer,
+  lastLocationSchemas.terminal,
+  lastLocationSchemas.bot,
+  lastLocationSchemas.workspace,
+  lastLocationSchemas.explainer,
 ]);
 export type LastLocation = z.infer<typeof lastLocationSchema>;
 

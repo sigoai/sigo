@@ -1,11 +1,12 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
+import { openBots, sidebarOf } from "./web-shell-page.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-375 end-to-end verification against an isolated herdr-core and real Host daemon:
@@ -16,8 +17,6 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 //   human approval commits with taint provenance, followed by cascade revocation preview & execution.
 
 const hc = process.env.SIGO_TEST_HC;
-
-const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 
 test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
@@ -59,6 +58,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await createRes.json());
       const botId = bot.id;
 
+      await openBots(page);
       const sidebar = sidebarOf(page);
       const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
       await expect(botRow).toBeVisible({ timeout: 20_000 });

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { startScriptedForeman } from "./scripted-foreman-fixture.ts";
+import { openBots, sidebarOf } from "./web-shell-page.ts";
 
 // What the Runtime does with each kind of request is in crates/sigo-bots/tests/requests_hc.rs and
 // crates/sigo/tests/integration/foreman_requests.rs. Here a person answers a real agent terminal from a browser.
@@ -88,8 +89,8 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     await env.signIn(elsewhere);
     await chat.goto(env.botHref(bot.id), { waitUntil: "domcontentloaded" });
     await elsewhere.goto(env.href, { waitUntil: "domcontentloaded" });
-    const needsYou = elsewhere.getByRole("region", { name: "Needs you" });
-    const row = needsYou.getByRole("button", { name: /Fix the login page/ });
+    await openBots(elsewhere);
+    const row = sidebarOf(elsewhere).locator('[data-slot="bot-row"][data-status="attention"]');
 
     // The Bot answered this one, so it waits for nobody.
     const answers = chat.getByRole("region", { name: "Answers of Iris" });

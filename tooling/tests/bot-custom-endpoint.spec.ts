@@ -9,6 +9,7 @@ import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
+import { openBots, openNewBot } from "./web-shell-page.ts";
 
 // SIGO-806: Custom endpoint connect flow (DeskAddProvider step=custom, ADR-0070, Decision 0132).
 // Exercises live /models discovery, tool-call probe rejection (tool_unsupported), SSRF/HTTPS guard,
@@ -105,8 +106,8 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
       // 1. Create a Bot and open Bot settings -> Add provider -> Custom endpoint.
-      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await newBotDialog.getByLabel("Name").fill("Nova");

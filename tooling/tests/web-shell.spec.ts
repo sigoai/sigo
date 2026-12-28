@@ -15,7 +15,13 @@ import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./acc
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import {
+  openFirstPage,
+  openPlace,
+  placeIcon,
+  sidebarOf,
+  signOutFromSidebar,
+} from "./web-shell-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 
 // The browser workbench frame (ADR-0098, SIGO-1276): two computers with real isolated cores behind the
@@ -81,13 +87,15 @@ const computerRow = (page: Page, computer: LinkedEnvironment) =>
 const spaceRow = (page: Page, name: string) =>
   branch(page, home).locator(`[data-slot="space-row"][data-space-id="${name}"]`);
 const tab = (page: Page) => page.getByRole("tab", { name: "Shell" });
+const newBot = (page: Page) => sidebarOf(page).getByRole("button", { name: "New Bot" });
 const homeHeading = (page: Page) => page.getByRole("heading", { name: "My computers" });
 
-/** Opens the first-use page as the owner. */
+/** Opens Terminals as the owner, without a computer to return to. */
 async function signIn(page: Page) {
   await signInAs(page, site.service, owner.sessionToken);
   await page.goto(site.entry);
   await expect(sidebarOf(page)).toBeVisible({ timeout: 20_000 });
+  await openPlace(page, "Terminals");
 }
 
 function pendingRequests(): string[] {
@@ -114,9 +122,7 @@ function wasmRequests(page: Page): string[] {
   return requests;
 }
 
-test("the sidebar switches computers, Spaces and terminals without a new page", async ({
-  page,
-}) => {
+test("the lists switch computers, Spaces and terminals without a new page", async ({ page }) => {
   const wasm = wasmRequests(page);
   await signIn(page);
   await expect(homeHeading(page)).toBeVisible();
@@ -135,9 +141,16 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
   expect(wasm.length).toBeGreaterThan(0);
 
-  await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
+  // Each place keeps its page: the terminal is still in front after a look at the others.
+  await openPlace(page, "Workspaces");
   await expect(page).toHaveURL(/workspaces=/);
-  await expect(spaceRow(page, "beta")).not.toHaveAttribute("aria-current", "page");
+  await expect(sidebarOf(page).getByRole("region", { name: "Workspaces" })).toBeVisible();
+  await openPlace(page, "Bots");
+  await expect(sidebarOf(page).getByRole("region", { name: "Bots" })).toBeVisible();
+  await expect(placeIcon(page, "Terminals")).not.toHaveAttribute("aria-current", "page");
+  await openPlace(page, "Terminals");
+  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect(spaceRow(page, "beta")).toHaveAttribute("aria-current", "page");
 
   await spaceRow(page, "alpha").click();
   await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
@@ -145,6 +158,35 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
     timeout: 20_000,
   });
   expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
+});
+
+test("the keyboard reaches each place, and an old link marks its own", async ({ page }) => {
+  await signIn(page);
+  await placeIcon(page, "Bots").focus();
+  await expect(page.getByRole("tooltip", { name: "Bots" })).toBeVisible();
+  for (const name of ["Terminals", "Workspaces"] as const) {
+    await page.keyboard.press("Tab");
+    await expect(placeIcon(page, name)).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(placeIcon(page, "Workspaces")).toHaveAttribute("aria-current", "page");
+
+  const service = `service=${encodeURIComponent(site.service.origin.origin)}`;
+  const id = home.target.environmentId;
+  const links = [
+    [`/computers/${id}/bots/bot_0123456789abcdef`, "Bots"],
+    [`/computers/${id}?space=alpha&core=main&`, "Terminals"],
+    [`/computers/${id}/terminals/main/t7`, "Terminals"],
+    ["/?workspaces=open&", "Workspaces"],
+    ["/?explainers=open&", "Workspaces"],
+  ] as const;
+  for (const [path, name] of links) {
+    await page.goto(`${site.webOrigin}${path}${path.includes("?") ? "" : "?"}${service}`);
+    await expect(placeIcon(page, name)).toHaveAttribute("aria-current", "page", {
+      timeout: 20_000,
+    });
+    await expect(page.locator('[data-place][aria-current="page"]')).toHaveCount(1);
+  }
 });
 
 test("a computer that asks first gets a request only when it is opened, and its row says so", async ({
@@ -156,10 +198,11 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await expect(computerRow(page, other)).toBeVisible();
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   // A computer that answered can be given a Bot from any page.
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.locator('[data-slot="bots-add-button"]')).toBeVisible();
+  await openPlace(page, "Bots");
+  await expect(newBot(page)).toBeVisible();
   expect(pendingRequests()).toEqual([]);
 
+  await openPlace(page, "Terminals");
   await computerRow(page, other).click();
   await expect.poll(pendingRequests, { timeout: 20_000 }).toHaveLength(1);
   const note = branch(page, other).locator('[data-slot="computer-note"]');
@@ -183,7 +226,9 @@ test("a request that expires is asked again only while its computer is in front"
   await expect.poll(asked, { timeout: 20_000 }).toHaveLength(1);
   const first = asked();
 
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  // A computer that did not answer is not where Terminals leads back to.
+  await openFirstPage(page);
+  await openPlace(page, "Terminals");
   await expect(homeHeading(page)).toBeVisible();
   expireRequests();
   // Longer than the polling interval and the reconnect after it.
@@ -195,7 +240,6 @@ test("a request that expires is asked again only while its computer is in front"
   await expect(homeHeading(page)).toBeVisible();
   await expect(branch(page, other)).toBeVisible();
   await page.waitForTimeout(3_000);
-  await expect(page.locator('[data-slot="bots-add-button"]')).toHaveCount(0);
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   expect(asked().filter((code) => !first.includes(code))).toEqual([]);
 
@@ -278,7 +322,7 @@ test("a narrow window shows one pane, and the sidebar opens over it", async ({ p
   await expect(toggle).toBeFocused();
 
   await toggle.click();
-  await page.locator('[data-slot="sidebar-veil"]').click({ position: { x: 360, y: 400 } });
+  await page.locator('[data-slot="sidebar-veil"]').click({ position: { x: 290, y: 400 } });
   await expect(sidebarOf(page)).toBeHidden();
 
   await toggle.click();
@@ -314,6 +358,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
   ] as const);
   await page.goto(site.entry);
   await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await openPlace(page, "Terminals");
   await computerRow(page, home).click();
   await page
     .getByRole("list", { name: "Terminals" })
@@ -344,6 +389,9 @@ test("a new page and a new sign-in return to the last place, and signing out for
   });
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
   await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await openPlace(page, "Terminals");
+  await expect(homeHeading(page)).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/computers");
 });
 
 test("an offline computer shows what this browser saw last", async ({ page }) => {

@@ -23,6 +23,7 @@ export {
 } from "./use-account-bots.ts";
 export { askDecision, cardAsks, taskAsks, type OwnerAsk } from "./owner-asks.ts";
 export { useOwnerAsks, type AccountOwnerAsk } from "./use-owner-asks.ts";
+export { useBotWork, workOf, type BotWork } from "./use-bot-work.ts";
 export {
   useBotConversationSubscription,
   type BotConversationSubscription,
@@ -32,6 +33,7 @@ export {
   botActions,
   botMutationPolicy,
   createBotOnEnvironment,
+  deleteBotOnEnvironment,
   BotReadOnlyError,
   type BotActionTarget,
 } from "./bot-actions.ts";

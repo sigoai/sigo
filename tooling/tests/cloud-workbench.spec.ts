@@ -32,7 +32,7 @@ import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browse
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { openSettings } from "./web-shell-page.ts";
+import { openBots, openNewBot, openSettings } from "./web-shell-page.ts";
 
 async function setTheme(page: Page, theme: "dark" | "light") {
   await page.emulateMedia({ colorScheme: theme });
@@ -517,8 +517,6 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       });
 
       const workbenchHref = linked.remoteHref;
-      const offlineComputerUrl = new URL(`/computers/${offlineLocalEnv.id}`, linked.site.webOrigin);
-      offlineComputerUrl.searchParams.set("service", service.origin.origin);
       const planSettingsHref = (() => {
         const url = new URL(workbenchHref);
         url.searchParams.set("settings", "plan");
@@ -534,6 +532,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Pro");
       await page.getByRole("button", { name: "Close settings" }).click();
+      await openBots(page);
 
       // 2. Verify zero-wake presence rows for BOTH Hibernated Cloud Bot ("Iris") and Offline Local Bot ("Nova")!
       await expect(
@@ -541,10 +540,10 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       ).toBeVisible();
       const novaRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${offlineBotId}"]`);
       await expect(novaRow).toBeVisible();
-      await expect(novaRow).toHaveAttribute("title", /MacBook Pro offline/);
+      await expect(novaRow).toHaveAttribute("title", /MacBook Pro is offline/);
 
       // 2b. Verify the Computer row of New Bot on Pro (local online + local offline) and Free (Not on Free + Upgrade to Pro).
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openNewBot(page);
       const proDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(proDialog).toBeVisible();
       await expect(proDialog).not.toContainText(
@@ -591,9 +590,10 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await proDialog.getByRole("button", { name: "Cancel" }).click();
       await expect(proDialog).toBeHidden();
 
-      // Navigate to offline "MacBook Pro" -> New Bot defaults to Cloud computer (DeskBotNew state=offline).
-      await page.goto(offlineComputerUrl.href, { waitUntil: "domcontentloaded" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      // With a Bot of the offline "MacBook Pro" in front, New Bot defaults to Cloud computer (DeskBotNew state=offline).
+      await novaRow.click();
+      await expect(page).toHaveURL(new RegExp(`/bots/${offlineBotId}`));
+      await openNewBot(page);
       const offlineProDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(offlineProDialog).toBeVisible();
       await expect(place).toHaveAccessibleName("Computer: Cloud computer");
@@ -627,7 +627,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       });
       expect(freePlanRes.status).toBe(200);
       await page.reload({ waitUntil: "domcontentloaded" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const freeDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(freeDialog).toBeVisible();
       await expectDialogA11yInvariants(page);
@@ -773,6 +774,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
 
       // Close settings -> open Iris -> verify that the used-up day stands above the message field and nothing can be sent, while history remains viewable!
       await page.getByRole("button", { name: "Close settings" }).click();
+      await openBots(page);
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
         page.getByText("Fixed pointerup handling on checkout and opened PR #42."),
@@ -802,7 +804,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         .click();
 
       // Open New Bot dialog while Pro daily cloud quota is exhausted -> verify Cloud option locked + "Upgrade to Max" link!
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openNewBot(page);
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await expectDialogA11yInvariants(page);

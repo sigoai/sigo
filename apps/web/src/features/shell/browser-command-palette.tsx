@@ -32,7 +32,7 @@ import {
 import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
-import { useBotsSidebarHidden } from "../bots/bots-api.ts";
+import { useHiddenBots } from "../bots/hidden-bots.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
@@ -144,7 +144,7 @@ function BrowserCommandPaletteBody({
   const tokens = useAccessTokensAvailable();
   const memberships = useCachedWorkspaceMembershipList();
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
-  const { hidden: botsHidden, show: showBots } = useBotsSidebarHidden();
+  const { isHidden, showAll } = useHiddenBots();
 
   const tasks = useTaskPaletteSource(true);
   const workspaceItems = useWorkspacePaletteItems();
@@ -179,7 +179,7 @@ function BrowserCommandPaletteBody({
   const commandItems = buildCommandItems({
     taskParentCommands,
     onNewBot,
-    onShowBots: botsHidden ? showBots : undefined,
+    onShowBots: bots.some(isHidden) ? showAll : undefined,
   });
   const allItems = mergePaletteItems(
     [
@@ -244,7 +244,7 @@ function BrowserCommandPaletteBody({
 
   function commandRun(commandId: string): (() => void) | undefined {
     if (commandId === "new-bot") return onNewBot;
-    if (commandId === "show-bots") return showBots;
+    if (commandId === "show-bots") return bots.some(isHidden) ? showAll : undefined;
     if (isTaskParentCommand(commandId)) return taskParentCommands?.[commandId];
     if (isShortcutId(commandId)) return () => void executeShortcut(commandId);
     return undefined;

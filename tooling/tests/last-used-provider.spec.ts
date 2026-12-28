@@ -12,7 +12,7 @@ import {
   startLocalService,
   type AccountSite,
 } from "./account-fixture.ts";
-import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { navigationOf, signOutFromSidebar } from "./web-shell-page.ts";
 
 // Last used OAuth provider hint on `/login` (WebPair `lastUsed` axis, SIGO-551):
 // stored strictly in browser localStorage per service origin, works for Web and Desktop-initiated sign-in,
@@ -147,6 +147,8 @@ test("sign-in page renders and completes sign-in when browser storage throws", a
 
   await githubButton.click();
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-  await expect(sidebarOf(page)).toContainText("Ada Lovelace");
+  await expect(
+    navigationOf(page).getByRole("button", { name: "Account: Ada Lovelace" }),
+  ).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

@@ -15,7 +15,7 @@ export function CardDialog({
 }: {
   readonly open: boolean;
   readonly label: string;
-  /** It stands next to the sidebar, whose row opened it. */
+  /** It stands beside the lists, whose row opened it. */
   readonly beside?: boolean;
   readonly closeOnRouteChange?: boolean | undefined;
   /** What has the focus when it opens; without it the first control. */
@@ -50,7 +50,7 @@ export function CardDialog({
         {...thinScrollPointer}
         className={cn(
           "thin-scroll flex max-h-[calc(100dvh-2rem)] flex-col overflow-auto rounded-panel bg-transparent p-0 shadow-none sm:max-w-155",
-          beside && "lg:left-69 lg:translate-x-0",
+          beside && "lg:left-78 lg:translate-x-0",
         )}
       >
         <DialogTitle className="sr-only">{label}</DialogTitle>

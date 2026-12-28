@@ -19,6 +19,7 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
+import { openBots, openNewBot } from "./web-shell-page.ts";
 
 // SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Model` section (ADR-0057, ADR-0070, decisions
 // 0122 and 0137). Provider, Model and Thinking value rows: the Provider menu lists coding plans and
@@ -90,8 +91,8 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
       // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the model has no answer yet, then create a Bot and open its Model page from Settings.
-      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
@@ -409,8 +410,8 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       const owner = await localEnv.owner();
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();

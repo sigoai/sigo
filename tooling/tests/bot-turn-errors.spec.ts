@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { openBots, openNewBot } from "./web-shell-page.ts";
 
 // SIGO-635 (ADR-0057, decision 0122): a Bot turn whose coding plan fails ends with an `Error`
 // decision card instead of an assistant message, and Retry sends the same message again.
@@ -63,8 +64,8 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
       };
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
-      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();

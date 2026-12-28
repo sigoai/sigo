@@ -1,4 +1,5 @@
 import { Folder, GitBranch, PlusIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
   AgentMark,
@@ -31,9 +32,8 @@ import {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  NestGuide,
   nestGuideLevels,
-  SplitSidebar,
-  SplitSidebarNestGuide,
   StatusDot,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -174,103 +174,56 @@ const GALLERY_HELPERS = [
 ] as const;
 const GALLERY_HELPER_DEPTHS = GALLERY_HELPERS.map(({ depth }) => depth);
 
-function SplitSidebarGallery() {
+function NestGuideGallery() {
   return (
-    <GalleryState title="Top collapsed / expanded (Spaces above Inbox)">
-      {[false, true].map((topOpen) => (
-        <div key={String(topOpen)} className="flex h-120 w-66 rounded-card bg-surface-ground py-2">
-          <SplitSidebar
-            aria-label={topOpen ? "Sidebar (Spaces expanded)" : "Sidebar (Spaces collapsed)"}
-            top={{
-              title: "Spaces",
-              defaultOpen: topOpen,
-              content: (
-                <div className="flex flex-col gap-0.5">
-                  {GALLERY_SPACES.map((name, index) => (
-                    <div key={name} className="flex flex-col gap-0.5">
-                      <button
-                        type="button"
-                        className="flex h-7.5 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg hover:bg-fill-hover"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="grid w-4.5 flex-none place-items-center text-fg-subtle"
-                        >
-                          <Folder className="size-3.75" />
-                        </span>
-                        {name}
-                      </button>
-                      {index === 0 &&
-                        GALLERY_WORKTREES.map((worktree, child) => (
-                          <button
-                            key={worktree}
-                            type="button"
-                            className="relative flex h-6.5 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent pr-2 pl-8.5 text-left text-body text-fg-muted hover:bg-fill-hover"
-                          >
-                            <SplitSidebarNestGuide
-                              continues={[child < GALLERY_WORKTREES.length - 1]}
-                            />
-                            <GitBranch
-                              aria-hidden="true"
-                              className="size-3.5 flex-none text-fg-subtle"
-                            />
-                            {worktree}
-                          </button>
-                        ))}
-                    </div>
-                  ))}
-                </div>
-              ),
-            }}
-            bottom={{
-              title: "Inbox",
-              adornment: <Badge size="sm">2</Badge>,
-              content: (
-                <div className="flex flex-col gap-0.5">
-                  {GALLERY_TERMINALS.map((terminal, index) => {
-                    const head = terminal.name.split(" · ")[0];
-                    return (
-                      <div key={terminal.id} className="flex flex-col gap-0.5">
-                        <button
-                          type="button"
-                          className="flex h-7.5 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg hover:bg-fill-hover"
-                        >
-                          <span className="grid w-4.5 flex-none place-items-center">
-                            <AgentMark agent={head === "zsh" ? null : head} />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{terminal.name}</span>
-                          <span className="flex-none text-caption text-fg-subtle">
-                            {terminal.updated}
-                          </span>
-                          <StatusDot status={terminal.status} />
-                        </button>
-                        {index === 0 &&
-                          GALLERY_HELPERS.map(({ title, depth }, child) => (
-                            <button
-                              key={title}
-                              type="button"
-                              style={{
-                                paddingInlineStart: `calc(var(--spacing) * ${8.5 + 3.5 * (depth - 1)})`,
-                              }}
-                              className="relative flex h-6.5 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent pr-2 text-left text-body text-fg-muted hover:bg-fill-hover"
-                            >
-                              <SplitSidebarNestGuide
-                                continues={nestGuideLevels(GALLERY_HELPER_DEPTHS, child)}
-                              />
-                              <AgentMark agent="claude" size="sm" />
-                              <span className="min-w-0 flex-1 truncate">{title}</span>
-                            </button>
-                          ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              ),
-            }}
-          />
-        </div>
-      ))}
+    <GalleryState title="Worktrees under a Space, helpers under an agent">
+      <RailScrollArea className="w-58 rounded-card bg-surface-ground p-2">
+        <NestedRow icon={<Folder className="size-3.75" />}>{GALLERY_SPACES[0]}</NestedRow>
+        {GALLERY_WORKTREES.map((worktree, child) => (
+          <NestedRow
+            key={worktree}
+            continues={[child < GALLERY_WORKTREES.length - 1]}
+            icon={<GitBranch className="size-3.5" />}
+          >
+            {worktree}
+          </NestedRow>
+        ))}
+        <NestedRow icon={<AgentMark agent="claude" />}>{GALLERY_TERMINALS[0]?.name}</NestedRow>
+        {GALLERY_HELPERS.map(({ title }, child) => (
+          <NestedRow
+            key={title}
+            continues={nestGuideLevels(GALLERY_HELPER_DEPTHS, child)}
+            icon={<AgentMark agent="claude" size="sm" />}
+          >
+            {title}
+          </NestedRow>
+        ))}
+      </RailScrollArea>
     </GalleryState>
+  );
+}
+
+function NestedRow({
+  continues,
+  icon,
+  children,
+}: {
+  continues?: readonly boolean[];
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  const depth = continues?.length ?? 0;
+  return (
+    <div
+      style={{ paddingInlineStart: `calc(var(--spacing) * ${depth === 0 ? 2 : 5 + 3.5 * depth})` }}
+      className="relative flex h-6.5 items-center gap-2 pr-2 text-body text-fg"
+    >
+      {continues && <NestGuide continues={continues} />}
+      <span aria-hidden="true" className="grid w-4.5 flex-none place-items-center text-fg-subtle">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+    </div>
   );
 }
 
@@ -304,8 +257,8 @@ export const layoutSidebarEntries = {
     ],
     render: SidebarGallery,
   },
-  "split-sidebar": {
-    covers: [RailScrollArea, SplitSidebar, SplitSidebarNestGuide],
-    render: SplitSidebarGallery,
+  "nest-guide": {
+    covers: [RailScrollArea, NestGuide],
+    render: NestGuideGallery,
   },
 } satisfies GalleryGroup;

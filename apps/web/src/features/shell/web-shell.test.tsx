@@ -11,10 +11,16 @@ import { serveCreateBot } from "../bots/testing/bots-rpc.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 import { recordLastLocation } from "./last-location.ts";
+import { recordPlacePage } from "./navigation/place-pages.ts";
 
 vi.mock("../environment/device-key.ts", async (original) => ({
   ...(await original<typeof import("../environment/device-key.ts")>()),
   deviceKeyEnvironments: vi.fn(async () => []),
+}));
+
+vi.mock("../security/offline-snapshot-db.ts", async (original) => ({
+  ...(await original<typeof import("../security/offline-snapshot-db.ts")>()),
+  webSnapshotEnvironments: vi.fn(async () => [MAC]),
 }));
 
 const SERVICE = "https://relay.example.com";
@@ -71,6 +77,16 @@ function stubReleaseBuild() {
 
 const sidebar = () => screen.findByRole("complementary", { name: "Sidebar" });
 
+const place = async (name: string | RegExp) =>
+  within(await screen.findByRole("navigation", { name: "Main" })).getByRole("link", { name });
+
+const computersListed = async () => {
+  const spaces = within(await sidebar()).getByRole("region", { name: "Spaces" });
+  return within(spaces)
+    .getAllByRole("group")
+    .map((group) => group.getAttribute("aria-label"));
+};
+
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
@@ -85,28 +101,55 @@ afterEach(() => {
   vi.mocked(deviceKeyEnvironments).mockResolvedValue([]);
 });
 
-test("one shell stays in place while the page changes", async () => {
+test("each place has its list, and leads back to the page it was left on", async () => {
+  localStorage.setItem(`sigo-account:${SERVICE}`, "token");
   const router = renderAt("/");
   const aside = await sidebar();
-  const spaces = within(aside).getAllByRole("group");
-  expect(spaces.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic", "Studio"]);
+  expect(within(aside).getByRole("region", { name: "Bots" })).toBeVisible();
+  expect(await place("Bots")).toHaveAttribute("aria-current", "page");
 
-  fireEvent.click(within(aside).getByRole("link", { name: "Workspaces" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "open" }));
-  expect(await sidebar()).toBe(aside);
-
+  fireEvent.click(await place("Terminals"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/computers"));
+  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await computersListed()).toEqual(["Attic", "Studio"]);
   fireEvent.click(within(aside).getByRole("link", { name: "Studio" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/computers/${MAC}`));
-  expect(await sidebar()).toBe(aside);
   expect(within(aside).getByRole("link", { name: "Studio" })).toHaveAttribute(
     "aria-current",
     "page",
+  );
+
+  fireEvent.click(await place("Workspaces"));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "open" }));
+  expect(within(aside).getByRole("region", { name: "Workspaces" })).toBeVisible();
+  expect(await place("Terminals")).not.toHaveAttribute("aria-current");
+  expect(await sidebar()).toBe(aside);
+});
+
+test("a remembered computer that no longer trusts this browser is not opened", async () => {
+  recordPlacePage({ origin: SERVICE, accountId: "u1" }, { kind: "computer", environmentId: MAC });
+  renderAt("/");
+  expect(await place("Terminals")).toHaveAttribute(
+    "href",
+    expect.stringMatching(/^\/computers(\?|$)/),
+  );
+});
+
+test("a remembered computer that trusts this browser is where Terminals leads", async () => {
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC]);
+  recordPlacePage({ origin: SERVICE, accountId: "u1" }, { kind: "computer", environmentId: MAC });
+  renderAt("/?workspaces=open");
+  await waitFor(async () =>
+    expect(await place("Terminals")).toHaveAttribute(
+      "href",
+      expect.stringContaining(`/computers/${MAC}`),
+    ),
   );
 });
 
 test("the sidebar says when the computers could not be loaded, and loads them again", async () => {
   localStorage.setItem(`sigo-account:${SERVICE}`, "token");
-  renderAt("/?workspaces=open", undefined, false);
+  renderAt("/computers", undefined, false);
   const aside = await sidebar();
   const alert = await within(aside).findByRole("alert", undefined, { timeout: 10_000 });
   expect(alert).toHaveTextContent("Could not load your computers");
@@ -154,20 +197,17 @@ test("a release build leaves development instances out of the sidebar and does n
     { kind: "computer", environmentId: MAC },
   );
   const router = renderAt("/", [developmentMac(), computer(VPS, "Attic")]);
-  const groups = within(await sidebar()).getAllByRole("group");
-  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic"]);
   expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
+  fireEvent.click(await place("Terminals"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/computers"));
+  expect(await computersListed()).toEqual(["Attic"]);
 });
 
 test("a release build lists a development instance that was opened by its address", async () => {
   stubReleaseBuild();
   renderAt(`/computers/${MAC}`, [developmentMac(), computer(VPS, "Attic")]);
-  const groups = within(await sidebar()).getAllByRole("group");
-  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
-    "Attic",
-    "Studio (main)",
-  ]);
+  expect(await computersListed()).toEqual(["Attic", "Studio (main)"]);
 });
 
 test("a development build returns to a development instance", async () => {
@@ -183,17 +223,16 @@ test("a development build returns to a development instance", async () => {
 
 test("going home stays home", async () => {
   const router = renderAt("/?workspaces=open");
-  const aside = await sidebar();
   await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
-  fireEvent.click(within(aside).getByRole("link", { name: "My computers" }));
+  fireEvent.click(await place("Sigo, Bots"));
   expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
   expect(router.state.location.search).not.toHaveProperty("workspaces");
 });
 
-test("creating a Bot from the sidebar closes New Bot and opens the Bot's page", async () => {
+test("creating a Bot from the list closes New Bot and opens the Bot's page", async () => {
   const session = resolveEnvironmentSession({ service: new URL(SERVICE), environmentId: MAC })!;
   vi.spyOn(session.client, "rpc", "get").mockReturnValue(await serveCreateBot());
-  const router = renderAt(`/computers/${MAC}`);
+  const router = renderAt(`/computers/${MAC}/bots`);
 
   fireEvent.click((await screen.findAllByRole("button", { name: "New Bot" }))[0]!);
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), {

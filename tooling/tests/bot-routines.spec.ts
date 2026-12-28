@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { openBots } from "./web-shell-page.ts";
 
 // SIGO-377 Playwright E2E covering:
 // - Conversational SettingsCard (`automation` variant): asking Bot to create a Webhook routine opens
@@ -47,6 +48,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       expect(createRes.status).toBe(200);
       const bot = ((await createRes.json()) as { bot: { id: string } }).bot;
 
+      await openBots(page);
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`).click();
 

@@ -27,7 +27,8 @@ export function markWorkbenchShown(queryClient: QueryClient): void {
   shown.add(queryClient);
 }
 
-function linkOf(location: LastLocation) {
+/** The address of a remembered page. */
+export function linkOf(location: LastLocation) {
   switch (location.kind) {
     case "computer":
       return computerLink(location.environmentId, location);

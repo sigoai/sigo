@@ -1,6 +1,14 @@
 import { queryKeys } from "@sigo/state/react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
 
+import {
+  canUseWebLease,
+  getWebAccessLease,
+  useWebAccessState,
+  type WebAccessLease,
+} from "../security/access-scopes.ts";
 import { webSnapshotEnvironments } from "../security/offline-snapshot-db.ts";
 import { deviceKeyEnvironments } from "./device-key.ts";
 
@@ -15,9 +23,12 @@ export function useTrustedComputers(
   accountId: string,
   /** The computer in front. Leaving one is when another can have joined the list. */
   inFront: string | undefined,
+  /** The one in front, once it has answered this browser. */
+  answering?: string,
 ): readonly string[] {
   const { origin } = service;
-  return (
+  const answered = useAnsweredComputers(origin, answering);
+  const listed =
     useQuery({
       queryKey: queryKeys.service(origin, "trusted-computers", accountId, inFront ?? ""),
       async queryFn() {
@@ -33,6 +44,23 @@ export function useTrustedComputers(
       refetchInterval: REFRESH_MS,
       refetchOnWindowFocus: true,
       retry: false,
-    }).data ?? []
+    }).data ?? [];
+  return [...new Set([...listed, ...answered])];
+}
+
+/**
+ * Computers that answered in this tab, until one takes its access back. What this browser saved of them is written
+ * later, and a person who leaves a computer at once must still find its Bots and its agents.
+ */
+function useAnsweredComputers(origin: string, answering: string | undefined): readonly string[] {
+  const [leases, setLeases] = useState<ReadonlyMap<string, WebAccessLease>>(new Map());
+  const held = answering && leases.get(answering);
+  if (answering && !(held && canUseWebLease(held))) {
+    const lease = getWebAccessLease({ origin, environmentId: answering });
+    if (canUseWebLease(lease)) setLeases(new Map(leases).set(answering, lease));
+  }
+  const usable = useWebAccessState(() =>
+    JSON.stringify([...leases].flatMap(([id, lease]) => (canUseWebLease(lease) ? [id] : []))),
   );
+  return z.array(z.string()).parse(JSON.parse(usable));
 }

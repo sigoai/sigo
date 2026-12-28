@@ -1,11 +1,19 @@
 import type { Scope } from "@sigo/commands";
 import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useParams, useRouteContext, useSearch } from "@tanstack/react-router";
+import {
+  useLocation,
+  useMatchRoute,
+  useNavigate,
+  useParams,
+  useRouteContext,
+  useSearch,
+} from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
+import { FIRST_BOT_ROUTE } from "../bots/bot-links.ts";
 import { shownComputers } from "../computers/workbench-computers.ts";
 import {
   EnvironmentContext,
@@ -16,7 +24,8 @@ import { useEnvironmentTopology } from "../environment/environment-projection.ts
 import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { useCreateAccountInbox } from "../inbox/account-inbox.ts";
-import { waitingThings } from "../inbox/waiting.ts";
+import { useApprovalCard } from "../inbox/approval-card.tsx";
+import { placeCounts, waitingThings } from "../inbox/waiting.ts";
 import { ShellInbox } from "../lending/lending-host.tsx";
 import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
@@ -30,19 +39,21 @@ import {
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
+import { Navigation } from "./navigation/navigation.tsx";
+import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
+import { placePageOf, type PlacePage } from "./navigation/place-pages.ts";
+import { usePlacePages } from "./navigation/use-place-pages.ts";
 import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
-import { SearchButton, Sidebar, type PageInFront } from "./sidebar/sidebar.tsx";
+import { SearchButton, ShellLists } from "./sidebar/shell-lists.tsx";
 import { useBotsOfAccount } from "./use-bots-of-account.tsx";
 import { useNextWaiting } from "./use-next-waiting.ts";
 import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
 // while the page changes. Desktop hosts the same pages without it.
-
-type RouteSearch = ReturnType<typeof useShellAddress>["search"];
 
 function useShellAddress() {
   const search = useSearch({ strict: false });
@@ -52,29 +63,16 @@ function useShellAddress() {
   return { search, params, environmentId };
 }
 
-function pageInFront(
-  params: ReturnType<typeof useShellAddress>["params"],
-  search: RouteSearch,
-  environmentId: string | undefined,
-  focusedTerminal: string | undefined,
-): PageInFront {
-  if (search.workspaces) return { kind: "workspaces" };
-  if (search.explainers) return { kind: "explainers" };
-  if (!environmentId) return { kind: "home" };
-  const { coreId, terminalId, botId } = params;
-  const terminal = coreId && terminalId ? { coreId, terminalId } : undefined;
-  const space =
-    !terminal && !botId && search.core && search.space
-      ? { coreId: search.core, spaceId: search.space }
-      : undefined;
-  return {
-    kind: "computer",
-    environmentId,
-    terminal:
-      space && focusedTerminal ? { coreId: space.coreId, terminalId: focusedTerminal } : terminal,
-    space,
-    computer: !terminal && !botId && !space,
-  };
+function usePageInFront(): PageInFront {
+  const { search, params, environmentId } = useShellAddress();
+  const matchRoute = useMatchRoute();
+  const focusedTerminal = useLocation({
+    select: ({ state }) => readPeekedTerminal(state) ?? readFocusedPane(state)?.terminalId,
+  });
+  let list: "bots" | "computers" | undefined;
+  if (matchRoute({ to: FIRST_BOT_ROUTE })) list = "bots";
+  else if (matchRoute({ to: "/computers" })) list = "computers";
+  return pageInFront({ params: { ...params, environmentId }, search, list, focusedTerminal });
 }
 
 export function WebShell({
@@ -104,13 +102,13 @@ export function WebShell({
   );
 }
 
-/** Remembers the page for the next visit, once a computer that it names has answered or was known. */
+/** Remembers the page for the next visit, once a computer that it names has answered or was known, and gives it. */
 function useRecordedLocation(
   service: URL,
   accountId: string,
   /** Whether the computer in front has answered this browser. */
   known: boolean,
-) {
+): PlacePage | undefined {
   const { params, search, environmentId } = useShellAddress();
   const queryClient = useQueryClient();
   const location = lastLocationOf(environmentId ? params : {}, search);
@@ -128,6 +126,7 @@ function useRecordedLocation(
     markWorkbenchShown(queryClient);
     record();
   }, [identity, queryClient]);
+  return unknown ? undefined : placePageOf(environmentId ? params : {}, search);
 }
 
 /** Computers opened since this page was loaded, the one in front included. */
@@ -151,12 +150,10 @@ function ShellFrame({
   session: EnvironmentSession | undefined;
   children: ReactNode;
 }) {
-  const { params, search, environmentId } = useShellAddress();
+  const { environmentId } = useShellAddress();
   const href = useLocation({ select: (location) => location.href });
-  const terminalInFront = useLocation({
-    select: ({ state }) => readPeekedTerminal(state) ?? readFocusedPane(state)?.terminalId,
-  });
-  const inFront = pageInFront(params, search, environmentId, terminalInFront);
+  const inFront = usePageInFront();
+  const place = placeOf(inFront);
   const visited = useVisitedComputers(inFront);
   const opened =
     session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
@@ -168,13 +165,19 @@ function ShellFrame({
     const offered = new Set(shownComputers(listed));
     return listed.filter((item) => offered.has(item) || visited.includes(item.id));
   }, [listed, visited]);
-  // One that this build does not offer may trust this browser from another build.
-  const trusted = useTrustedComputers(service, accountId, environmentId).filter(
-    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
-  );
   const known =
     useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
-  useRecordedLocation(service, accountId, known);
+  // One that this build does not offer may trust this browser from another build.
+  const trusted = useTrustedComputers(
+    service,
+    accountId,
+    environmentId,
+    known ? environmentId : undefined,
+  ).filter(
+    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
+  );
+  const placePage = useRecordedLocation(service, accountId, known);
+  const placeLinks = usePlacePages({ origin: service.origin, accountId }, placePage, trusted);
   const inbox = useCreateAccountInbox({
     service,
     computers,
@@ -188,7 +191,7 @@ function ShellFrame({
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
 
-  const places = placesInFront(inFront, params.botId);
+  const places = placesInFront(inFront);
   useRecordedVisits(places[0], known);
   const { palette, setPalette, controller: paletteController } = usePaletteState();
   const connected = inbox.inboxes
@@ -201,28 +204,29 @@ function ShellFrame({
     connected,
     { computers, failed: list.isError, retry: () => void list.refetch() },
     trusted,
-    inFront.kind === "computer" ? params.botId : undefined,
+    inFront.kind === "computer" ? inFront.bot : undefined,
   );
   const onSearch = () => paletteController.open();
   const { items: workspaceItems, mentions = [] } = useAccountWorkspaceInbox(true);
   const localTasks = useShellLocalTasks(
     service,
-    bots.localTasks,
     (id) => listed?.find((item) => item.id === id)?.name,
   );
+  const approval = useApprovalCard();
+  const navigate = useNavigate();
   const { unanswered, view, devices, now } = inbox;
   const waiting = waitingThings(
     {
       agents: unanswered,
       approvals: view.approvals,
       devices,
-      asks: bots.asks,
+      asks: bots.list.asks,
       requests: workspaceItems,
       mentions,
     },
     now,
   );
-  const { revealed } = useNextWaiting(waiting, {
+  useNextWaiting(waiting, {
     href,
     terminal:
       inFront.kind === "computer" && inFront.terminal
@@ -230,7 +234,13 @@ function ShellFrame({
         : undefined,
     mark: inbox.mark,
     openCard: localTasks.openCard,
-    showSidebar: drawer.show,
+    openApproval: approval.open,
+    requests: {
+      shown: place === "workspaces" && sidebar !== "folded",
+      inFront: place === "workspaces",
+      open: () => void navigate(placeLinks.workspaces),
+      unfold: drawer.show,
+    },
   });
 
   return (
@@ -246,13 +256,17 @@ function ShellFrame({
               data-right-rail={rail.available ? (rail.open ? "open" : "closed") : undefined}
               data-right-rail-overlay={rail.overlay ? "true" : undefined}
             >
+              <Navigation
+                service={service}
+                current={place}
+                counts={placeCounts(waiting)}
+                links={placeLinks}
+              />
               <SidebarToggle
                 ref={sidebarToggleRef}
                 open={sidebar !== "folded"}
-                needsYou={waiting.length > 0}
                 onToggle={drawer.toggle}
               />
-              {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
               <aside
                 ref={sidebarRef}
                 aria-label="Sidebar"
@@ -263,20 +277,22 @@ function ShellFrame({
                   if (event.defaultPrevented) drawer.choose();
                 }}
               >
-                <Sidebar
-                  service={service}
-                  computers={computers}
-                  onRetryComputers={list.isError ? () => void list.refetch() : undefined}
-                  visited={visited}
-                  trusted={trusted}
+                <ShellLists
+                  computers={{
+                    service,
+                    computers,
+                    onRetry: list.isError ? () => void list.refetch() : undefined,
+                    visited,
+                    trusted,
+                  }}
+                  bots={bots.list}
                   inFront={inFront}
-                  botsSection={bots.section}
-                  localTasks={localTasks.rows}
-                  revealed={revealed}
                   onSearch={() => {
                     drawer.choose();
                     onSearch();
                   }}
+                  onOpenTask={localTasks.openCard}
+                  onOpenApproval={approval.open}
                 />
               </aside>
               {sidebar === "over" && (
@@ -321,11 +337,12 @@ function ShellFrame({
                 open={palette.open}
                 onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
                 initialScope={palette.scope}
-                bots={bots.list}
-                {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
+                bots={bots.list.bots}
+                {...(bots.list.onNewBot && { onNewBot: bots.list.onNewBot })}
               />
               {bots.dialog}
               {localTasks.dialog}
+              {approval.card}
             </div>
           </FilesRailContext>
         </RightRailHostContext>

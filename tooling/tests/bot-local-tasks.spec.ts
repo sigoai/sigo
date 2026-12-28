@@ -15,6 +15,7 @@ import {
 } from "./bot-store-seed.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
+import { next, placeIcon } from "./web-shell-page.ts";
 
 // The way to a result (the owner asks, an agent works and reports, the Bot presents), a request for changes
 // and a new try run with real processes in crates/sigo/tests/integration/foreman_daemon.rs. Here two browsers
@@ -93,7 +94,7 @@ async function capture(page: Page, name: string) {
     await page.screenshot({ path: join(process.env.SIGO_BOTS_CAPTURE_DIR, `${name}.png`) });
 }
 
-test("a result and a failure are answered from Needs you and settle in the conversation", async ({
+test("a result and a failure are answered over the page and settle in the conversation", async ({
   browser,
 }) => {
   test.setTimeout(180_000);
@@ -128,10 +129,11 @@ test("a result and a failure are answered from Needs you and settle in the conve
     await expect(failure).toContainText("The tests need a database that is not here.");
     await capture(there, "bot-local-tasks-conversation");
 
-    // Away from the conversation both are rows, and a row opens the same card over the page.
+    // Away from the conversation both are counted, and Next opens the same card over the page.
     await here.goto(env.href, { waitUntil: "domcontentloaded" });
-    const needsYou = here.getByRole("region", { name: "Needs you" });
-    await needsYou.getByRole("button", { name: /Fix the login page/ }).click({ timeout: 30_000 });
+    const bots = placeIcon(here, "Bots");
+    await expect(bots).toHaveAccessibleName("Bots, 2 need you", { timeout: 30_000 });
+    await next(here);
     const dialog = here.getByRole("dialog", { name: "Iris needs you" });
     const card = dialog.getByRole("region", { name: "Review: Fix the login page" });
     await expect(card).toContainText("1 of 2 checked");
@@ -154,7 +156,7 @@ test("a result and a failure are answered from Needs you and settle in the conve
 
     await card.getByRole("button", { name: "Accept" }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
-    await expect(needsYou.getByRole("button", { name: /Fix the login page/ })).toBeHidden();
+    await expect(bots).toHaveAccessibleName("Bots, 1 needs you", { timeout: 15_000 });
     await expect(inChat).toBeHidden({ timeout: 15_000 });
     await expect(
       there.getByRole("button", { name: /^Fix the login page.*Accepted on another device/ }),
@@ -165,14 +167,12 @@ test("a result and a failure are answered from Needs you and settle in the conve
     await there.goto(link.href);
     await expect(there.getByText("This decision could not be found.")).toBeVisible();
 
-    // The failure is answered in the conversation, and the other browser loses its row.
+    // The failure is answered in the conversation, and the other browser loses its count.
     await failure.getByRole("button", { name: "Cancel Task\u2026" }).click();
     await capture(there, "bot-local-tasks-cancel");
     await failure.getByRole("button", { name: "Cancel Task", exact: true }).click();
     await expect(failure).toBeHidden({ timeout: 15_000 });
-    await expect(needsYou.getByRole("button", { name: /Remove the old payment code/ })).toBeHidden({
-      timeout: 15_000,
-    });
+    await expect(bots).toHaveAccessibleName("Bots", { timeout: 15_000 });
     await capture(there, "bot-local-tasks-settled");
   });
 });
