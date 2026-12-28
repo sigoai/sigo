@@ -6,6 +6,7 @@ import {
   keymap,
   LayoutAnimation,
   reduceMotion,
+  signal,
   View,
 } from "nsh";
 
@@ -55,12 +56,13 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
     }
   });
 
-  // The terminal under the list can still have the keyboard. A name that is edited in the list keeps
-  // the key, which ends the edit.
+  // The terminal under the list can still have the keyboard, and counts as a text input. A name that
+  // is edited in the list keeps the key, which ends the edit.
+  const focusInList = signal(false);
   effect(() => {
     if (!isOverlay()) return;
     const unbind = keymap.bind("escape", () => props.onDismissOverlay?.(), {
-      when: "notEditing",
+      when: focusInList() ? "notEditing" : "always",
       repeat: false,
       overFocused: true,
     });
@@ -87,6 +89,8 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
       <View
         testID="workbench-sidebar"
         role="region"
+        onFocusIn={() => focusInList.set(true)}
+        onFocusOut={() => focusInList.set(false)}
         accessibilityLabel="Sidebar"
         class={`absolute flex-col bg-surface-ground select-none px-2.5 ${
           isOverlay()

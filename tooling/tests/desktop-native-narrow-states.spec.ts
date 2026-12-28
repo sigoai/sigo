@@ -28,6 +28,8 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 /** The pane that `seedSinglePaneSpace` lays out for the probe terminal. */
 const PANE = "probe-pane";
 const ESCAPE = { text: "\u001b", keyCode: 53 } as const;
+const LETTER = { text: "z", keyCode: 6 } as const;
+const TOGGLE_LIST = { text: "b", keyCode: 11, command: true } as const;
 
 test.describe("native Desktop navigation in its other states @desktop-native", () => {
   test.skip(
@@ -112,16 +114,11 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
           await client.call("test.window.elementLabel", { testId: "workbench-sidebar-toggle" }),
         ).label === "Hide sidebar";
     const veiled = async () => (await visible()).includes("desk-sidebar-overlay-veil");
-    const escapeInTerminal = () =>
-      expect
-        .poll(() =>
-          client.call("test.window.keyDown", {
-            windowPaneId: PANE,
-            expectedPaneId: PANE,
-            ...ESCAPE,
-          }),
-        )
-        .toEqual({ firstResponderPaneId: PANE });
+    /** A key of the window, wherever its keyboard is. */
+    const press = (key: { readonly text: string; readonly keyCode: number; command?: boolean }) =>
+      client.call("test.window.keyDown", { windowPaneId: PANE, expectedPaneId: PANE, ...key });
+    const pressInTerminal = (key: Parameters<typeof press>[0]) =>
+      expect.poll(() => press(key)).toEqual({ firstResponderPaneId: PANE });
 
     await client.windowSetSize({ width: 1280, height: 800 });
     await expect.poll(shown).toBe(true);
@@ -146,20 +143,29 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
       await expect.poll(veiled).toBe(true);
       expect(await shown()).toBe(true);
       await picture("narrowList");
-      await client.call("test.window.clickTerminal", { paneId: PANE });
-      // A press on the veil only closes: the terminal under it gets nothing.
-      if (await veiled()) await escapeInTerminal();
+      // A press beside the list only closes it, and the terminal has the keyboard again.
+      await clickView(client, "desk-sidebar-overlay-veil");
       await expect.poll(veiled).toBe(false);
+      await pressInTerminal(LETTER);
+      await expect.poll(async () => (await probe()).keys).toBe("7a");
 
-      await client.webviewFocus({ target: "pane", paneId: PANE });
+      // Opened with the mouse, so nothing in the window has the keyboard.
       await clickView(client, "workbench-sidebar-toggle");
       await expect.poll(veiled).toBe(true);
-      await escapeInTerminal();
+      await client.call("test.window.pressKey", { testId: "workbench-sidebar", ...ESCAPE });
       await expect.poll(veiled).toBe(false);
-      expect((await probe()).keys).toBe("");
+      await pressInTerminal(LETTER);
+      await expect.poll(async () => (await probe()).keys).toBe("7a7a");
+
+      // Opened with the keyboard, the terminal under it still has the keyboard.
+      await pressInTerminal(TOGGLE_LIST);
+      await expect.poll(veiled).toBe(true);
+      await pressInTerminal(ESCAPE);
+      await expect.poll(veiled).toBe(false);
+      expect((await probe()).keys).toBe("7a7a");
       // The next one is for the program again.
-      await escapeInTerminal();
-      await expect.poll(async () => (await probe()).keys).toBe("1b");
+      await pressInTerminal(ESCAPE);
+      await expect.poll(async () => (await probe()).keys).toBe("7a7a1b");
     });
 
     await test.step("Escape in a name that is edited ends the edit, and the list stays", async () => {
@@ -178,8 +184,8 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
 
     await test.step("a wide window shows the list again, unless the person folded it", async () => {
       await client.windowSetSize({ width: 1280, height: 800 });
-      await expect.poll(shown).toBe(true);
-      expect(await veiled()).toBe(false);
+      await expect.poll(veiled).toBe(false);
+      expect(await shown()).toBe(true);
       await client.toggleSidebar();
       await expect.poll(shown).toBe(false);
       await picture("folded");
@@ -256,10 +262,6 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
     await picture("away");
     await openPlace(client, "terminals");
     expect(await rows()).toEqual(terminals);
-    await client.call("test.window.clickTerminal", { paneId: PANE });
-    await client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "ok" });
-    await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe("6f6b");
-
     await openPlace(client, "bots");
     await session!.startDaemon();
     for (let reading = 0; reading < 20; reading++) {
@@ -271,6 +273,18 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
       createBot(rpc, { name: "Vera", preset: "blank", avatar: { seed: 9, tone: 5 } }),
     );
     await expect.poll(async () => (await rows()).length, { timeout: 40_000 }).toBe(bots.length + 1);
+
+    await openPlace(client, "terminals");
+    const type = async (text: string, keys: string) => {
+      await expect
+        .poll(async () => (await client.paneMetrics(PANE)).controlState, { timeout: 25_000 })
+        .toBe("Controlled");
+      await client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text });
+      await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(keys);
+    };
+    await client.call("test.window.clickTerminal", { paneId: PANE });
+    await type("ok", "6f6b");
+    await openPlace(client, "bots");
 
     // Bots that do not open say so and lead to where they are fixed. The terminal goes on.
     await clickView(client, bots[0]!);
@@ -287,8 +301,10 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
     await expect.poll(page, { timeout: 40_000 }).toContain("Open Settings");
     expect(await page()).toContain("Bots unavailable");
     await picture("bots-unavailable");
-    await client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "ay" });
-    await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe("6f6b6179");
+    await openPlace(client, "terminals");
+    await client.call("test.window.clickTerminal", { paneId: PANE });
+    await type("ay", "6f6b6179");
+    await openPlace(client, "bots");
     await killDaemon();
     database(drift.replace("name || '_other'", "replace(name, '_other', '')"));
     await session!.startDaemon();
