@@ -4718,8 +4718,8 @@
           "state": {
             "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
           },
-          "what": "The terminal grid uses 8 points of padding on every edge",
-          "reason": "The native workbench follows the Electron terminal spacing of 8 pixels on every edge. This also matches the alternate-screen sample."
+          "what": "The terminal grid uses 8 points of padding at the left and right, 4 above and 20 below",
+          "reason": "The sides follow the Electron terminal spacing of 8 pixels, which keeps columns in a split. The top and bottom follow PaneCard."
         }
       ],
       "legacyDeviations": [

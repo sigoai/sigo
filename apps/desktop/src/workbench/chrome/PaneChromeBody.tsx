@@ -13,8 +13,8 @@ import {
 } from "../../terminal/index.ts";
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 
-/** The text lines up with the name in the title row above it (`PaneCard.dc.html`). */
-const PANE_TERMINAL_PADDING = { x: 24, top: 4, bottom: 20 };
+/** Near the card edge, so the grid keeps its columns in a split (`PaneCard.dc.html`). */
+const PANE_TERMINAL_PADDING = { x: 8, top: 4, bottom: 20 };
 
 export interface PaneChromeBodyProps {
   readonly paneId: string;

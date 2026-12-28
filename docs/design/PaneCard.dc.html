@@ -133,7 +133,7 @@ body{margin:0}
   <sc-if value="{{isChangesList}}" hint-placeholder-val="{{ false }}">
     <div style="flex: 1; min-height: 0; display: flex; overflow: hidden">
       <nav aria-label="Changed files" style="width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-hair)">
-        <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 24px; font-size: 12px; color: var(--fg-muted)">
+        <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 12px; color: var(--fg-muted)">
           <span style="flex: 1">{{fileCount}}</span>
           <span style="font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{totalAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{totalRemoved}}</span></span>
         </div>
@@ -361,17 +361,17 @@ class Component extends DCLogic {
       [['    3  Other reply…', 'dim']]
     ]).map((l, i) => ({ segs: l.map((g) => ({ t: g[0], style: segStyle(g[1]) })),
       // Command line briefly highlighted after jumping to it: a weak accent background
-      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -24px; padding: 0 24px; background: var(--accent-dim);' : '') }));
+      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -8px; padding: 0 8px; background: var(--accent-dim);' : '') }));
 
     // Offline: screen dimmed and desaturated, no pointer input (README · pane exception states); interrupted keeps the last frame, dimmed
     const dim = offline ? ' opacity: .6; filter: saturate(0); pointer-events: none;' : (interrupted ? ' opacity: .6;' : '');
     const termFont = "font-family: var(--font-mono); font-size: 13px; line-height: 19px; color: var(--fg-terminal);";
-    // Terminal area fills the pane; its text lines up with the title
+    // Terminal area fills the pane; the grid starts near the card edge to keep its columns
     const termOuterStyle = 'flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; background: '
       + surface + ';' + dim;
     const termInnerStyle = (fitCols
-      ? 'flex: none; width: calc(' + fitCols + 'ch + 24px); margin: 0 auto; box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
-      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 24px 20px' + '; ' + termFont;
+      ? 'flex: none; width: calc(' + fitCols + 'ch + 16px); margin: 0 auto; box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
+      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 8px 20px' + '; ' + termFont;
 
     // Every message of the pane in one shape. exit and offline were a line of text before and may still be one
     const mBtn = (label, first) => ({ label, style: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (first ? 'font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);' : 'font-weight: 500; background: var(--fill-regular); color: var(--fg);') });
@@ -435,7 +435,7 @@ class Component extends DCLogic {
       menuItem('fontDown', 'Decrease font size', { group: more, kbd: '⌘−' }),
       menuItem('fontReset', 'Reset font size', { group: more, kbd: '⌘0' })
     ];
-    const menuLeft = lead || 16;
+    const menuLeft = lead || 6;
     const menuBox = (left, top, width) => 'position: absolute; z-index: 3; top: ' + top + 'px; left: ' + left + 'px; box-sizing: border-box; width: ' + width + 'px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px;';
     // The first row of the submenu is level with the More row: rows are 28px, rules 9px
     const moreAt = menuItems.slice(0, menuItems.findIndex((m) => m.label === 'More')).reduce((y, m) => y + (m.divider ? 9 : 28), 40);
@@ -496,7 +496,7 @@ class Component extends DCLogic {
             focused, pressed: focused ? 'true' : 'false',
       focus: this.props.onFocus ?? (() => {}),
       cardStyle,
-      headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 16) + 'px;',
+      headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 6) + 'px;',
       isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
       isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
       isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,
@@ -522,7 +522,7 @@ class Component extends DCLogic {
         const i = f[0].lastIndexOf('/');
         return { name: f[0].slice(i + 1), dir: i < 0 ? 'sigo' : f[0].slice(0, i), add: f[1] ? '+' + f[1] : '', del: f[2] ? '−' + f[2] : '', current: f[3] ? 'true' : 'false',
           tag: f[4] || '', hasTag: !!f[4],
-          rowStyle: 'margin: 0 8px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 16px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; line-height: 16px; color: var(--fg);' + (f[3] ? ' background: var(--fill-selected);' : ' background: transparent;') + (this.props.rowFocus === at ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : '') };
+          rowStyle: 'margin: 0 8px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; line-height: 16px; color: var(--fg);' + (f[3] ? ' background: var(--fill-selected);' : ' background: transparent;') + (this.props.rowFocus === at ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : '') };
       }),
       diffLines: ch.lines.map((l) => {
         const k = l[0];
@@ -533,7 +533,7 @@ class Component extends DCLogic {
           textStyle: 'flex: 1; min-width: 0;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
       }),
       sumText: sum.text, sumElapsed: sum.elapsed, sumWorktree: sum.worktree,
-      sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 2px 20px 14px 24px;' + dim,
+      sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 2px 14px 14px;' + dim,
       sumTextStyle: 'margin: 0; font-size: 14px; line-height: 21px; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + '; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;',
       sumElapsedStyle: 'flex: none; white-space: nowrap; ' + (attention ? 'color: var(--status-attention); font-weight: 500;' : 'color: var(--fg-muted);'),
       chatBodyStyle: 'flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + dim,

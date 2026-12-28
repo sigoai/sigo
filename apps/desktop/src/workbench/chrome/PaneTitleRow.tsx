@@ -189,7 +189,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   return (
     <View
       testID={`pane-title-row-${props.paneId}`}
-      class="h-11 shrink-0 flex-row items-center gap-1 pl-4 pr-2 select-none"
+      class="h-11 shrink-0 flex-row items-center gap-1 pl-1.5 pr-2 select-none"
       desktop={{ windowDrag: true }}
       onContextMenu={(event: ContextMenuEvent) => props.onOpenMenu(event.pagePosition)}
     >
