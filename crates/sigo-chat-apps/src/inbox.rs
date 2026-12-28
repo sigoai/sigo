@@ -1,7 +1,14 @@
-//! What reaches the Bot from any chat app: admission, repeats and pairing.
+//! What reaches the Bot from any chat app.
+//!
+//! [`Context::accept`] admits an event and stores it, after which the chat app may forget it.
+//! [`work`] then gives it to the Bot, also after a restart. What is not admitted is never stored.
 
+pub(crate) mod store;
+mod work;
+
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_types::{error::codes, id::OperationId};
+use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
 
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
@@ -33,21 +40,32 @@ pub(crate) enum Incoming {
 pub(crate) struct DirectMessage {
     pub sender: PersonId,
     pub chat: ChatId,
+    /// The code, when the whole message is an attempt to pair.
+    pub pairing_code: Option<String>,
+    pub words: Words,
+}
+
+/// What somebody said in a direct chat. It is stored only when the owner said it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Words {
     pub text: String,
     pub sent_at_ms: i64,
     pub forwarded: bool,
     pub quote: Option<Quote>,
-    /// The code, when the whole message is an attempt to pair.
-    pub pairing_code: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Quote {
     pub message: MessageId,
     pub by_bot: bool,
     pub text: Option<String>,
 }
 
-/// Text that a person addressed to the Bot in a group.
+/// Text that a person addressed to the Bot in a group. It is stored only for an allowed group.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct GroupMessage {
     pub chat: ChatId,
     pub name: Option<String>,
@@ -62,11 +80,67 @@ pub(crate) struct GroupMessage {
     pub sent_at_ms: i64,
 }
 
-impl GroupMessage {
-    pub(crate) fn is_fresh(&self, now: i64) -> bool {
-        is_fresh(self.sent_at_ms, GROUP_AGE_MS, now)
-    }
+/// What a stored event still asks for. It is saved, and it travels with the Bot, so its form is a
+/// contract.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum Work {
+    /// The owner spoke in the direct chat.
+    Direct(Words),
+    /// Somebody else wrote in a direct chat, and is told that the Bot is private.
+    #[serde(rename_all = "camelCase")]
+    Stranger { chat: ChatId },
+    /// Somebody spoke to the Bot in an allowed group.
+    #[serde(rename_all = "camelCase")]
+    Group {
+        group: String,
+        message: GroupMessage,
+    },
+    /// Somebody spoke to the Bot in a group that is not allowed, and is told so.
+    #[serde(rename_all = "camelCase")]
+    NotAllowed {
+        group: String,
+        chat: ChatId,
+        thread: Option<ThreadId>,
+        message: MessageId,
+        sent_at_ms: i64,
+    },
+    /// The owner has to say whether the Bot may answer in this group.
+    #[serde(rename_all = "camelCase")]
+    AskOwner { group: String },
+    /// The Bot left the group, and nothing of it goes on.
+    #[serde(rename_all = "camelCase")]
+    Left {
+        group: String,
+        threads: Vec<ConversationId>,
+        question: Option<DecisionCardId>,
+    },
+}
 
+/// What to keep of an event.
+pub(crate) enum Verdict {
+    /// Not even that it came.
+    Nothing,
+    /// That it came, so that a repeat is recognized.
+    Receipt,
+    Work(Box<Work>),
+}
+
+impl Verdict {
+    pub(crate) fn work(work: Work) -> Self {
+        Self::Work(Box::new(work))
+    }
+}
+
+fn direct_is_fresh(sent_at_ms: i64, now: i64) -> bool {
+    is_fresh(sent_at_ms, DIRECT_AGE_MS, now)
+}
+
+pub(crate) fn group_is_fresh(sent_at_ms: i64, now: i64) -> bool {
+    is_fresh(sent_at_ms, GROUP_AGE_MS, now)
+}
+
+impl GroupMessage {
     /// The words for the model. What is not the speaker's own says so.
     pub(crate) fn prompt(&self) -> String {
         let mut prompt = if self.forwarded {
@@ -103,7 +177,11 @@ pub(crate) fn operation(connection: &Connection, event: &EventId) -> Result<Oper
 }
 
 impl Context {
-    /// Takes one event. The chat app may forget it once this returns.
+    /// Admits one event and stores it. The chat app may forget it once this returns, so nothing
+    /// here waits for the Bot or for the chat app.
+    ///
+    /// `event` is the key by which the chat app repeats a message, whatever way it arrives. An
+    /// event that is known already changes nothing.
     pub(crate) async fn accept(
         &self,
         connection: &Connection,
@@ -111,114 +189,99 @@ impl Context {
         incoming: Incoming,
     ) -> Result<()> {
         let now = self.clock.now().0;
-        let owner = self.store.owner(connection.id.clone()).await?;
-        match (incoming, owner) {
-            (Incoming::Direct(message), owner) => {
-                if is_fresh(message.sent_at_ms, DIRECT_AGE_MS, now) {
-                    self.accept_direct(connection, event, message, owner, now)
-                        .await?;
-                }
-                return Ok(());
+        let fresh = match &incoming {
+            Incoming::Direct(message) => direct_is_fresh(message.words.sent_at_ms, now),
+            Incoming::Group(message) => group_is_fresh(message.sent_at_ms, now),
+            Incoming::Joined { .. } | Incoming::Left(_) => true,
+        };
+        if !fresh {
+            return Ok(());
+        }
+        let Some(owner) = self.store.owner(connection.id.clone()).await? else {
+            // Until it is paired, the Bot answers nobody and is in no group.
+            return match incoming {
+                Incoming::Direct(message) => self.pair(connection, message, now).await,
+                _ => Ok(()),
+            };
+        };
+        if self.store.seen(&connection.id, &event).await? {
+            return Ok(());
+        }
+        let verdict = match incoming {
+            Incoming::Direct(message) => {
+                self.admit_direct(connection, message, &owner, now).await?
             }
-            // Until it is paired, the Bot is in no group.
-            (_, None) => return Ok(()),
-            (Incoming::Group(message), Some(_)) => {
-                self.accept_group(connection, event, message, now).await?;
-            }
-            (Incoming::Joined { chat, name, by }, Some(owner)) => {
+            Incoming::Group(message) => self.admit_group(connection, message, now).await?,
+            Incoming::Joined { chat, name, by } => {
                 let by_owner = by.is_some_and(|person| person == owner.person);
-                self.join_group(connection, event, &chat, name.as_deref(), by_owner, now)
+                self.join_group(connection, &chat, name.as_deref(), by_owner, now)
+                    .await?
+            }
+            Incoming::Left(chat) => {
+                self.store.leave(&connection.id, &event, &chat).await?;
+                self.host.changed();
+                Verdict::Nothing
+            }
+        };
+        #[cfg(feature = "test-support")]
+        connection.pause(Boundary::BeforeStored).await;
+        match verdict {
+            Verdict::Nothing => {}
+            Verdict::Receipt => self.store.receive(&connection.id, &event, None).await?,
+            Verdict::Work(work) => {
+                self.store
+                    .receive(&connection.id, &event, Some(*work))
                     .await?;
             }
-            (Incoming::Left(chat), Some(_)) => {
-                self.leave_group(connection, event, &chat, now).await?;
-            }
         }
-        connection.wake.notify_one();
+        connection.stored.notify_one();
+        #[cfg(feature = "test-support")]
+        connection.pause(Boundary::Stored).await;
         Ok(())
     }
 
-    async fn accept_direct(
+    async fn pair(&self, connection: &Connection, message: DirectMessage, now: i64) -> Result<()> {
+        let Some(code) = &message.pairing_code else {
+            return Ok(());
+        };
+        let owner = Owner {
+            person: message.sender,
+            chat: message.chat,
+        };
+        if self
+            .store
+            .pair(connection.id.clone(), code_hash(code), owner, now)
+            .await?
+        {
+            self.host.changed();
+            connection.wake.notify_one();
+        }
+        Ok(())
+    }
+
+    async fn admit_direct(
         &self,
         connection: &Connection,
-        event: EventId,
         message: DirectMessage,
-        owner: Option<Owner>,
+        owner: &Owner,
         now: i64,
-    ) -> Result<()> {
-        let Some(owner) = owner else {
-            if let Some(code) = &message.pairing_code
-                && self
-                    .store
-                    .pair(
-                        connection.id.clone(),
-                        code_hash(code),
-                        Owner {
-                            person: message.sender,
-                            chat: message.chat,
-                        },
-                        now,
-                    )
-                    .await?
-            {
-                self.host.changed();
-                connection.wake.notify_one();
-            }
-            return Ok(());
-        };
+    ) -> Result<Verdict> {
         if message.sender != owner.person {
-            return self
-                .private_notice(
-                    connection,
-                    message.sender,
-                    &message.chat,
-                    now,
-                    "This Bot is private.",
-                )
-                .await;
-        }
-        if message.pairing_code.is_some()
-            || self
+            let told = !self
                 .store
-                .seen(connection.id.clone(), event.clone())
-                .await?
-            || self
-                .reply_to_notice(connection, &event, &message, &owner)
-                .await?
-        {
-            return Ok(());
+                .allow_notice(connection.id.clone(), message.sender, now)
+                .await?;
+            return Ok(if told {
+                Verdict::Nothing
+            } else {
+                Verdict::work(Work::Stranger { chat: message.chat })
+            });
         }
-        // The Bot records this operation ID with the message itself, including when
-        // it steers an active turn. A crash before the receipt commits replays that turn.
-        let sent = self
-            .host
-            .send(
-                &connection.bot,
-                connection.app,
-                operation(connection, &event)?,
-                &message.text,
-                message.forwarded,
-            )
-            .await;
-        let declined = match sent {
-            Ok(turn) => {
-                #[cfg(feature = "test-support")]
-                connection.pause(Boundary::BotCommitted).await;
-                self.store
-                    .accepted(connection.id.clone(), event, turn)
-                    .await?;
-                connection.wake.notify_one();
-                return Ok(());
-            }
-            Err(error) if error.code == codes::BOT_PAUSED => "This Bot is paused.",
-            Err(error) if error.code == codes::MODEL_NOT_READY => {
-                "This Bot needs a model. Check Models in Sigo and send your message again."
-            }
-            Err(error) => return Err(Error::Bot(error.kind)),
-        };
-        self.store.handled(connection.id.clone(), event).await?;
-        self.private_notice(connection, owner.person, &owner.chat, now, declined)
-            .await
+        Ok(if message.pairing_code.is_some() {
+            Verdict::Nothing
+        } else {
+            Verdict::work(Work::Direct(message.words))
+        })
     }
 }
 

@@ -15,6 +15,7 @@ use sigo_types::id::{BotId, DecisionCardId, TurnId};
 use crate::{
     account::Identity,
     ids::{ChatId, EventId, MessageId, PersonId},
+    inbox::Work,
 };
 
 /// The bundle version from which the accounts have this form.
@@ -52,6 +53,8 @@ struct Pairing {
 struct Event {
     id: EventId,
     turn: Option<TurnId>,
+    /// What the Bot has not begun yet. The chat app does not send it again.
+    work: Option<Work>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,11 +121,14 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, St
 
 fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreError> {
     account.events = conn
-        .prepare("SELECT event, turn_id FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid")?
+        .prepare(
+            "SELECT event, turn_id, work FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid",
+        )?
         .query_map([&account.id], |row| {
             Ok(Event {
                 id: row.get(0)?,
                 turn: sigo_store::row_optional_id(row, 1)?,
+                work: row.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -211,11 +217,12 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
     }
     for event in &account.events {
         conn.execute(
-            "INSERT INTO chatapp_events (account_id, event, turn_id) VALUES (?1, ?2, ?3)",
+            "INSERT INTO chatapp_events (account_id, event, turn_id, work) VALUES (?1, ?2, ?3, ?4)",
             params![
                 account.id,
                 event.id,
-                event.turn.as_ref().map(TurnId::as_str)
+                event.turn.as_ref().map(TurnId::as_str),
+                event.work
             ],
         )?;
     }

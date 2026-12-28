@@ -91,10 +91,12 @@ impl From<TelegramAccount> for ChatAccounts {
         let started = old.updates.into_iter().map(|(update, turn)| Event {
             id: event(update),
             turn: Some(turn),
+            work: None,
         });
         let declined = old.notice_replies.into_iter().map(|update| Event {
             id: event(update),
             turn: None,
+            work: None,
         });
         Self {
             accounts: vec![Account {

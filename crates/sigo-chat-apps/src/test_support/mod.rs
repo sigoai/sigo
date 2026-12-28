@@ -4,11 +4,21 @@ mod telegram;
 
 pub use telegram::{Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::{Mutex, oneshot};
+
+/// How long a test waits for something that must happen. A busy computer can be slow, so this is
+/// not a claim about speed: only what never happens takes this long.
+pub const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Boundary {
+    /// An event is admitted, and nothing of it is saved.
+    BeforeStored,
+    /// It is saved, and the chat app does not know.
+    Stored,
+    /// The Bot is about to get it.
+    BeforeTurn,
     BotCommitted,
     NoticeSent,
     BeforeEnqueue,

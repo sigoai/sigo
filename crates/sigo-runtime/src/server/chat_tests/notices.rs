@@ -91,7 +91,7 @@ async fn a_paired_owner_receives_one_plain_question_without_a_link_or_phone() {
         [json!({"chat_id":9, "text":"Question: Which color?"})]
     );
     telegram.push(reply(701, 8, 1, "Red")).await;
-    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 2).await;
     assert_eq!(
         telegram.sent().await[1],
         json!({"chat_id":8, "text":"This Bot is private."})
@@ -132,7 +132,7 @@ async fn refused_private_and_decision_replies_wait_and_removal_cancels_retry() {
     telegram.limit_next_send(1).await;
     let started = tokio::time::Instant::now();
     telegram.push(message(701, 8, "Private")).await;
-    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 1).await;
     assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(
         telegram.sent().await,
@@ -149,15 +149,16 @@ async fn refused_private_and_decision_replies_wait_and_removal_cancels_retry() {
     telegram.limit_next_send(1).await;
     let started = tokio::time::Instant::now();
     telegram.push(reply(702, 9, 2, "yes")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(
         telegram.sent().await[2]["text"],
         "Open Sigo to review this decision."
     );
-    telegram.limit_next_send(60).await;
+    // Longer than anybody waits, so removal has to interrupt it.
+    telegram.limit_next_send(3600).await;
     telegram.push(message(703, 7, "Private")).await;
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(PATIENCE, async {
         while telegram.attempts().await.len() < 6 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -165,7 +166,7 @@ async fn refused_private_and_decision_replies_wait_and_removal_cancels_retry() {
     .await
     .unwrap();
     tokio::time::timeout(
-        Duration::from_secs(1),
+        PATIENCE,
         runtime.chats().remove_chat_account(
             &RemoveChatAccountRequest {
                 account_id: account.id,
@@ -203,7 +204,7 @@ async fn a_duplicate_notice_and_a_forged_author_cannot_create_turns_or_answers()
         json!({"title":"Color", "prompt":"Which color?", "allowFreeText":true, "options":[]}),
     )
     .await;
-    tokio::time::timeout(Duration::from_secs(5), reached)
+    tokio::time::timeout(PATIENCE, reached)
         .await
         .unwrap()
         .unwrap();
@@ -214,7 +215,7 @@ async fn a_duplicate_notice_and_a_forged_author_cannot_create_turns_or_answers()
     let mut forged = reply(702, 9, 2, "Wrong author");
     forged["message"]["reply_to_message"]["from"]["id"] = json!(555);
     telegram.push(forged).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         card(&runtime, &bot, &question["id"]).await["status"],
         "pending"
@@ -228,7 +229,7 @@ async fn a_duplicate_notice_and_a_forged_author_cannot_create_turns_or_answers()
             .any(|i| i.kind == "user_message")
     );
     telegram.push(reply(703, 9, 2, "Blue")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         card(&runtime, &bot, &question["id"]).await["answer"]["text"],
         "Blue"
@@ -266,7 +267,7 @@ async fn a_reply_after_restart_answers_only_the_quoted_question() {
     wait_for_replies(&telegram, 2).await;
     assert_eq!(telegram.sent().await[1]["text"], "Question: Which size?");
     telegram.push(reply(701, 9, 1, "Red")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     let saved = card(&runtime, &bot, &first["id"]).await;
     assert_eq!(saved["status"], "answered");
     assert_eq!(saved["answer"]["text"], "Red");
@@ -279,7 +280,7 @@ async fn a_reply_after_restart_answers_only_the_quoted_question() {
         "pending"
     );
     telegram.push(reply(702, 9, 1, "Blue")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         card(&runtime, &bot, &first["id"]).await["answer"]["text"],
         "Red"
@@ -311,7 +312,7 @@ async fn trusted_decisions_return_the_exact_link_without_settling() {
         assert_eq!(telegram.sent().await[2 * index], json!({"chat_id":9,"text":format!("{expected}\n{link}")}));
         let offset = i64::try_from(index).unwrap();
         telegram.push(reply(701 + offset, 9, 1 + 2 * offset, "yes")).await;
-        telegram.wait_for_ack().await;
+        runtime.settled(&telegram).await;
         wait_for_replies(&telegram, 2 * index + 2).await;
         assert_eq!(telegram.sent().await[2 * index + 1], json!({"chat_id":9,"text":link}));
         assert_eq!(card(&runtime, &bot, &decision["id"]).await["status"], "pending");
@@ -346,7 +347,7 @@ async fn mute_suppresses_pending_notices_and_unmute_resumes_without_repeating() 
     wait_for_replies(&telegram, 1).await;
     mute(true).await;
     let pending = open(&runtime, &bot, "question", json!({"prompt":"Second?"})).await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             let snapshot = sigo_protocol::runtime_state::read_runtime_state(&dir)
                 .unwrap()
@@ -404,7 +405,7 @@ async fn moving_keeps_confirmed_notices_and_deduplicates_quoted_replies() {
     .await;
     wait_for_replies(&telegram, 1).await;
     telegram.push(reply(701, 9, 1, "yes")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 2).await;
     let bundle = runtime.check_migration(&bot).await;
     runtime.stop().await;
@@ -422,7 +423,7 @@ async fn moving_keeps_confirmed_notices_and_deduplicates_quoted_replies() {
     runtime.submit(&bot, TOKEN).await.unwrap();
     telegram.push(reply(701, 9, 1, "yes")).await;
     telegram.push(reply(702, 9, 1, "yes")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 3).await;
     assert_eq!(telegram.sent().await.len(), 3);
     assert_eq!(
