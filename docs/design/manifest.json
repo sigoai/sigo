@@ -15801,7 +15801,7 @@
     {
       "board": "DeskBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "desktop",
       "target": {},
@@ -15874,11 +15874,14 @@
     {
       "board": "WebBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "WebBotChatApps",
@@ -15886,8 +15889,21 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15951,11 +15967,23 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "ios",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15964,8 +15992,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -16029,11 +16077,23 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "android",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -16042,8 +16102,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "BotLarkCards",

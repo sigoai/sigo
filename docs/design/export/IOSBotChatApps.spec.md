@@ -3,7 +3,7 @@
 # iOS · Bot settings · Chat apps (IOSBotChatApps)
 
 - Source: [IOSBotChatApps.dc.html](../IOSBotChatApps.dc.html)
-- Source hash: `sha256:3f0f30a4eb30f0e3`
+- Source hash: `sha256:cf4b13b3a55348cb`
 - Page title: iOS · Bot settings · Chat apps
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
+| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,13 +26,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | ios | not-started | 1 |
 | platform=ios, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | ios | not-started | 0 |
 | platform=ios, view=access / canRead / answerOnly / model / remove / removed / long | ios | not-started | 2 |
-| platform=ios, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | ios | not-started | 0 |
-| platform=ios, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | ios | not-started | 0 |
+| platform=ios, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | ios | partial | 1 |
+| platform=ios, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | ios | partial | 2 |
 | platform=android, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | android | not-started | 1 |
 | platform=android, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | android | not-started | 0 |
 | platform=android, view=access / canRead / answerOnly / model / remove / removed / long | android | not-started | 2 |
-| platform=android, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | android | not-started | 0 |
-| platform=android, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | android | not-started | 0 |
+| platform=android, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | android | partial | 1 |
+| platform=android, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/export/IOSBotChatApps/`, 2×, not committed):
 
@@ -110,6 +110,8 @@ State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/exp
 | platform=ios, view=larkMissing | light | `IOSBotChatApps/platform-ios__view-larkMissing.light.png` |
 | platform=ios, view=larkUnread | dark | `IOSBotChatApps/platform-ios__view-larkUnread.dark.png` |
 | platform=ios, view=larkUnread | light | `IOSBotChatApps/platform-ios__view-larkUnread.light.png` |
+| platform=ios, view=larkPermissions | dark | `IOSBotChatApps/platform-ios__view-larkPermissions.dark.png` |
+| platform=ios, view=larkPermissions | light | `IOSBotChatApps/platform-ios__view-larkPermissions.light.png` |
 | platform=ios, view=larkAdmin | dark | `IOSBotChatApps/platform-ios__view-larkAdmin.dark.png` |
 | platform=ios, view=larkAdmin | light | `IOSBotChatApps/platform-ios__view-larkAdmin.light.png` |
 | platform=ios, view=larkReady | dark | `IOSBotChatApps/platform-ios__view-larkReady.dark.png` |
@@ -220,6 +222,8 @@ State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/exp
 | platform=android, view=larkMissing | light | `IOSBotChatApps/platform-android__view-larkMissing.light.png` |
 | platform=android, view=larkUnread | dark | `IOSBotChatApps/platform-android__view-larkUnread.dark.png` |
 | platform=android, view=larkUnread | light | `IOSBotChatApps/platform-android__view-larkUnread.light.png` |
+| platform=android, view=larkPermissions | dark | `IOSBotChatApps/platform-android__view-larkPermissions.dark.png` |
+| platform=android, view=larkPermissions | light | `IOSBotChatApps/platform-android__view-larkPermissions.light.png` |
 | platform=android, view=larkAdmin | dark | `IOSBotChatApps/platform-android__view-larkAdmin.dark.png` |
 | platform=android, view=larkAdmin | light | `IOSBotChatApps/platform-android__view-larkAdmin.light.png` |
 | platform=android, view=larkReady | dark | `IOSBotChatApps/platform-android__view-larkReady.dark.png` |

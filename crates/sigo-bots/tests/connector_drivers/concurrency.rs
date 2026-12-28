@@ -18,9 +18,14 @@ async fn parked_owner_does_not_hold_up_an_outside_answer() {
         .open_outside(&bot, "Group", "Source", OutsideAccess::AnswerOnly)
         .await
         .unwrap();
-    port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Hello")
-        .await
-        .unwrap();
+    port.send_outside(
+        &bot,
+        &group,
+        "op".parse().unwrap(),
+        sigo_bots::OutsideMessage::to_bot("Mei", "Hello"),
+    )
+    .await
+    .unwrap();
     eventually("group reply", async || {
         let transcript = bench
             .state
@@ -57,7 +62,12 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
             .await
             .unwrap();
         let turn = port
-            .send_outside(&bot, &group, "op".parse().unwrap(), "Mei", text)
+            .send_outside(
+                &bot,
+                &group,
+                "op".parse().unwrap(),
+                sigo_bots::OutsideMessage::to_bot("Mei", text),
+            )
             .await
             .unwrap();
         groups.push((group, turn));
@@ -104,9 +114,14 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
     };
     update("pause").await;
     assert!(
-        port.send_outside(&bot, &groups[0].0, "new".parse().unwrap(), "Jo", "Paused")
-            .await
-            .is_err()
+        port.send_outside(
+            &bot,
+            &groups[0].0,
+            "new".parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Jo", "Paused")
+        )
+        .await
+        .is_err()
     );
     assert!(
         port.send(
@@ -177,8 +192,7 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
             &bot,
             &group,
             "one".parse().unwrap(),
-            "Mei",
-            "First question",
+            sigo_bots::OutsideMessage::to_bot("Mei", "First question"),
         )
         .await
         .unwrap();
@@ -191,8 +205,7 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
             &bot,
             &group,
             "two".parse().unwrap(),
-            "Jo",
-            "Another question",
+            sigo_bots::OutsideMessage::to_bot("Jo", "Another question"),
         )
         .await
         .unwrap()
@@ -270,9 +283,14 @@ async fn after_thirty_days_the_transcript_keeps_one_boundary_and_the_prompt_forg
         .unwrap();
     let mut finished = port.subscribe();
     let mut send = async |op: &str, text: &str| {
-        port.send_outside(&bot, &group, op.parse().unwrap(), "Mei", text)
-            .await
-            .unwrap();
+        port.send_outside(
+            &bot,
+            &group,
+            op.parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Mei", text),
+        )
+        .await
+        .unwrap();
         finished.recv().await.unwrap();
     };
     let read = async || {

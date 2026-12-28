@@ -59,6 +59,8 @@ pub struct RuntimeLifecycle {
     #[cfg(test)]
     telegram: Option<sigo_chat_apps::Telegram>,
     #[cfg(test)]
+    lark: Option<sigo_chat_apps::Lark>,
+    #[cfg(test)]
     clock: Option<Arc<sigo_types::time::FakeClock>>,
     #[cfg(test)]
     model: Option<Arc<dyn sigo_bots::ModelAccessPort>>,
@@ -97,6 +99,8 @@ impl RuntimeLifecycle {
             accounts_changed: watch::channel(()).0,
             #[cfg(test)]
             telegram: None,
+            #[cfg(test)]
+            lark: None,
             #[cfg(test)]
             clock: None,
             #[cfg(test)]

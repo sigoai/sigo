@@ -29,6 +29,7 @@ export interface NativeSheetHandle {
   readonly mounted: boolean;
   readonly presentCalls: number;
   readonly dismissCalls: number;
+  readonly detentIndex: number;
   readonly completePresent: (position?: number) => void;
   readonly failPresent: (error: unknown) => void;
   readonly completeDismiss: () => void;
@@ -60,6 +61,7 @@ class FakeTrueSheet extends Component<FakeProps, { mounted: boolean }> {
   override state = { mounted: false };
   private presentCalls = 0;
   private dismissCalls = 0;
+  private detentIndex = 0;
   private pendingPresent: Pending | null = null;
   private pendingDismiss: Pending | null = null;
 
@@ -71,6 +73,7 @@ class FakeTrueSheet extends Component<FakeProps, { mounted: boolean }> {
     mounted: false,
     presentCalls: 0,
     dismissCalls: 0,
+    detentIndex: 0,
     completePresent: (position = HALF_HEIGHT_POSITION) => this.completePresent(position),
     failPresent: (error) => this.failPresent(error),
     completeDismiss: () => this.completeDismiss(),
@@ -96,6 +99,7 @@ class FakeTrueSheet extends Component<FakeProps, { mounted: boolean }> {
       mounted: { get: () => this.state.mounted },
       presentCalls: { get: () => this.presentCalls },
       dismissCalls: { get: () => this.dismissCalls },
+      detentIndex: { get: () => this.detentIndex },
     });
   }
 
@@ -115,6 +119,10 @@ class FakeTrueSheet extends Component<FakeProps, { mounted: boolean }> {
       if (nativeSheetFake.autoSettle)
         queueMicrotask(() => this.completePresent(HALF_HEIGHT_POSITION));
     });
+  }
+
+  async resize(index: number): Promise<void> {
+    this.detentIndex = index;
   }
 
   dismiss(): Promise<void> {

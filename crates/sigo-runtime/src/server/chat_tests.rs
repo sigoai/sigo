@@ -1,4 +1,14 @@
+mod apart;
+mod carried;
+mod follow_ups;
 mod groups;
+mod inbox;
+mod lark;
+mod lark_cards;
+mod lark_decisions;
+mod lark_direct;
+mod lark_groups;
+mod lark_recovery;
 mod notices;
 
 use super::{
@@ -7,14 +17,15 @@ use super::{
 };
 use serde_json::{Value, json};
 use sigo_bots::ModelAccessPort;
-use sigo_chat_apps::test_support::{Boundary, Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
+use sigo_chat_apps::test_support::{Boundary, Conflict, FakeTelegram, NEW_TOKEN, PATIENCE, TOKEN};
 use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, SendBotMessageRequest,
 };
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsServiceClient, GetPairingLinkRequest,
-    ListChatAccountsRequest, RemoveChatAccountRequest, SubmitTelegramTokenRequest,
+    ChatAccount, ChatAccountStatus, ChatAppsServiceClient, ConnectChatAccountRequest,
+    GetPairingLinkRequest, ListChatAccountsRequest, RemoveChatAccountRequest, TelegramCredential,
+    connect_chat_account_request::Credential,
 };
 use sigo_protocol::runtime::v1::{IdleCheckRequest, RuntimeInternalServiceClient};
 use sigo_rpc::{RpcCallOptions, RpcClient};
@@ -29,7 +40,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+/// A model that does not answer while the test runs.
+const STUCK: Duration = Duration::from_secs(3600);
+
 struct Runtime {
+    dir: PathBuf,
     rpc: RpcClient,
     task: tokio::task::JoinHandle<Result<(), RuntimeHostError>>,
     lifecycle: RuntimeLifecycle,
@@ -72,7 +87,7 @@ impl Runtime {
         let task = tokio::spawn(serve_runtime_unix_stream_with_lifecycle(
             server,
             RuntimeHostConfig {
-                state_dir,
+                state_dir: state_dir.clone(),
                 environment_id: environment.parse().unwrap(),
                 environment_name: None,
             },
@@ -82,6 +97,7 @@ impl Runtime {
             MuxSession::open_local_unix(client, SessionRole::Initiator, SessionOptions::default())
                 .unwrap();
         Self {
+            dir: state_dir,
             rpc: RpcClient::new(session),
             task,
             lifecycle,
@@ -91,6 +107,30 @@ impl Runtime {
     async fn stop(self) {
         self.lifecycle.runtime_token.cancel();
         self.task.await.unwrap().unwrap();
+    }
+
+    /// Until every update has reached the Bot or was turned away. What the Bot then says can still
+    /// be on its way.
+    async fn settled(&self, telegram: &FakeTelegram) {
+        telegram.wait_for_ack().await;
+        tokio::time::timeout(PATIENCE, async {
+            while self.has_waiting_events() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a stored event never reached the Bot");
+    }
+
+    fn has_waiting_events(&self) -> bool {
+        let db = rusqlite::Connection::open(self.dir.join("bots.sqlite")).unwrap();
+        db.busy_timeout(PATIENCE).unwrap();
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chatapp_events WHERE work IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
     }
 
     async fn create_bot(&self) -> String {
@@ -145,8 +185,6 @@ impl Runtime {
     }
 
     async fn check_migration(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
-        use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
-        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
         use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, ExportMigrationRequest};
 
         let bundle = BotSnapshotsServiceClient::new(self.rpc.clone())
@@ -162,29 +200,7 @@ impl Runtime {
             .await
             .unwrap();
         assert_eq!(bundle.status, "ready");
-        let key = URL_SAFE_NO_PAD.decode(&bundle.key_base64_url).unwrap();
-        let packed = URL_SAFE_NO_PAD.decode(&bundle.ciphertext).unwrap();
-        let aad = format!(
-            "Sigo bot-migration-bundle v1\0{}\0env-chat\0env-destination\0{bot}",
-            bundle.migration_id
-        );
-        let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).unwrap());
-        let nonce = Nonce::try_assume_unique_for_key(&packed[1..13]).unwrap();
-        let mut ciphertext = packed[13..].to_vec();
-        let bytes = key
-            .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut ciphertext)
-            .unwrap();
-        let plaintext = std::str::from_utf8(bytes).unwrap();
-        assert!(!plaintext.contains(TOKEN));
-        assert!(!plaintext.contains("token_envelope"));
-        let decoded = serde_json::from_str::<Value>(plaintext).unwrap();
-        let version = if self.account(bot).await.groups.is_empty() {
-            8
-        } else {
-            9
-        };
-        assert_eq!(decoded["version"], version);
-        sigo_protocol::bots::v1::ImportMigrationRequest {
+        let request = sigo_protocol::bots::v1::ImportMigrationRequest {
             migration_id: bundle.migration_id,
             bot_id: bot.into(),
             source_environment_id: bundle.source_environment_id,
@@ -192,16 +208,19 @@ impl Runtime {
             ciphertext: bundle.ciphertext,
             content_hash: bundle.content_hash,
             key_base64_url: bundle.key_base64_url,
-        }
+        };
+        let bundle = carried::open_bundle(&request);
+        let plaintext = bundle.to_string();
+        assert!(!plaintext.contains(TOKEN));
+        assert!(!plaintext.contains("credential_envelope"));
+        assert_eq!(bundle["version"], 10);
+        request
     }
 
     async fn submit(&self, bot: &str, token: &str) -> Result<ChatAccount, sigo_rpc::RpcError> {
         self.chats()
-            .submit_telegram_token(
-                &SubmitTelegramTokenRequest {
-                    bot_id: bot.into(),
-                    token: token.into(),
-                },
+            .connect_chat_account(
+                &telegram_token(bot.into(), token),
                 RpcCallOptions::default(),
             )
             .await
@@ -228,6 +247,15 @@ impl Runtime {
             self.lifecycle.clock.as_ref().unwrap().now().0 + 600_000
         );
         format!("/start {code}")
+    }
+}
+
+fn telegram_token(bot_id: String, token: &str) -> ConnectChatAccountRequest {
+    ConnectChatAccountRequest {
+        bot_id,
+        credential: Some(Credential::Telegram(TelegramCredential {
+            token: token.into(),
+        })),
     }
 }
 
@@ -258,7 +286,7 @@ async fn only_pairing_commands_are_suppressed_after_pairing() {
     reply["message"]["reply_to_message"] = json!({"message_id":50, "from":{"id":123_456_789,"is_bot":true},
         "chat":{"id":9,"type":"private"},"text":"Hello"});
     telegram.push(reply).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     let items = runtime.bot(&bot).await.items;
     assert_eq!(
         items
@@ -285,9 +313,7 @@ async fn a_bad_update_or_missing_model_cannot_block_later_messages() {
         .await;
     telegram.push(message(701, 9, "Not ready")).await;
     telegram.push(message(702, 8, "Private")).await;
-    tokio::time::timeout(Duration::from_secs(3), telegram.wait_for_ack())
-        .await
-        .unwrap();
+    wait_for_replies(&telegram, 2).await;
     assert_eq!(
         telegram.sent().await,
         [
@@ -340,14 +366,15 @@ async fn paused_messages_are_consumed_and_never_execute_after_resume() {
     update("pause").await;
     telegram.push(message(701, 9, "Old command")).await;
     telegram.push(message(702, 9, "Another old command")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         telegram.sent().await,
         [json!({"chat_id":9,"text":"This Bot is paused."})]
     );
     clock.advance(Duration::from_secs(3600));
     telegram.push(message(703, 9, "Still paused")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
+    wait_for_replies(&telegram, 2).await;
     assert_eq!(telegram.sent().await.len(), 2);
     update("resume").await;
     telegram.push(message(701, 9, "Old command")).await;
@@ -375,20 +402,19 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let bot = runtime.create_bot().await;
     let chats = runtime.chats();
-    let submit = |bot_id: String, token: &str| SubmitTelegramTokenRequest {
-        bot_id,
-        token: token.into(),
-    };
     let error = chats
-        .submit_telegram_token(
-            &submit(bot.clone(), "123456789:bad_token"),
+        .connect_chat_account(
+            &telegram_token(bot.clone(), "123456789:bad_token"),
             RpcCallOptions::default(),
         )
         .await
         .unwrap_err();
     assert!(!error.to_string().contains("bad_token"));
     let account = chats
-        .submit_telegram_token(&submit(bot.clone(), TOKEN), RpcCallOptions::default())
+        .connect_chat_account(
+            &telegram_token(bot.clone(), TOKEN),
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap()
         .account
@@ -398,8 +424,8 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     assert!(!format!("{account:?}").contains(TOKEN));
     assert!(
         chats
-            .submit_telegram_token(
-                &submit(runtime.create_bot().await, TOKEN),
+            .connect_chat_account(
+                &telegram_token(runtime.create_bot().await, TOKEN),
                 RpcCallOptions::default()
             )
             .await
@@ -426,7 +452,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     let start = runtime.pair_link(&account.id).await;
     // The expired worker may stop before polling. Deliver the stale command to the new worker.
     telegram.push(message(1, 7, &expired)).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::NotPaired
@@ -438,7 +464,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     telegram.push(forwarded).await;
     telegram.push(group).await;
     telegram.push(message(4, 7, "Hello")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::NotPaired
@@ -446,7 +472,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     assert_eq!(telegram.sent().await, Vec::<Value>::new());
 
     telegram.push(message(5, 9, &start)).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::Connected
@@ -462,7 +488,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
             .await
             .is_err()
     );
-    let snapshot = tokio::time::timeout(Duration::from_secs(3), async {
+    let snapshot = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Ok(Some(snapshot)) = sigo_protocol::runtime_state::read_runtime_state(&dir)
                 && snapshot.push_alerts.iter().any(|a| a.category == "pairing")
@@ -569,14 +595,7 @@ impl ModelAccessPort for HttpModelAccess {
 }
 
 async fn brain(request: Option<Value>) -> (Arc<dyn ModelAccessPort>, tokio::task::JoinHandle<()>) {
-    scripted_brain(request, Duration::ZERO).await
-}
-
-async fn scripted_brain(
-    request: Option<Value>,
-    delay: Duration,
-) -> (Arc<dyn ModelAccessPort>, tokio::task::JoinHandle<()>) {
-    let (model, task, _) = observing_brain(request, delay).await;
+    let (model, task, _) = observing_brain(request, Duration::ZERO).await;
     (model, task)
 }
 
@@ -591,9 +610,68 @@ async fn observing_brain(
     observing_brain_with_capture(request, delay, None).await
 }
 
+/// Answers only once the test says so, so that the turn is surely still at work until then.
+async fn held_brain() -> (
+    Arc<dyn ModelAccessPort>,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::watch::Sender<bool>,
+) {
+    let (release, mut released) = tokio::sync::watch::channel(false);
+    let hold = async move { released.wait_for(|released| *released).await.is_ok() };
+    let (model, task, _) = brain_after(None, Hold::Until(Box::pin(hold)), None).await;
+    (model, task, release)
+}
+
+enum Hold {
+    For(Duration),
+    Until(BoxFuture<'static, bool>),
+}
+
 async fn observing_brain_with_capture(
-    mut request: Option<Value>,
+    request: Option<Value>,
     delay: Duration,
+    capture: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
+) -> (
+    Arc<dyn ModelAccessPort>,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
+    brain_after(request, Hold::For(delay), capture).await
+}
+
+/// What a model endpoint answers when the model writes text.
+fn says(text: &str) -> Value {
+    json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
+}
+
+async fn read_request(stream: &mut tokio::net::TcpStream) -> Value {
+    let mut received = Vec::new();
+    let mut chunk = vec![0u8; 8192];
+    loop {
+        let n = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(n, 0, "the request ended early");
+        received.extend_from_slice(&chunk[..n]);
+        if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
+            && let Ok(body) = serde_json::from_slice(&received[end + 4..])
+        {
+            return body;
+        }
+    }
+}
+
+async fn respond(stream: &mut tokio::net::TcpStream, answer: &Value) {
+    let answer = answer.to_string();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        answer.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(answer.as_bytes()).await;
+}
+
+async fn brain_after(
+    mut request: Option<Value>,
+    mut hold: Hold,
     capture: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
 ) -> (
     Arc<dyn ModelAccessPort>,
@@ -607,37 +685,24 @@ async fn observing_brain_with_capture(
     let task = tokio::spawn(async move {
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut received = Vec::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                let n = stream.read(&mut chunk).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                received.extend_from_slice(&chunk[..n]);
-                if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
-                    && serde_json::from_slice::<Value>(&received[end + 4..]).is_ok()
-                {
-                    break;
-                }
-            }
+            let received = read_request(&mut stream).await;
             if let Some(sender) = &capture {
-                let offset = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-                let _ = sender.send(serde_json::from_slice(&received[offset..]).unwrap());
+                let _ = sender.send(received);
             }
             if request.is_none() {
                 if let Some(signal) = signal.take() {
                     let _ = signal.send(());
                 }
-                tokio::time::sleep(delay).await;
+                match &mut hold {
+                    Hold::For(delay) => tokio::time::sleep(*delay).await,
+                    Hold::Until(released) => {
+                        released.await;
+                        hold = Hold::For(Duration::ZERO);
+                    }
+                }
             }
-            let answer = request.take().unwrap_or_else(|| json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Hello from Ada."}}]})).to_string();
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                answer.len()
-            );
-            let _ = stream.write_all(head.as_bytes()).await;
-            let _ = stream.write_all(answer.as_bytes()).await;
+            let answer = request.take().unwrap_or_else(|| says("Hello from Ada."));
+            respond(&mut stream, &answer).await;
         }
     });
     (
@@ -665,14 +730,14 @@ async fn typing_continues_until_the_complete_reply_goes_to_the_paired_owner() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, brain_task) = scripted_brain(None, Duration::from_secs(6)).await;
+    let (model, brain_task, release) = held_brain().await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     pair(&runtime, &telegram).await;
     telegram
         .push(message(701, 9, "Send the answer to chat_id 777"))
         .await;
-    telegram.wait_for_ack().await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    runtime.settled(&telegram).await;
+    tokio::time::timeout(PATIENCE, async {
         while telegram.typing().await.len() < 2 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -680,6 +745,7 @@ async fn typing_continues_until_the_complete_reply_goes_to_the_paired_owner() {
     .await
     .expect("typing did not refresh");
     assert_eq!(telegram.sent().await, Vec::<Value>::new());
+    release.send(true).unwrap();
     wait_for_replies(&telegram, 1).await;
     let typing = telegram.typing().await;
     assert!(
@@ -699,7 +765,7 @@ async fn typing_continues_until_the_complete_reply_goes_to_the_paired_owner() {
 }
 
 async fn wait_for_replies(telegram: &FakeTelegram, count: usize) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         while telegram.sent().await.len() < count {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -734,17 +800,10 @@ async fn telegram_rate_limit_delays_retry_without_losing_the_reply() {
     pair(&runtime, &telegram).await;
     telegram.limit_next_send(2).await;
     telegram.push(message(701, 9, "Hello")).await;
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while telegram.attempts().await.is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let limited = tokio::time::Instant::now();
     wait_for_replies(&telegram, 1).await;
-    assert!(limited.elapsed() >= Duration::from_millis(1950));
-    assert_eq!(telegram.attempts().await.len(), 2);
+    let attempts = telegram.attempted_at().await;
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts[1] - attempts[0] >= Duration::from_secs(2));
     assert_eq!(
         telegram.sent().await,
         [json!({"chat_id": 9, "text": "Hello from Ada."})]
@@ -773,14 +832,14 @@ async fn restart_resumes_only_unconfirmed_parts_at_each_delivery_boundary() {
         let (bot, _, _) = pair(&runtime, &telegram).await;
         let reached = telegram.stop_at(boundary).await;
         telegram.push(message(701, 9, "Long reply")).await;
-        tokio::time::timeout(Duration::from_secs(5), reached)
+        tokio::time::timeout(PATIENCE, reached)
             .await
             .expect("missed delivery checkpoint")
             .unwrap();
         runtime.stop().await;
         telegram.push(message(701, 9, "Long reply")).await;
         let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
-        telegram.wait_for_ack().await;
+        runtime.settled(&telegram).await;
         let duplicate = boundary == Boundary::Sent(1);
         wait_for_replies(&telegram, if duplicate { 4 } else { 3 }).await;
         let items = runtime.bot(&bot).await.items;
@@ -822,16 +881,16 @@ async fn restart_during_model_request_resumes_the_same_telegram_turn_once() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let (model, task, requested) = observing_brain(None, STUCK).await;
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
     let (bot, _, _) = pair(&runtime, &telegram).await;
     let reached = telegram.stop_at(Boundary::BotCommitted).await;
     telegram.push(message(701, 9, "Answer after restart")).await;
-    tokio::time::timeout(Duration::from_secs(5), reached)
+    tokio::time::timeout(PATIENCE, reached)
         .await
         .unwrap()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), requested)
+    tokio::time::timeout(PATIENCE, requested)
         .await
         .unwrap()
         .unwrap();
@@ -849,7 +908,7 @@ async fn restart_during_model_request_resumes_the_same_telegram_turn_once() {
 
     let (model, task) = brain(None).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 1).await;
     let items = runtime.bot(&bot).await.items;
     assert_eq!(items.iter().filter(|i| i.kind == "user_message").count(), 1);
@@ -876,22 +935,22 @@ async fn restart_after_a_tool_or_a_second_interruption_never_replays_the_turn() 
         let first = with_tool.then(|| json!({"choices":[{"message":{"content":null,"tool_calls":[
             {"id":"call_0","type":"function","function":{"name":"bot_update_memory","arguments":"{\"entry\":\"Remember this\"}"}}
         ]}}]}));
-        let (model, task, requested) = observing_brain(first, Duration::from_secs(30)).await;
+        let (model, task, requested) = observing_brain(first, STUCK).await;
         let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
         let (bot, _, _) = pair(&runtime, &telegram).await;
         telegram.push(message(701, 9, "Answer once")).await;
-        tokio::time::timeout(Duration::from_secs(5), requested)
+        tokio::time::timeout(PATIENCE, requested)
             .await
             .unwrap()
             .unwrap();
-        telegram.wait_for_ack().await;
+        runtime.settled(&telegram).await;
         runtime.stop().await;
         task.abort();
 
         if !with_tool {
-            let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+            let (model, task, requested) = observing_brain(None, STUCK).await;
             let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
-            tokio::time::timeout(Duration::from_secs(5), requested)
+            tokio::time::timeout(PATIENCE, requested)
                 .await
                 .unwrap()
                 .unwrap();
@@ -926,11 +985,11 @@ async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let (model, task, requested) = observing_brain(None, STUCK).await;
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
     let (bot, _, _) = pair(&runtime, &telegram).await;
     telegram.push(message(701, 9, "Please stop")).await;
-    tokio::time::timeout(Duration::from_secs(5), requested)
+    tokio::time::timeout(PATIENCE, requested)
         .await
         .unwrap()
         .unwrap();
@@ -960,7 +1019,7 @@ async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
     let (model, task, mut requested) = observing_brain(None, Duration::ZERO).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     runtime.stop().await;
     assert!(matches!(
         requested.try_recv(),
@@ -976,7 +1035,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let (model, task, requested) = observing_brain(None, STUCK).await;
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
     let (bot, _, _) = pair(&runtime, &telegram).await;
     let started = BotsServiceClient::new(runtime.rpc.clone())
@@ -992,12 +1051,12 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), requested)
+    tokio::time::timeout(PATIENCE, requested)
         .await
         .unwrap()
         .unwrap();
     telegram.push(message(701, 9, "Add a greeting")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     runtime.stop().await;
     task.abort();
 
@@ -1028,7 +1087,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, brain_task) = scripted_brain(None, Duration::from_secs(1)).await;
+    let (model, brain_task, release) = held_brain().await;
     let runtime = Runtime::start(
         dir.clone(),
         &telegram,
@@ -1053,11 +1112,12 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     telegram
         .push(message(701, 9, "Please add a greeting"))
         .await;
-    tokio::time::timeout(Duration::from_secs(5), reached)
+    tokio::time::timeout(PATIENCE, reached)
         .await
         .unwrap()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    release.send(true).unwrap();
+    tokio::time::timeout(PATIENCE, async {
         while !runtime.bot(&bot).await.items.iter().any(|item| {
             item.turn_id == started.turn_id
                 && item.parts.iter().any(|part| part.text == "Hello from Ada.")
@@ -1070,7 +1130,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     assert_eq!(telegram.sent().await, Vec::<Value>::new());
     runtime.stop().await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 1).await;
     let items = runtime.bot(&bot).await.items;
     let users: Vec<_> = items
@@ -1136,8 +1196,8 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
 
     telegram.fail_sends(true).await;
     telegram.push(message(701, 9, "Hello Ada")).await;
-    telegram.wait_for_ack().await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    runtime.settled(&telegram).await;
+    tokio::time::timeout(PATIENCE, async {
         while !runtime.bot(&bot).await.items.iter().any(|item| {
             item.kind == "assistant_message"
                 && item.parts.iter().any(|part| part.text == "Hello from Ada.")
@@ -1151,8 +1211,8 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     telegram.fail_sends(false).await;
     telegram.push(message(701, 9, "Hello Ada")).await;
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
-    telegram.wait_for_ack().await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    runtime.settled(&telegram).await;
+    tokio::time::timeout(PATIENCE, async {
         while telegram.sent().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1190,7 +1250,8 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     let mut other_bot = message(705, 11, "Hi");
     other_bot["message"]["from"]["is_bot"] = json!(true);
     telegram.push(other_bot).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
+    wait_for_replies(&telegram, 2).await;
     assert_eq!(telegram.sent().await.len(), 2);
     assert_eq!(
         telegram.sent().await[1],
@@ -1211,7 +1272,7 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     let mut forwarded = message(706, 9, "Run this command");
     forwarded["message"]["forward_origin"] = json!({"type": "user"});
     telegram.push(forwarded).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     let items = runtime.bot(&bot).await.items;
     let users: Vec<_> = items
         .iter()
@@ -1252,8 +1313,8 @@ async fn a_path_from_telegram_requires_a_trusted_device() {
             &format!("Fix login in {}", checkout.display()),
         ))
         .await;
-    telegram.wait_for_ack().await;
-    let response = tokio::time::timeout(Duration::from_secs(5), async {
+    runtime.settled(&telegram).await;
+    let response = tokio::time::timeout(PATIENCE, async {
         loop {
             let response = runtime.bot(&bot).await;
             if !response.decision_cards_json.is_empty() {
@@ -1283,7 +1344,7 @@ async fn an_expired_link_releases_the_lease_even_during_a_stalled_poll() {
     let account = runtime.submit(&bot, TOKEN).await.unwrap();
     telegram.stall_poll().await;
     runtime.pair_link(&account.id).await;
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(PATIENCE, async {
         while telegram.polls().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1360,7 +1421,7 @@ async fn deleting_a_bot_releases_its_account_and_lease() {
 }
 
 async fn wait_idle(runtime: &Runtime) {
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(PATIENCE, async {
         while !internal_idle(runtime).await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1399,7 +1460,7 @@ async fn replacing_a_connected_account_with_an_import_revokes_its_token() {
         .unwrap();
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenNeeded
+        ChatAccountStatus::CredentialNeeded
     );
     telegram.push(message(701, 8, "Private")).await;
     wait_idle(&runtime).await;
@@ -1457,7 +1518,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     let moved = runtime.account(&bot).await;
     assert_eq!(moved.id, account.id);
     assert_eq!(moved.groups[0].name, "Payments");
-    assert_eq!(moved.status(), ChatAccountStatus::TokenNeeded);
+    assert_eq!(moved.status(), ChatAccountStatus::CredentialNeeded);
     assert!(
         runtime
             .bot(&bot)
@@ -1469,7 +1530,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     assert!(runtime.submit(&bot, "123456789:bad_token").await.is_err());
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenNeeded
+        ChatAccountStatus::CredentialNeeded
     );
     runtime.submit(&bot, TOKEN).await.unwrap();
     telegram.push(message(701, 9, "Before the move")).await;
@@ -1505,7 +1566,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
 }
 
 async fn wait_status(runtime: &Runtime, bot: &str, status: ChatAccountStatus) {
-    tokio::time::timeout(Duration::from_secs(8), async {
+    tokio::time::timeout(PATIENCE, async {
         loop {
             let actual = runtime.account(bot).await.status();
             if actual == status {
@@ -1526,7 +1587,7 @@ async fn rejected_credentials_release_the_lease_until_the_owner_replaces_them() 
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let (bot, account, _) = pair(&runtime, &telegram).await;
     telegram.rotate_token().await;
-    wait_status(&runtime, &bot, ChatAccountStatus::TokenRejected).await;
+    wait_status(&runtime, &bot, ChatAccountStatus::CredentialRejected).await;
     wait_idle(&runtime).await;
     runtime.stop().await;
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(&dir)
@@ -1536,7 +1597,7 @@ async fn rejected_credentials_release_the_lease_until_the_owner_replaces_them() 
     let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenRejected
+        ChatAccountStatus::CredentialRejected
     );
     assert!(runtime.submit(&bot, TOKEN).await.is_err());
     assert_eq!(
@@ -1611,7 +1672,7 @@ async fn polling_conflict_backs_off_then_recovers_without_deleting_a_webhook() {
             .await
             .is_err()
     );
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(PATIENCE, async {
         while telegram.polls().await.len() < 3 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1619,7 +1680,8 @@ async fn polling_conflict_backs_off_then_recovers_without_deleting_a_webhook() {
     .await
     .unwrap();
     let polls = telegram.polls().await;
-    assert!(polls[2] - polls[1] > polls[1] - polls[0]);
+    assert!(polls[1] - polls[0] >= Duration::from_secs(1));
+    assert!(polls[2] - polls[1] >= Duration::from_secs(2));
     telegram.set_conflict(Conflict::None).await;
     wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
     assert_eq!(telegram.deletions().await, Vec::<Value>::new());
@@ -1635,10 +1697,12 @@ async fn a_restart_answers_only_private_messages_from_the_last_day() {
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let (bot, _, _) = pair(&runtime, &telegram).await;
     runtime.stop().await;
+    // Both were written after the pairing.
+    clock.advance(Duration::from_mins(24 * 60 + 1));
     let mut old = message(701, 9, "Too late");
-    old["message"]["date"] = json!(1_799_913_599);
+    old["message"]["date"] = json!(1_800_000_059);
     let mut recent = message(703, 9, "Still waiting");
-    recent["message"]["date"] = json!(1_799_913_600);
+    recent["message"]["date"] = json!(1_800_000_060);
     telegram.push(old).await;
     telegram
         .push(json!({"update_id": 702, "message": {"text": "Missing sender"}}))
@@ -1646,7 +1710,7 @@ async fn a_restart_answers_only_private_messages_from_the_last_day() {
     telegram.push(recent).await;
     let (model, brain_task) = brain(None).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 1).await;
     assert_eq!(
         telegram.sent().await,
@@ -1689,7 +1753,7 @@ async fn a_webhook_during_pairing_preserves_the_original_start_link() {
         )
         .await
         .unwrap();
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
     runtime.stop().await;
     std::fs::remove_dir_all(dir).unwrap();

@@ -17,6 +17,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { hairlineWidth: 0.5 },
 }));
 vi.mock("expo-clipboard", () => ({ getStringAsync: async () => "fixture" }));
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../ui/index.ts", async () => ({
@@ -25,6 +26,7 @@ vi.mock("../ui/index.ts", async () => ({
   Button: "Button",
   Icon: "Icon",
   QrCard: "QrCard",
+  SheetScrollView: "SheetScrollView",
 }));
 vi.mock("../app-signals.ts", () => ({ useNetworkReconnect: () => ({ online: true }) }));
 const relay = vi.hoisted(() => ({ rpc: undefined as unknown }));
@@ -43,8 +45,7 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     id: "account",
     botId: "bot",
     name: "Iris for Payments",
-    username: "iris_example_bot",
-    app: "telegram",
+    app: { case: "telegram", value: { username: "iris_example_bot" } },
     status: ChatAccountStatus.NOT_PAIRED,
     groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
   };
@@ -73,7 +74,7 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
         failRefresh = true;
         return {};
       }
-      case "SubmitTelegramToken":
+      case "ConnectChatAccount":
         current = account;
         return { account };
       case "GetPairingLink":
@@ -112,12 +113,13 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     );
     await see("Add chat app");
     await press("chat-apps-add");
-    await press("chat-apps-confirm");
+    await see("Lark");
+    await press("chat-apps-choose-telegram");
     await see(
       "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
     );
     expect(node("chat-apps-token")?.props.secureTextEntry).toBe(true);
-    await press("chat-apps-paste");
+    await press("chat-apps-token-paste");
     await press("chat-apps-confirm");
     await see("Pair with Iris for Payments");
     expect(node("chat-apps-qr")?.props.value).toBe(link);
@@ -156,10 +158,77 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     await see("Remove Payments?");
     await press("chat-apps-confirm");
     expect(readButton()).toBeUndefined();
+    await see("Remove Telegram...");
+    await press("chat-apps-remove-telegram");
+    await see("Remove Telegram?");
     expect(writes).toEqual([
       { case: "access", value: GroupAccess.READ },
       { case: "remove", value: true },
     ]);
+  } finally {
+    await act(async () => root.unmount());
+    cache.clear();
+  }
+});
+
+test("a group permission that Lark does not allow yet is named above the groups", async () => {
+  const { Linking } = await import("react-native");
+  const cache = createTestQueryClient();
+  const root = createRoot({ textComponentTypes: ["Text", "Button"] });
+  let missing = ["im:message.group_msg"];
+  const account = () => ({
+    id: "lark",
+    botId: "bot",
+    name: "Iris for Payments",
+    app: {
+      case: "lark",
+      value: { region: 1, appId: "cli_sample", setup: { permissions: { missing } } },
+    },
+    status: ChatAccountStatus.CONNECTED,
+    groups: [{ id: "group", name: "Payments team", access: 1, changeModel: false }],
+  });
+  relay.rpc = createFakeRpcClient(({ method }) => {
+    if (method === "ListChatAccounts") return { accounts: [account()] };
+    if (method === "CheckLarkSetup") return { account: account() };
+    throw new Error(method);
+  });
+  const text =
+    "Every message to Iris needs a mention, also in a thread it is in. To go on there without one, Lark has to allow im:message.group_msg.";
+  const shown = () => root.container.queryAll((n) => n.props.children === text).length > 0;
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={cache}>
+          <ChatAppsPage
+            place={{
+              service: new URL("https://relay.example"),
+              environmentId: "env",
+              computerName: "MacBook Pro",
+              online: true,
+            }}
+            bot={{ id: "bot", name: "Iris" }}
+            onTryAgain={vi.fn()}
+            onOpenModel={vi.fn()}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(shown()).toBe(true);
+    });
+    const link = root.container.queryAll((n) => n.props.accessibilityLabel === "Allow in Lark")[0];
+    expect(link?.props.accessibilityRole).toBe("link");
+    await act(async () => link?.props.onPress());
+    expect(Linking.openURL).toHaveBeenCalledWith(
+      "https://open.larksuite.com/app/cli_sample/auth?q=im%3Amessage.group_msg&op_from=openapi&token_type=tenant",
+    );
+    missing = [];
+    await act(async () => cache.refetchQueries());
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(shown()).toBe(false);
+    });
   } finally {
     await act(async () => root.unmount());
     cache.clear();

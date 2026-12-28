@@ -7,6 +7,7 @@ import { SheetPresenceProvider } from "./infra/sheet-presence/SheetPresenceProvi
 import { Sheet } from "./infra/sheet/Sheet.tsx";
 import { SheetScrollView } from "./infra/sheet/SheetScrollView.tsx";
 import type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
+import { useExpandSheet } from "./infra/sheet/useExpandSheet.ts";
 import { useSheet, useSheetWith } from "./infra/sheet/useSheet.ts";
 
 vi.mock("react-native", () => ({
@@ -162,6 +163,39 @@ describe("Sheet", () => {
     expect(nativeSheetFake.sheet("large").detents).toEqual([1]);
     await act(async () => renderer.unmount());
   });
+});
+
+describe("useExpandSheet", () => {
+  function Tall() {
+    useExpandSheet();
+    return <Probe testID="tall" />;
+  }
+
+  it.each([
+    ["two-detent", 1],
+    ["content", 0],
+  ] as const)(
+    "content that needs the height gets it in a sheet of size %s",
+    async (size, index) => {
+      function Owner() {
+        const sheet = useSheet<string>();
+        useEffect(() => {
+          controllers.tall = sheet;
+        });
+        return (
+          <Sheet controller={sheet} size={size} testID="tall-sheet">
+            <Tall />
+          </Sheet>
+        );
+      }
+      const renderer = render(<Owner />);
+      void controllers.tall!.present();
+      await flush();
+      await act(async () => nativeSheetFake.sheet("tall-sheet").completePresent());
+      expect(nativeSheetFake.sheet("tall-sheet").detentIndex).toBe(index);
+      await act(async () => renderer.unmount());
+    },
+  );
 });
 
 describe("useSheetWith", () => {

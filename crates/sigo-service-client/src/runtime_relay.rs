@@ -58,6 +58,18 @@ pub async fn decision_link(
     bot: &BotId,
     card: &DecisionCardId,
 ) -> Option<String> {
+    let mut link = bot_page(relay, bot).await?;
+    link.query_pairs_mut()
+        .append_pair("decision", card.as_str());
+    Some(link.into())
+}
+
+/// The page of a Bot, for a link that needs no decision.
+pub async fn bot_link(relay: &dyn RuntimeRelay, bot: &BotId) -> Option<String> {
+    Some(bot_page(relay, bot).await?.into())
+}
+
+async fn bot_page(relay: &dyn RuntimeRelay, bot: &BotId) -> Option<url::Url> {
     let identity = relay.linked_identity().await.ok()??;
     let environment = identity.environment_id.as_str();
     if !crate::is_relay_id(environment) {
@@ -73,12 +85,9 @@ pub async fn decision_link(
     if relay.linked_identity().await.ok()?? != identity {
         return None;
     }
-    let mut link = origin
+    origin
         .join(&format!("/computers/{environment}/bots/{bot}"))
-        .ok()?;
-    link.query_pairs_mut()
-        .append_pair("decision", card.as_str());
-    Some(link.into())
+        .ok()
 }
 
 impl RelayOperation {

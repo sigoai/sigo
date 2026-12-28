@@ -1,41 +1,12 @@
 //! Loopback Bot API. An update remains on Telegram until a poll confirms it.
 
+use super::{Boundary, Checkpoints, PATIENCE};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Notify, oneshot};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Boundary {
-    BotCommitted,
-    NoticeSent,
-    BeforeEnqueue,
-    Enqueued,
-    Sent(usize),
-    Confirmed(usize),
-}
-
-type Pause = (Boundary, oneshot::Sender<()>);
-
-#[derive(Clone, Default)]
-pub(crate) struct Checkpoints(Arc<Mutex<Option<Pause>>>);
-
-impl Checkpoints {
-    pub(crate) async fn pause(&self, boundary: Boundary) {
-        let mut armed = self.0.lock().await;
-        if armed
-            .as_ref()
-            .is_some_and(|(target, _)| *target == boundary)
-            && let Some((_, signal)) = armed.take()
-        {
-            drop(armed);
-            let _ = signal.send(());
-            std::future::pending::<()>().await;
-        }
-    }
-}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Conflict {
@@ -51,6 +22,7 @@ struct State {
     sent: Vec<Value>,
     typing: Vec<Value>,
     fail_sends: bool,
+    slow_answer: Option<Duration>,
     stalled: bool,
     rotated: bool,
     conflict: Conflict,
@@ -58,6 +30,7 @@ struct State {
     deletions: Vec<Value>,
     disconnect_at: Option<usize>,
     attempts: Vec<Value>,
+    attempted_at: Vec<tokio::time::Instant>,
     retry_after: Option<u32>,
     upgrade: Option<i64>,
     refused: std::collections::HashMap<i64, u16>,
@@ -106,9 +79,7 @@ impl FakeTelegram {
     }
 
     pub async fn stop_at(&self, boundary: Boundary) -> oneshot::Receiver<()> {
-        let (signal, reached) = oneshot::channel();
-        *self.checkpoints.0.lock().await = Some((boundary, signal));
-        reached
+        self.checkpoints.arm(boundary).await
     }
 
     pub async fn push(&self, update: Value) {
@@ -148,6 +119,10 @@ impl FakeTelegram {
         self.api.state.lock().await.attempts.clone()
     }
 
+    pub async fn attempted_at(&self) -> Vec<tokio::time::Instant> {
+        self.api.state.lock().await.attempted_at.clone()
+    }
+
     pub async fn set_conflict(&self, conflict: Conflict) {
         let mut state = self.api.state.lock().await;
         state.conflict = conflict;
@@ -172,12 +147,18 @@ impl FakeTelegram {
         self.api.state.lock().await.stalled = true;
     }
 
+    /// The next message is shown at once, and the answer that says so takes this long.
+    pub async fn answer_next_send_after(&self, delay: Duration) {
+        self.api.state.lock().await.slow_answer = Some(delay);
+    }
+
     pub async fn fail_sends(&self, fail: bool) {
         self.api.state.lock().await.fail_sends = fail;
     }
 
+    /// Until Telegram has forgotten every update. The Bot may not have begun them yet.
     pub async fn wait_for_ack(&self) {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(PATIENCE, async {
             while !self.api.state.lock().await.updates.is_empty() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -276,6 +257,7 @@ impl Api {
             Some("sendMessage") => {
                 let mut state = self.state.lock().await;
                 state.attempts.push(input.clone());
+                state.attempted_at.push(tokio::time::Instant::now());
                 if state.fail_sends || state.disconnect_at == Some(state.attempts.len()) {
                     return;
                 }
@@ -319,7 +301,13 @@ impl Api {
                     return;
                 }
                 state.sent.push(input);
-                json!({"message_id": state.sent.len()})
+                let result = json!({"message_id": state.sent.len()});
+                let delay = state.slow_answer.take();
+                drop(state);
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                }
+                result
             }
             _ => {
                 let _ = reader

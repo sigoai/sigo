@@ -107,6 +107,11 @@ export function Sheet<T>({
   const scope = {
     id,
     cancel: controller.cancel,
+    expand: () => {
+      if (size !== "two-detent") return;
+      // A sheet that is being closed has no height to change.
+      sheetRef.current?.resize(TWO_DETENTS.length - 1).catch(() => undefined);
+    },
     claimScrollable: scrollables.claim,
     publishHeader: headerSlot.publish,
     publishFooter: footerSlot.publish,
@@ -141,6 +146,8 @@ export function Sheet<T>({
           </SheetScopeContext>
         ),
         footerOptions: FOOTER_OPTIONS,
+        // The footer reaches under the home indicator, where the content would show through.
+        footerStyle: { backgroundColor: colors.surfaceCanvas },
       })}
       grabber={size === "two-detent"}
       {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}

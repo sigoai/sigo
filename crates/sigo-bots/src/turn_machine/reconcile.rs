@@ -12,12 +12,13 @@ use crate::turns::taint::compute_intent_hash;
 use sigo_types::time::UnixMs;
 
 impl BotDurableState {
-    /// A committed tool call, decision, or model output makes replay ambiguous.
+    /// A committed tool call, decision, or model output makes replay ambiguous. A turn that was cut
+    /// off before its first model step has done nothing yet, so it can go on too.
     pub(crate) fn can_retry_model(&self, id: &sigo_types::id::TurnId) -> bool {
         self.turn(id).is_some_and(|turn| {
             turn.progress.status == TurnStatus::Running
                 && turn.origin.kind == "user"
-                && turn.progress.model_retry == Some(true)
+                && turn.progress.model_retry != Some(false)
                 && self.items.iter().any(|item| {
                     item.turn_id.as_ref() == Some(id)
                         && item.kind == "user_message"

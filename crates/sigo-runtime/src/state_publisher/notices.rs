@@ -2,7 +2,7 @@ use super::{
     RuntimeStatePublisher, Snapshot,
     alerts::{Alert, AlertSource},
 };
-use sigo_chat_apps::{DecisionNotice, NoticeSource};
+use sigo_chat_apps::{DecisionNotice, NoticeKind, NoticeSource};
 use tokio::sync::watch;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
@@ -48,6 +48,8 @@ impl Snapshot {
 }
 
 impl Alert {
+    /// A decision that waits. One of a muted Bot is among them, because its Question can still be
+    /// answered.
     pub(super) fn decision_notice(&self) -> Option<DecisionNotice> {
         if self.resolved {
             return None;
@@ -58,30 +60,34 @@ impl Alert {
             _ => return None,
         };
         let kind = match self.category {
-            "question" => "Question",
-            "guardrail" => "Guardrail",
-            "delivery" => "Review",
-            "error" => "Error",
+            "question" => NoticeKind::Question,
+            "guardrail" => NoticeKind::Guardrail,
+            "delivery" => NoticeKind::Review,
+            "error" => NoticeKind::Error,
             _ => return None,
         };
-        let summary = self
-            .tail
-            .iter()
-            .chain(std::iter::once(&self.message))
-            .flat_map(|text| text.lines())
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("Open Sigo to review this decision.")
-            .chars()
-            .take(500)
-            .collect();
         Some(DecisionNotice {
             bot: self.bot_id.clone(),
+            bot_name: self.bot_name.clone(),
             card,
             source,
             version: self.card_version.try_into().ok()?,
             kind,
-            summary,
+            summary: one_line(self.tail.iter().chain(std::iter::once(&self.message))),
+            muted: self.muted,
         })
     }
+}
+
+/// The first line that says something. A chat gets no more of a decision than that.
+pub(crate) fn one_line<'a>(texts: impl IntoIterator<Item = &'a String>) -> String {
+    texts
+        .into_iter()
+        .flat_map(|text| text.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("Open Sigo to review this decision.")
+        .chars()
+        .take(500)
+        .collect()
 }

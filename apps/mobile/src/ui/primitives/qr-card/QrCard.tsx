@@ -10,10 +10,11 @@ import { RAD } from "../../foundation/radius.ts";
 const QR_SURFACE = "#FFFFFF";
 const QR_INK = "#0A0C0D";
 
-export type QrCardSize = "md" | "lg";
+export type QrCardSize = "sm" | "md" | "lg";
 
-/** Code side length and white quiet zone (pt): md = in-app address card, lg = share card. */
+/** Code side length and white quiet zone (pt): sm = beside a text, md = in-app address card, lg = share card. */
 const SIZE_METRICS: Record<QrCardSize, { readonly code: number; readonly quietZone: number }> = {
+  sm: { code: 92, quietZone: 8 },
   md: { code: 140, quietZone: 15 },
   lg: { code: 196, quietZone: 12 },
 };

@@ -1,4 +1,3 @@
-use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, OperationId, TurnId};
 
@@ -15,6 +14,8 @@ pub(super) enum CardAnswer {
     Answered {
         bot: Box<BotSummary>,
         card: DecisionCardView,
+        /// The turn in which the Bot goes on with the answer.
+        turn: Option<TurnId>,
     },
     Rejected {
         reason: &'static str,
@@ -115,15 +116,7 @@ impl TurnEngine {
             .await?
             .filter(|card| card.bot_id == bot_id);
         if let Some(card) = card {
-            if matches!(source, crate::MessageSource::ChatAccount { .. })
-                && (card.kind != "question"
-                    || card
-                        .payload
-                        .get("answerableOn")
-                        .and_then(|access| crate::QuestionAccess::deserialize(access).ok())
-                        != Some(crate::QuestionAccess::Typing)
-                    || card.payload.get("allowFreeText").and_then(Value::as_bool) == Some(false))
-            {
+            if matches!(source, crate::MessageSource::ChatAccount { .. }) && !card.takes_typing() {
                 return Ok(CardAnswer::Rejected {
                     reason: "trusted_device_required",
                     detail: Some("Answer this decision on a trusted device.".to_owned()),
@@ -296,13 +289,14 @@ impl TurnEngine {
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
                 {
                     self.start_retry_turn_from_card(&bot, &card).await;
-                } else if queued_answer {
+                } else if queued_answer.is_some() {
                     self.start_waiting(&bot_id).await;
                 }
 
                 Ok(CardAnswer::Answered {
                     bot: Box::new(bot),
                     card,
+                    turn: queued_answer,
                 })
             }
         }
@@ -436,6 +430,7 @@ impl TurnEngine {
             taint_source: None,
             reply_to_card_id: Some(card.id.clone()),
             reply_to_title: Some(title),
+            reply: crate::turns::TurnReply::Always,
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;

@@ -1,8 +1,8 @@
 //! Telegram Bot API over a direct connection. A token is part of the URL, so neither
 //! a transport error nor an untrusted Telegram error description may leave this module.
 
-use crate::{Error, Result};
-use reqwest::redirect::Policy;
+use super::format::Entity;
+use crate::{Error, http};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sigo_types::secret::SecretString;
@@ -41,8 +41,47 @@ struct SentMessage {
     message_id: i64,
 }
 
+/// What the Bot API can answer besides a result. Only the first concerns the core.
+#[derive(Debug)]
+pub(super) enum Failure {
+    Core(Error),
+    /// Another program receives the messages, by polling or by a webhook.
+    Conflict,
+    /// The group became a supergroup with this id.
+    Upgraded(i64),
+    MissingReply,
+    Refused(u16),
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Core(error)
+    }
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Core(error) => error,
+            Failure::Refused(status) => Self::Http(status),
+            Failure::Conflict | Failure::Upgraded(_) | Failure::MissingReply => Self::Unavailable,
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Failure>;
+
+#[derive(Clone, Copy)]
+pub(super) struct Message<'a> {
+    pub chat: i64,
+    pub topic: Option<i64>,
+    pub reply: Option<i64>,
+    pub text: &'a str,
+    pub entities: &'a [Entity],
+}
+
 #[derive(Deserialize)]
-pub(crate) struct Identity {
+pub(super) struct Me {
     pub id: i64,
     pub first_name: String,
     pub username: String,
@@ -50,47 +89,16 @@ pub(crate) struct Identity {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Update {
+pub(super) struct Update {
     #[serde(rename = "update_id")]
     pub id: i64,
     pub message: Option<Value>,
     pub my_chat_member: Option<Value>,
 }
 
-fn transport(error: &reqwest::Error) -> Error {
-    // Never retain the request URL or the response body.
-    let cause = if error.is_timeout() {
-        "timeout"
-    } else if error.is_connect() {
-        "connection"
-    } else if error.is_body() {
-        "body"
-    } else {
-        "request"
-    };
-    Error::Transport(cause)
-}
-
 impl Telegram {
-    pub fn new() -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .redirect(Policy::none())
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(40))
-            .use_preconfigured_tls(
-                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-                    rustls::crypto::aws_lc_rs::default_provider(),
-                ))
-                .with_safe_default_protocol_versions()
-                .map_err(|_| Error::Unavailable)?
-                .with_root_certificates(rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                ))
-                .with_no_client_auth(),
-            )
-            .build()
-            .map_err(|error| transport(&error))?;
+    pub fn new() -> crate::Result<Self> {
+        let http = http::client(http::tls()?, Duration::from_secs(40))?;
         Ok(Self {
             http,
             origin: "https://api.telegram.org".to_owned(),
@@ -100,7 +108,7 @@ impl Telegram {
     }
 
     #[cfg(feature = "test-support")]
-    pub fn loopback(address: std::net::SocketAddr) -> Result<Self> {
+    pub fn loopback(address: std::net::SocketAddr) -> crate::Result<Self> {
         assert!(address.ip().is_loopback());
         let mut api = Self::new()?;
         api.origin = format!("http://{address}");
@@ -114,27 +122,22 @@ impl Telegram {
         body: Value,
     ) -> Result<T> {
         let url = format!("{}/bot{}/{method}", self.origin, token.expose_secret());
-        let mut response = self
+        let response = self
             .http
             .post(url)
             .json(&body)
             .send()
             .await
-            .map_err(|error| transport(&error))?;
+            .map_err(|error| http::transport(&error))?;
         let status = response.status().as_u16();
         match status {
             200 | 400 | 429 => {}
-            401 | 404 => return Err(Error::Rejected),
-            409 => return Err(Error::Conflict),
-            _ => return Err(Error::Http(status)),
+            401 | 404 => return Err(Error::Rejected.into()),
+            403 => return Err(Failure::Refused(status)),
+            409 => return Err(Failure::Conflict),
+            _ => return Err(Error::Http(status).into()),
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|error| transport(&error))? {
-            if bytes.len().saturating_add(chunk.len()) > 8 * 1024 * 1024 {
-                return Err(Error::Unavailable);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = http::body(response, 8 * 1024 * 1024).await?;
         if status == 400 || status == 429 {
             let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
             if !error.ok
@@ -142,7 +145,7 @@ impl Telegram {
                 && error.description.as_deref()
                     == Some("Bad Request: message to be replied not found")
             {
-                return Err(Error::MissingReply);
+                return Err(Failure::MissingReply);
             }
             if !error.ok
                 && error.error_code == status
@@ -151,24 +154,28 @@ impl Telegram {
                 if status == 400
                     && let Some(id) = parameters.migrate_to_chat_id.filter(|id| *id < 0)
                 {
-                    return Err(Error::Migrated(id));
+                    return Err(Failure::Upgraded(id));
                 }
                 if status == 429
                     && let Some(seconds) = parameters.retry_after
                 {
-                    return Err(Error::RateLimited(Duration::from_secs(seconds.into())));
+                    return Err(Error::RateLimited(Duration::from_secs(seconds.into())).into());
                 }
             }
-            return Err(Error::Http(status));
+            return Err(if status == 400 {
+                Failure::Refused(status)
+            } else {
+                Error::Http(status).into()
+            });
         }
         let reply: Response<T> = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
         if !reply.ok {
-            return Err(Error::Unavailable);
+            return Err(Error::Unavailable.into());
         }
         Ok(reply.result)
     }
 
-    pub(crate) async fn verify(&self, token: &SecretString) -> Result<Identity> {
+    pub(super) async fn get_me(&self, token: &SecretString) -> Result<Me> {
         let (id, secret) = token
             .expose_secret()
             .split_once(':')
@@ -181,9 +188,9 @@ impl Telegram {
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
         {
-            return Err(Error::Rejected);
+            return Err(Error::Rejected.into());
         }
-        let bot: Identity = self.call(token, "getMe", json!({})).await?;
+        let bot: Me = self.call(token, "getMe", json!({})).await?;
         if !bot.is_bot
             || bot.id != id
             || bot.first_name.trim().is_empty()
@@ -194,12 +201,12 @@ impl Telegram {
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'_')
         {
-            return Err(Error::Rejected);
+            return Err(Error::Rejected.into());
         }
         Ok(bot)
     }
 
-    pub(crate) async fn has_webhook(&self, token: &SecretString) -> Result<bool> {
+    pub(super) async fn has_webhook(&self, token: &SecretString) -> Result<bool> {
         #[derive(Deserialize)]
         struct WebhookInfo {
             url: String,
@@ -208,7 +215,7 @@ impl Telegram {
         Ok(!info.url.is_empty())
     }
 
-    pub(crate) async fn delete_webhook(&self, token: &SecretString) -> Result<()> {
+    pub(super) async fn delete_webhook(&self, token: &SecretString) -> Result<()> {
         let deleted: bool = self
             .call(
                 token,
@@ -217,28 +224,24 @@ impl Telegram {
             )
             .await?;
         if !deleted {
-            return Err(Error::Unavailable);
+            return Err(Error::Unavailable.into());
         }
         Ok(())
     }
 
-    pub(crate) async fn typing(&self, token: &SecretString, recipient: i64) -> Result<()> {
+    pub(super) async fn typing(&self, token: &SecretString, chat: i64) -> Result<()> {
         let _: bool = self
             .call(
                 token,
                 "sendChatAction",
-                json!({"chat_id": recipient, "action": "typing"}),
+                json!({"chat_id": chat, "action": "typing"}),
             )
             .await?;
         Ok(())
     }
 
-    pub(crate) async fn send(
-        &self,
-        token: &SecretString,
-        message: crate::messages::Outbound<'_>,
-    ) -> Result<i64> {
-        let mut body = json!({"chat_id": message.recipient, "text": message.text});
+    pub(super) async fn send(&self, token: &SecretString, message: Message<'_>) -> Result<i64> {
+        let mut body = json!({"chat_id": message.chat, "text": message.text});
         if let Some(message_id) = message.reply {
             body.as_object_mut().ok_or(Error::Storage)?.insert(
                 "reply_parameters".to_owned(),
@@ -259,7 +262,7 @@ impl Telegram {
         Ok(sent.message_id)
     }
 
-    pub(crate) async fn poll(
+    pub(super) async fn poll(
         &self,
         token: &SecretString,
         offset: Option<i64>,

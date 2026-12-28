@@ -1055,6 +1055,54 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Version 21 is the last before Tasks moved to their own tables, and 30 the last that did not
+    /// save whether a turn answers.
+    #[tokio::test]
+    async fn a_turn_from_before_silence_was_possible_owes_its_reply() {
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
+        for known in [21, 30] {
+            let plan = SchemaPlan {
+                namespace: "bots",
+                migrations: &BOTS_MIGRATIONS[..known],
+            };
+            let dir = std::env::temp_dir().join(format!("sigo-bots-replies-{}", Uuid::new_v4()));
+            sigo_store::ensure_private_dir(&dir).unwrap();
+            let path = dir.join(BOTS_SQLITE_FILE);
+            let old = SqliteStore::open_async(path.clone(), Some(&TASKS), StoreConfig::default())
+                .await
+                .unwrap();
+            old.write_async(move |conn| {
+                rehearse_and_apply(&path, conn, &plan)?;
+                conn.execute_batch(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, soul_updated_at, soul_updated_by,
+                        memory_updated_at, memory_updated_by)
+                     VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, 1, 'user', 1, 'user');
+                     INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status,
+                        started_at)
+                     VALUES ('turn', 'bot_old', 'bot_old', 'message', 'user', 'running', 1);",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+            old.close_async().await;
+
+            let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+            let reply: String = upgraded
+                .sqlite()
+                .read(|conn| {
+                    Ok(conn.query_row("SELECT reply FROM bot_turns", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            assert_eq!(reply, "always", "from version {known}");
+            upgraded.close().await;
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
     /// An agent that was being started when Sigo was upgraded has its place, and a running one counts.
     #[tokio::test]
     async fn upgrade_keeps_unfinished_attempts() {

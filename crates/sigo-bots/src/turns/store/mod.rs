@@ -14,6 +14,7 @@ mod types;
 
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
+pub(super) use outside::outside_reply;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 

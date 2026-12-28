@@ -126,6 +126,7 @@ export const GALLERY_ENTRIES = [
   { id: "toaster", title: "Toaster" },
   { id: "toggle", title: "Toggle" },
   { id: "toggle-group", title: "ToggleGroup" },
+  { id: "qr-code", title: "QrCode" },
   { id: "tooltip", title: "Tooltip" },
   { id: "unread-title", title: "UnreadTitle" },
   { id: "data-table", title: "DataTable" },

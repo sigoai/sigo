@@ -2,7 +2,7 @@ import { ChatAccountStatus, DaemonRpcError, StatusCode } from "@sigo/daemon-prot
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
@@ -12,22 +12,48 @@ const account = {
   id: "account",
   botId: "bot",
   name: "Iris for Payments",
-  username: "iris_example_bot",
-  app: "telegram",
+  app: { case: "telegram", value: { username: "iris_example_bot" } },
   status: ChatAccountStatus.NOT_PAIRED,
   groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
 };
 
-function open(status?: ChatAccountStatus, failWrite = false, groups = account.groups) {
+const lark = {
+  id: "lark-account",
+  botId: "bot",
+  name: "Iris for Lark",
+  app: {
+    case: "lark",
+    value: {
+      region: 1,
+      appId: "cli_sample",
+      setup: { permissions: { missing: [] as string[] } },
+    },
+  },
+  status: ChatAccountStatus.CONNECTED,
+  groups: [{ id: "lark-group", name: "Release", access: 2, changeModel: false }],
+};
+
+function open(
+  status?: ChatAccountStatus,
+  failWrite = false,
+  groups = account.groups,
+  others: (typeof lark)[] = [],
+) {
   let current = status;
   let failLink = false;
   let failRefresh = false;
+  let allowed = false;
   const calls = vi.fn((method: string, input?: Record<string, unknown>) => {
     switch (method) {
       case "ListChatAccounts":
         if (failRefresh) throw new Error("no reply");
-        return { accounts: current === undefined ? [] : [{ ...account, status: current, groups }] };
-      case "SubmitTelegramToken":
+        return {
+          accounts: [
+            ...(current === undefined ? [] : [{ ...account, status: current, groups }]),
+            ...others,
+          ],
+        };
+      case "ConnectChatAccount":
         current = account.status;
         return { account };
       case "GetPairingLink":
@@ -50,6 +76,9 @@ function open(status?: ChatAccountStatus, failWrite = false, groups = account.gr
           }
         }
         return {};
+      case "CheckLarkSetup":
+        if (allowed) others = [lark];
+        return { account: others[0] };
       case "UseHere":
         current = ChatAccountStatus.CONNECTED;
         return {};
@@ -84,6 +113,10 @@ function open(status?: ChatAccountStatus, failWrite = false, groups = account.gr
       failRefresh = false;
       return cache.refetchQueries();
     },
+    allowInLark: () => {
+      allowed = true;
+      return cache.refetchQueries();
+    },
     setLinkFailure: (fail: boolean) => {
       failLink = fail;
     },
@@ -96,12 +129,12 @@ function open(status?: ChatAccountStatus, failWrite = false, groups = account.gr
   };
 }
 
-const button = (name: string) => screen.findByRole("button", { name });
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
 
 test("the owner sees the disclosure, checks a masked token and pairs with the same link they can scan", async () => {
   const { user, pair } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   expect(screen.getByText(/Telegram keeps your messages/)).toBeVisible();
   expect(screen.getByText(/Anyone with your Telegram account/)).toBeVisible();
   const token = screen.getByLabelText("Bot token");
@@ -124,7 +157,7 @@ test("the owner sees the disclosure, checks a masked token and pairs with the sa
 test("a rejected token stays masked for correction and an offline computer preserves it", async () => {
   const { user, calls, setOffline } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   const token = screen.getByLabelText("Bot token");
   await user.type(token, "fixture");
   calls.mockImplementationOnce(() => {
@@ -142,9 +175,9 @@ test("a rejected token stays masked for correction and an offline computer prese
 });
 
 test.each([
-  [ChatAccountStatus.TOKEN_NEEDED, "Token needed", /Enter your token here/, "Enter token"],
+  [ChatAccountStatus.CREDENTIAL_NEEDED, "Token needed", /Enter your token here/, "Enter token"],
   [
-    ChatAccountStatus.TOKEN_REJECTED,
+    ChatAccountStatus.CREDENTIAL_REJECTED,
     "Token rejected",
     /Telegram rejected the token/,
     "Enter token",
@@ -198,18 +231,68 @@ test("an offline computer keeps the last account visible and blocks changes", as
   setOffline(true);
   expect(screen.getByText("Computer offline")).toBeVisible();
   expect(screen.getByText("@iris_example_bot")).toBeVisible();
-  expect(await button("Remove...")).toBeDisabled();
+  expect(await button("Remove Telegram...")).toBeDisabled();
 });
 
 test("removal requires a deliberate confirmation and clears the account", async () => {
   const { user, calls } = open(ChatAccountStatus.CONNECTED);
-  await user.click(await button("Remove..."));
+  await user.click(await button("Remove Telegram..."));
   expect(screen.getByText(/Iris stops answering @iris_example_bot immediately/)).toBeVisible();
   await user.keyboard("{Enter}");
   expect(calls).not.toHaveBeenCalledWith("RemoveChatAccount");
   await user.click(await button("Remove"));
   expect(await screen.findByText(/Iris no longer answers/)).toBeVisible();
   expect(await button("Add chat app")).toBeEnabled();
+});
+
+test("each account is a block of its own that ends with its own removal", async () => {
+  const { user, setOffline } = open(ChatAccountStatus.CONNECTED, false, account.groups, [lark]);
+  const telegram = within(await screen.findByRole("region", { name: "Telegram" }));
+  const other = within(screen.getByRole("region", { name: "Lark" }));
+  expect(telegram.getByText("@iris_example_bot")).toBeVisible();
+  expect(telegram.getByText("Payments")).toBeVisible();
+  expect(telegram.queryByText("Release")).toBeNull();
+  expect(other.getByText("Iris for Lark")).toBeVisible();
+  expect(other.getByText("Release")).toBeVisible();
+  expect(telegram.getAllByRole("button").at(-1)).toHaveTextContent("Remove Telegram...");
+  expect(other.getAllByRole("button").at(-1)).toHaveTextContent("Remove Lark...");
+
+  // One computer holds both, so what to do about it is said once.
+  setOffline(true);
+  expect(screen.getAllByText("Computer offline")).toHaveLength(2);
+  expect(screen.getAllByText(/Wake MacBook Pro/)).toHaveLength(1);
+  setOffline(false);
+
+  await user.click(await button("Remove Telegram..."));
+  await user.click(await button("Remove"));
+  expect(await screen.findByText(/Iris no longer answers on Telegram/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Telegram" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Lark" })).toBeVisible();
+});
+
+test("permissions that Lark does not allow yet are named where they matter", async () => {
+  const missing = ["im:message.group_msg", "im:message:readonly"];
+  const setup = { permissions: { missing } };
+  const app = { case: "lark", value: { ...lark.app.value, setup } };
+  const { calls, allowInLark } = open(undefined, false, [], [{ ...lark, app }]);
+  const account = within(await screen.findByRole("region", { name: "Lark" }));
+  expect(account.getByText("Connected")).toBeVisible();
+  expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
+  expect(account.getByText(/After an interruption, Iris may answer late/)).toBeVisible();
+  const links = account.getAllByRole("link", { name: "Allow in Lark" });
+  const page = "https://open.larksuite.com/app/cli_sample/auth";
+  const more = "op_from=openapi&token_type=tenant";
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    `${page}?q=im%3Amessage%3Areadonly&${more}`,
+    `${page}?q=im%3Amessage.group_msg&${more}`,
+  ]);
+  // It is noticed by itself once it is allowed.
+  await vi.waitFor(() => expect(calls).toHaveBeenCalledWith("CheckLarkSetup"));
+  expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
+  await allowInLark();
+  await waitFor(() => expect(account.queryByText(/needs a mention/)).toBeNull());
+  expect(account.queryByText(/may answer late/)).toBeNull();
+  expect(account.getByText("Release")).toBeVisible();
 });
 
 test("an expired link cannot be opened and asking for another replaces it", async () => {
@@ -232,7 +315,7 @@ test("an expired link cannot be opened and asking for another replaces it", asyn
 test("the owner can retry a failed link request without submitting another token", async () => {
   const { user, calls, setLinkFailure } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   await user.type(screen.getByLabelText("Bot token"), "fixture");
   setLinkFailure(true);
   await user.click(await button("Check token"));
@@ -241,7 +324,7 @@ test("the owner can retry a failed link request without submitting another token
   setLinkFailure(false);
   await user.click(await button("Open in Telegram"));
   expect(await screen.findByText("Pair with Iris for Payments")).toBeVisible();
-  expect(calls.mock.calls.filter(([method]) => method === "SubmitTelegramToken")).toHaveLength(1);
+  expect(calls.mock.calls.filter(([method]) => method === "ConnectChatAccount")).toHaveLength(1);
 });
 
 test("a confirmed read grant survives a failed refresh", async () => {

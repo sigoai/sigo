@@ -11,13 +11,14 @@ import type { BotActionTarget, UnreadTasks } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Segmented, Sheet, SheetHeader, SheetScrollView } from "../ui/index.ts";
+import { Segmented, Sheet, SheetHeader } from "../ui/index.ts";
 import { BotAnsweringPage, BotLimitsPage } from "./bot-answering-page.tsx";
 import { botChatStyles } from "./bot-chat-styles.ts";
 import { BotDocumentPage } from "./bot-document-page.tsx";
+import { HomeScroll } from "./bot-home-parts.tsx";
 import {
   BotHomeKnowledge,
   BotHomeSettings,
@@ -69,7 +70,9 @@ export function BotHome(props: BotHomeProps) {
   const view: BotHomeView =
     home.view.page === "task" && !taskOf(home.view, tasks) ? { page: "tasks" } : home.view;
   const header = <HomeHeader view={view} home={home} />;
-  const body = <HomePage {...props} view={view} draftOf={texts.draftOf} />;
+  const page = <HomePage {...props} view={view} draftOf={texts.draftOf} />;
+  // Chat apps has steps of its own, and buttons that stay under them.
+  const body = view.page === "chatApps" ? page : <HomeScroll key={view.page}>{page}</HomeScroll>;
   const notice = texts.notice && (
     <SheetNoticeBar
       testID="bot-doc-notice"
@@ -83,9 +86,7 @@ export function BotHome(props: BotHomeProps) {
       <Sheet controller={home.sheet} size="two-detent" testID="bot-home-sheet">
         <View testID="bot-home" className="flex-1">
           {header}
-          <SheetScrollView underHeader key={view.page} contentContainerClassName="px-4 pb-10 pt-3">
-            {body}
-          </SheetScrollView>
+          {body}
           {notice}
         </View>
       </Sheet>
@@ -98,13 +99,7 @@ export function BotHome(props: BotHomeProps) {
       className="bg-surface-sidebar"
     >
       {header}
-      <ScrollView
-        key={view.page}
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pb-10 pt-3"
-      >
-        {body}
-      </ScrollView>
+      {body}
       {notice}
     </View>
   );

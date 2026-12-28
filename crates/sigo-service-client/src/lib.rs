@@ -83,7 +83,7 @@ pub use relay::{
     RelayDataReceiver, RelayDataSender, RelayHostConnection, is_relay_id,
 };
 pub use runtime_relay::{
-    RelayIdentity, RelayOperation, RuntimeRelay, RuntimeRelayClient, decision_link,
+    RelayIdentity, RelayOperation, RuntimeRelay, RuntimeRelayClient, bot_link, decision_link,
     sign_relay_request,
 };
 pub use signing::{
