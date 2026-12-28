@@ -13,6 +13,7 @@ use super::{Words, Work, direct_is_fresh, group_is_fresh, operation};
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
+    groups::Asked,
     ids::{ChatId, EventId},
     platform::SendKey,
 };
@@ -70,7 +71,10 @@ impl Context {
             }
             self.store.current(connection).await?;
             match self.take(connection, &event, &work).await {
-                Ok(()) => connection.wake.notify_one(),
+                Ok(()) => {
+                    connection.wake.notify_one();
+                    connection.began.notify_one();
+                }
                 Err(Error::Rejected) => return Err(Error::Rejected),
                 Err(_) => {
                     held.insert(work.group().map(str::to_owned));
@@ -94,9 +98,15 @@ impl Context {
             Work::Group {
                 group,
                 message,
+                from,
                 mentioned,
             } => {
-                self.answer_group(connection, event, group, (message, *mentioned), now)
+                let asked = Asked {
+                    message,
+                    from: from.as_ref(),
+                    mentioned: *mentioned,
+                };
+                self.answer_group(connection, event, group, asked, now)
                     .await
             }
             Work::NotAllowed {

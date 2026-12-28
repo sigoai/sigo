@@ -116,6 +116,7 @@ impl From<TelegramAccount> for ChatAccounts {
                         owner: PersonId::new(owner.to_string()),
                         chat: chat(owner),
                         at_ms,
+                        used_at_ms: at_ms,
                     }),
                 events: started.chain(declined).collect(),
                 replies: old.replies,
@@ -127,9 +128,11 @@ impl From<TelegramAccount> for ChatAccounts {
                         card: notice.card,
                         version: notice.version,
                         message: message(notice.message),
+                        waits: false,
                     })
                     .collect(),
                 groups: old.groups.into_iter().map(Into::into).collect(),
+                cards: Vec::new(),
             }],
         }
     }

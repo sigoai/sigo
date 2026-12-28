@@ -352,7 +352,7 @@ impl Session {
         }
     }
 
-    async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>> {
+    pub(super) async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>> {
         self.call(Call::new(Method::GET, path).query(query)).await
     }
 

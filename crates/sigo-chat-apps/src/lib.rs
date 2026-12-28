@@ -20,13 +20,16 @@ mod platform;
 mod rpc;
 mod store;
 mod telegram;
+mod working;
 
 pub use account::App;
 pub use groups::{
     Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
 };
 pub use lark::Lark;
-pub use notices::{DecisionNotice, NoticeSource};
+pub use notices::{
+    DecisionNotice, NoticeKind, NoticeSource, Question, QuestionKind, QuestionState,
+};
 pub use platform::Clients;
 pub use telegram::Telegram;
 
@@ -71,6 +74,12 @@ pub trait Host: GroupHost + Send + Sync {
         version: u32,
         text: &'a str,
     ) -> BoxFuture<'a, Result<bool>>;
+    /// The Question behind a decision, as it stands now. `None` when it is no Question.
+    fn question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<Question>>>;
     fn decision_link<'a>(
         &'a self,
         bot: &'a BotId,
@@ -84,11 +93,50 @@ pub trait Host: GroupHost + Send + Sync {
         text: &'a str,
         forwarded: bool,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
-    fn settled_reply<'a>(
+    /// `None` for a turn that this computer does not have.
+    fn direct_reply<'a>(
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, std::result::Result<Option<String>, DomainError>>;
+    ) -> BoxFuture<'a, Result<Option<DirectReply>>>;
+    /// Stops a turn of the direct chat or of a group. One that is over stays as it is.
+    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<()>>;
+    /// The turn whose failure this decision is about.
+    fn failed_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
+    /// The page of the Bot in Sigo, if this computer can be reached from there.
+    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>>;
+}
+
+/// How far the reply to the owner is.
+pub enum DirectReply {
+    /// At work, with the step in words for the owner.
+    Working {
+        step: &'static str,
+    },
+    /// Over. Without text the turn has nothing to say.
+    Replied(String),
+    /// Somebody stopped it. Nothing follows.
+    Stopped,
+    Failed(TurnFailure),
+}
+
+pub struct TurnFailure {
+    pub cause: FailureCause,
+    /// The decision that tells the owner about it in Sigo.
+    pub card: Option<DecisionCardId>,
+}
+
+pub enum FailureCause {
+    /// The model gave no answer.
+    NoAnswer,
+    /// The model has no quota left, or no longer takes its key.
+    ModelUnavailable,
+    /// Sigo restarted, and what was under way cannot be repeated.
+    Interrupted,
 }
 
 #[derive(Debug)]
@@ -215,6 +263,10 @@ struct Connection {
     stored: Notify,
     /// Something is there to deliver.
     wake: Notify,
+    /// A turn has begun, of which something may have to show.
+    began: Notify,
+    /// Somebody pressed a button of a working card, or the chat app can be reached again.
+    news: Notify,
     send_after: Mutex<Instant>,
     /// Held from a send until it is recorded. A worker that stops lets those that began end, since
     /// one without its record is sent again.
@@ -245,6 +297,8 @@ struct Context {
     host: Arc<dyn Host>,
     notices: watch::Receiver<Vec<DecisionNotice>>,
     accounts_changed: watch::Receiver<()>,
+    /// Another account may have to take the notices now.
+    moved: watch::Sender<()>,
     tracker: TaskTracker,
     stop: CancellationToken,
 }
@@ -276,6 +330,7 @@ impl ChatApps {
             host,
             notices: lifecycle.notices,
             accounts_changed: lifecycle.accounts_changed,
+            moved: watch::channel(()).0,
             tracker: lifecycle.tracker,
             stop: lifecycle.stop,
         });
@@ -412,6 +467,7 @@ impl ChatApps {
         self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
         self.context.store.remove(id).await?;
+        self.context.moved.send_replace(());
         self.context.host.changed();
         Ok(())
     }
@@ -429,6 +485,8 @@ impl Context {
             sealed: saved.sealed,
             stored: Notify::new(),
             wake: Notify::new(),
+            began: Notify::new(),
+            news: Notify::new(),
             send_after: Mutex::new(Instant::now()),
             sending: RwLock::new(()),
         })
@@ -509,6 +567,7 @@ impl Context {
             result = self.watch_account(connection) => result,
             result = self.work(connection) => result,
             result = self.deliver(connection) => result,
+            result = self.show_work(connection) => result,
             result = connection.platform.receive(self, connection) => result,
         };
         if matches!(result, Err(Error::Rejected)) {
@@ -545,6 +604,10 @@ impl Context {
 
     async fn set_state(&self, connection: &Connection, state: ConnectionState) -> Result<()> {
         self.store.state(connection, state).await?;
+        self.moved.send_replace(());
+        if state == ConnectionState::Connected {
+            connection.news.notify_waiters();
+        }
         self.host.changed();
         Ok(())
     }
@@ -635,6 +698,16 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 10,
                 name: "pairing_guesses",
                 sql: include_str!("pairing.sql"),
+            },
+            Migration {
+                version: 11,
+                name: "working_cards",
+                sql: include_str!("working_cards.sql"),
+            },
+            Migration {
+                version: 12,
+                name: "last_used_chat",
+                sql: include_str!("last_used_chat.sql"),
             },
         ],
     }

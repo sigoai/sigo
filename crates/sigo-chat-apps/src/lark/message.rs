@@ -14,7 +14,7 @@ use super::{
 use crate::{
     Error, Result,
     ids::MessageId,
-    platform::{Outbound, SendKey},
+    platform::{Outbound, Part, SendKey},
 };
 
 pub(super) const MESSAGES: &str = "/open-apis/im/v1/messages";
@@ -97,6 +97,33 @@ impl Session {
                 None if form != Form::Pointer => (Message::Text(REFUSED.to_owned()), Form::Pointer),
                 None => return Err(Error::Refused),
             };
+        }
+    }
+
+    /// Sends the card of a turn. Unlike an answer it is not worth another form, and a card that
+    /// Lark does not take now it never will: [`Error::Refused`].
+    pub(crate) async fn show(&self, message: Outbound<'_>) -> Result<MessageId> {
+        let content: Message = message.part.decode()?;
+        self.post(&message, &content, Form::Whole)
+            .await
+            .map_err(|failure| match failure {
+                Failure::Refused(_) | Failure::WordsRefused => Error::Refused,
+                failure => failure.into(),
+            })
+    }
+
+    /// Puts another card in the place of one. [`Error::Refused`] when that will never work again,
+    /// because the message is gone or too old.
+    pub(crate) async fn change(&self, message: &MessageId, part: &Part) -> Result<()> {
+        // Also the answer while somebody presses a button of the card.
+        const CARD_REFUSED: i64 = 230_099;
+        let path = format!("{MESSAGES}/{}", message.as_ref());
+        let (_, content) = part.decode::<Message>()?.wire();
+        let body = json!({"content": content});
+        match self.call(Call::new(Method::PATCH, &path).body(&body)).await {
+            Ok(_) => Ok(()),
+            Err(Failure::Refused(code)) if code != CARD_REFUSED => Err(Error::Refused),
+            Err(failure) => Err(failure.into()),
         }
     }
 

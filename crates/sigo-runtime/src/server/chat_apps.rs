@@ -2,12 +2,14 @@ use super::{
     Arc, BotsServiceState, BotsServices, DomainError, RuntimeActivityTracker, RuntimeHostConfig,
     RuntimeLifecycle, RuntimeStatePublisher, SqliteStore, SystemClock,
 };
+use crate::state_publisher::notices::one_line;
 use sigo_bots::{
     OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
 };
 use sigo_chat_apps::{
-    Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupReply, GroupRequest,
-    GroupTurn, Host, Lark, Proposal, Telegram,
+    Admission, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess, GroupHost,
+    GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
+    QuestionState, Telegram, TurnFailure,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -274,6 +276,7 @@ impl GroupHost for Ports {
                 OutsideReply::Replying => GroupReply::Replying,
                 OutsideReply::Replied(text) => GroupReply::Replied(text),
                 OutsideReply::Silent => GroupReply::Silent,
+                OutsideReply::Stopped => GroupReply::Stopped,
                 OutsideReply::Unfinished => GroupReply::Unfinished,
             })
         })
@@ -358,20 +361,57 @@ impl Host for Ports {
         })
     }
 
-    fn settled_reply<'a>(
+    fn direct_reply<'a>(
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Option<DirectReply>, Error>> {
         Box::pin(async move {
-            let messages = self
-                .bots
-                .as_ref()
-                .ok_or_else(missing_bots)?
-                .turns
-                .owner_messages();
-            messages.settled_reply(bot, turn).await
+            let reply = self
+                .messages()?
+                .direct_reply(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))?;
+            Ok(reply.map(|reply| match reply {
+                sigo_bots::DirectReply::Working { step } => DirectReply::Working { step },
+                sigo_bots::DirectReply::Replied(text) => DirectReply::Replied(text),
+                sigo_bots::DirectReply::Stopped => DirectReply::Stopped,
+                sigo_bots::DirectReply::Failed(failure) => DirectReply::Failed(TurnFailure {
+                    cause: match failure.cause {
+                        sigo_bots::FailureCause::NoAnswer => FailureCause::NoAnswer,
+                        sigo_bots::FailureCause::ModelUnavailable => FailureCause::ModelUnavailable,
+                        sigo_bots::FailureCause::Interrupted => FailureCause::Interrupted,
+                    },
+                    card: failure.card,
+                }),
+            }))
         })
+    }
+
+    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .stop(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn failed_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .failed_turn(bot, card)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>> {
+        Box::pin(sigo_service_client::bot_link(self.relay.as_ref(), bot))
     }
 
     fn answer<'a>(
@@ -402,6 +442,51 @@ impl Host for Ports {
                 }
                 Err(_) => Err(Error::Unavailable),
             }
+        })
+    }
+
+    fn question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<Question>, Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Unavailable)?;
+            let store = bots.turns.turn_store();
+            let card = store.get_decision_card(card).await?;
+            let Some(card) = card.filter(|card| card.bot_id == *bot && card.kind == "question")
+            else {
+                return Ok(None);
+            };
+            let summaries = bots.summaries().await?;
+            let Some(bot) = summaries.into_iter().find(|summary| summary.id == *bot) else {
+                return Ok(None);
+            };
+            let field = |name: &str| {
+                let text = card.payload.get(name).and_then(serde_json::Value::as_str);
+                text.map(str::to_owned)
+            };
+            let (kind, asked) = if card.payload.get("proposal").is_some() {
+                (QuestionKind::ProposedTask, field("title"))
+            } else if card.takes_typing() {
+                let choices = card.choices().into_iter().map(str::to_owned).collect();
+                (QuestionKind::Typed { choices }, field("prompt"))
+            } else {
+                (QuestionKind::TrustedDevice, field("prompt"))
+            };
+            Ok(Some(Question {
+                bot: bot.name,
+                line: one_line(&asked.or_else(|| field("title"))),
+                version: card.version,
+                kind,
+                state: match card.status.as_str() {
+                    "pending" => QuestionState::Open,
+                    "answered" => card.answer_text().map_or(QuestionState::Closed, |text| {
+                        QuestionState::Answered(text.to_owned())
+                    }),
+                    _ => QuestionState::Closed,
+                },
+            }))
         })
     }
 

@@ -288,7 +288,8 @@ fn on_lark(bundle: &mut Value) {
     let account = &mut bundle["extensions"]["accounts"][0];
     account["identity"] = json!({"id": APP_ID, "name": "Ada for Lark",
         "profile": {"app": "lark", "region": "lark"}});
-    account["pairing"] = json!({"owner": OWNER, "chat": "oc_ou_owner", "atMs": PAIRED});
+    account["pairing"] = json!({"owner": OWNER, "chat": "oc_ou_owner", "atMs": PAIRED,
+        "usedAtMs": PAIRED});
 }
 
 #[tokio::test]

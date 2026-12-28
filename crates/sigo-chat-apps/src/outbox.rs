@@ -7,9 +7,10 @@ use tokio::time::Instant;
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, Delivered, Error, Result,
-    ids::{ChatId, EventId},
-    platform::{Outbound, Part, SendKey},
+    Connection, Context, DecisionNotice, Delivered, DirectReply, Error, NoticeKind, NoticeSource,
+    Result,
+    ids::{ChatId, EventId, MessageId},
+    platform::{Outbound, Part, Platform, SendKey},
     store::Owner,
 };
 
@@ -53,6 +54,24 @@ impl Context {
         }
     }
 
+    /// Changes a message in the direct chat, in turn with what is sent there.
+    pub(crate) async fn change(
+        &self,
+        connection: &Connection,
+        message: &MessageId,
+        part: &Part,
+    ) -> Result<()> {
+        let mut send_after = connection.send_after.lock().await;
+        loop {
+            tokio::time::sleep_until(*send_after).await;
+            self.store.current(connection).await?;
+            match connection.platform.change(message, part).await {
+                Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
+                result => return result,
+            }
+        }
+    }
+
     pub(crate) async fn private_notice(
         &self,
         connection: &Connection,
@@ -91,14 +110,29 @@ impl Context {
     pub(crate) async fn deliver(&self, connection: &Connection) -> Result<()> {
         let mut next_typing = Instant::now();
         let mut notices = self.notices.clone();
+        let mut moved = self.moved.subscribe();
         let mut proposals = self.host.watch_proposals();
         let mut check_notices = true;
         let mut retry = RETRY;
+        // Changing a card is tried again beside the rest, since nothing that is sent waits for it.
+        let mut settle_retry = RETRY;
+        let mut settle_at = None;
         loop {
             if !self.host.bot_exists(&connection.bot).await {
                 return Ok(());
             }
-            if check_notices || notices.has_changed().unwrap_or(false) {
+            let changed = check_notices || notices.has_changed().unwrap_or(false);
+            if changed || settle_at.is_some_and(|at| at <= Instant::now()) {
+                match self.settle_questions(connection).await {
+                    Ok(()) => (settle_at, settle_retry) = (None, RETRY),
+                    Err(Error::Rejected) => return Err(Error::Rejected),
+                    Err(_) => {
+                        settle_at = Some(Instant::now() + settle_retry);
+                        settle_retry = (settle_retry * 2).min(LONGEST_RETRY);
+                    }
+                }
+            }
+            if changed {
                 check_notices = false;
                 let active = notices
                     .borrow_and_update()
@@ -130,6 +164,9 @@ impl Context {
                                 std::future::pending::<()>().await;
                             }
                         } => {},
+                        _ = moved.changed() => check_notices = true,
+                        () = tokio::time::sleep_until(settle_at.unwrap_or_else(Instant::now)),
+                            if settle_at.is_some() => {}
                         changed = notices.changed() => {
                             if changed.is_err() {
                                 return Ok(());
@@ -166,21 +203,25 @@ impl Context {
             let parts = if let Some(parts) = pending.parts {
                 parts
             } else {
-                let text = if let Some(text) = pending.reply {
-                    text
-                } else {
-                    let Some(reply) = self
-                        .host
-                        .settled_reply(&connection.bot, &turn)
-                        .await
-                        .map_err(|_| Error::Storage)?
-                    else {
+                let reply = match pending.reply {
+                    Some(text) => Some(DirectReply::Replied(text)),
+                    None => self.host.direct_reply(&connection.bot, &turn).await?,
+                };
+                let parts = match reply {
+                    None | Some(DirectReply::Working { .. }) => {
                         waiting = true;
                         continue;
-                    };
-                    reply
+                    }
+                    Some(DirectReply::Replied(text)) => connection.platform.render(&text),
+                    Some(DirectReply::Stopped) => Vec::new(),
+                    Some(DirectReply::Failed(failure)) => {
+                        let link = match &failure.card {
+                            Some(card) => self.host.decision_link(&connection.bot, card).await,
+                            None => self.host.bot_link(&connection.bot).await,
+                        };
+                        connection.platform.failure(&failure.cause, link.as_deref())
+                    }
                 };
-                let parts = connection.platform.render(&text);
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::BeforeEnqueue).await;
                 self.store
@@ -221,6 +262,26 @@ impl Context {
             }
         }
         Ok(waiting || group_work?)
+    }
+
+    /// Whether the reply of a turn tells about the failure that this notice is about.
+    pub(crate) async fn is_told_by_a_reply(
+        &self,
+        connection: &Connection,
+        notice: &DecisionNotice,
+    ) -> Result<bool> {
+        match connection.platform {
+            Platform::Telegram(_) => return Ok(false),
+            Platform::Lark(_) => {}
+        }
+        if notice.kind != NoticeKind::Error || notice.source != NoticeSource::Decision {
+            return Ok(false);
+        }
+        let turn = self.host.failed_turn(&connection.bot, &notice.card).await?;
+        match turn {
+            Some(turn) => self.store.replies_to(&connection.id, &turn).await,
+            None => Ok(false),
+        }
     }
 
     async fn paired_owner(&self, connection: &Connection) -> Result<ChatId> {

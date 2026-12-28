@@ -5,7 +5,7 @@
 
 mod alerts;
 pub(crate) mod conversion;
-mod notices;
+pub(crate) mod notices;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;

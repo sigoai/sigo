@@ -10,7 +10,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::StoreError;
-use sigo_types::id::{BotId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 use crate::{
     account::Identity,
@@ -38,6 +38,19 @@ struct Account {
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
     groups: Vec<groups::SavedGroup>,
+    cards: Vec<WorkingCard>,
+}
+
+/// A card that still says that a turn works. The turn does not move, so the destination says on the
+/// card that it was not finished.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkingCard {
+    turn: TurnId,
+    thread: Option<ConversationId>,
+    chat: ChatId,
+    message: MessageId,
+    begun_ms: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,6 +59,8 @@ struct Pairing {
     owner: PersonId,
     chat: ChatId,
     at_ms: i64,
+    /// When the owner last spoke there.
+    used_at_ms: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -64,6 +79,7 @@ struct Notice {
     card: DecisionCardId,
     version: u32,
     message: MessageId,
+    waits: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,7 +105,7 @@ impl ChatAccounts {
 /// `None` for a Bot without a chat account.
 pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, StoreError> {
     let mut query = conn.prepare(&format!(
-        "SELECT id, owner, owner_chat, paired_at_ms, {}
+        "SELECT id, owner, owner_chat, paired_at_ms, used_at_ms, {}
          FROM chatapp_accounts WHERE bot_id = ?1 ORDER BY app",
         Identity::COLUMNS
     ))?;
@@ -97,12 +113,13 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, St
         .query_map([bot.as_str()], |row| {
             Ok(Account {
                 id: row.get(0)?,
-                identity: Identity::read(row, 4)?,
+                identity: Identity::read(row, 5)?,
                 pairing: match row.get(1)? {
                     Some(owner) => Some(Pairing {
                         owner,
                         chat: row.get(2)?,
                         at_ms: row.get(3)?,
+                        used_at_ms: row.get(4)?,
                     }),
                     None => None,
                 },
@@ -110,6 +127,7 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, St
                 replies: Vec::new(),
                 notices: Vec::new(),
                 groups: Vec::new(),
+                cards: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -150,7 +168,7 @@ fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreErr
     // Only confirmed notices travel. Pending ones are recomputed with the destination link.
     account.notices = conn
         .prepare(
-            "SELECT n.source, n.card_id, n.version, n.message FROM chatapp_decision_notices n
+            "SELECT n.source, n.card_id, n.version, n.message, n.waits FROM chatapp_decision_notices n
              JOIN chatapp_accounts a ON a.id = n.account_id AND a.owner = n.owner
              WHERE n.account_id = ?1 AND n.message IS NOT NULL ORDER BY n.rowid",
         )?
@@ -160,10 +178,26 @@ fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreErr
                 card: sigo_store::row_id(row, 1)?,
                 version: row.get(2)?,
                 message: row.get(3)?,
+                waits: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     account.groups = groups::export(conn, &account.id)?;
+    account.cards = conn
+        .prepare(
+            "SELECT turn, thread, chat, message, begun_ms FROM chatapp_working_cards
+             WHERE account_id = ?1 AND message IS NOT NULL ORDER BY rowid",
+        )?
+        .query_map([&account.id], |row| {
+            Ok(WorkingCard {
+                turn: sigo_store::row_id(row, 0)?,
+                thread: sigo_store::row_optional_id(row, 1)?,
+                chat: row.get(2)?,
+                message: row.get(3)?,
+                begun_ms: row.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(())
 }
 
@@ -192,8 +226,9 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
     let owner = pairing.map(|pairing| &pairing.owner);
     conn.execute(
         "INSERT INTO chatapp_accounts
-             (id, bot_id, app, app_account, name, username, region, owner, owner_chat, paired_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (id, bot_id, app, app_account, name, username, region, owner, owner_chat, paired_at_ms,
+              used_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             account.id,
             bot.as_str(),
@@ -205,14 +240,29 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
             owner,
             pairing.map(|pairing| &pairing.chat),
             pairing.map(|pairing| pairing.at_ms),
+            pairing.map(|pairing| pairing.used_at_ms),
         ],
     )?;
     groups::import(conn, &account.id, &account.groups)?;
+    for card in &account.cards {
+        conn.execute(
+            "INSERT INTO chatapp_working_cards (account_id, turn, thread, chat, message, begun_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                account.id,
+                card.turn.as_str(),
+                card.thread.as_ref().map(ConversationId::as_str),
+                card.chat,
+                card.message,
+                card.begun_ms
+            ],
+        )?;
+    }
     for notice in &account.notices {
         conn.execute(
-            "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version, message)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![account.id, owner, notice.source, notice.card.as_str(), notice.version, notice.message],
+            "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version, message, waits)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![account.id, owner, notice.source, notice.card.as_str(), notice.version, notice.message, notice.waits],
         )?;
     }
     for event in &account.events {

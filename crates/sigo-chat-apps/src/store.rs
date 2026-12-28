@@ -428,7 +428,7 @@ impl Store {
                     return Ok(false);
                 }
                 let paired = tx.execute(
-                    "UPDATE chatapp_accounts SET owner = ?1, owner_chat = ?2, paired_at_ms = ?6,
+                    "UPDATE chatapp_accounts SET owner = ?1, owner_chat = ?2, paired_at_ms = ?6, used_at_ms = ?6,
                          pairing_hash = NULL, pairing_expires_ms = NULL
                      WHERE id = ?4 AND owner IS NULL AND pairing_hash = ?5 AND pairing_expires_ms > ?3",
                     params![owner.person, owner.chat, now, id, code.hash(), owner.since_ms],
@@ -449,6 +449,20 @@ impl Store {
                 Ok(paired)
             })
             .await?)
+    }
+
+    /// The owner spoke to the Bot through this account.
+    pub(crate) async fn use_chat(&self, connection: &Connection, at_ms: i64) -> Result<()> {
+        let id = connection.id.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_accounts SET used_at_ms = MAX(used_at_ms, ?2) WHERE id = ?1",
+                    params![id, at_ms],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn remove(&self, id: String) -> Result<()> {

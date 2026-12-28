@@ -8,20 +8,20 @@ pub(super) const OWNER: &str = "ou_owner";
 pub(super) const MESSAGE: &str = "im.message.receive_v1";
 
 pub(super) struct Setup {
-    pub lark: FakeLark,
-    pub dir: PathBuf,
-    pub clock: Arc<FakeClock>,
-    pub model: Arc<dyn ModelAccessPort>,
-    brain: tokio::task::JoinHandle<()>,
+    pub(super) lark: FakeLark,
+    pub(super) dir: PathBuf,
+    pub(super) clock: Arc<FakeClock>,
+    pub(super) model: Arc<dyn ModelAccessPort>,
+    pub(super) brain: tokio::task::JoinHandle<()>,
 }
 
 pub(super) struct Paired {
-    pub setup: Setup,
-    pub runtime: Runtime,
-    pub bot: String,
+    pub(super) setup: Setup,
+    pub(super) runtime: Runtime,
+    pub(super) bot: String,
 }
 
-fn answer(text: &str) -> Value {
+pub(super) fn answer(text: &str) -> Value {
     json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
 }
 
@@ -42,16 +42,25 @@ impl Setup {
     }
 
     pub(super) fn start(&self) -> Runtime {
-        lark::start_with(
+        self.start_on("env-chat")
+    }
+
+    pub(super) fn start_on(&self, environment: &str) -> Runtime {
+        lark::start_on(
             self.dir.clone(),
             &self.lark,
             Arc::clone(&self.clock),
             Some(Arc::clone(&self.model)),
+            environment,
         )
     }
 
     pub(super) async fn paired(first_answer: Option<Value>) -> Paired {
-        let setup = Self::new(first_answer).await;
+        Self::new(first_answer).await.pair().await
+    }
+
+    pub(super) async fn pair(self) -> Paired {
+        let setup = self;
         let runtime = setup.start();
         let bot = runtime.create_bot().await;
         let account = lark::connect(&runtime, &bot, APP_ID, APP_SECRET).await;
@@ -532,23 +541,39 @@ async fn a_path_from_lark_requires_a_trusted_device() {
     std::fs::remove_dir_all(checkout).unwrap();
 }
 
+/// Somebody presses a button. Returns what Lark is told, for only them to see.
+pub(super) async fn press(
+    lark: &FakeLark,
+    person: &str,
+    message: &str,
+    value: Value,
+) -> Option<Value> {
+    let press = json!({"operator": {"open_id": person}, "token": "c-1",
+        "action": {"tag": "button", "value": value},
+        "context": {"open_message_id": message, "open_chat_id": "oc_ou_owner"}});
+    let event = lark.push("card.action.trigger", press).await;
+    lark.wait_until_confirmed().await;
+    let confirmed = lark.confirmations().await;
+    let confirmed = confirmed.iter().find(|c| c["event"] == *event).unwrap();
+    assert_eq!(confirmed["code"], 200);
+    let data = STANDARD.decode(confirmed["data"].as_str()?).unwrap();
+    Some(serde_json::from_slice(&data).unwrap())
+}
+
+pub(super) fn toast(words: &str) -> Value {
+    json!({"toast": {"type": "info", "content": words}})
+}
+
 #[tokio::test]
 async fn a_button_that_nobody_knows_says_so_to_whoever_pressed_it() {
     let paired = Setup::paired(None).await;
-    let press = json!({"operator": {"open_id": OWNER}, "token": "c-1",
-        "action": {"tag": "button", "value": {"action": "gone"}},
-        "context": {"open_message_id": "om_old", "open_chat_id": "oc_ou_owner"}});
-    let event = paired.lark().push("card.action.trigger", press).await;
-    paired.lark().wait_until_confirmed().await;
-    let confirmed = paired.lark().confirmations().await;
-    let confirmed = confirmed.iter().find(|c| c["event"] == *event).unwrap();
-    let data = STANDARD
-        .decode(confirmed["data"].as_str().unwrap())
-        .unwrap();
+    let app = paired.lark();
     assert_eq!(
-        serde_json::from_slice::<Value>(&data).unwrap(),
-        json!({"toast": {"type": "info", "content": "This button no longer works. Open Sigo."}})
+        press(app, OWNER, "om_old", json!({"action": "gone"})).await,
+        Some(toast("This button no longer works. Open Sigo."))
     );
+    // A button that opens a link does its work in Lark.
+    assert_eq!(press(app, OWNER, "om_old", json!({})).await, None);
     paired.end().await;
 }
 
@@ -560,7 +585,7 @@ async fn an_answer_that_quotes_a_question_settles_that_question() {
         json!({"title": "Color", "prompt": "Which color?", "allowFreeText": true, "options": []});
     let question = notices::open(&paired.runtime, &paired.bot, "question", question).await;
     let sent = app.wait_until_sent(2).await;
-    assert!(sent[1].words().starts_with("Question: "));
+    assert_eq!(sent[1].words(), "Which color?");
     // The Bot learns the id of its message after Lark shows it.
     tokio::time::timeout(PATIENCE, async {
         let db = rusqlite::Connection::open(paired.setup.dir.join("bots.sqlite")).unwrap();

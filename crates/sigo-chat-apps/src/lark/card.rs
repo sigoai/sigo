@@ -2,11 +2,15 @@
 //!
 //! Cards are JSON 2.0, where a property that Lark does not know is an error, so each is a type.
 
+use std::{borrow::Cow, time::Duration};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_types::id::TurnId;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::markdown::{self, Block, Shape};
+use crate::working::{Face, StoppedBy};
 
 /// Lark takes 30 KB for the whole request, in which the card is JSON inside of JSON.
 #[cfg(test)]
@@ -18,6 +22,8 @@ const PIECE: usize = 24_000;
 /// More than these, and Lark refused the card of its own plugin.
 const TABLES: usize = 3;
 const PREVIEW: usize = 80;
+/// The most characters on a button.
+const LARGEST_LABEL: usize = 100;
 
 /// The content of a message. It is saved before it is sent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,13 +37,17 @@ pub(super) enum Message {
 struct Card<'a> {
     schema: &'static str,
     config: Config<'a>,
-    body: Body<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    header: Option<Header>,
+    body: Body,
 }
 
 #[derive(Serialize)]
 struct Config<'a> {
     /// Lark wants it in every card that is changed later.
     update_multi: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width_mode: Option<&'static str>,
     summary: Summary<'a>,
 }
 
@@ -48,14 +58,191 @@ struct Summary<'a> {
 }
 
 #[derive(Serialize)]
-struct Body<'a> {
-    elements: Vec<Element<'a>>,
+struct Body {
+    elements: Vec<Element>,
+}
+
+/// Without a color, since most answers are no alert.
+#[derive(Serialize)]
+struct Header {
+    title: PlainText,
+}
+
+/// Words that are shown as they are. Lark reads neither Markdown nor tags in them.
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "plain_text")]
+pub(super) struct PlainText {
+    content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<u8>,
+}
+
+impl PlainText {
+    fn new(content: String) -> Self {
+        Self {
+            content,
+            lines: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
 #[serde(tag = "tag", rename_all = "snake_case")]
-enum Element<'a> {
-    Markdown { content: &'a str },
+pub(super) enum Element {
+    Markdown {
+        content: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text_size: Option<&'static str>,
+    },
+    Div {
+        icon: Icon,
+        text: PlainText,
+    },
+    Button {
+        #[serde(rename = "type")]
+        look: &'static str,
+        size: &'static str,
+        text: PlainText,
+        behaviors: [Behavior; 1],
+    },
+    ColumnSet {
+        flex_mode: &'static str,
+        horizontal_spacing: &'static str,
+        columns: Vec<Column>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "standard_icon")]
+pub(super) struct Icon {
+    token: &'static str,
+    color: &'static str,
+}
+
+/// What a press does. Lark does not report a button that opens a link.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum Behavior {
+    Callback { value: Value },
+    OpenUrl { default_url: String },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "column")]
+pub(super) struct Column {
+    width: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight: Option<u8>,
+    vertical_align: &'static str,
+    elements: Vec<Element>,
+}
+
+impl Element {
+    /// Markdown of a model.
+    pub(super) fn markdown(source: &str) -> Self {
+        Self::written(joined(&markdown::blocks(source)))
+    }
+
+    /// Markdown that is safe already.
+    fn written(content: String) -> Self {
+        Self::Markdown {
+            content,
+            text_size: None,
+        }
+    }
+
+    /// A small line below the rest, shown as it is.
+    pub(super) fn note(words: &str) -> Self {
+        Self::Markdown {
+            content: markdown::literal(words),
+            text_size: Some("notation"),
+        }
+    }
+
+    fn status(icon: Icon, line: &str) -> Self {
+        Self::Div {
+            icon,
+            text: PlainText {
+                content: line.to_owned(),
+                lines: Some(1),
+            },
+        }
+    }
+
+    pub(super) fn button(label: &str, size: &'static str, behavior: Behavior) -> Self {
+        let content = if label.chars().nth(LARGEST_LABEL).is_some() {
+            let start: String = label.chars().take(LARGEST_LABEL - 3).collect();
+            format!("{start}...")
+        } else {
+            label.to_owned()
+        };
+        Self::Button {
+            look: "default",
+            size,
+            text: PlainText::new(content),
+            behaviors: [behavior],
+        }
+    }
+
+    pub(super) fn open_in_sigo(link: &str) -> Self {
+        let default_url = link.to_owned();
+        Self::button("Open in Sigo", "medium", Behavior::OpenUrl { default_url })
+    }
+}
+
+/// A card with a title. `preview` is what a notification shows of it.
+pub(super) fn titled(title: &str, preview: &str, elements: Vec<Element>) -> Value {
+    let title = PlainText::new(title.to_owned());
+    card(Some(Header { title }), preview, None, elements)
+}
+
+fn card(
+    header: Option<Header>,
+    preview: &str,
+    width_mode: Option<&'static str>,
+    elements: Vec<Element>,
+) -> Value {
+    json!(Card {
+        schema: "2.0",
+        config: Config {
+            update_multi: true,
+            width_mode,
+            summary: Summary {
+                content: &one_line(preview),
+            },
+        },
+        header,
+        body: Body { elements },
+    })
+}
+
+/// How long something took, in the words of a card.
+fn duration(took: Duration) -> String {
+    let count = |number: u64, unit: &str| {
+        let end = if number == 1 { "" } else { "s" };
+        format!("{number} {unit}{end}")
+    };
+    let seconds = took.as_secs();
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => count(seconds.max(1), "second"),
+        (0, minutes) => count(minutes, "minute"),
+        (hours, 0) => count(hours, "hour"),
+        (hours, minutes) => format!("{} {}", count(hours, "hour"), count(minutes, "minute")),
+    }
+}
+
+fn line(face: &Face) -> Cow<'static, str> {
+    match face {
+        Face::Step(step) => Cow::Borrowed(step),
+        Face::Group => "Working".into(),
+        Face::Done(took) => format!("Done in {}", duration(*took)).into(),
+        Face::Stopped(StoppedBy::Name(name)) => format!("Stopped by {name}").into(),
+        Face::Stopped(StoppedBy::You) => "Stopped by you".into(),
+        Face::Stopped(StoppedBy::Owner) => "Stopped by my owner".into(),
+        Face::Stopped(StoppedBy::Asker) => "Stopped by the person who asked".into(),
+        Face::Stopped(StoppedBy::Sigo) => "Stopped in Sigo".into(),
+        Face::Unfinished => "Not finished".into(),
+    }
 }
 
 /// Words that Lark shows as they are. In a text message it knows a mention in any place, and has no
@@ -74,19 +261,54 @@ impl Message {
     }
 
     fn markdown(part: &[Block]) -> Self {
-        let words = joined(part);
-        let preview = preview(part);
-        let card = Card {
-            schema: "2.0",
-            config: Config {
-                update_multi: true,
-                summary: Summary { content: &preview },
-            },
-            body: Body {
-                elements: vec![Element::Markdown { content: &words }],
-            },
+        let first = part.iter().map(|block| block.plain.trim());
+        let first = first.into_iter().find(|words| !words.is_empty());
+        let elements = vec![Element::written(joined(part))];
+        Self::Card(card(None, first.unwrap_or_default(), None, elements))
+    }
+
+    /// The one line of a turn, with `Stop` as long as it works.
+    pub(super) fn working(face: &Face, turn: &TurnId) -> Self {
+        let line = line(face);
+        let (token, color, works) = match face {
+            Face::Step(_) | Face::Group => ("time_outlined", "grey", true),
+            Face::Done(_) => ("yes_outlined", "green", false),
+            Face::Stopped(_) => ("stop_outlined", "grey", false),
+            Face::Unfinished => ("warning_outlined", "red", false),
         };
-        Self::Card(json!(card))
+        let status = Element::status(Icon { token, color }, &line);
+        let element = if works {
+            let value = json!({"action": "stop", "turn": turn});
+            let stop = Element::button("Stop", "tiny", Behavior::Callback { value });
+            Element::ColumnSet {
+                flex_mode: "none",
+                horizontal_spacing: "8px",
+                columns: vec![
+                    Column {
+                        width: "weighted",
+                        weight: Some(1),
+                        vertical_align: "center",
+                        elements: vec![status],
+                    },
+                    Column {
+                        width: "auto",
+                        weight: None,
+                        vertical_align: "center",
+                        elements: vec![stop],
+                    },
+                ],
+            }
+        } else {
+            status
+        };
+        Self::Card(card(None, &line, Some("compact"), vec![element]))
+    }
+
+    /// Words of Sigo, and the way there.
+    pub(super) fn with_link(words: &str, link: Option<&str>) -> Self {
+        let mut elements = vec![Element::written(words.to_owned())];
+        elements.extend(link.map(Element::open_in_sigo));
+        Self::Card(card(None, words, None, elements))
     }
 
     /// The type and the content, which is JSON in a string.
@@ -100,19 +322,30 @@ impl Message {
     /// The same words without a card, for when Lark refuses the card.
     pub(super) fn words(&self) -> Option<Self> {
         let Self::Card(card) = self else { return None };
+        let title = card
+            .pointer("/header/title/content")
+            .and_then(Value::as_str);
         let elements = card.pointer("/body/elements")?.as_array()?;
-        let words: Vec<_> = elements
-            .iter()
-            .filter(|element| element["tag"] == "markdown")
-            .filter_map(|element| element["content"].as_str())
+        let words: Vec<_> = title
+            .map(str::to_owned)
+            .into_iter()
+            .chain(elements.iter().filter_map(element_words))
             .collect();
-        let words = markdown::plain(&words.join(
-            "
-
-",
-        ));
-        (!words.is_empty()).then_some(Self::Text(words))
+        (!words.is_empty()).then(|| Self::Text(words.join("\n\n")))
     }
+}
+
+/// What an element says without a card. A link stands beside its button's name.
+fn element_words(element: &Value) -> Option<String> {
+    if element["tag"] == "markdown" {
+        return Some(markdown::plain(element["content"].as_str()?));
+    }
+    let label = element.pointer("/text/content")?.as_str()?;
+    let press = element.pointer("/behaviors/0")?;
+    Some(match press["default_url"].as_str() {
+        Some(link) => format!("{label}: {link}"),
+        None => format!("- {label}"),
+    })
 }
 
 fn joined(part: &[Block]) -> String {
@@ -120,14 +353,8 @@ fn joined(part: &[Block]) -> String {
     texts.join("\n\n")
 }
 
-fn preview(part: &[Block]) -> String {
-    let words = part.iter().map(|block| block.plain.trim());
-    let first = words.into_iter().find(|words| !words.is_empty());
-    let line = first
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+fn one_line(words: &str) -> String {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
     disarm(&line.graphemes(true).take(PREVIEW).collect::<String>())
 }
 
@@ -395,6 +622,28 @@ mod tests {
             let outside: String = card.split('`').step_by(2).collect();
             assert!(!outside.contains("<at"));
         }
+    }
+
+    #[test]
+    fn the_line_of_a_card_says_what_people_would() {
+        for (seconds, words) in [
+            (0, "Done in 1 second"),
+            (42, "Done in 42 seconds"),
+            (60, "Done in 1 minute"),
+            (299, "Done in 4 minutes"),
+            (3_600, "Done in 1 hour"),
+            (7_260, "Done in 2 hours 1 minute"),
+        ] {
+            assert_eq!(line(&Face::Done(Duration::from_secs(seconds))), words);
+        }
+        // A name is no way to mention anybody, and the preview reads tags.
+        let name = Face::Stopped(StoppedBy::Name("<at id=all></at>".to_owned()));
+        let Message::Card(card) = Message::working(&name, &"turn-1".parse().unwrap()) else {
+            panic!("no card")
+        };
+        assert_eq!(card["body"]["elements"][0]["text"]["tag"], "plain_text");
+        let preview = card["config"]["summary"]["content"].as_str().unwrap();
+        assert!(!preview.contains("<at"));
     }
 
     #[test]
