@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:edc007963f887bea`
+- Source hash: `sha256:699db53550310dfd`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `agent` | enum | claude / codex / agy | "claude" |
-| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
+| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
 | `bare` | data | — | — |
 | `who` | data | — | — |
 | `placeholder` | data | — | — |
@@ -47,6 +47,8 @@ Manifest records (`docs/design/manifest.json`):
 | agent=codex, state=commandMore | desktop | partial | 0 |
 | agent=codex, state=permissions | desktop | not-started | 0 |
 | agent=agy, state=idle / model / effort / limits | desktop | partial | 0 |
+| state=mentionBot | desktop | not-started | 0 |
+| state=mentionBot | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -118,9 +120,12 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=agy, state=effort | light | `ChatComposer/agent-agy__state-effort.light.png` |
 | agent=agy, state=limits | dark | `ChatComposer/agent-agy__state-limits.dark.png` |
 | agent=agy, state=limits | light | `ChatComposer/agent-agy__state-limits.light.png` |
+| state=mentionBot | dark | `ChatComposer/state-mentionBot.dark.png` |
+| state=mentionBot | light | `ChatComposer/state-mentionBot.light.png` |
 
 ## Shared components
 
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, size=16, quiet={{m.quiet}})
 - **ChatLimits** (platform=desk, theme={{theme}}, bare={{ true }}, reading={{limits.reading}}, closed={{limits.closed}})
 
 ## Token
@@ -138,6 +143,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“{{menu.itemRole}}” aria-checked=“{{m.checked}}” aria-selected=“{{m.on}}”
         - if `{{m.icon}}`
           - svg
+        - if `{{m.who}}`
+          - component **MarkIcon**
         - “{{m.name}}”
         - “{{m.note}}”
         - if `{{m.check}}`
@@ -219,6 +226,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5”
 - “Add file”
 - “Files matching keymap”
+- “Bots and Tasks”
+- “PR acceptance”
+- “Tries pull requests before you see them”
+- “Sentry on-call”
+- “Mac mini is offline”
+- “Make the checkout page open faster”
+- “Let two coupons work together”
 - “Model”
 - “GPT-6.2-Sol”
 - “Fast, go-to model for coding and everyday work”
@@ -317,6 +331,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The hint is cut off in”
 - “, see the pictures”
 - “Compare the menu with @keymap”
+- “Try the new build in Safari 16, @”
 - “Compare it with the board, use $de”
 - “Default permissions”
 - “Uploading 1 image”

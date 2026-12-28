@@ -1,6 +1,8 @@
-// What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line.
-import type { CoreTerminalRef } from "@sigo/bots/contract";
+// The Local Tasks of a Bot in its conversation (decision 0220): what was settled, one row for each Task that goes on, and
+// last the results to look at. What asks something stands in the card at the bottom instead.
+import type { LocalTaskRow } from "@sigo/bots/contract";
 import {
+  isTaskAsk,
   newerResult,
   type LivePreviewTarget,
   type LocalTaskCard as LocalTaskCardModel,
@@ -9,51 +11,48 @@ import {
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Text, View } from "react-native";
 
-import { Button } from "../ui/index.ts";
-import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
+import { LocalTaskRows, Button } from "../ui/index.ts";
 import { LocalTaskCard, LocalTaskChangesPage } from "./local-task-card.tsx";
 import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface LocalTaskCardsHandle {
-  /** Scrolls to the first card of a Task. */
+  /** Scrolls to the result of a Task that waits to be looked at. */
   readonly showTask: (taskId: string) => void;
 }
 
 export function BotLocalTaskCards({
   ref,
   botName,
-  tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
-  onOpenTerminal,
+  rows,
+  tasks: { answer, cards, failed, retry, target },
+  onOpenTask,
   onOpenPreview,
+  onRequestChanges,
   onShowCard,
 }: {
   readonly ref?: Ref<LocalTaskCardsHandle> | undefined;
   readonly botName: string;
-  readonly tasks: BotLocalTasks;
-  readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
+  readonly rows: readonly LocalTaskRow[];
+  readonly tasks: Pick<BotLocalTasks, "answer" | "cards" | "failed" | "retry" | "target">;
+  readonly onOpenTask: (taskId: string) => void;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
+  /** The next words in the message field say what should change. */
+  readonly onRequestChanges: (card: LocalTaskCardModel) => void;
   /** Scrolls to a card, told by how far its top is from the end of these cards. */
   readonly onShowCard: (fromEnd: number) => void;
 }) {
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [height, setHeight] = useState(0);
   const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map());
+  const results = cards.filter((card) => card.open && !isTaskAsk(card));
 
   useImperativeHandle(ref, () => ({
     showTask(taskId) {
-      const first = cards.find(({ task }) => task.id === taskId);
+      const first = results.find(({ task }) => task.id === taskId);
       const top = first && tops.get(first.key);
       if (top !== undefined) onShowCard(height - top);
     },
   }));
-
-  function placeOf({ task, terminal }: LocalTaskCardModel) {
-    return {
-      kind: "chat" as const,
-      ...(terminal &&
-        hasTerminal(terminal) && { onOpenTerminal: () => onOpenTerminal(terminal, task.title) }),
-    };
-  }
 
   function openPreviewOf(card: LocalTaskCardModel) {
     const preview = card.kind === "review" ? card.preview : undefined;
@@ -67,9 +66,32 @@ export function BotLocalTaskCards({
     return top === undefined ? undefined : () => onShowCard(height - top);
   }
 
+  const show = (card: LocalTaskCardModel) => (
+    <View
+      key={card.key}
+      testID={`bot-local-task-${card.key}`}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setTops((known) =>
+          known.get(card.key) === layout.y ? known : new Map([...known, [card.key, layout.y]]),
+        )
+      }
+    >
+      <LocalTaskCard
+        card={card}
+        botName={botName}
+        place={{ kind: "chat" }}
+        onAnswer={(value) => answer(card, value)}
+        onOpenChanges={setChanges}
+        onOpenPreview={openPreviewOf(card)}
+        onRequestChanges={() => onRequestChanges(card)}
+        onShowNewer={newerOf(card)}
+      />
+    </View>
+  );
+
   return (
     <View
-      className="gap-3 pt-3"
+      className="gap-3.5 pt-3.5"
       onLayout={({ nativeEvent: { layout } }) => setHeight(layout.height)}
     >
       {failed && (
@@ -82,28 +104,9 @@ export function BotLocalTaskCards({
           </Button>
         </View>
       )}
-      <BotAttemptWaits waits={waits} hasTerminal={hasTerminal} onOpenTerminal={onOpenTerminal} />
-      {cards.map((card) => (
-        <View
-          key={card.key}
-          testID={`bot-local-task-${card.key}`}
-          onLayout={({ nativeEvent: { layout } }) =>
-            setTops((known) =>
-              known.get(card.key) === layout.y ? known : new Map([...known, [card.key, layout.y]]),
-            )
-          }
-        >
-          <LocalTaskCard
-            card={card}
-            botName={botName}
-            place={placeOf(card)}
-            onAnswer={(value) => answer(card, value)}
-            onOpenChanges={setChanges}
-            onOpenPreview={openPreviewOf(card)}
-            onShowNewer={newerOf(card)}
-          />
-        </View>
-      ))}
+      {cards.filter(({ open }) => !open).map(show)}
+      {rows.length > 0 && <LocalTaskRows tasks={rows} onOpen={onOpenTask} />}
+      {results.map(show)}
       {changes && (
         <LocalTaskChangesPage
           target={target}

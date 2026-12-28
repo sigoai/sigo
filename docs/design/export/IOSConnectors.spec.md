@@ -3,7 +3,7 @@
 # iOS · Connectors (IOSConnectors)
 
 - Source: [IOSConnectors.dc.html](../IOSConnectors.dc.html)
-- Source hash: `sha256:35f677b7063b0b65`
+- Source hash: `sha256:a7d42bf2a1405a97`
 - Page title: iOS · Connectors
 - Group: iOS
 - Preview size: 390 × 844
@@ -127,7 +127,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section role=“dialog” aria-label=“{{title}}” aria-modal=“true”
   - header
     - if `{{back}}`
-      - button aria-label=“Back to Connectors” type=“button”
+      - button aria-label=“{{backTo}}” type=“button”
         - svg
     - h1 “{{title}}”
     - button aria-label=“Close” type=“button”
@@ -222,7 +222,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Back to Connectors”
 - “Close”
 - “Try again”
 - “Loading”
@@ -314,6 +313,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Waiting for GitHub…”
 - “It stays on MacBook Pro. What the token may see, Iris may see.”
 - “Connectors”
+- “Back to Connectors”
+- “Back to Settings”
 - “What”
 - “can use on”
 - “To connect a new service, open Sigo on your computer or on the web.”

@@ -1,63 +1,85 @@
 import type { ModelReadiness } from "@sigo/model-access/contract";
 import { readinessFixCopy } from "@sigo/model-access/headless";
 
-import { BotModelFixCard } from "../../features/bots/bot-model-fix-card.tsx";
+import { BottomNotice } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BotDock } from "./bot-dock.tsx";
 
-// ModelNeededCard (ADR-0070, Decision 0122, SIGO-807): covers keyRejected and outOfCredit states
-// rendered through BotModelFixCard. Free-model variants (dailyUsedUp, routineNeedsKey) remain
-// hidden per ADR-0057.
+// ModelNeededCard (ADR-0070, decisions 0122 and 0220): what a Bot needs before it can answer, above its message field.
 
 const noop = () => undefined;
 
-const KEY_REJECTED_READINESS: ModelReadiness = {
-  state: "credential_rejected",
-  credentialId: "cred_anthropic_gallery",
-  fix: { kind: "replace_key", credentialId: "cred_anthropic_gallery" },
-  checkedAt: 1,
-};
-
-const OUT_OF_CREDIT_READINESS: ModelReadiness = {
-  state: "limit_reached",
-  credentialId: "cred_anthropic_gallery",
-  fix: {
-    kind: "add_credit",
-    credentialId: "cred_anthropic_gallery",
-    providerName: "Anthropic",
-    billingUrl: "https://console.anthropic.com/settings/billing",
+const CREDENTIAL = "cred_anthropic_gallery";
+const STATES: Readonly<Record<string, ModelReadiness>> = {
+  signIn: {
+    state: "sign_in_required",
+    codingPlan: "claude-code",
+    fix: { kind: "sign_in", codingPlan: "claude-code", command: "claude auth login" },
+    checkedAt: 1,
   },
-  checkedAt: 1,
+  notFound: {
+    state: "not_found",
+    codingPlan: "codex",
+    fix: {
+      kind: "install",
+      codingPlan: "codex",
+      command: "npm install -g @openai/codex",
+      guideUrl: "https://developers.openai.com/codex/cli",
+    },
+    checkedAt: 1,
+  },
+  noModel: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: 1 },
+  keyRejected: {
+    state: "credential_rejected",
+    credentialId: CREDENTIAL,
+    fix: { kind: "replace_key", credentialId: CREDENTIAL },
+    checkedAt: 1,
+  },
+  outOfCredit: {
+    state: "limit_reached",
+    credentialId: CREDENTIAL,
+    fix: {
+      kind: "add_credit",
+      credentialId: CREDENTIAL,
+      providerName: "Anthropic",
+      billingUrl: "https://console.anthropic.com/settings/billing",
+    },
+    checkedAt: 1,
+  },
 };
 
 function ModelNeededCardGallery() {
-  const keyRejectedCopy = readinessFixCopy(KEY_REJECTED_READINESS, {
-    botName: "Iris",
-    computerName: "this computer",
-    providerName: "Anthropic",
-  });
-  const outOfCreditCopy = readinessFixCopy(OUT_OF_CREDIT_READINESS, {
-    botName: "Iris",
-    computerName: "this computer",
-    providerName: "Anthropic",
-  });
-
   return (
-    <div className="flex w-160 max-w-full flex-col gap-6">
-      {keyRejectedCopy && (
-        <GalleryState title="Key rejected" code="kind=keyRejected">
-          <BotModelFixCard copy={keyRejectedCopy} onAction={noop} onCopyCommand={noop} />
-        </GalleryState>
-      )}
-      {outOfCreditCopy && (
-        <GalleryState title="Out of credit" code="kind=outOfCredit">
-          <BotModelFixCard copy={outOfCreditCopy} onAction={noop} onCopyCommand={noop} />
-        </GalleryState>
-      )}
+    <div className="flex flex-col gap-6">
+      {Object.entries(STATES).map(([kind, readiness]) => {
+        const copy = readinessFixCopy(readiness, {
+          botName: "Iris",
+          computerName: "the Cloud computer",
+          providerName: "Anthropic",
+        });
+        return (
+          copy && (
+            <GalleryState key={kind} title="What the Bot needs" code={`kind=${kind}`}>
+              <BotDock>
+                <BottomNotice
+                  title={copy.title}
+                  text={copy.body}
+                  actions={copy.actions.map(({ label, primary }) => ({
+                    label,
+                    second: !primary,
+                    run: noop,
+                  }))}
+                />
+              </BotDock>
+            </GalleryState>
+          )
+        );
+      })}
     </div>
   );
 }
 
 export const modelNeededCardEntries = {
-  "model-needed-card": { covers: [], render: ModelNeededCardGallery },
+  "model-needed-card": { covers: [BottomNotice], render: ModelNeededCardGallery },
 } satisfies GalleryGroup;

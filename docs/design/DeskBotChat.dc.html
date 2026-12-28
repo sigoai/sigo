@@ -24,41 +24,37 @@ body{margin:0}
   <!-- The shell draws its own cards; this page takes their place -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{s.left}}; background: var(--surface-ground)"></div>
 
-  <!-- A Bot's conversation: one card with its title row (rules M1, M2). Whatever a Bot asks for is a card in the text; what keeps it from working is a quiet block above the message field (rule M7) -->
+  <!-- A Bot's conversation: one card with its title row (rules M1, M2). It looks like the chat with any agent (board ChatThread): text on the page, and one card at the bottom that holds what the Bot asks, or what keeps it from working, and the message field. Only a result is a card in the text, because it is something to look at (decision 0220) -->
   <main aria-label="{{bot.name}}" style="{{s.main}}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 {{s.lead}}">
       <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{bot.who}}" size="18" quiet="{{bot.quiet}}" hint-size="18px,18px"></dc-import>
       <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">{{bot.name}}</h1>
       <span style="color: var(--fg-subtle)">{{bot.place}}</span>
       <span style="flex: 1"></span>
-      <button type="button" class="dbc-quiet" aria-label="{{panelLabel}}" aria-pressed="{{panelOpen}}" title="{{panelLabel}} ⌥⌘B" style="{{s.panelButton}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16"></path></svg></button>
+      <!-- What is beside the conversation has its two names here, so nobody has to know what an icon opens. A second press closes it -->
+      <sc-for list="{{pages}}" as="g" hint-placeholder-count="2"><button type="button" class="dbc-quiet" aria-pressed="{{g.on}}" style="{{g.style}}">{{g.name}}</button></sc-for>
     </header>
 
     <sc-if value="{{talk}}" hint-placeholder-val="{{ true }}">
     <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column-reverse">
       <div style="{{s.stream}}">
-        <time style="align-self: center; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{talk.when}}</time>
-        <div style="{{s.mine}}">{{talk.ask}}</div>
+        <!-- A turn begins with the words of the owner, or with a Routine or another Bot: then there is no bubble (BotBlocks) -->
+        <sc-if value="{{talk.begins}}" hint-placeholder-val="{{ false }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="desk" bare="{{ true }}" block="{{talk.begins}}" hint-size="100%,24px"></dc-import></sc-if>
+        <sc-if value="{{talk.ask}}" hint-placeholder-val="{{ true }}"><time style="align-self: center; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{talk.when}}</time><div style="{{s.mine}}">{{talk.ask}}</div></sc-if>
         <p style="{{s.p}}">{{talk.first}}</p>
-        <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="{{talk.work}}" hint-size="100%,20px"></dc-import>
         <!-- What was settled stays as one line; the card that still waits is whole, and has the keyboard focus when it was opened because it needs you (rule A16) -->
         <sc-if value="{{talk.settled}}" hint-placeholder-val="{{ true }}">
           <dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
         </sc-if>
         <!-- A result: r1 stays as a line when r2 is there; what the Worktree still holds is said once, under the line of Accept -->
-        <sc-if value="{{talk.waits}}" hint-placeholder-val="{{ false }}">
-          <!-- Work that stands still although nobody has to decide anything: what it waits for and what ends the wait. Only the last can be ended here, so only it has a button -->
-          <ul aria-label="Waiting to go on" style="margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; list-style: none; font-size: 13px; line-height: 20px"><sc-for list="{{talk.waits}}" as="w" hint-placeholder-count="4"><li style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="overflow-wrap: anywhere">{{w.title}}</span><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{w.text}}</span></span><sc-if value="{{w.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}}">{{w.button}}</button></sc-if></li></sc-for></ul>
-        </sc-if>
-        <sc-for list="{{talk.reviews}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
+        <sc-for list="{{talk.reviews}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" pictures="{{v.pictures}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.again}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.again}}</div></sc-if>
         <!-- The owner wrote this in a chat app. It is always said, so that a message somebody else sent from that account is noticed (decision 0219) -->
         <sc-if value="{{talk.via}}" hint-placeholder-val="{{ false }}"><p style="{{s.via}}">{{talk.via}}</p></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
-        <sc-for list="{{talk.after}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
-        <sc-if value="{{talk.card}}" hint-placeholder-val="{{ true }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="{{talk.card.kind}}" cause="{{talk.card.cause}}" state="{{talk.card.state}}" focused="{{talk.card.focused}}" hint-size="100%,240px"></dc-import>
-        </sc-if>
+        <!-- The Tasks it gave out and what another Bot said, each where it happened (BotBlocks) -->
+        <sc-for list="{{talk.more}}" as="m" hint-placeholder-count="1"><sc-if value="{{m.block}}" hint-placeholder-val="{{ true }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="desk" bare="{{ true }}" block="{{m.block}}" hint-size="100%,44px"></dc-import></sc-if><sc-if value="{{m.p}}" hint-placeholder-val="{{ false }}"><p style="{{s.p}}">{{m.p}}</p></sc-if></sc-for>
+        <sc-for list="{{talk.after}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" pictures="{{v.pictures}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.now}}" hint-placeholder-val="{{ false }}">
           <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{talk.now}}</span><span style="color: var(--fg-subtle)">2m</span></div>
         </sc-if>
@@ -74,6 +70,16 @@ body{margin:0}
       </div>
     </sc-if>
 
+    <!-- A Bot that has just been made: one question, and three answers to press. A press puts the words in the field, where they can still be changed -->
+    <sc-if value="{{first}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 24px">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{bot.who}}" size="52" hint-size="52px,52px"></dc-import>
+        <h2 style="margin: 18px 0 0; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.01em">{{first.title}}</h2>
+        <p style="margin: 4px 0 24px; font-size: 15px; line-height: 22px; color: var(--fg-muted)">{{first.text}}</p>
+        <div role="group" aria-label="Ideas" style="width: 100%; max-width: 440px; overflow: hidden; border-radius: var(--radius-panel); box-shadow: inset 0 0 0 .5px var(--line)"><sc-for list="{{first.ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="dbc-quiet" style="{{i.style}}"><span style="flex: 1">{{i.text}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></sc-for></div>
+      </div>
+    </sc-if>
+
     <!-- The conversation cannot be shown at all: the page keeps its name and says what to do -->
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
       <div role="status" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 32px 44px; text-align: center">
@@ -84,16 +90,27 @@ body{margin:0}
     </sc-if>
 
     <sc-if value="{{dock}}" hint-placeholder-val="{{ true }}">
-    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px">
-      <sc-if value="{{model}}" hint-placeholder-val="{{ false }}"><div style="margin-bottom: 10px"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="{{model}}" hint-size="100%,112px"></dc-import></div></sc-if>
-      <sc-if value="{{block}}" hint-placeholder-val="{{ false }}">
-        <section role="status" aria-label="{{block.title}}" style="padding: 14px 16px 16px; margin-bottom: 10px; border-radius: var(--radius-card); background: var(--fill-faint)">
-          <p style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{block.title}}</p>
-          <p style="margin: 2px 0 12px; color: var(--fg-muted)">{{block.body}}</p>
-          <div style="display: flex; gap: 8px"><sc-for list="{{block.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
-        </section>
-      </sc-if>
-      <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="{{bot.name}}" state="{{field.state}}" text="{{field.text}}" off="{{field.off}}" hint-size="100%,48px"></dc-import>
+    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 20px 20px">
+      <!-- One card for what is asked now and for the message (decision 0199). One thing at a time: what the Bot asks, else what keeps it from working. How its Tasks stand is said once, on their card in the text -->
+      <div style="{{s.card}}">
+        <!-- Only while the Task card is out of sight: one line for all of them, as for the agents in the background of any chat. A press goes to the card -->
+        <sc-if value="{{crew}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 4px"><button type="button" class="dbc-quiet" aria-expanded="false" style="{{s.work}} width: 100%"><span style="flex: none; display: flex; align-items: center; gap: 5px; padding-left: 6px"><sc-for list="{{crew.marks}}" as="k" hint-placeholder-count="2"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{k}}" size="16" hint-size="16px,16px"></dc-import></sc-for></span><span style="color: var(--fg)">{{crew.text}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></div></sc-if>
+        <sc-if value="{{model}}" hint-placeholder-val="{{ false }}"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="{{model}}" hint-size="100%,112px"></dc-import></sc-if>
+        <sc-if value="{{block}}" hint-placeholder-val="{{ false }}">
+          <section role="status" aria-label="{{block.title}}" style="padding: 16px 18px 14px">
+            <p style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{block.title}}</p>
+            <p style="margin: 2px 0 12px; color: var(--fg-muted); text-wrap: pretty">{{block.body}}</p>
+            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-right: -4px"><sc-for list="{{block.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+          </section>
+        </sc-if>
+        <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
+          <dc-import name="BotDecisionCard" bare="{{ true }}" theme="{{theme}}" platform="desk" kind="{{card.kind}}" cause="{{card.cause}}" state="{{card.state}}" focused="{{card.focused}}" hint-size="100%,200px"></dc-import>
+        </sc-if>
+        <!-- Request changes… moves the cursor here, and this line says what the words are for. The cross gives the field back -->
+        <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; gap: 4px; padding: 8px 10px 0 18px; font-size: 12px; line-height: 16px; color: var(--fg-muted)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{about}}</span><button type="button" class="dbc-quiet" aria-label="Do not request changes" style="{{s.cross}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></div></sc-if>
+        <sc-if value="{{line}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
+        <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" part="field" who="{{bot.name}}" state="{{field.state}}" text="{{field.text}}" placeholder="{{field.placeholder}}" off="{{field.off}}" hint-size="100%,48px"></dc-import>
+      </div>
     </div>
     </sc-if>
   </main>
@@ -119,11 +136,11 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted","viaTelegram","proposal"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings","materialsEmpty","outside","oneOutside","oneOutsideWorking","oneOutsideEnded"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["first","guardrail","longText","outsideText","review","reviewNote","reviewOffline","superseded","leftover","waits","question","agentAsks","agentGuardrail","agentTerminal","failure","reconnect","connect","turnOn","working","tasksMixed","tasksAway","botAsked","botAnswered","botOffline","fromBot","routine","mention","modelError","interrupted","paused","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted","viaTelegram","proposal"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","task","settings","connectors","outside","oneOutside","oneOutsideWorking","oneOutsideEnded"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, review, question, failure: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0218). reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. waits: agents that stand still without a decision to make. working: nothing waits. modelError, interrupted: a turn ended without an answer.
+    // guardrail, question, failure: the bottom card asks; longText: more text than fits; outsideText: it asks only because the Bot read text from outside. agentAsks, agentGuardrail, agentTerminal: an agent that works for the Bot asks, and the first line says on which Task. review: a result to look at; reviewNote: Request changes… was pressed, and the words go in the message field. reconnect, connect, turnOn: it waits for a service (decision 0218). reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. first: the Bot has just been made, and nothing was said yet. waits: agents that stand still without a decision to make; their rows say why. working: nothing waits, and agents work on two Tasks. paused: the person paused the Bot. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
     const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';
@@ -132,51 +149,67 @@ class Component extends DCLogic {
     // narrow: a 720px window (rule M15). The sidebar is folded, its button and the window controls stand in the title row, and nothing stands beside the page;
     // Bot home lies over it, below the title row, so its button still closes it. A card behind it keeps its buttons but not the keys (rule A7)
     const width = this.props.width ?? 'wide', narrow = width === 'narrow', behind = narrow && open;
+    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: the same after more was said, with their card out of sight. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. routine: a Routine began the turn. mention: @ in the message field
     // viaTelegram: the last message was written in the direct chat of Telegram, the first one in Sigo. proposal: someone asked for work in an Outside conversation.
-    // outside, oneOutside*: Bot home shows the Outside conversations or one of them; the conversation beside it goes on by itself. materialsEmpty: nobody has written in a chat app yet
+    // outside, oneOutside*: Bot home shows the Outside conversations or one of them; the conversation beside it goes on by itself
     const outside = panel === 'outside' || panel.startsWith('oneOutside');
-    const offline = state === 'offline', spent = state === 'outOfTime';
+    const offline = state === 'offline', spent = state === 'outOfTime', paused = state === 'paused';
     // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
-    const local = panel === 'settings' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
-    const bot = offline && outside ? { name: 'Iris', who: 'iris', place: 'Cloud computer · offline', quiet: 'true' } : offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: local ? 'MacBook Pro' : 'Cloud computer', quiet: String(spent) };
+    const local = panel === 'settings' || panel === 'connectors' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
+    const bot = offline && outside ? { name: 'Iris', who: 'iris', place: 'Cloud computer · offline', quiet: 'true' } : offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : state === 'fromBot' ? { name: 'PR acceptance', who: 'acceptance', place: 'MacBook Pro', quiet: 'false' } : { name: 'Iris', who: 'iris', place: (local ? 'MacBook Pro' : 'Cloud computer') + (paused ? ' · paused' : ''), quiet: String(spent || paused) };
 
-    const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [] };
+    const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [], more: [], begins: '' };
     const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'none', state: 'open' });
-    const review = (state, checks, focused) => ({ state, checks: checks ?? 'unverified', focused: String(!!focused && !behind), when: state === 'supersededLine' ? '40m' : '2m', revision: state === 'open' && checks === 'met' ? 2 : 1 });
+    const review = (state, checks, focused) => ({ state, checks: checks ?? 'unverified', focused: String(!!focused && !behind), pictures: String(state === 'open') });
     // The same words as on the phone (IOSBotChat)
     const orders = { again: 'The orders page takes a second to open. Can you find out why?', then: 'It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.' };
+    const works = 'It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.';
+    const started = 'On it. I’ll tell you when there is something to decide.', shown = { ...pay, settled: false, then: 'It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.' };
     const talks = {
       guardrail: { ...pay, ...orders, card: card('guardrail', true) },
-      review: { ...pay, settled: false, reviews: [review('open', 'unverified', true)] },
-      reviewOffline: { ...pay, settled: false, reviews: [review('offline')] },
-      superseded: { ...pay, settled: false, reviews: [review('supersededLine')], again: 'Show the total on the button too.', then: 'Done. I had it checked again, with VoiceOver this time.', after: [review('open', 'met', true)] },
+      longText: { ...pay, ...orders, card: { ...card('guardrail', true), state: 'longText' } },
+      outsideText: { ...pay, card: { ...card('guardrail', true), state: 'outsideText' } },
+      agentAsks: { ...pay, settled: false, more: [{ block: 'taskWaits' }], card: card('agentPermission', true) },
+      agentGuardrail: { ...pay, ...orders, card: card('agentGuardrail', true) },
+      agentTerminal: { ...pay, settled: false, more: [{ block: 'taskWaits' }], card: card('agentTerminal', true) },
+      review: { ...pay, first: works, settled: false, reviews: [review('open', 'unverified', true)] },
+      reviewNote: { ...pay, first: works, settled: false, reviews: [review('open', 'unverified')] },
+      reviewOffline: { ...pay, first: works, settled: false, reviews: [review('offline')] },
+      superseded: { ...pay, first: works, settled: false, reviews: [review('supersededLine')], again: 'Show the total on the button too.', then: 'Done. PR acceptance tried it with VoiceOver this time.', after: [review('open', 'met', true)] },
       leftover: { ...pay, settled: false, reviews: [review('resolved'), review('leftover')] },
-      failure: { ...pay, again: 'Update Vite to 7.2, please.', then: 'I started an agent on it in its own Worktree.', card: card('question', true, 'gaveUp') },
+      failure: { ...pay, again: 'Update Vite to 7.2, please.', then: started, card: card('question', true, 'gaveUp') },
       question: { ...pay, settled: false, card: card('question', true) },
       // The same three on the phone (IOSBotChat)
       reconnect: { ...pay, again: 'What is still open in Linear for Payments v2?', then: 'I am looking it up.', card: card('reconnect', true) },
       connect: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('connect', true) },
       turnOn: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('turnOn', true) },
-      waits: { ...pay, waits: [
-        { title: 'Let two coupons work together', text: 'Queued · Starts when another agent is finished' },
-        { title: 'Release notes for 0.2.0', text: 'Waiting for agent limit · Goes on at 14:30' },
-        { title: 'Update Vite to 7.2', text: 'Its terminal cannot be reached · Goes on by itself when it can' },
-        { title: 'Fix Safari pay click', text: 'Your text is in the agent’s message field · Send or clear it, and the agent goes on', button: 'Open terminal' },
-        { title: 'Tidy the settings page', text: 'Sigo cannot read the agent’s message field · Open the terminal to see what it waits for', button: 'Open terminal' }] },
-      working: { ...pay, again: 'Now make the checkout page open faster.', then: 'I am measuring what makes it slow first.', now: 'Measuring the checkout page' },
+      waits: { ...pay, settled: false, first: 'One of these needs a moment from you. The rest goes on by itself.', ask: 'How is it going?', more: [{ block: 'tasksStuck' }] },
+      working: { ...pay, again: 'Now make the checkout page open faster.', then: started, more: [{ block: 'tasks' }] },
+      tasksMixed: { ...pay, settled: false, ask: 'People can’t pay in Safari. And two coupons should work together.', first: 'These are separate, so two agents are on it. I’ll tell you when there is something to decide.', more: [{ block: 'tasksMixed' }], card: card('agentPermission', true) },
+      // The Task card is out of sight, so the line at the bottom stands in for it
+      tasksAway: { ...pay, ask: 'Which version of Safari do most of our customers have?', first: 'Safari 17: 81 of 100. Safari 16 has 14, and the rest is older.', settled: false },
+      botAsked: { ...shown, more: [{ block: 'botAsked' }] },
+      botAnswered: { ...shown, more: [{ block: 'botAnswered' }, { p: 'I’ll show it to you when both versions work.' }, { block: 'taskAgain' }] },
+      botOffline: { ...pay, again: 'Is error 8F21 gone for good?', then: 'My part of it is fixed. Sentry on-call watches the errors, so I asked it too.', more: [{ block: 'botOffline' }] },
+      fromBot: { ...pay, ask: '', begins: 'fromBot', settled: false, first: 'No. The pay window opens twice when you press fast. Safari 17 is fine.', then: 'Iris has the recording and goes on with it.' },
+      routine: { ...pay, ask: '', begins: 'fromRoutine', settled: false, first: 'One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.', more: [{ block: 'taskFromRoutine' }] },
+      mention: { ...pay },
+      paused: { ...pay, again: 'Now make the checkout page open faster.', then: started },
       viaTelegram: { ...pay, again: 'Now make the checkout page open faster.', via: 'via Telegram', then: 'I started an agent on it in its own Worktree. I will write to you there and here when it is done.' },
       proposal: { ...pay, card: card('proposal', true) },
       modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('question', false, 'model') },
       interrupted: { ...pay, card: card('question', false, 'interrupted') },
-      offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '', reviews: [], after: [] }
+      offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '', reviews: [], after: [] }
     };
+    const crew = state === 'tasksAway' ? { marks: ['claude', 'codex'], text: '2 agents working' } : null;
     const capsule = (filled) => 'height: 32px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const blocks = {
-      offline: ['Mac mini is offline', 'Sentry on-call goes on when it is back. Two new errors wait for it. You can write now and send it then.', 'Move to the cloud…'],
+      paused: ['Iris is paused', 'Nothing is lost. It goes on as soon as you resume it.', 'Resume'],
+      offline: ['Mac mini is offline', 'Sentry on-call goes on by itself when it is back.', 'Move to the cloud…'],
       outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00, or right now on this Mac.', 'Move to this Mac', 'See plans'],
       loadingLong: ['Still waiting for the Cloud computer', 'It was asleep and is starting. This takes up to a minute.', 'Try again']
     }[state];
-    if (offline && outside) blocks.splice(0, 3, 'Cloud computer is offline', 'Iris goes on when it is back. You can write now and send it then.', 'Try again');
+    if (offline && outside) blocks.splice(0, 3, 'Cloud computer is offline', 'Iris goes on by itself when it is back.', 'Try again');
     if (offline && outside) talks.offline = { ...pay, ...orders };
     const page = {
       notLoaded: ['This conversation did not load', 'The Cloud computer did not reply. Iris may still be working.', 'Try again'],
@@ -196,20 +229,24 @@ class Component extends DCLogic {
     const waits = ['answering', 'deciding', 'offline'].includes(fresh), wrong = fresh === 'outdated' || fresh === 'unconfirmed';
     const loading = state === 'loading' || state === 'loadingLong';
     const model = ['noModel', 'notInstalled', 'signIn', 'limitReached', 'keyRejected'].includes(state) ? state : '';
-    const stuck = offline || spent || !!model;
+    const stuck = offline || spent || paused || !!model;
+    const first = state === 'first' ? { title: 'What should Iris do?', text: 'It works on its own and asks you when it needs a decision.', ideas: ['Take my Linear issues and open pull requests', 'Watch Sentry and fix new errors', 'Check pull requests against their issues'].map((text, i) => ({ text, style: 'width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left;' + (i ? ' box-shadow: 0 -.5px 0 var(--line-hair);' : '') })) } : null;
+    const talk = loading || page || first ? null : talks[state === 'guardrail' && !outside && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, asked = talk?.card ?? null;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline && !outside ? 'Mac mini' : undefined,
       // Iris waits for an answer in most states; while it works, its red dot is gone
-      inbox: ['working', 'leftover', 'viaTelegram'].includes(state) || offline && outside ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewOffline', 'superseded'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'proposal' ? { asks: ['Make the payout export faster', '2m'] } : state === 'failure' ? { asks: ['Upgrade Vite to 7.2', '6m'] } : null,
-      bot, talk: loading || page ? null : talks[state === 'guardrail' && !outside && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, loading, dock: !page,
+      inbox: ['first', 'working', 'tasksAway', 'fromBot', 'botAsked', 'botAnswered', 'botOffline', 'routine', 'mention', 'paused', 'leftover', 'viaTelegram'].includes(state) || offline && outside ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewNote', 'reviewOffline', 'superseded', 'agentAsks', 'agentTerminal', 'tasksMixed', 'waits'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'question' ? { asks: ['Fix only Safari, or both?', '3m'] } : state === 'proposal' ? { asks: ['Make the payout export faster', '2m'] } : state === 'failure' ? { asks: ['Update Vite to 7.2', '6m'] } : null,
+      bot, talk, first, card: asked, crew, line: !!(asked || crew || model || blocks), about: state === 'reviewNote' ? 'Changes to Fix Safari pay click' : '', loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
-      model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
+      model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i && !offline) })) } : null,
       // What was written stays in the field while sending would fail
-      field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline && !outside ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
+      field: { state: state === 'mention' ? 'mentionBot' : stuck || state === 'reviewNote' ? 'typing' : 'idle', text: state === 'reviewNote' ? 'Show the total on the button too, so VoiceOver reads it.' : stuck ? (offline && !outside ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck),
+        // Written on a question it is the answer; on a guardrail it declines and says what to do instead; on a failure it is what the agent tries next
+        placeholder: { guardrail: 'Or say what to do instead', longText: 'Or say what to do instead', outsideText: 'Or say what to do instead', agentAsks: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', tasksMixed: 'Or say what to do instead', question: 'Or answer in your own words', failure: 'Or say what to try next' }[asked ? state : ''] },
       // home: a board around this one names the exact page of Bot home
-      home: !open || page ? '' : this.props.home ? this.props.home : panel === 'materials' ? 'list' : panel === 'materialsEmpty' ? 'listNew' : offline && outside ? (panel === 'outside' ? 'outsideOffline' : 'oneOutsideOffline') : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
-      panelLabel: open ? 'Hide Bot home' : 'Show Bot home', panelOpen: String(open),
+      home: !open || page ? '' : this.props.home ? this.props.home : offline && outside ? (panel === 'outside' ? 'outsideOffline' : 'oneOutsideOffline') : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
+      pages: ['Tasks', 'Settings'].map((name) => { const on = open && (name === 'Tasks') === panel.startsWith('task'); return { name, on: String(on), style: 'height: 28px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (on ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' }; }),
       ask: asks ? { title: outside ? 'Start fresh in this conversation?' : 'Start fresh with Iris?', body: outside ? 'Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.' : 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
       said: fresh === 'done' ? 'Iris starts fresh with your next message.' : '',
       width, veil: behind,
@@ -222,8 +259,10 @@ class Component extends DCLogic {
         left: narrow ? '0' : '264px', lead: narrow ? '118px' : '14px',
         home: 'position: absolute; width: 332px; ' + (narrow ? 'top: 52px; right: 16px; bottom: 16px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 8px; right: 8px; bottom: 8px;'),
         main: 'position: absolute; top: 8px; bottom: 8px; left: ' + (narrow ? 8 : 264) + 'px; right: ' + (open && !narrow ? 348 : 8) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
-        panelButton: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); ' + (open ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);'),
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
+        card: (state === 'mention' ? 'position: relative; ' : 'overflow: hidden; ') + 'border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (asked && !behind || blocks || model || state === 'reviewNote' ? '-focus' : '') + ');',
+        work: 'min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',
+        cross: 'width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
         via: 'align-self: flex-end; margin: -10px 16px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
         p: 'margin: 0; text-wrap: pretty;', bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);', filled: capsule(true), small: capsule(false).replace('height: 32px', 'height: 28px')

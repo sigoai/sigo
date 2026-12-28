@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0051 Bots in the sidebar and home page: a flat list and two tabs
 
+> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`; Materials is gone.
+
 ## Background
 
 Bots need an entry point, a session, and a place to see tasks and materials. Orca's approach is a multi-level tree in the sidebar plus a home page with multiple sections. The interface philosophy follows Grok Bot: a flat sidebar and two tabs in the right column.

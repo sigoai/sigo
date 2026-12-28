@@ -7,8 +7,7 @@ import {
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { Button } from "../../primitives/button/Button.tsx";
-import { CardActions, CardButton, CardNote, CardProblem } from "./cardParts.tsx";
+import { CardActions, CardButton, CardNote, CardProblem, CardSmallButton } from "./cardParts.tsx";
 
 /**
  * What a Bot answered its agent for the owner, who can correct it (rule A24). The last answer is shown and
@@ -28,16 +27,11 @@ export function DelegatedAnswers({
   return (
     <View testID="delegated-answers" accessibilityLabel={`Answers of ${botName}`} className="gap-2">
       {earlier > 0 && (
-        <Button
-          size="small"
-          variant="ghost"
-          className="self-start"
-          onPress={() => setAll((open) => !open)}
-        >
+        <CardSmallButton className="self-start" onPress={() => setAll((open) => !open)}>
           {all
             ? "Hide earlier answers"
             : `${earlier} earlier ${earlier === 1 ? "answer" : "answers"}`}
-        </Button>
+        </CardSmallButton>
       )}
       {(all ? answers : answers.slice(-1)).map((answer) => (
         <DelegatedAnswer
@@ -80,14 +74,13 @@ function DelegatedAnswer({
           {correction && <Text className="text-body text-fg-muted">{correction.text}</Text>}
         </View>
         {canCorrect && !typing && (
-          <Button
-            size="small"
-            variant="secondary"
-            accessibilityLabel={`Correct the answer to: ${asked}`}
+          <CardSmallButton
+            label={`Correct the answer to: ${asked}`}
+            className=""
             onPress={() => setWords("")}
           >
             {"Correct\u2026"}
-          </Button>
+          </CardSmallButton>
         )}
       </View>
       {typing && (

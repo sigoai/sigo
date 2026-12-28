@@ -9,8 +9,9 @@ import {
   type FailureStep,
 } from "@sigo/bots/contract";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 
+import { ChatQuote } from "../chat-thread/ChatNote.tsx";
 import {
   CardActions,
   CardBlock,
@@ -18,6 +19,7 @@ import {
   CardHeader,
   CardNote,
   CardProblem,
+  CardQuietButton,
   CardSurface,
   CardText,
   CardTitle,
@@ -69,37 +71,27 @@ export function FailedQuestionCard({
     if (ready && text) onAnswer({ kind: "tell", text });
   }
 
+  const bottom = place.kind === "bottom";
   const about =
     place.kind === "home"
       ? [words.about, computerLabel(place.computer)].filter(Boolean).join(" \u00b7 ")
       : words.about;
+  // At the bottom of the conversation the words go in the message field, and giving the Task up stays quiet.
+  const steps = bottom ? words.steps.filter(({ kind }) => kind === "restart") : words.steps;
+  const giveUp = bottom ? words.steps.find(({ kind }) => kind === "cancel_task") : undefined;
+  // The words of a program are on the page of the Task. Those of an agent that gave up say why.
+  const said = bottom && cause.kind !== "gave_up" ? undefined : words.said;
 
   const card = (
-    <CardSurface label={`Question, failed: ${title}`} testID="failed-question-card">
+    <CardSurface
+      label={`Question, failed: ${title}`}
+      place={place.kind}
+      testID="failed-question-card"
+    >
       <CardHeader place={place} mark="failed" what={about} waiting={waiting} />
       <CardTitle>{title}</CardTitle>
       <CardText>{canceling?.text ?? words.text}</CardText>
-      {!canceling && words.said && (
-        <View
-          accessible
-          accessibilityLabel={`${words.said.label}. ${words.said.text}`}
-          className="mt-3 rounded-[12px] bg-surface-terminal px-3 py-2.5"
-        >
-          <Text selectable className="font-mono text-label text-fg-terminal">
-            {words.said.text}
-          </Text>
-        </View>
-      )}
-      {!canceling && words.message && (
-        <View className="mt-3 self-start rounded-[16px] bg-fill-regular px-4 py-2.5">
-          <Text
-            accessibilityLabel={`Your message. ${words.message}`}
-            className="text-callout text-fg"
-          >
-            {words.message}
-          </Text>
-        </View>
-      )}
+      {!canceling && said && <ChatQuote {...said} />}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}
       {step.step === "telling" && !line && (
         <CardNote
@@ -113,51 +105,59 @@ export function FailedQuestionCard({
         <CardProblem>{`Not sent. ${delivery.reason}`}</CardProblem>
       )}
 
-      {!line && (
+      {!line && step.step === "choosing" && (
+        <>
+          {steps.length > 0 && (
+            <CardActions>
+              {steps.map((next, index) => (
+                <CardButton
+                  key={next.kind}
+                  tone={index === 0 ? "primary" : "secondary"}
+                  disabled={!ready}
+                  onPress={() => choose(next)}
+                >
+                  {next.label}
+                </CardButton>
+              ))}
+            </CardActions>
+          )}
+          {giveUp && (
+            <View className="-mb-2.5 mt-1">
+              <CardQuietButton disabled={!ready} onPress={() => choose(giveUp)}>
+                {giveUp.label}
+              </CardQuietButton>
+            </View>
+          )}
+          <CardWaysOut place={place} />
+        </>
+      )}
+      {!line && step.step === "telling" && (
         <CardActions>
-          {step.step === "choosing" &&
-            words.steps.map((next, index) => (
-              <CardButton
-                key={next.kind}
-                tone={index === 0 ? "primary" : "secondary"}
-                disabled={!ready}
-                onPress={() => choose(next)}
-              >
-                {next.label}
-              </CardButton>
-            ))}
-          {step.step === "telling" && (
-            <>
-              <CardButton
-                tone="primary"
-                disabled={!ready || !step.text.trim()}
-                onPress={() => tell(step.text)}
-              >
-                {delivery?.state === "sending" ? "Sending\u2026" : "Send"}
-              </CardButton>
-              <CardButton tone="ghost" onPress={() => setStep(CHOOSING)}>
-                Cancel
-              </CardButton>
-            </>
-          )}
-          {canceling && (
-            <>
-              <CardButton
-                tone="destructive"
-                disabled={!ready}
-                onPress={() => onAnswer({ kind: "cancel_task" })}
-              >
-                {canceling.confirm}
-              </CardButton>
-              <CardButton tone="ghost" onPress={() => setStep(CHOOSING)}>
-                {canceling.keep}
-              </CardButton>
-            </>
-          )}
+          <CardButton
+            tone="primary"
+            disabled={!ready || !step.text.trim()}
+            onPress={() => tell(step.text)}
+          >
+            {delivery?.state === "sending" ? "Sending\u2026" : "Send"}
+          </CardButton>
+          <CardButton tone="ghost" onPress={() => setStep(CHOOSING)}>
+            Cancel
+          </CardButton>
         </CardActions>
       )}
-      {!line && step.step === "choosing" && (
-        <CardWaysOut place={place} offline={state.state === "offline"} />
+      {canceling && (
+        <CardActions>
+          <CardButton
+            tone="destructive"
+            disabled={!ready}
+            onPress={() => onAnswer({ kind: "cancel_task" })}
+          >
+            {canceling.confirm}
+          </CardButton>
+          <CardButton tone="ghost" onPress={() => setStep(CHOOSING)}>
+            {canceling.keep}
+          </CardButton>
+        </CardActions>
       )}
     </CardSurface>
   );

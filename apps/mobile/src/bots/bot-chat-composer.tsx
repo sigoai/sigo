@@ -1,322 +1,239 @@
-import type { BotRuntimeTarget } from "@sigo/bots/contract";
-// Bot chat composer: message input, hold-to-dictate controls, quota lock card, and offline strip (Decision 0054).
-import type { BotConversationViewState } from "@sigo/bots/headless";
-import type { CliSubscriptionKind } from "@sigo/model-access/contract";
-import type { Ref } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import type { GestureResponderEvent, TextInputInstance } from "react-native";
+// The bottom of a Bot's chat (IOSBotChat board, decision 0220): one card with what waits and the message field, as in
+// the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
+// field and never sends (decision 0053).
+import {
+  useBotReply,
+  type BotAsk,
+  type LocalTaskCard,
+  type LocalTaskCards,
+} from "@sigo/bots/headless";
+import type { ReactNode, Ref } from "react";
+import { Pressable, Text, View, type TextInputInstance } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, Icon } from "../ui/index.ts";
-import { botChatStyles as styles } from "./bot-chat-styles.ts";
-import { BotModelFixCard } from "./bot-model-fix-card.tsx";
+import { Icon } from "../ui/index.ts";
+import { ChatBottomCard, JumpToLatest } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
+import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
+import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
+import { useMicHold } from "./use-mic-hold.ts";
 
-const WAVE_BARS = [
-  { id: "w0", height: 8 },
-  { id: "w1", height: 14 },
-  { id: "w2", height: 22 },
-  { id: "w3", height: 12 },
-  { id: "w4", height: 26 },
-  { id: "w5", height: 18 },
-  { id: "w6", height: 10 },
-  { id: "w7", height: 20 },
-  { id: "w8", height: 28 },
-  { id: "w9", height: 16 },
-  { id: "w10", height: 9 },
-  { id: "w11", height: 24 },
-  { id: "w12", height: 14 },
-  { id: "w13", height: 20 },
-] as const;
+/** The page already ends above the safe area and the keyboard. */
+const ROOM_BELOW = 8;
+const WAVE = [8, 14, 22, 12, 26, 18, 10, 20, 28, 16, 9, 24, 14, 20] as const;
 
-export interface BotChatComposerInput {
+type Voice = ReturnType<typeof useVoiceDictation>;
+
+export interface BotChatComposerProps {
+  readonly botName: string | undefined;
+  /** Absent while the chat loads: a draft can be written, and waits. */
+  readonly top: Omit<BotChatTopProps, "ask"> | undefined;
+  readonly asks: readonly BotAsk[];
+  readonly tasks: Pick<LocalTaskCards, "answer" | "outcomeOf">;
+  readonly inputRef: Ref<TextInputInstance>;
   readonly draft: string;
   readonly onDraftChange: (text: string) => void;
-  readonly botName: string | undefined;
-  /** A draft can be written before the chat is connected; it is not sent by itself. */
-  readonly editable: boolean;
-  readonly canSend: boolean;
-  readonly showStop: boolean;
+  /** The result whose `Request changes…` was pressed: the next words are for it. */
+  readonly changesTo: LocalTaskCard | undefined;
+  readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
+  readonly onSend: (words: string) => void;
+  readonly onReplyCard: (cardId: string, words: string) => void;
+  readonly sending: boolean;
+  /** Absent while there is no answer to stop. */
+  readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
-  readonly onSend: () => void;
-  readonly onStop: () => void;
-  readonly voice: ReturnType<typeof useVoiceDictation>;
-  readonly onMicPressIn: (event: GestureResponderEvent) => void;
-  readonly onMicMove: (event: GestureResponderEvent) => void;
-  readonly onMicPressOut: () => void;
-  readonly stopNotice: string | null;
-}
-
-export interface BotChatComposerEnvironment {
-  readonly quotaExhausted: boolean;
-  readonly resetTimeLabel: string | undefined;
-  readonly botName: string | undefined;
-  readonly onViewPlans: (() => void) | undefined;
-  readonly onMoveBackToLocal: (() => void) | undefined;
-  readonly localOffline: boolean;
+  readonly voice: Voice;
   /** The computer is online, and this phone shows the saved chat until it is connected. */
   readonly connecting: boolean;
-  readonly queuedEvents: number;
-  readonly environmentName: string;
-  readonly onMoveToCloud: (() => void) | undefined;
+  readonly problem: string | undefined;
+  /** Says that the Bot forgot what is above, until the next message. */
+  readonly freshNotice: string | null;
+  readonly onJump: (() => void) | undefined;
 }
 
-export interface BotChatComposerModel {
-  readonly readiness: BotConversationViewState["modelReadiness"];
-  readonly botName: string | undefined;
-  readonly runtime: BotRuntimeTarget;
-  readonly onOpenModelSettings: () => void;
-  readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
-  readonly signingIn: boolean;
-}
+const NO_ANSWER = () => undefined;
 
 export function BotChatComposer({
+  botName,
+  top,
+  asks,
+  tasks,
   inputRef,
-  input,
-  environment,
-  model,
-}: {
-  readonly inputRef: Ref<TextInputInstance>;
-  readonly input: BotChatComposerInput;
-  readonly environment: BotChatComposerEnvironment;
-  readonly model: BotChatComposerModel;
-}) {
-  const colors = useThemeColors();
-  const { voice } = input;
+  draft,
+  onDraftChange,
+  changesTo,
+  onChangesTo,
+  onSend,
+  onReplyCard,
+  sending,
+  onStop,
+  stopping,
+  voice,
+  connecting,
+  problem,
+  freshNotice,
+  onJump,
+}: BotChatComposerProps) {
+  const typing = useKeyboardState((keyboard) => keyboard.isVisible);
+  const words = draft.trim();
+  const ask = !top || top.block === "quota" || changesTo ? undefined : asks[0];
+  const reply = useBotReply({
+    ask,
+    tasks,
+    changesTo,
+    onChangesTo,
+    draft,
+    onDraftChange,
+    onSend,
+    onReplyCard,
+    onAnswerCard: top?.onAnswer ?? NO_ANSWER,
+  });
+  const { answers, ticked } = reply;
+  const away = !top?.live || top.block === "quota" || top.block === "offline";
+  // An answer needs no model of the Bot; a message does.
+  const held =
+    away ||
+    sending ||
+    top.busy ||
+    (!answers &&
+      (top.block === "paused" ||
+        (top.modelReadiness !== undefined && top.modelReadiness.state !== "ready")));
+  const recording = voice.phase === "recording";
+  const stops = words === "" && !answers && top?.live;
+
+  function send() {
+    voice.clearTranscribedHint();
+    onDraftChange("");
+    reply.send(words);
+  }
+
   return (
-    <View className="gap-1.5 px-3 pb-4 pt-2" testID="bot-chat-composer">
-      {input.stopNotice !== null && (
-        <Callout tone="warning" alert testID="bot-chat-stop-notice">
-          {input.stopNotice}
-        </Callout>
-      )}
-      {environment.quotaExhausted ? (
-        <View
-          testID="bot-chat-quota-lock-card"
-          className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
-        >
-          <View className="gap-1">
-            <Text className="text-body font-semibold text-fg">
-              {`Today's cloud computer time is used up; ${environment.botName ?? "Bot"} paused`}
-            </Text>
-            <Text className="text-label text-fg-muted">
-              {`New events are queued${environment.resetTimeLabel ? ` and resume at ${environment.resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`}
-            </Text>
-          </View>
-          {(environment.onViewPlans || environment.onMoveBackToLocal) && (
-            <View className="flex-row justify-end gap-2">
-              {environment.onViewPlans && (
-                <Button
-                  size="small"
-                  variant="secondary"
-                  testID="bot-chat-view-plans"
-                  onPress={environment.onViewPlans}
-                >
-                  View plans
-                </Button>
-              )}
-              {environment.onMoveBackToLocal && (
-                <Button
-                  size="small"
-                  variant="primary"
-                  testID="bot-chat-move-local"
-                  onPress={environment.onMoveBackToLocal}
-                >
-                  Move back to local
-                </Button>
-              )}
-            </View>
-          )}
-        </View>
-      ) : (
+    <ChatBottomCard
+      padding={ROOM_BELOW}
+      jump={onJump && <JumpToLatest onPress={onJump} />}
+      over={
         <>
-          {environment.connecting && (
-            <Text
-              testID="bot-chat-connecting"
-              accessibilityLiveRegion="polite"
-              className="px-2 text-label text-fg-muted"
-            >
-              {`Connecting to ${environment.environmentName}…`}
-            </Text>
+          {connecting && top && (
+            <Line testID="bot-chat-connecting">{`Connecting to ${top.environmentName}\u2026`}</Line>
           )}
-          {environment.localOffline && (
-            <View testID="bot-chat-offline-strip" className="gap-2">
-              <Callout tone="warning">
-                {environment.queuedEvents > 0
-                  ? `${environment.environmentName} offline · ${environment.queuedEvents} ${environment.queuedEvents === 1 ? "event" : "events"} queued; resumes when back online.`
-                  : `${environment.environmentName} offline · resumes when back online.`}
-              </Callout>
-              {environment.onMoveToCloud && (
-                <View className="items-end">
-                  <Button
-                    size="small"
-                    variant="secondary"
-                    testID="bot-chat-move-cloud"
-                    onPress={environment.onMoveToCloud}
-                  >
-                    Move to cloud environment
-                  </Button>
-                </View>
-              )}
-            </View>
-          )}
-
-          {model.botName !== undefined && model.readiness && (
-            <BotModelFixCard
-              botName={model.botName}
-              runtime={model.runtime}
-              readiness={model.readiness}
-              onOpenModelSettings={model.onOpenModelSettings}
-              onSignIn={model.onSignIn}
-              signingIn={model.signingIn}
-            />
-          )}
-
-          {voice.notice !== null && (
-            <Text testID="bot-voice-notice" className="px-2 text-caption text-fg-subtle">
-              {voice.notice}
-            </Text>
-          )}
-
+          {freshNotice !== null && <Line testID="bot-chat-fresh-notice">{freshNotice}</Line>}
+          {voice.notice !== null && <Line testID="bot-voice-notice">{voice.notice}</Line>}
           {voice.phase === "transcribed" && (
-            <Text testID="bot-voice-transcribed-hint" className="px-2 text-caption text-fg-subtle">
-              Dictation result is in the input; review before sending
-            </Text>
-          )}
-
-          <View className="flex-row items-end gap-2">
-            {voice.phase === "recording" ? (
-              <View
-                testID="bot-voice-waveform"
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.recordingBar,
-                  { backgroundColor: colors.surfaceCard, borderColor: colors.accent },
-                ]}
-              >
-                <View className="flex-row items-center gap-[3px]">
-                  {WAVE_BARS.map((bar) => (
-                    <View
-                      key={bar.id}
-                      style={[
-                        styles.waveBar,
-                        {
-                          height: bar.height,
-                          backgroundColor: voice.canceling ? colors.danger : colors.accent,
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-                <View className="flex-1" />
-                <Text className="text-body text-fg-muted">
-                  {formatRecordingElapsed(voice.elapsedSeconds)}
-                </Text>
-              </View>
-            ) : (
-              <View
-                style={[styles.inputPill, { backgroundColor: colors.surfaceCard }]}
-                className="flex-1 flex-row items-end"
-              >
-                <TextInput
-                  ref={inputRef}
-                  testID="bot-chat-input"
-                  accessibilityLabel={input.botName ? `Message ${input.botName}` : "Message Bot"}
-                  value={input.draft}
-                  onChangeText={(text) => {
-                    input.onDraftChange(text);
-                    if (text.length === 0) voice.clearTranscribedHint();
-                  }}
-                  placeholder={input.botName ? `Message ${input.botName}` : "Message Bot"}
-                  placeholderTextColor={colors.fgSubtle}
-                  editable={input.editable}
-                  multiline
-                  className="max-h-[120px] min-h-[44px] flex-1 px-4 py-2.5 text-title text-fg"
-                />
-              </View>
-            )}
-
-            {voice.phase !== "recording" &&
-              (input.showStop ? (
-                <Pressable
-                  testID="bot-chat-stop"
-                  accessibilityRole="button"
-                  accessibilityLabel={input.stopping ? "Stopping" : "Stop"}
-                  accessibilityState={{ disabled: input.stopping, busy: input.stopping }}
-                  disabled={input.stopping}
-                  onPress={input.onStop}
-                  className="h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-fill-regular active:opacity-60"
-                >
-                  {input.stopping ? (
-                    <ActivityIndicator color={colors.fg} />
-                  ) : (
-                    <Icon accessible={false} name="stop" size={16} color={colors.fg} />
-                  )}
-                </Pressable>
-              ) : (
-                input.draft.trim().length > 0 && (
-                  <Pressable
-                    testID="bot-chat-send"
-                    accessibilityRole="button"
-                    accessibilityLabel="Send"
-                    accessibilityState={{ disabled: !input.canSend }}
-                    disabled={!input.canSend}
-                    onPress={input.onSend}
-                    style={[
-                      styles.roundButton,
-                      { backgroundColor: input.canSend ? colors.accent : colors.fillStrong },
-                    ]}
-                  >
-                    <Icon
-                      accessible={false}
-                      name="arrow-up"
-                      size={18}
-                      color={input.canSend ? colors.fgOnAccent : colors.fgDisabled}
-                    />
-                  </Pressable>
-                )
-              ))}
-
-            {voice.available && (
-              <Pressable
-                testID="bot-chat-mic"
-                accessibilityRole="button"
-                accessibilityLabel="Hold to talk"
-                accessibilityState={{ busy: voice.phase === "recording" }}
-                disabled={environment.localOffline}
-                onPressIn={input.onMicPressIn}
-                onPressOut={input.onMicPressOut}
-                onResponderMove={input.onMicMove}
-                style={[
-                  styles.roundButton,
-                  {
-                    backgroundColor:
-                      voice.phase === "recording" ? colors.accent : colors.surfaceCard,
-                  },
-                ]}
-              >
-                <Icon
-                  accessible={false}
-                  name={voice.phase === "recording" ? "mic" : "mic-outline"}
-                  size={20}
-                  color={voice.phase === "recording" ? colors.fgOnAccent : colors.fg}
-                />
-              </Pressable>
-            )}
-          </View>
-
-          {voice.phase === "recording" && (
-            <Text
-              testID="bot-voice-recording-hint"
-              className="text-center text-caption text-fg-subtle"
-            >
-              {voice.canceling
-                ? "Release to cancel dictation"
-                : "Release to transcribe; not sent automatically · swipe up to cancel"}
-            </Text>
+            <Line testID="bot-voice-transcribed-hint">Read it once more before you send it.</Line>
           )}
         </>
-      )}
+      }
+      upper={
+        changesTo ? (
+          <ChangesTo title={changesTo.task.title} onClear={() => onChangesTo(undefined)} />
+        ) : (
+          top && botChatTop({ ...top, ask }, reply, typing)
+        )
+      }
+      problem={problem}
+    >
+      <ChatField
+        inputRef={inputRef}
+        value={draft}
+        onChangeText={(text) => {
+          onDraftChange(text);
+          if (text === "") voice.clearTranscribedHint();
+        }}
+        placeholder={reply.placeholder ?? (botName ? `Message ${botName}` : "Message")}
+        ticked={ticked}
+        // What was written stays while it cannot be sent.
+        canSend={!held && (words !== "" || ticked > 0)}
+        onSend={send}
+        onStop={stops && !stopping ? onStop : undefined}
+        waiting={stops && stopping ? "Stopping" : undefined}
+        leading={voice.available ? <HoldToTalk voice={voice} disabled={away} /> : undefined}
+        pictures={recording ? <Recording voice={voice} /> : undefined}
+      />
+    </ChatBottomCard>
+  );
+}
+
+/** The next words say what should change about this result. */
+function ChangesTo({ title, onClear }: { readonly title: string; readonly onClear: () => void }) {
+  const colors = useThemeColors();
+  return (
+    <View testID="bot-chat-changes-to" className="min-h-[50px] flex-row items-center pl-[18px]">
+      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
+        {`Changes to ${title}`}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Do not request changes"
+        testID="bot-chat-changes-clear"
+        onPress={onClear}
+        className="size-[50px] items-center justify-center active:opacity-70"
+      >
+        <Icon accessible={false} name="close" size={16} color={colors.fgMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
+function Line({ testID, children }: { readonly testID: string; readonly children: ReactNode }) {
+  return (
+    <Text testID={testID} accessibilityLiveRegion="polite" className="px-1 text-body text-fg-muted">
+      {children}
+    </Text>
+  );
+}
+
+function HoldToTalk({ voice, disabled }: { readonly voice: Voice; readonly disabled: boolean }) {
+  const colors = useThemeColors();
+  const hold = useMicHold(voice);
+  const recording = voice.phase === "recording";
+  return (
+    <Pressable
+      testID="bot-chat-mic"
+      accessibilityRole="button"
+      accessibilityLabel="Hold to talk"
+      accessibilityState={{ busy: recording, disabled }}
+      disabled={disabled}
+      onPressIn={hold.onMicPressIn}
+      onResponderMove={hold.onMicMove}
+      onPressOut={hold.onMicPressOut}
+      className="size-[50px] items-center justify-center active:opacity-70"
+    >
+      <Icon
+        accessible={false}
+        name={recording ? "mic" : "mic-outline"}
+        size={21}
+        color={recording ? colors.accent : colors.fgMuted}
+      />
+    </Pressable>
+  );
+}
+
+/** What is heard while the finger is down, above the field. */
+function Recording({ voice }: { readonly voice: Voice }) {
+  const { canceling } = voice;
+  return (
+    <View
+      testID="bot-voice-waveform"
+      accessibilityLiveRegion="polite"
+      className="gap-1.5 px-[18px] pt-[14px]"
+    >
+      <View className="h-7 flex-row items-center gap-[3px]">
+        {WAVE.map((height, index) => (
+          <View
+            // oxlint-disable-next-line react/no-array-index-key -- a fixed drawing
+            key={index}
+            style={{ height }}
+            className={`w-[3px] rounded-full ${canceling ? "bg-danger" : "bg-accent"}`}
+          />
+        ))}
+        <Text className="flex-1 text-right text-body tabular-nums text-fg-muted">
+          {formatRecordingElapsed(voice.elapsedSeconds)}
+        </Text>
+      </View>
+      <Text testID="bot-voice-recording-hint" className="text-body text-fg-muted">
+        {canceling ? "Let go to drop it" : "Let go to write it down. Slide up to drop it."}
+      </Text>
     </View>
   );
 }

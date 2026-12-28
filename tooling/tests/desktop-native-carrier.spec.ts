@@ -143,31 +143,6 @@ async function clickWebViewSelector(session: NativeDesktopSession, selector: str
   expect(clicked).toBe(true);
 }
 
-async function clickWebViewButtonByText(
-  session: NativeDesktopSession,
-  label: string,
-  timeout = 15_000,
-) {
-  await expect
-    .poll(
-      async () =>
-        Boolean(
-          await session.client.webviewEval(
-            `(() => {
-              const target = ${JSON.stringify(label)};
-              const btns = Array.from(document.querySelectorAll('button, [role="switch"]'));
-              const match = btns.find((el) => (el.textContent || el.getAttribute("aria-label") || "").trim() === target);
-              if (!match) return false;
-              match.click();
-              return true;
-            })()`,
-          ),
-        ),
-      { timeout },
-    )
-    .toBe(true);
-}
-
 async function setWebViewInputValue(
   session: NativeDesktopSession,
   selector: string,
@@ -326,9 +301,9 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       `/?bot=${created.bot.id}&env=${created.bot.environmentId}`,
     );
 
-    // 2. Open the Settings of Bot home -> add MCP Connector + Routine over carrier.
-    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
-    await clickWebViewButtonByText(session, "Settings");
+    // 2. Open Settings of the Bot -> add MCP Connector + Routine over carrier.
+    await clickWebViewSelector(session, '[data-slot="bot-settings-button"]');
+    await clickWebViewSelector(session, '[data-slot="bot-connectors-row"]');
 
     await clickWebViewSelector(session, '[data-slot="connector-add"]');
     await clickWebViewSelector(session, '[data-slot="connector-add-by-url"]');
@@ -338,6 +313,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await clickWebViewSelector(session, '[data-slot="connector-step-button"]');
     await waitForWebViewSelector(session, '[data-connector-id="mcp"][data-state="connected"]');
 
+    await clickWebViewSelector(session, 'button[aria-label="Back to Settings"]');
+    await clickWebViewSelector(session, '[data-slot="bot-routines-row"]');
     await clickWebViewSelector(session, '[data-slot="routine-add-button"]');
     await setWebViewInputValue(session, '[data-slot="routine-name-input"]', "Morning triage");
     await setWebViewInputValue(session, '[data-slot="routine-repeat-select"]', "cron");
@@ -518,8 +495,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Iris");
-    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
-    await clickWebViewButtonByText(session, "Settings");
+    await clickWebViewSelector(session, '[data-slot="bot-settings-button"]');
+    await clickWebViewSelector(session, '[data-slot="bot-connectors-row"]');
     await clickWebViewSelector(session, '[data-slot="connector-add"]');
     await client.clearExternalUrls();
     await clickWebViewSelector(session, 'button[aria-label="Connect Linear"]');

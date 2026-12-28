@@ -12,6 +12,7 @@ import {
 import { botReadSnapshotPath } from "../../contexts/cloud-environments/src/contract.ts";
 import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
+import { openBotHome, openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
@@ -21,9 +22,9 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // (bots.sqlite + on-disk SOUL.md/MEMORY.md).
 // Covers:
 // - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Cmd+K restore
-// - DeskBotNew single-screen dialog via sidebar `+` and Cmd+K -> New Bot, 4 presets, halftone avatar cycling, file imports
+// - DeskBotNew single-screen dialog via sidebar `+` and Cmd+K -> New Bot, halftone avatar cycling, and the first page
 // - DeskBotChat live streaming reply, persistence across reload, untainted MEMORY.md update receipt inside collapsed
-//   "Worked for ..." activity summary, Materials tab viewing/editing SOUL.md & MEMORY.md
+//   "Worked for ..." activity summary, Knowledge viewing/editing/importing SOUL.md & MEMORY.md
 // - Multi-device read/unread bold synchronization across two independent BrowserContexts (zero unread dots)
 // - Bot pause/resume and confirmed deletion removing bots.sqlite rows and on-disk Bot files
 
@@ -134,32 +135,33 @@ test.describe("Bots (SIGO-370)", () => {
       };
       const unavailable = [503, { error: "computer_unavailable" }] as const;
       const cases = [
-        ["incompatible", "Bot conversation is incompatible", 200, legacyConversation],
+        ["updateNeeded", "Update Sigo to talk to this Bot", 200, legacyConversation],
         [
-          "invalid",
-          "Could not read the Bot conversation",
+          "notLoaded",
+          "This conversation did not load",
           200,
           { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
         ],
-        ["connection", "Could not connect to the Bot", ...unavailable],
-        ["missing", "Bot is no longer available", 404, { error: "bot_not_found" }],
+        ["notLoaded", "This conversation did not load", ...unavailable],
+        ["deleted", "This Bot was deleted", 404, { error: "bot_not_found" }],
       ] as const;
       for (const [kind, title, status, value] of cases) {
         const { failing: page } = await openFailing(status, value);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await expect(sidebarOf(page).getByRole("link", { name: "Iris" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
-          kind === "missing" ? 0 : 1,
+          kind === "deleted" ? 0 : 1,
         );
-        // There is no Bot to show a home for, so there is no button for it either.
+        // There is no Bot to show Tasks or Settings of, so there is no word for them either.
         await expect(page.locator('[data-slot="bot-page"]')).toHaveAttribute("data-panel", "none");
-        await expect(page.locator('[data-slot="bot-home-toggle"]')).toHaveCount(0);
+        await expect(page.locator('[data-slot="bot-tasks-button"]')).toHaveCount(0);
+        await expect(page.locator('[data-slot="bot-settings-button"]')).toHaveCount(0);
         if (process.env.SIGO_DESIGN_SHOTS) {
           for (const theme of ["dark", "light"] as const) {
             await setTheme(page, theme);
             await recordDesignShot(page, {
               board: "DeskBotChat",
-              state: { platform: "desktop", panel: "closed", failure: kind },
+              state: { platform: "web", panel: "closed", state: kind },
               theme,
             });
           }
@@ -168,12 +170,12 @@ test.describe("Bots (SIGO-370)", () => {
       }
       const { failing: recovering, apiProbe } = await openFailing(...unavailable);
       await expect(
-        recovering.getByRole("heading", { name: "Could not connect to the Bot" }),
+        recovering.getByRole("heading", { name: "This conversation did not load" }),
       ).toBeVisible();
       await apiProbe.stopRejecting();
       await recovering.getByRole("button", { name: "Try again" }).click();
       await expect(recovering.getByRole("main", { name: "Iris session" })).toBeVisible();
-      await expect(recovering.getByRole("button", { name: "Show Bot home" })).toBeVisible();
+      await expect(recovering.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     } finally {
       await context.close();
       await localEnv?.dispose();
@@ -182,7 +184,7 @@ test.describe("Bots (SIGO-370)", () => {
     }
   });
 
-  test("Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete", async ({
+  test("Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-bots-e2e-");
@@ -222,28 +224,27 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(emptyNewBot).toContainText("New Bot");
       await capturePair(pageA, "DeskShell__bots-empty");
 
-      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Close + Esc), then reopen via sidebar `+`.
+      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Cancel + Esc), then reopen via sidebar `+`.
       let palette = await openPalette(pageA);
       await palette.getByRole("combobox").fill("New Bot");
       await palette.getByRole("option", { name: /New Bot/ }).click();
       const dialog = pageA.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
 
-      // Legacy template chips, responsibility input, agent selector, import input, and Cancel must not exist.
+      // Legacy template chips, responsibility input, agent selector and import input must not exist.
       await expect(dialog.getByRole("radiogroup", { name: "Templates" })).toHaveCount(0);
       await expect(dialog.locator('[data-slot="bot-preset-chip"]')).toHaveCount(0);
       await expect(dialog.getByLabel(/What it does/i)).toHaveCount(0);
       await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
       await expect(dialog.locator('[data-slot="bot-import-input"]')).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
 
       // Legacy terminology must not appear anywhere in the dialog.
       await expect(dialog).not.toContainText(
         /Cloud environment|Free trial|this month|free forever/i,
       );
 
-      // Dismiss with header Close button, reopen via sidebar `+`, dismiss with Escape, reopen once more.
-      await dialog.getByRole("button", { name: "Close" }).click();
+      // Dismiss with Cancel, reopen via sidebar `+`, dismiss with Escape, reopen once more.
+      await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
 
       await sidebarA.locator('[data-slot="bots-add-button"]').click();
@@ -253,28 +254,29 @@ test.describe("Bots (SIGO-370)", () => {
 
       await sidebarA.locator('[data-slot="bots-add-button"]').click();
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel("Name")).toBeFocused();
       await capturePair(pageA, "DeskBotNew__dialog");
 
-      // Verify Runs on radiogroup accessibility and default Name + Create disabled when Name is empty.
-      const runsOn = dialog.getByRole("radiogroup", { name: "Runs on" });
-      await expect(runsOn).toBeVisible();
-      await expect(runsOn.getByRole("radio", { name: /Local/ })).toHaveAttribute(
-        "aria-checked",
-        "true",
+      // Verify the menu of the Computer row and default Name + Create disabled when Name is empty.
+      await dialog.getByRole("button", { name: /^Computer: / }).click();
+      await expect(
+        pageA.getByRole("menuitemradio", { name: /While it is awake/, checked: true }),
+      ).toBeVisible();
+      const cloudPlace = pageA.getByRole("menuitemradio", {
+        name: /^Cloud computer/,
+        checked: false,
+      });
+      await expect(cloudPlace).toBeDisabled();
+      await expect(cloudPlace).toContainText("Not on Free");
+      await expect(pageA.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
+        "Upgrade to Pro\u2026",
       );
-      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toHaveAttribute(
-        "aria-checked",
-        "false",
-      );
-      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toBeDisabled();
-      await expect(dialog).toContainText("Not on Free");
-      await expect(dialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
-        "Upgrade to Pro",
-      );
+      await pageA.keyboard.press("Escape");
+      await expect(cloudPlace).toBeHidden();
+      await expect(dialog).toBeVisible();
 
       const nameInput = dialog.getByLabel("Name");
       await expect(nameInput).toHaveValue("Nova");
-      await expect(nameInput).toBeFocused();
       await nameInput.fill("   ");
       await expect(dialog.getByRole("button", { name: /^Create/ })).toBeDisabled();
 
@@ -311,76 +313,61 @@ test.describe("Bots (SIGO-370)", () => {
       expect(tooltipPreview && tooltipPreview.length > 0).toBe(true);
       expect(await botRowA.locator('[data-slot="bot-avatar"]').count()).toBe(1);
 
-      // 2b. Newly created Bot conversation shows DeskBotNew firstMessage state:
-      // "New" separator, opening greeting, 3 starters, and default guardrails row with "View".
-      const createdSeparator = pageA.getByRole("separator", { name: "New" });
-      await expect(createdSeparator).toBeVisible();
-      await expect(createdSeparator).toContainText(/^Just created · running on .+/);
-      await expect(pageA.locator('[data-slot="bot-assistant-message"]').first()).toContainText(
-        "I am PR Shipper. What should I take on? Pick a starter, or just tell me in your own words.",
-      );
-      const startersGroup = pageA.getByRole("group", { name: "Starters" });
-      await expect(startersGroup).toBeVisible();
-      await expect(startersGroup.getByRole("button")).toHaveCount(3);
-      const firstStarterText = "Take issues assigned to me and open PRs with evidence";
-      await expect(startersGroup.getByRole("button", { name: firstStarterText })).toBeVisible();
+      // 2b. Newly created Bot conversation shows the DeskBotNew first page: one question and 3 ideas.
+      const firstPage = pageA.locator('[data-slot="bot-first-page"]');
       await expect(
-        startersGroup.getByRole("button", {
-          name: "Watch Sentry and fix new errors on a branch",
-        }),
+        firstPage.getByRole("heading", { name: "What should PR Shipper do?" }),
       ).toBeVisible();
-      await expect(
-        startersGroup.getByRole("button", { name: "Review PRs against their checklist" }),
-      ).toBeVisible();
-      const guardrailsLine = pageA.locator('[data-slot="bot-first-message-guardrails"]');
-      await expect(guardrailsLine).toContainText(
-        "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.",
-      );
+      const ideas = firstPage.getByRole("group", { name: "Ideas" }).getByRole("button");
+      await expect(ideas).toHaveText([
+        "Take my Linear issues and open pull requests",
+        "Watch Sentry and fix new errors",
+        "Check pull requests against their issues",
+      ]);
 
       await setTheme(pageA, "dark");
       await recordDesignShot(pageA, {
         board: "DeskBotNew",
-        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        state: { platform: "desktop", state: "first" },
         theme: "dark",
       });
       await setTheme(pageA, "light");
       await recordDesignShot(pageA, {
         board: "DeskBotNew",
-        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        state: { platform: "desktop", state: "first" },
         theme: "light",
       });
       await setTheme(pageA, "dark");
-      await capturePair(pageA, "DeskBotNew__firstMessage");
+      await capturePair(pageA, "DeskBotNew__first");
 
-      // Clicking "View" on the guardrails line opens Bot Home directly in Settings with the rules it always asks about.
-      await guardrailsLine.getByRole("button", { name: "View" }).click();
-      const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
-      await expect(initialHomePanel).toBeVisible();
-      await expect(initialHomePanel.locator('[data-slot="bot-guardrails-toggle"]')).toBeVisible();
-      await pageA.getByRole("button", { name: "Hide Bot home" }).click();
-      await expect(initialHomePanel).toBeHidden();
-
-      // Clicking a starter sends it as the first user message and hides starters permanently (including after reload).
-      await startersGroup.getByRole("button", { name: firstStarterText }).click();
+      // An idea is written in the message field, where it can still be changed. The first message ends the first page.
+      const composer = pageA.getByLabel("Message PR Shipper");
+      await ideas.first().click();
+      await expect(composer).toHaveValue("Take my Linear issues and open pull requests");
+      await expect(composer).toBeFocused();
+      const firstText = "Take my Linear issues and open pull requests with evidence";
+      await composer.fill(firstText);
+      await composer.press("Enter");
       await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
-        firstStarterText,
+        firstText,
       );
-      await expect(startersGroup).toHaveCount(0);
+      await expect(firstPage).toHaveCount(0);
       await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
-        `PR Shipper received: "${firstStarterText}"`,
+        `PR Shipper received: "${firstText}"`,
         { timeout: 15_000 },
       );
 
       await pageA.reload({ waitUntil: "domcontentloaded" });
       await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
-        firstStarterText,
+        firstText,
         { timeout: 15_000 },
       );
-      await expect(pageA.getByRole("group", { name: "Starters" })).toHaveCount(0);
+      await expect(firstPage).toHaveCount(0);
 
       // 3. Send a regular follow-up message and verify live reply + persistence.
-      const composer = pageA.getByLabel("Message PR Shipper");
       await composer.fill("Check the latest PR status.");
+      // Words can be written before the computer is reached again, and sent from then on.
+      await expect(pageA.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
       await composer.press("Enter");
       await expect(pageA.locator('[data-slot="bot-user-message"]').last()).toContainText(
         "Check the latest PR status.",
@@ -419,32 +406,20 @@ test.describe("Bots (SIGO-370)", () => {
         "saved that to MEMORY.md",
       );
 
-      // 5. Open right-hand Bot home panel -> Materials reflects MEMORY.md & SOUL.md.
-      await pageA.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = pageA.locator('[data-slot="bot-home-panel"]');
-      await expect(homePanel).toBeVisible();
-      await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      await capturePair(pageA, "DeskBotChat__panel-materials");
-
-      // Inspect MEMORY.md in Materials and confirm it reflects the updated note.
-      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
-      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
-        /Always prefer pnpm over npm in this repo\./,
-      );
-      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
-
-      // Edit and save SOUL.md in Materials, then verify on disk and after reload.
-      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();
+      // 5. Settings -> Knowledge -> Memory reflects the updated note of MEMORY.md.
+      const homePanel = await openBotKnowledge(pageA, "memory");
       const editor = homePanel.locator('[data-slot="bot-document-editor"]');
-      const updatedSoul = `${await editor.inputValue()}\n- Keep PR diffs concise.\n`;
-      await editor.fill(updatedSoul);
-      await homePanel.getByRole("button", { name: "Save" }).click();
-      await expect(homePanel.locator('[data-slot="bot-home-unsaved"]')).toHaveCount(0);
-      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
-      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("Keep PR diffs concise.");
+      await expect(editor).toHaveValue(/Always prefer pnpm over npm in this repo\./);
+      await homePanel.getByRole("button", { name: "Back to Knowledge" }).click();
+      await capturePair(pageA, "DeskBotChat__panel-knowledge");
+
+      // Edit the Rules, which leaving the page saves to SOUL.md.
+      await homePanel.locator('[data-slot="bot-knowledge-row"][data-of="rules"]').click();
+      await editor.fill(`${await editor.inputValue()}\n- Keep PR diffs concise.\n`);
+      await homePanel.getByRole("button", { name: "Back to Knowledge" }).click();
+      await expect
+        .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
+        .toContain("Keep PR diffs concise.");
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
       // Open Workspaces on pageA so PR Shipper is not currently open there.
@@ -478,9 +453,8 @@ test.describe("Bots (SIGO-370)", () => {
       // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
       // Bot home open state persists across Workspaces <-> Bot navigation via sigo:bot-home-rail-open.
       await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
-      await homePanel.getByRole("button", { name: /^More for / }).click();
-      await pageA.locator('[data-slot="bot-pause-button"]').click();
+      await openBotHome(pageA, "settings");
+      await homePanel.locator('[data-slot="bot-pause-button"]').click();
       await expect(pageA.getByText("PR Shipper is paused")).toBeVisible({ timeout: 10_000 });
       // Currently open paused Bot is NOT folded into "Paused 1".
       await expect(botRowA).toBeVisible();
@@ -512,12 +486,11 @@ test.describe("Bots (SIGO-370)", () => {
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
       await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
-      await homePanel.getByRole("button", { name: /^More for / }).click();
-      await pageA.locator('[data-slot="bot-delete-button"]').click();
+      await openBotHome(pageA, "settings");
+      await homePanel.locator('[data-slot="bot-delete-button"]').click();
       const confirmDialog = pageA.getByRole("alertdialog");
       await expect(confirmDialog).toBeVisible();
-      await confirmDialog.getByRole("button", { name: "Delete Bot" }).click();
+      await confirmDialog.getByRole("button", { name: "Delete" }).click();
 
       await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
       // The browser leaves the deleted Bot for My computers, which lists no Bots.
@@ -543,15 +516,15 @@ test.describe("Bots (SIGO-370)", () => {
   });
 });
 
-test.describe("Bot Materials import (SIGO-644)", () => {
+test.describe("Bot Knowledge import (SIGO-644)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(90_000);
 
-  test("imports SOUL.md and MEMORY.md in Bot Materials and rejects AGENTS.md", async ({
+  test("imports SOUL.md and MEMORY.md in Rules and Memory and rejects AGENTS.md", async ({
     browser,
     page,
   }) => {
-    const root = mkdtempSync("/tmp/sigo-bot-materials-import-");
+    const root = mkdtempSync("/tmp/sigo-bot-knowledge-import-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
     let localEnv: BrowserBotEnvironment | undefined;
@@ -566,7 +539,7 @@ test.describe("Bot Materials import (SIGO-644)", () => {
 
       const owner = await localEnv.owner();
       const createRes = await owner("/api/bots/create", {
-        name: "Materials Bot",
+        name: "Knowledge Bot",
         preset: "blank",
         avatar: { seed: 3, tone: 2 },
       });
@@ -579,14 +552,8 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       await expect(botRow).toBeVisible({ timeout: 20_000 });
       await botRow.click();
 
-      // Open Bot home panel (Materials tab is selected by default when there are no tasks).
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await expect(homePanel).toBeVisible();
-      await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      const homePanel = await openBotKnowledge(page, "rules");
+      const editor = homePanel.locator('[data-slot="bot-document-editor"]');
 
       // Prepare local markdown files for import.
       const importDir = join(root, "imports");
@@ -598,13 +565,13 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       const memoryContent = "# Imported Memory\n- Prefer pnpm over npm.\n";
       writeFileSync(soulFile, soulContent, "utf8");
       writeFileSync(memoryFile, memoryContent, "utf8");
-      writeFileSync(agentsFile, "# Repo Agents\nDo not import into Bot Materials.\n", "utf8");
+      writeFileSync(agentsFile, "# Repo Agents\nDo not import into a Bot.\n", "utf8");
 
-      // Import SOUL.md (lowercase) and MEMORY.md together via Materials.
-      await expect(homePanel.locator('[data-slot="bot-materials-import-button"]')).toBeVisible();
-      await homePanel
-        .locator('[data-slot="bot-materials-import-input"]')
-        .setInputFiles([soulFile, memoryFile]);
+      // Import SOUL.md (lowercase) and MEMORY.md together from the menu of Rules.
+      const chooser = page.waitForEvent("filechooser");
+      await homePanel.getByRole("button", { name: "More for Rules" }).click();
+      await page.locator('[data-slot="bot-materials-import-button"]').click();
+      await (await chooser).setFiles([soulFile, memoryFile]);
 
       await expect(page.getByText("Imported 2 files")).toBeVisible({ timeout: 10_000 });
 
@@ -616,24 +583,17 @@ test.describe("Bot Materials import (SIGO-644)", () => {
         .poll(() => readFileSync(join(botDir, "MEMORY.md"), "utf8"))
         .toContain("Prefer pnpm over npm.");
 
-      // Imported content is immediately visible and editable in Materials.
-      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();
-      const editor = homePanel.locator('[data-slot="bot-document-editor"]');
+      // Imported content is immediately visible and editable on the page.
       await expect(editor).toHaveValue(soulContent);
       const editedSoul = `${soulContent}- Verified editable after import.\n`;
       await editor.fill(editedSoul);
-      await homePanel.getByRole("button", { name: "Save" }).click();
-      await expect(homePanel.locator('[data-slot="bot-home-unsaved"]')).toHaveCount(0);
-      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
+      await homePanel.getByRole("button", { name: "Back to Knowledge" }).click();
       await expect
         .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
         .toContain("Verified editable after import.");
 
-      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
-      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
-        memoryContent,
-      );
-      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
+      await homePanel.locator('[data-slot="bot-knowledge-row"][data-of="memory"]').click();
+      await expect(editor).toHaveValue(memoryContent);
 
       // Importing AGENTS.md is rejected with a user-visible toast and leaves disk files untouched.
       await homePanel.locator('[data-slot="bot-materials-import-input"]').setInputFiles(agentsFile);
@@ -644,13 +604,11 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toBe(editedSoul);
       expect(readFileSync(join(botDir, "MEMORY.md"), "utf8")).toBe(memoryContent);
 
-      // Reload confirms imported Materials and Bot home open state persist cleanly.
+      // Reload confirms that the imported text and the open Bot home persist cleanly.
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(homePanel).toBeVisible();
-      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
-      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
-        memoryContent,
-      );
+      await openBotKnowledge(page, "memory");
+      await expect(editor).toHaveValue(memoryContent);
     } finally {
       await localEnv?.dispose();
       try {

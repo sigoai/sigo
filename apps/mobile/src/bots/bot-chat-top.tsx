@@ -1,0 +1,199 @@
+// What stands above the message field of a Bot (IOSBotChat board, decision 0220), one thing at a time: what the Bot or
+// one of its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
+import {
+  agentOf,
+  failureWords,
+  formatBotRelativeTime,
+  requestTitle,
+  turnErrorWords,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type BotModelReadiness,
+  type BotSummary,
+  type CoreTerminalRef,
+} from "@sigo/bots/contract";
+import type { BotAsk, BotReply, LocalTaskAnswer } from "@sigo/bots/headless";
+import type { CliSubscriptionKind } from "@sigo/model-access/contract";
+import type { ReactNode } from "react";
+
+import { mobileDeviceLabel } from "../environment/device-label.ts";
+import {
+  AgentRequestCard,
+  BotDecisionCard,
+  FailedQuestionCard,
+  LendProposalCard,
+  type LendProposalCardProps,
+} from "../ui/index.ts";
+import { FoldedQuestion } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
+import { ChatNote, type ChatNoteButton } from "../ui/patterns/chat-thread/ChatNote.tsx";
+import { BotModelFixCard } from "./bot-model-fix-card.tsx";
+import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
+
+/** What keeps the Bot from working, whatever is written to it. */
+export type BotBlock = "quota" | "offline" | "paused";
+
+export interface BotChatTopProps {
+  readonly bot: BotSummary;
+  /** What waits for the owner; the card shows the first. */
+  readonly ask: BotAsk | undefined;
+  /** Terminals that the Bot offers to look after. */
+  readonly proposal: LendProposalCardProps | undefined;
+  /** Why the last answer to the ask did not leave. */
+  readonly askProblem: string | undefined;
+  readonly busy: boolean;
+  readonly block: BotBlock | undefined;
+  readonly live: boolean;
+  /** The computer cannot be reached at all. */
+  readonly offline: boolean;
+  readonly environmentName: string;
+  readonly queuedEvents: number;
+  readonly resetTimeLabel: string | undefined;
+  readonly modelReadiness: BotModelReadiness | undefined;
+  readonly signingIn: boolean;
+  readonly connectorCards: ConnectorCards;
+  readonly now: number;
+  readonly hasTerminal: (terminal: CoreTerminalRef) => boolean;
+  readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
+  readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
+  readonly onOpenSettings: () => void;
+  readonly onOpenModel: () => void;
+  readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
+  readonly onResume: () => void;
+  readonly onViewPlans: (() => void) | undefined;
+  readonly onMoveBackToLocal: (() => void) | undefined;
+  readonly onMoveToCloud: (() => void) | undefined;
+}
+
+/** `typing`: the keyboard is up, so an ask is one line until it is down again. */
+export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: boolean): ReactNode {
+  const { ask, block, bot, modelReadiness, proposal } = props;
+  if (block === "quota") {
+    const { resetTimeLabel, onMoveBackToLocal, onViewPlans } = props;
+    return (
+      <ChatNote
+        testID="bot-chat-quota"
+        title={"Today\u2019s Cloud computer time is used up"}
+        text={`${bot.name} goes on ${resetTimeLabel ? `at ${resetTimeLabel}` : "tomorrow"} by itself${onMoveBackToLocal ? ", or right now on your own computer" : ""}.`}
+        buttons={[
+          ...button("Move to your computer\u2026", "bot-chat-move-local", onMoveBackToLocal, true),
+          ...button("See plans", "bot-chat-view-plans", onViewPlans),
+        ]}
+      />
+    );
+  }
+  if (ask) {
+    if (typing) return <FoldedQuestion text={askWords(ask, bot.name, reply.steps.step)} />;
+    return <Ask key={ask.key} {...props} ask={ask} reply={reply} />;
+  }
+  if (proposal)
+    return typing ? (
+      <FoldedQuestion text={proposal.view.title} />
+    ) : (
+      <LendProposalCard {...proposal} />
+    );
+  if (block === "offline") {
+    const waits = props.queuedEvents;
+    return (
+      <ChatNote
+        testID="bot-chat-offline"
+        title={`${props.environmentName} is offline`}
+        text={`${bot.name} goes on by itself when it is back.${waits > 0 ? ` ${waits} ${waits === 1 ? "event waits" : "events wait"} for it.` : ""}`}
+        buttons={button("Move to the cloud\u2026", "bot-chat-move-cloud", props.onMoveToCloud)}
+      />
+    );
+  }
+  if (block === "paused")
+    return (
+      <ChatNote
+        testID="bot-chat-paused"
+        title={`${bot.name} is paused`}
+        text="Nothing is lost. It goes on as soon as you resume it."
+        buttons={[
+          {
+            label: "Resume",
+            primary: true,
+            disabled: props.busy || !props.live,
+            testID: "bot-chat-resume",
+            onPress: props.onResume,
+          },
+        ]}
+      />
+    );
+  if (modelReadiness && modelReadiness.state !== "ready")
+    return (
+      <BotModelFixCard
+        botName={bot.name}
+        runtime={bot.runtime}
+        readiness={modelReadiness}
+        onOpenModelSettings={props.onOpenModel}
+        onSignIn={props.onSignIn}
+        signingIn={props.signingIn}
+      />
+    );
+  return null;
+}
+
+function Ask({
+  ask,
+  reply: { answerTask, steps },
+  bot,
+  ...props
+}: BotChatTopProps & { readonly ask: BotAsk; readonly reply: BotReply }) {
+  if (ask.from === "bot") {
+    const { card } = ask;
+    if (card.kind === "connector")
+      return props.connectorCards.render(card, {
+        answering: props.busy,
+        onNotNow: () => props.onAnswer(card, { decision: "not_now" }),
+      });
+    return (
+      <BotDecisionCard
+        card={card}
+        currentDeviceLabel={mobileDeviceLabel().name}
+        when={formatBotRelativeTime(card.createdAt, props.now)}
+        botName={bot.name}
+        pending={props.busy || !props.live}
+        problem={props.askProblem}
+        offlineComputer={props.offline ? props.environmentName : undefined}
+        onAnswer={(answer) => props.onAnswer(card, answer)}
+        onUseAnotherModel={props.onOpenModel}
+        onOpenBotSettings={props.onOpenSettings}
+      />
+    );
+  }
+  const { card } = ask;
+  const { terminal } = card;
+  const onAnswer = (answer: LocalTaskAnswer) => answerTask(card, answer);
+  const place = {
+    kind: "bottom",
+    agent: agentOf(card.task.attempts.at(-1), bot.agentDriver),
+    ...(terminal &&
+      props.hasTerminal(terminal) && {
+        onOpenTerminal: () => props.onOpenTerminal(terminal, card.task.title),
+      }),
+  } as const;
+  return card.kind === "request" ? (
+    <AgentRequestCard request={card.view} place={place} steps={steps} onAnswer={onAnswer} />
+  ) : (
+    <FailedQuestionCard question={card.view} botName={bot.name} place={place} onAnswer={onAnswer} />
+  );
+}
+
+function askWords(ask: BotAsk, botName: string, step: number): string {
+  if (ask.from === "bot")
+    return ask.card.kind === "error"
+      ? turnErrorWords(ask.card.payload, botName).title
+      : ask.card.payload.title;
+  return ask.card.kind === "request"
+    ? requestTitle(ask.card.view, step)
+    : failureWords(ask.card.view.cause, botName).title;
+}
+
+function button(
+  label: string,
+  testID: string,
+  onPress: (() => void) | undefined,
+  primary = false,
+): readonly ChatNoteButton[] {
+  return onPress ? [{ label, testID, primary, onPress }] : [];
+}

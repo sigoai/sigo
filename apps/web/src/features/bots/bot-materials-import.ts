@@ -1,5 +1,8 @@
 import { MAX_BOT_DOCUMENT_CHARS, type BotDocumentKind } from "@sigo/bots/contract";
 
+/** Saves the text of Rules (`soul`) or Memory. Rejects when the computer did not keep it. */
+export type SaveBotDocumentFn = (kind: BotDocumentKind, content: string) => Promise<void>;
+
 export interface BotMaterialFileInput {
   readonly name: string;
   text(): Promise<string>;

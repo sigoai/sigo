@@ -1,4 +1,4 @@
-// Feature Gallery entry for `IOSBotChat` `sheet=settings` (`BotModelSection`).
+// Feature Gallery entry for `IOSBotChat` `state=model|modelProblem` (`BotModelSection`).
 import type { ModelAccessOverviewResponse } from "@sigo/model-access/contract";
 import { View } from "react-native";
 
@@ -14,12 +14,11 @@ import {
 
 function renderBotModelState(overview: ModelAccessOverviewResponse) {
   return (
-    <View className="bg-surface-grouped p-4">
+    <View className="bg-surface-modal p-4">
       <BotModelSectionSurface
         overview={overview}
         computerLabel="the cloud computer"
         readiness={overview.readiness}
-        now={FIXED_NOW}
         onSelectCodingPlan={noop}
         onSignInCodingPlan={noop}
         onSelectCredential={noop}
@@ -183,23 +182,23 @@ export const botModelSectionGalleryEntry: GalleryEntry = {
   component: "BotModelSection",
   states: [
     {
-      label: "sheet=settings, model=ready",
+      label: "page=model, model=ready",
       render: () => renderBotModelState(botOverview("ready")),
     },
     {
-      label: "sheet=settings, model=keyReady",
+      label: "page=model, model=keyReady",
       render: () => renderBotModelState(botOverview("keyReady")),
     },
     {
-      label: "sheet=settings, model=noModel",
+      label: "page=model, model=noModel",
       render: () => renderBotModelState(botOverview("noModel")),
     },
     {
-      label: "sheet=settings, model=signIn",
+      label: "page=model, model=signIn",
       render: () => renderBotModelState(botOverview("signIn")),
     },
     {
-      label: "sheet=settings, model=keyRejected",
+      label: "page=model, model=keyRejected",
       render: () => renderBotModelState(botOverview("keyRejected")),
     },
   ],

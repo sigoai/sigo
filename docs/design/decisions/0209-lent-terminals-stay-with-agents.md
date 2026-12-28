@@ -7,6 +7,8 @@ date: 2026-12-26
 
 # 0209 A lent terminal stays where it was
 
+> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): the terminals a Bot proposes stand in the one card at the bottom, and a whole row lends.
+
 ## Background
 
 A person can lend a terminal that already runs an agent to a Bot ([ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md)). A Bot terminal, which the Bot started itself, is not in `Agents`: the Bot is responsible for it from the start. A Lent terminal is the person's own. The person must still find it, see who answers there now, and be able to end that, without being called for each request the Bot is about to answer.

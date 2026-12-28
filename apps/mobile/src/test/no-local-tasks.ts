@@ -9,7 +9,6 @@ export function noLocalTasks(): BotLocalTasks {
   return {
     tasks: [],
     cards: [],
-    waits: [],
     loading: false,
     failed: false,
     retry: vi.fn(),

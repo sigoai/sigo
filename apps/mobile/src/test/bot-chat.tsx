@@ -1,0 +1,288 @@
+/**
+ * What the tests of a Bot's pages share: the Bot and its conversation, and the module mocks. `vi.mock` is per file, so
+ * each file calls it with a factory from here; this module imports no app code at the top for that reason.
+ */
+import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
+import type { FreshStart } from "@sigo/bots/headless";
+import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { vi } from "vitest";
+
+import type { BotConversationActions } from "../bots/use-bot-conversation.ts";
+import { noLocalTasks } from "./no-local-tasks.ts";
+
+/** What the native list, the message field and the system's question were told to do. */
+export const native = {
+  scrollToEnd: vi.fn(),
+  focus: vi.fn(),
+  /** Presses the first answer of the last system question, which is the one that goes on. */
+  confirm: () => {
+    const [, answer] = native.ask.mock.lastCall ?? [];
+    act(() => answer?.(0));
+  },
+  ask: vi.fn<(question: { readonly title?: string }, answer: (index: number) => void) => void>(),
+};
+
+export function reactNativeMock() {
+  return {
+    AccessibilityInfo: { announceForAccessibility: vi.fn() },
+    ActionSheetIOS: { showActionSheetWithOptions: native.ask },
+    ActivityIndicator: "ActivityIndicator",
+    Alert: { alert: vi.fn() },
+    AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    Image: "Image",
+    KeyboardAvoidingView: "KeyboardAvoidingView",
+    Linking: { openURL: vi.fn(async () => undefined) },
+    Modal: "Modal",
+    Platform: { OS: "ios", Version: 18 },
+    Pressable: "Pressable",
+    ScrollView: "ScrollView",
+    StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5, create: <T,>(styles: T) => styles },
+    Text: "Text",
+    TextInput: ({ ref, ...props }: { readonly ref?: Ref<{ readonly focus: () => void }> }) => {
+      useImperativeHandle(ref, () => ({ focus: native.focus }));
+      return createElement("TextInput", props);
+    },
+    View: "View",
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
+  };
+}
+
+/** A list that draws every row. */
+export function flashListMock() {
+  return {
+    FlashList: <Item extends { readonly id: string }>({
+      data,
+      ListHeaderComponent,
+      ListFooterComponent,
+      renderItem,
+      ref,
+      ...props
+    }: {
+      readonly data: readonly Item[];
+      readonly ListHeaderComponent: ReactNode;
+      readonly ListFooterComponent: ReactNode;
+      readonly renderItem: (row: { readonly item: Item }) => ReactNode;
+      readonly ref: Ref<Pick<typeof native, "scrollToEnd">>;
+    }) => {
+      useImperativeHandle(ref, () => native);
+      return createElement(
+        "FlashList",
+        props,
+        ListHeaderComponent,
+        data.map((item) => createElement("Cell", { key: item.id }, renderItem({ item }))),
+        ListFooterComponent,
+      );
+    },
+  };
+}
+
+/** The parts of the UI index that the Bot pages take. All but the sheet, whose content is always there, are real. */
+export async function uiMock() {
+  const parts = await Promise.all([
+    import("../ui/infra/confirm-destructive/useConfirmDestructive.ts"),
+    import("../ui/infra/sheet/useSheet.ts"),
+    import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx"),
+    import("../ui/patterns/callout/Callout.tsx"),
+    import("../ui/patterns/local-task-rows/LocalTaskRows.tsx"),
+    import("../ui/patterns/review-card/AgentRequestCard.tsx"),
+    import("../ui/patterns/review-card/FailedQuestionCard.tsx"),
+    import("../ui/patterns/settings-group/SettingsGroup.tsx"),
+    import("../ui/patterns/settings-row/SettingsRow.tsx"),
+    import("../ui/primitives/agent-mark/AgentMark.tsx"),
+    import("../ui/primitives/bot-avatar/BotAvatar.tsx"),
+    import("../ui/primitives/button/Button.tsx"),
+    import("../ui/primitives/connector-mark/ConnectorMark.tsx"),
+    import("../ui/primitives/icon/Icon.tsx"),
+    import("../ui/primitives/input/Input.tsx"),
+    import("../ui/primitives/segmented/Segmented.tsx"),
+    import("../ui/primitives/state-mark/StateMark.tsx"),
+  ]);
+  return {
+    ...Object.assign({}, ...parts),
+    LoadingPanel: "LoadingPanel",
+    Sheet: "Sheet",
+    SheetHeader: ({ titleView, ...props }: { readonly titleView?: ReactNode }) =>
+      createElement("SheetHeader", props, titleView),
+    SheetScrollView: "SheetScrollView",
+    WorkingText: (props: object) => createElement("Text", props),
+  };
+}
+
+export const svgMock = () => ({
+  default: "Svg",
+  Circle: "Circle",
+  Defs: "Defs",
+  FeGaussianBlur: "FeGaussianBlur",
+  Filter: "Filter",
+  G: "G",
+  LinearGradient: "LinearGradient",
+  Mask: "Mask",
+  Path: "Path",
+  Polygon: "Polygon",
+  Rect: "Rect",
+  Stop: "Stop",
+});
+
+export const safeAreaMock = () => ({
+  SafeAreaView: "SafeAreaView",
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+});
+
+export function sampleBot(overrides: Partial<BotSummary> = {}): BotSummary {
+  return {
+    id: "iris",
+    environmentId: "env-mac",
+    name: "Iris",
+    preset: "issue-to-pr",
+    avatar: { seed: 1, tone: 1 },
+    responsibility: "Ship fixes",
+    runtime: "local",
+    agentDriver: "claude-code",
+    status: "active",
+    createdAt: 1000,
+    updatedAt: 2000,
+    lastActivityAt: 2000,
+    lastMessagePreview: "",
+    lastMessageSeq: 4,
+    readSeq: 4,
+    unread: false,
+    needsYouCount: 0,
+    inProgressCount: 0,
+    pausedAt: null,
+    soulUpdatedAt: 1000,
+    soulUpdatedBy: "user",
+    memoryUpdatedAt: 1000,
+    memoryUpdatedBy: "user",
+    memoryNoteCount: 2,
+    autonomyLevel: "answer_for_me",
+    guardrails: [],
+    ...overrides,
+  };
+}
+
+/** A Task whose agent works on it. */
+export function localTask(id: string, overrides: Partial<LocalTask> = {}): LocalTask {
+  return {
+    id,
+    botId: "iris",
+    title: `Task ${id}`,
+    description: "",
+    checklist: [],
+    requirementsVersion: 1,
+    state: "working",
+    attempts: [
+      {
+        id: `${id}-a1`,
+        state: "running",
+        origin: "dispatched",
+        requirementsVersion: 1,
+        createdAt: 1000,
+      },
+    ],
+    revisions: [],
+    openDecisions: [],
+    keptWorktrees: [],
+    agentRequests: [],
+    ...overrides,
+  };
+}
+
+type CardOf<Kind extends BotDecisionCardView["kind"]> = Extract<
+  BotDecisionCardView,
+  { readonly kind: Kind }
+>;
+
+export function approvalCard(
+  id: string,
+  overrides: Partial<Omit<CardOf<"guardrail">, "kind">> = {},
+): CardOf<"guardrail"> {
+  return {
+    id,
+    botId: "iris",
+    kind: "guardrail",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Merge #12?",
+      ruleId: "merge_main",
+      ruleLabel: "Merging into main needs your approval",
+      actionCommand: "gh pr merge 12",
+    },
+    ...overrides,
+  };
+}
+
+export function questionCard(
+  id: string,
+  overrides: Partial<Omit<CardOf<"question">, "kind">> = {},
+): CardOf<"question"> {
+  return {
+    id,
+    botId: "iris",
+    kind: "question",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    payload: {
+      title: "Safari payment button",
+      prompt: "Also fix Chrome?",
+      options: [
+        { key: "1", label: "Fix together" },
+        { key: "2", label: "Ignore for now" },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+export const freshStart: FreshStart = {
+  pending: false,
+  problem: null,
+  waiting: false,
+  reset: () => undefined,
+  start: () => undefined,
+};
+
+export type FakeConversation = Omit<BotConversationActions, "liveConversation">;
+
+/** A conversation whose computer takes everything. */
+export function botConversation({
+  state,
+  ...overrides
+}: Partial<Omit<FakeConversation, "state">> & {
+  readonly state?: Partial<BotConversationActions["state"]>;
+} = {}): FakeConversation {
+  return {
+    state: {
+      bot: sampleBot(),
+      items: [],
+      documents: [],
+      decisionCards: [],
+      activeTurn: null,
+      deleted: false,
+      ...state,
+    },
+    loading: false,
+    failure: null,
+    retry: vi.fn(),
+    sending: false,
+    stopping: false,
+    stopTurn: vi.fn(async () => undefined),
+    localTasks: noLocalTasks(),
+    answeringCardId: null,
+    previewBusy: false,
+    sendMessage: vi.fn(async () => undefined),
+    answerCard: vi.fn<FakeConversation["answerCard"]>(async () => ({ ok: true }) as never),
+    replyCard: vi.fn(async () => undefined),
+    freshStart,
+    updateBotAction: vi.fn(async () => undefined),
+    updatePolicy: vi.fn(async () => undefined),
+    saveDocument: vi.fn(async () => undefined),
+    removeBot: vi.fn(async () => undefined),
+    openPreview: vi.fn(),
+    ...overrides,
+  };
+}

@@ -1,0 +1,217 @@
+// Tasks and Settings of a Bot (IOSBotChat board, decision 0220), behind `⋯`: one sheet on a phone, the right column on
+// an iPad. The pages behind their rows open in place, each with a way back.
+import type {
+  BotAutonomyLevel,
+  BotDocumentKind,
+  BotGuardrailRule,
+  LocalTask,
+  LocalTaskHome,
+} from "@sigo/bots/contract";
+import type { UnreadTasks } from "@sigo/bots/headless";
+import { botComputerName } from "@sigo/model-access/headless";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import type { ReactNode } from "react";
+import { ScrollView, View } from "react-native";
+
+import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { Segmented, Sheet, SheetHeader, SheetScrollView } from "../ui/index.ts";
+import { BotAnsweringPage, BotLimitsPage } from "./bot-answering-page.tsx";
+import { botChatStyles } from "./bot-chat-styles.ts";
+import { BotDocumentPage } from "./bot-document-page.tsx";
+import {
+  BotHomeKnowledge,
+  BotHomeSettings,
+  type BotHomeSettingsProps,
+} from "./bot-home-settings.tsx";
+import { BotHomeTasks } from "./bot-home-tasks.tsx";
+import { BotModelSection } from "./bot-model-section.tsx";
+import { LocalTaskView, type LocalTaskPlace } from "./local-task-view.tsx";
+import { SheetNoticeBar } from "./sheet-notice-bar.tsx";
+import { useBotDocuments } from "./use-bot-documents.ts";
+import {
+  BOT_HOME_PARENTS,
+  BOT_HOME_TITLES,
+  type BotHomeController,
+  type BotHomeView,
+} from "./use-bot-home.ts";
+
+const TABS = [
+  { value: "tasks", label: BOT_HOME_TITLES.tasks },
+  { value: "settings", label: BOT_HOME_TITLES.settings },
+] as const;
+
+export interface BotHomeProps extends Omit<BotHomeSettingsProps, "onOpen"> {
+  readonly tablet: boolean;
+  readonly home: BotHomeController;
+  readonly now: number;
+  /** Undefined until they are read. */
+  readonly tasks: readonly LocalTask[] | undefined;
+  readonly taskHome: LocalTaskHome;
+  readonly unread: UnreadTasks | undefined;
+  readonly taskPlace: LocalTaskPlace;
+  readonly onWrite: () => void;
+  readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  readonly onChangeLevel: (level: BotAutonomyLevel) => Promise<void>;
+  readonly onChangeGuardrails: (guardrails: BotGuardrailRule[]) => Promise<void>;
+  readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
+}
+
+export function BotHome(props: BotHomeProps) {
+  const { documents, home, onSaveDocument, tablet, tasks } = props;
+  const colors = useThemeColors();
+  const texts = useBotDocuments(documents, onSaveDocument);
+  // A Task that is gone leads back to the list.
+  const view: BotHomeView =
+    home.view.page === "task" && !taskOf(home.view, tasks) ? { page: "tasks" } : home.view;
+  const header = <HomeHeader view={view} home={home} />;
+  const body = <HomePage {...props} view={view} draftOf={texts.draftOf} />;
+  const notice = texts.notice && (
+    <SheetNoticeBar
+      testID="bot-doc-notice"
+      text={texts.notice.text}
+      action={texts.notice.action && { ...texts.notice.action, testID: "bot-doc-notice-action" }}
+    />
+  );
+
+  if (!tablet)
+    return (
+      <Sheet controller={home.sheet} size="two-detent" testID="bot-home-sheet">
+        <View testID="bot-home" className="flex-1">
+          {header}
+          <SheetScrollView underHeader key={view.page} contentContainerClassName="px-4 pb-10 pt-3">
+            {body}
+          </SheetScrollView>
+          {notice}
+        </View>
+      </Sheet>
+    );
+  if (!home.columnOpen) return null;
+  return (
+    <View
+      testID="ipad-bot-home-column"
+      style={[botChatStyles.tabletHomeColumn, { borderLeftColor: colors.lineHair }]}
+      className="bg-surface-sidebar"
+    >
+      {header}
+      <ScrollView
+        key={view.page}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="px-4 pb-10 pt-3"
+      >
+        {body}
+      </ScrollView>
+      {notice}
+    </View>
+  );
+}
+
+function taskOf(view: BotHomeView, tasks: readonly LocalTask[] | undefined) {
+  return view.page === "task" ? tasks?.find(({ id }) => id === view.taskId) : undefined;
+}
+
+function HomeHeader({
+  view: { page },
+  home,
+}: {
+  readonly view: BotHomeView;
+  readonly home: BotHomeController;
+}) {
+  const parent = BOT_HOME_PARENTS[page];
+  const close = { label: "Close", onPress: home.close, testID: "bot-home-close" };
+  if (parent)
+    return (
+      <SheetHeader
+        title={BOT_HOME_TITLES[page]}
+        titleTestID="bot-home-title"
+        onBack={() => home.show({ page: parent })}
+        rightIcon={{ ...close, icon: "close" }}
+      />
+    );
+  return (
+    <SheetHeader
+      title={BOT_HOME_TITLES[page]}
+      titleView={
+        <Segmented
+          className="w-[208px]"
+          options={TABS}
+          value={page === "settings" ? "settings" : "tasks"}
+          onChange={(next) => home.show({ page: next })}
+          accessibilityRole="tab"
+          testID="bot-home-tab"
+        />
+      }
+      cancel={close}
+    />
+  );
+}
+
+function HomePage({
+  view,
+  draftOf,
+  ...props
+}: BotHomeProps & {
+  readonly view: BotHomeView;
+  readonly draftOf: ReturnType<typeof useBotDocuments>["draftOf"];
+}): ReactNode {
+  const { bot, documents, home, modelReadiness, place, tasks } = props;
+  switch (view.page) {
+    case "tasks":
+      return (
+        <BotHomeTasks
+          botName={bot.name}
+          home={props.taskHome}
+          unread={props.unread}
+          onOpen={(taskId) => home.show({ page: "task", taskId })}
+          onWrite={props.onWrite}
+        />
+      );
+    case "task": {
+      const task = taskOf(view, tasks);
+      return (
+        task && (
+          <LocalTaskView
+            key={task.id}
+            bot={bot}
+            task={task}
+            now={props.now}
+            place={props.taskPlace}
+          />
+        )
+      );
+    }
+    case "settings":
+      return <BotHomeSettings {...props} onOpen={home.show} />;
+    case "model":
+      return (
+        <BotModelSection
+          service={place.service}
+          environmentId={place.environmentId}
+          botId={bot.id}
+          botName={bot.name}
+          computerLabel={botComputerName(bot.runtime)}
+          modelReadiness={modelReadiness}
+          onOpenTerminal={props.onOpenTerminal}
+        />
+      );
+    case "asks":
+      return (
+        <BotAnsweringPage
+          botName={bot.name}
+          level={bot.autonomyLevel}
+          guardrails={bot.guardrails}
+          onChangeLevel={props.onChangeLevel}
+          onChangeGuardrails={props.onChangeGuardrails}
+          onOpenLimits={() => home.show({ page: "limits" })}
+        />
+      );
+    case "limits":
+      return <BotLimitsPage botName={bot.name} />;
+    case "knowledge":
+      return <BotHomeKnowledge bot={bot} documents={documents} onOpen={home.show} />;
+    case "rules":
+    case "memory": {
+      const kind = view.page === "rules" ? "soul" : "memory";
+      return <BotDocumentPage key={kind} botName={bot.name} kind={kind} draft={draftOf(kind)} />;
+    }
+  }
+}

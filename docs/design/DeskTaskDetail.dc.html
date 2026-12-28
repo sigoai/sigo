@@ -301,7 +301,7 @@ class Component extends DCLogic {
     // What was said and done, oldest first
     const happened = PARENT ? { before: [['Mei', 'created the Task and 5 sub-tasks', 'Dec 19']] } : blocked ? { before: [['Mei', 'created the Task', 'Dec 20'], ['Mei', 'marked it as waiting for PAY-39', '1d']] }
       : { between: [...(handed ? [[owner, 'handed it to Iris', '3h']] : []), ...(delivered || phase === 'changes' ? [[owner, 'answered Iris: Only Safari', '2h']] : [])],
-        after: [...(delivered || phase === 'changes' ? [['Iris', 'finished', '18m', iris]] : []), ...(phase === 'changes' ? [['You', 'asked for changes', '2m']] : []), ...(over ? [['You', 'accepted the result', phase === 'closed' ? '4m' : 'now']] : []), ...(phase === 'closed' ? [['You', 'merged #10812', 'now']] : [])] };
+        after: [...(delivered || phase === 'changes' ? [['PR acceptance', 'tried it for Iris', '24m', bot('PR acceptance')], ['Iris', 'finished', '18m', iris]] : []), ...(phase === 'changes' ? [['You', 'asked for changes', '2m']] : []), ...(over ? [['You', 'accepted the result', phase === 'closed' ? '4m' : 'now']] : []), ...(phase === 'closed' ? [['You', 'merged #10812', 'now']] : [])] };
     const talk = { state: PARENT || blocked ? 'empty' : { 'comment-writing': 'writing', 'comments-unread': 'unread' }[state] ?? 'open', before: [['Mei', 'created the Task from Issue #88', 'Dec 19']], between: [], after: [], ...happened };
 
     const MENU = [['Hand off…', 'H'], ['Move to', '', true], ['Priority', 'P', true], ['Owner', 'A', true], ['Labels', 'L', true], ['Due date', 'D', true], ['Project', '', true], ['Copy link', '⌘L', false, true], ['Make a copy', ''], ['Earlier versions', ''], ['Delete', '⌘⌫', false, true]];

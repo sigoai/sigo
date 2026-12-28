@@ -1,12 +1,8 @@
 import { expect, test } from "vitest";
 
 import { answerDecisionCardRequestSchema } from "../contract.ts";
-import {
-  botDecisionCardViewSchema,
-  connectorCardLine,
-  connectorCardText,
-  formatDecisionResolvedLine,
-} from "./decision-card-schemas.ts";
+import { botDecisionCardViewSchema, connectorCardText } from "./decision-card-schemas.ts";
+import { decisionCardLine } from "./decision-card-view.ts";
 
 const RECONNECT = {
   id: "card_1",
@@ -46,27 +42,6 @@ test("a connector card says what happened and what comes next", () => {
   );
 });
 
-test("a settled connector card is one line with its result first", () => {
-  const settled = (answer: object, answeredBy?: string) =>
-    formatDecisionResolvedLine(
-      botDecisionCardViewSchema.parse({
-        ...RECONNECT,
-        status: "answered",
-        answer,
-        ...(answeredBy && { answeredBy }),
-      }),
-      "This computer",
-    );
-  expect(settled({ decision: "done" })).toEqual({
-    text: "Signed in again · Linear needs you to sign in again",
-    elsewhere: false,
-  });
-  expect(settled({ decision: "not_now" }, "iPhone")).toEqual({
-    text: "Not now · Linear needs you to sign in again · Answered on iPhone",
-    elsewhere: true,
-  });
-});
-
 test("a client can only put a connector card off: the computer says when it is done", () => {
   const request = (decision: string) =>
     answerDecisionCardRequestSchema.safeParse({
@@ -82,8 +57,7 @@ test("a client can only put a connector card off: the computer says when it is d
 test("the line of a settled connector card has its result and its note apart", () => {
   const line = (fields: object) => {
     const card = botDecisionCardViewSchema.parse({ ...RECONNECT, ...fields });
-    if (card.kind !== "connector") throw new Error("not a connector card");
-    return connectorCardLine(card, "2m", "This computer");
+    return decisionCardLine(card, "2m", "This computer");
   };
   expect(line({})).toBeUndefined();
   expect(line({ status: "answered", answer: { decision: "done" } })).toEqual({

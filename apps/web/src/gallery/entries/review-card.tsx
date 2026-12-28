@@ -12,6 +12,7 @@ import {
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BotDock } from "./bot-dock.tsx";
 import { Pressed } from "./pressed.tsx";
 import {
   CAUSES,
@@ -31,7 +32,7 @@ import {
 // ReviewCard and BotDecisionCard (`cause`) boards, decision 0208. The code of each state names the axes of its board.
 
 const noop = () => undefined;
-const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
+const CHAT: DecisionCardPlace = { kind: "chat" };
 const NEEDS_YOU: NeedsYouPlace = {
   kind: "needsYou",
   bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
@@ -224,7 +225,7 @@ function ReviewChangesGallery() {
         ] as const
       ).map(([state, diff]) => (
         <GalleryState key={state} title="Diff" code={`platform=desk place=chat state=${state}`}>
-          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
+          <ReviewChanges diff={diff} onClose={noop} onShowFile={noop} />
         </GalleryState>
       ))}
     </div>
@@ -244,11 +245,21 @@ function FailedQuestionGallery() {
           <FailedQuestionCard
             question={failure(cause)}
             botName="Iris"
-            place={cause === "gaveUp" ? CHAT : { kind: "chat" }}
+            place={CHAT}
             onAnswer={noop}
           />
         </GalleryState>
       ))}
+      <GalleryState title="Failed, at the bottom of the conversation">
+        <BotDock placeholder="Or tell Iris what to do">
+          <FailedQuestionCard
+            question={failure("lost")}
+            botName="Iris"
+            place={{ kind: "bottom" }}
+            onAnswer={noop}
+          />
+        </BotDock>
+      </GalleryState>
       <GalleryState title="Failed, from Needs you">
         <FailedQuestionCard
           question={failure("lost")}
@@ -274,12 +285,11 @@ function FailedQuestionAnswersGallery() {
   return (
     <div className="flex flex-col gap-6">
       {(["worktree", "gaveUp", "lost"] as const).map((cause) => {
-        const place: DecisionCardPlace = cause === "gaveUp" ? CHAT : { kind: "chat" };
         const card = (state?: Parameters<typeof failure>[1]) => (
           <FailedQuestionCard
             question={failure(cause, state)}
             botName="Iris"
-            place={place}
+            place={CHAT}
             onAnswer={noop}
           />
         );

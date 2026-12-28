@@ -1,6 +1,8 @@
 // `Connectors` of one Bot (board IOSConnectors, ADR-0110): the phone turns on what the computer is signed in to, sets
 // what the Bot may do, and signs in again. It adds no service (rule T16).
 import {
+  connectionStateOf,
+  listBotConnections,
   useBotConnectors,
   useDeviceSignIn,
   type BotConnectionRow,
@@ -8,15 +10,21 @@ import {
   type ConnectionView,
 } from "@sigo/connectors/headless";
 import type { ComponentProps } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { useNetworkReconnect } from "../../app-signals.ts";
 import { relayConnectionFor } from "../../environment/relay.ts";
-import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
-import { Icon, Sheet, useSheet, type SheetController } from "../../ui/index.ts";
+import {
+  ConnectorMark,
+  SettingsRow,
+  Sheet,
+  StateMark,
+  useSheet,
+  type SheetController,
+} from "../../ui/index.ts";
+import { SheetNoticeBar } from "../sheet-notice-bar.tsx";
 import { ConnectionPage } from "./connection-page.tsx";
 import { ConnectorList, unsavedText, type ConnectorsUnreachable } from "./connector-list.tsx";
-import { ConnectorsNoticeBar } from "./notice-bar.tsx";
 import { ReviewPage } from "./review-page.tsx";
 import type { ConnectorsPlace } from "./sheet-parts.tsx";
 import { BrowserPage, CodePage, TokenPage } from "./sign-in-pages.tsx";
@@ -31,9 +39,11 @@ export interface ConnectorsTarget {
   readonly online: boolean;
 }
 
-/** The row in Bot settings: how many connections this Bot uses. It opens the sheet. */
+/** Marks of connectors that fit beside the name of the row. */
+const SHOWN_MARKS = 4;
+
+/** The row in Bot settings: what this Bot uses. It opens the sheet. */
 export function ConnectorsRow(target: ConnectorsTarget) {
-  const colors = useThemeColors();
   const sheet = useSheet();
   const phoneOnline = useNetworkReconnect().online;
   const relay = relayConnectionFor(target.service, target.environmentId);
@@ -43,22 +53,37 @@ export function ConnectorsRow(target: ConnectorsTarget) {
       ? undefined
       : "computer_offline";
   const api = useBotConnectors(relay.id, relay.rpc, target.bot.id, unreachable === undefined);
-  const on = api.data?.grants.filter(
-    ({ botId, level }) => botId === target.bot.id && level !== "off",
-  ).length;
+  const on =
+    api.data && listBotConnections(api.data, target.bot.id).filter(({ level }) => level !== "off");
+  const more = on ? on.length - SHOWN_MARKS : 0;
+  const needsYou = on?.some((row) => connectionStateOf(row) !== "connected") === true;
+  const names = on?.map(({ name }) => name).join(", ") || "None";
   return (
     <>
-      <Pressable
+      <SettingsRow
+        last={false}
         testID="bot-connectors"
         accessibilityRole="button"
-        accessibilityLabel={on === undefined ? "Connectors" : `Connectors, ${on} on`}
+        accessibilityLabel={
+          on ? `Connectors, ${names}${needsYou ? ". Needs you" : ""}` : "Connectors"
+        }
+        label="Connectors"
+        value={
+          on?.length === 0
+            ? "None"
+            : on && (
+                <View className="flex-row items-center gap-2">
+                  {on.slice(0, SHOWN_MARKS).map(({ connection, entry }) => (
+                    <ConnectorMark key={connection.id} mark={entry?.mark} size={16} />
+                  ))}
+                  {more > 0 && <Text className="text-body text-fg-muted">{`+${more}`}</Text>}
+                  {needsYou && <StateMark state="needs" />}
+                </View>
+              )
+        }
+        chevron
         onPress={() => void sheet.present()}
-        className="min-h-[52px] flex-row items-center gap-2 rounded-card bg-surface-card px-3.5"
-      >
-        <Text className="flex-1 text-body text-fg">Connectors</Text>
-        {on !== undefined && <Text className="text-body text-fg-muted">{on}</Text>}
-        <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
-      </Pressable>
+      />
       <ConnectorsSheet
         controller={sheet}
         api={api}
@@ -121,9 +146,13 @@ function ConnectorsSheetContent({
       />
       {flow.notice && (
         // A native footer would make the sheet taller, and every row would move.
-        <View className="absolute inset-x-0 bottom-0">
-          <ConnectorsNoticeBar notice={flow.notice} onUndo={flow.undo} />
-        </View>
+        <SheetNoticeBar
+          testID="connectors-notice"
+          text={flow.notice.text}
+          action={
+            flow.notice.undo && { label: "Undo", testID: "connectors-undo", onPress: flow.undo }
+          }
+        />
       )}
     </View>
   );

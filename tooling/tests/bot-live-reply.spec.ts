@@ -31,7 +31,7 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
 const settled = (page: Page) => page.locator('[data-slot="bot-assistant-message"]').last();
-const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
+const stop = (page: Page) => page.getByRole("button", { name: `Stop ${botName}`, exact: true });
 const activity = (page: Page) => page.locator('[data-slot="bot-live-activity"]');
 
 async function disposeRuntime(cleanup: readonly (() => void | Promise<void>)[]) {
@@ -207,10 +207,8 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
       await expect(activity(viewer)).toHaveCount(0);
       await expect(settled(viewer).getByRole("heading")).toHaveText("Browser checks");
       await expect(settled(viewer).locator("p")).toHaveText(complete);
-      await expect(viewer.getByRole("button", { name: /^Worked for / })).toHaveAttribute(
-        "aria-expanded",
-        "false",
-      );
+      // It changed nothing for its owner, so nothing is told of what it did (decision 0220).
+      await expect(viewer.getByText(/^Worked for /)).toHaveCount(0);
     }
     await expect(settled(page).getByRole("img")).toHaveCount(0);
     expect(bot.model.imageRequests()).toBe(0);

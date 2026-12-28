@@ -16,14 +16,14 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Connectors of one Bot, a sheet from the More menu of its chat (IOSBotChat). The phone turns on what the computer is already signed in to, sets what the Bot may do, and signs in again. It adds nothing: that is said once, in plain words, under the list -->
+<!-- Connectors of one Bot, a page of the Settings sheet of its chat (IOSBotChat, decision 0220). The phone turns on what the computer is already signed in to, sets what the Bot may do, and signs in again. It adds nothing: that is said once, in plain words, under the list -->
 <div class="{{themeClass}}" style="{{s.page}}">
   <div aria-hidden="true" style="position: absolute; inset: 0"><dc-import name="IOSBotChat" theme="{{theme}}" platform="{{platform}}" state="{{behind}}" bot="{{bot}}" hint-size="390px,844px"></dc-import></div>
   <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; background: var(--fill-scrim)"></div>
   <section role="dialog" aria-modal="true" aria-label="{{title}}" style="{{s.sheet}}">
     <span aria-hidden="true" style="{{s.grab}}"></span>
     <header style="flex: none; display: flex; align-items: center; gap: 12px; min-height: {{tap}}px; margin-top: 8px">
-      <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to Connectors" style="{{s.round}} margin-left: -4px"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button></sc-if>
+      <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{backTo}}" style="{{s.round}} margin-left: -4px"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button></sc-if>
       <h1 style="{{s.title}}">{{title}}</h1>
       <button type="button" aria-label="Close" style="{{s.round}} margin-right: -4px"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
     </header>
@@ -204,7 +204,7 @@ class Component extends DCLogic {
     const behind = ['expired', 'signIn', 'waiting', 'cancelled', 'signInFailed', 'manageExpired', 'reconnected'].includes(state) ? 'reconnect' : 'guardrail';
     return {
       theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), tap, behind, bot: onCall ? 'sentry' : 'iris', quiet: String(off), strong, note, notice, undo: state !== 'reconnected' && state !== 'reviewed',
-      title: titles[state] ?? (manage ? manage[0] : 'Connectors'), back: inner, lead: leads[state] || (manage || note ? '' : 'What ' + bot + ' can use on ' + computer + '.'), leadRole: leads[state] ? 'status' : 'note',
+      title: titles[state] ?? (manage ? manage[0] : 'Connectors'), back: inner || behind === 'guardrail', backTo: inner ? 'Back to Connectors' : 'Back to Settings', lead: leads[state] || (manage || note ? '' : 'What ' + bot + ' can use on ' + computer + '.'), leadRole: leads[state] ? 'status' : 'note',
       groups, foot: listed && !off ? 'To connect a new service, open Sigo on your computer or on the web.' : '',
       loading: state === 'loading', bones: [120, 90, 140].map((w, i, all) => ({ row: 'min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px;', name: 'width: ' + w + 'px; height: 12px; border-radius: 999px; background: var(--fill-regular);', line: 'width: ' + (w + 50) + 'px; height: 10px; border-radius: 999px; background: var(--fill-faint);' })),
       facts, levels, levelsLabel: 'What Iris can do there', changes: state !== 'review' ? null : [

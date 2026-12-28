@@ -26,6 +26,7 @@ export function LocalTaskCard({
   onAnswer,
   onOpenChanges,
   onOpenPreview,
+  onRequestChanges,
   onShowNewer,
   ref,
 }: {
@@ -35,6 +36,8 @@ export function LocalTaskCard({
   readonly onAnswer: (answer: LocalTaskAnswer) => void;
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
   readonly onOpenPreview?: (() => void) | undefined;
+  /** Set where a message field takes the words; the card has a field of its own otherwise. */
+  readonly onRequestChanges?: (() => void) | undefined;
   readonly onShowNewer?: (() => void) | undefined;
   readonly ref?: Ref<HTMLElement> | undefined;
 }) {
@@ -50,6 +53,7 @@ export function LocalTaskCard({
           onAnswer={onAnswer}
           onOpenChanges={() => changes && onOpenChanges(changes)}
           onOpenPreview={onOpenPreview}
+          onRequestChanges={onRequestChanges}
           onShowNewer={onShowNewer}
         />
       );
@@ -86,14 +90,7 @@ export function LocalTaskChanges({
   readonly onClose: () => void;
 }) {
   const { diff, showFile } = useReviewDiff(target, changes);
-  return (
-    <ReviewChanges
-      revision={changes.revision}
-      diff={diff}
-      onClose={onClose}
-      onShowFile={showFile}
-    />
-  );
+  return <ReviewChanges diff={diff} onClose={onClose} onShowFile={showFile} />;
 }
 
 /** `LocalTaskChanges` over the page, while `changes` names a result. */
@@ -107,11 +104,7 @@ export function LocalTaskChangesDialog({
   readonly onClose: () => void;
 }) {
   return (
-    <CardDialog
-      open={changes !== undefined}
-      label={`Changes in r${changes?.revision ?? 1}`}
-      onClose={onClose}
-    >
+    <CardDialog open={changes !== undefined} label="Changes" onClose={onClose}>
       {changes && <LocalTaskChanges target={target} changes={changes} onClose={onClose} />}
     </CardDialog>
   );

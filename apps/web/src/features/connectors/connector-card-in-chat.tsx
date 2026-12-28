@@ -1,8 +1,4 @@
-import {
-  connectorCardLine,
-  connectorCardText,
-  type BotDecisionCardView,
-} from "@sigo/bots/contract";
+import { connectorCardText, decisionCardLine, type BotDecisionCardView } from "@sigo/bots/contract";
 import {
   atStart,
   ChangeUnconfirmed,
@@ -50,7 +46,7 @@ export function ConnectorCardInChat({
   const dialog = useConnectorDialog({ api, bot, computerName, onMade: () => setMade(true) });
 
   const entry = api.data?.catalog.find(({ id }) => id === payload.connectorId);
-  const line = connectorCardLine(card, when, currentDeviceLabel);
+  const line = decisionCardLine(card, when, currentDeviceLabel);
 
   function begin() {
     setProblem(undefined);

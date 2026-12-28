@@ -1,0 +1,290 @@
+import { localTaskHome, type LocalTask } from "@sigo/bots/contract";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { freshStart, localTask, native, sampleBot } from "../test/bot-chat.tsx";
+import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { noLocalTasks } from "../test/no-local-tasks.ts";
+import { nativeSheetFake } from "../test/trueSheetFake.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
+import { Sheet } from "../ui/infra/sheet/Sheet.tsx";
+import { ActivitySummaryBlock } from "./bot-chat-activity.tsx";
+import { BotHome, type BotHomeProps } from "./bot-home.tsx";
+import { useBotHome, type BotHomeController } from "./use-bot-home.ts";
+
+vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+vi.mock("../ui/index.ts", async () => (await import("../test/bot-chat.tsx")).uiMock());
+vi.mock("../environment/relay.ts", () => ({
+  relayConnectionFor: () => ({
+    id: "env-mac",
+    rpc: createFakeRpcClient(() => new Promise(() => undefined)),
+  }),
+}));
+vi.mock("./use-discovery-refresh.ts", () => ({ useRefetchOnReadinessPush: () => undefined }));
+vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: "ConnectorsRow" }));
+vi.mock("./bot-model-section.tsx", () => ({ BotModelSection: "BotModelSection" }));
+
+afterEach(() => {
+  nativeSheetFake.reset();
+  vi.clearAllMocks();
+});
+
+const offline = async () => {
+  throw new Error("This Bot conversation is offline.");
+};
+
+const NO_TASKS: readonly LocalTask[] = [];
+
+/** The column of an iPad, which holds the same pages as the sheet of a phone. */
+function open(props: Partial<BotHomeProps> = {}) {
+  const queries = createTestQueryClient();
+  const place = {
+    target: noLocalTasks().target,
+    computer: "Studio",
+    offline: false,
+    onTell: vi.fn(),
+    onShowInChat: vi.fn(),
+    openTerminal: () => undefined,
+    onOpenChanges: vi.fn(),
+    onOpenPreview: vi.fn(),
+  };
+  const onWrite = vi.fn();
+  let home: BotHomeController | undefined;
+  function Home({ tasks = NO_TASKS, ...more }: Partial<BotHomeProps>) {
+    home = useBotHome(true);
+    return (
+      <BotHome
+        tablet
+        home={home}
+        now={62_000}
+        tasks={tasks}
+        taskHome={localTaskHome(tasks, { agent: "codex", now: 62_000 })}
+        unread={undefined}
+        taskPlace={place}
+        onWrite={onWrite}
+        onSaveDocument={async () => undefined}
+        onChangeLevel={async () => undefined}
+        onChangeGuardrails={async () => undefined}
+        onOpenTerminal={vi.fn()}
+        place={{
+          service: new URL("https://relay.example"),
+          environmentId: "env-mac",
+          computerName: "Studio",
+          online: true,
+        }}
+        bot={sampleBot()}
+        documents={[]}
+        modelReadiness={undefined}
+        freshStart={freshStart}
+        onFreshStarted={vi.fn()}
+        onTogglePause={async () => undefined}
+        onDeleteBot={async () => undefined}
+        {...more}
+      />
+    );
+  }
+  const page = (more: Partial<BotHomeProps>) => (
+    <QueryClientProvider client={queries}>
+      <Home {...props} {...more} />
+    </QueryClientProvider>
+  );
+  const root = render(page({}));
+  act(() => home?.open({ page: "tasks" }));
+  const header = () => {
+    const [found] = root.container.queryAll(({ type }) => type === "SheetHeader");
+    if (!found) throw new Error("No header");
+    return found.props;
+  };
+  return {
+    root,
+    place,
+    onWrite,
+    header,
+    back: () => void act(() => header()["onBack"]()),
+    show: (more: Partial<BotHomeProps>) => act(() => root.render(page(more))),
+  };
+}
+
+const delivered: LocalTask = localTask("login", {
+  state: "done",
+  attempts: [
+    {
+      id: "a1",
+      state: "delivered",
+      origin: "dispatched",
+      requirementsVersion: 1,
+      createdAt: 1000,
+      evidence: {
+        changes: {
+          kind: "captured",
+          files: [{ path: "login.ts", kind: "modified", lines: { added: 1, removed: 0 } }],
+          totalFiles: 1,
+          addedLines: 1,
+          removedLines: 0,
+          leftOut: [],
+        },
+        checks: [],
+        preview: { title: "Login page", asleep: true },
+      },
+    },
+  ],
+  acceptedRevision: 1,
+  revisions: [
+    {
+      number: 1,
+      attemptId: "a1",
+      review: "accepted",
+      summary: "Fixed it",
+      presentedAt: 2000,
+      answeredAt: 3000,
+    },
+  ],
+});
+
+describe("BotHome (IOSBotChat), its pages", () => {
+  it("goes from Settings to a page behind a row, and back the same way", async () => {
+    const { root, header, back } = open();
+    await press(root, "Settings");
+    expect(shows(root, "bot-home-settings")).toBe(true);
+    act(() => byTestID(root, "bot-knowledge-open").props.onPress());
+    act(() => byTestID(root, "bot-knowledge-rules").props.onPress());
+    expect(header()["title"]).toBe("Rules");
+    expect(shows(root, "bot-doc-soul")).toBe(true);
+    back();
+    expect(header()["title"]).toBe("Knowledge");
+    back();
+    expect(shows(root, "bot-home-settings")).toBe(true);
+    expect(header()["onBack"]).toBeUndefined();
+  });
+
+  it("goes back to the list when the Task it shows is gone", () => {
+    const { root, header, show } = open({ tasks: [localTask("one"), localTask("two")] });
+    act(() => byTestID(root, "bot-home-task-one").props.onPress());
+    expect(shows(root, "bot-task-page-one")).toBe(true);
+    expect(header()["onBack"]).toBeDefined();
+    show({ tasks: [localTask("two")] });
+    expect(shows(root, "bot-home-task-two")).toBe(true);
+    expect(header()["onBack"]).toBeUndefined();
+  });
+
+  it("goes on only once the sheet of a phone is gone, and not when a person closes it", async () => {
+    nativeSheetFake.autoSettle = false;
+    let home: BotHomeController | undefined;
+    function Phone() {
+      home = useBotHome(false);
+      return (
+        <Sheet controller={home.sheet} testID="home">
+          {null}
+        </Sheet>
+      );
+    }
+    render(
+      <SheetPresenceProvider>
+        <Phone />
+      </SheetPresenceProvider>,
+    );
+    const sheet = nativeSheetFake.sheet("home");
+    const then = vi.fn();
+    await act(async () => home?.open({ page: "tasks" }));
+    await act(async () => sheet.completePresent());
+    await act(async () => home?.leave(then));
+    expect(then).not.toHaveBeenCalled();
+    await act(async () => sheet.completeDismiss());
+    expect(then).toHaveBeenCalledOnce();
+
+    await act(async () => home?.open({ page: "tasks" }));
+    await act(async () => sheet.completePresent());
+    await act(async () => sheet.userDismiss());
+    expect(then).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BotHome (IOSBotChat), Tasks", () => {
+  it("does not say that there are no Tasks while they cannot be read", async () => {
+    const onRetry = vi.fn();
+    const { root, onWrite, show } = open({
+      unread: { text: "Could not read the Tasks of Iris.", onRetry },
+    });
+    expect(textOf(root.container)).not.toContain("No Tasks yet");
+    await press(root, "Try again");
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    show({ unread: undefined });
+    await press(root, "Write to Iris");
+    expect(onWrite).toHaveBeenCalledOnce();
+  });
+
+  it("opens the changes and the preview of a result, by the attempt that made it", () => {
+    const { root, place } = open({ tasks: [delivered] });
+    act(() => byTestID(root, "bot-home-task-login").props.onPress());
+    act(() => byTestID(root, "bot-result-changes").props.onPress());
+    expect(place.onOpenChanges).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ taskId: "login", revision: 1 }),
+    );
+    act(() => byTestID(root, "bot-result-preview").props.onPress());
+    expect(place.onOpenPreview).toHaveBeenCalledExactlyOnceWith({
+      attemptId: "a1",
+      preview: { title: "Login page", asleep: true },
+    });
+  });
+
+  it("leads to the chat, where a Task that needs its owner asks", async () => {
+    const asks = localTask("asks", {
+      state: "needs_you",
+      openDecisions: [{ kind: "question", requestId: "q1" }],
+    });
+    const { root, place } = open({ tasks: [asks] });
+    act(() => byTestID(root, "bot-home-task-asks").props.onPress());
+    await press(root, "Show in chat");
+    expect(place.onShowInChat).toHaveBeenCalledExactlyOnceWith("asks");
+  });
+});
+
+describe("BotHome (IOSBotChat), what is done with the Bot itself", () => {
+  it("says when it was not paused, until the next try works", async () => {
+    const onTogglePause = vi.fn(offline);
+    const { root } = open({ onTogglePause });
+    await press(root, "Settings");
+    await press(root, "Pause");
+    expect(textOf(byTestID(root, "bot-home-problem"))).toBe(
+      "Not paused. Check the connection to Iris and try again.",
+    );
+    onTogglePause.mockImplementationOnce(async () => undefined as never);
+    await press(root, "Pause");
+    expect(shows(root, "bot-home-problem")).toBe(false);
+  });
+
+  it("deletes it only after the system asked, and says when that did not work", async () => {
+    const onDeleteBot = vi.fn(offline);
+    const { root } = open({ onDeleteBot });
+    await press(root, "Settings");
+    await press(root, "Delete\u2026");
+    expect(native.ask.mock.lastCall?.[0].title).toBe("Delete Iris?");
+    expect(onDeleteBot).not.toHaveBeenCalled();
+    await act(async () => native.confirm());
+    expect(onDeleteBot).toHaveBeenCalledOnce();
+    expect(textOf(byTestID(root, "bot-home-problem"))).toContain("Not deleted.");
+  });
+});
+
+it("opens no work without steps, and says so while the Bot still works", () => {
+  const work = (live: boolean) => (
+    <ActivitySummaryBlock id="a" label="Worked for 1m" entries={[]} live={live} />
+  );
+  const root = render(work(false));
+  expect(byTestID(root, "bot-activity-toggle-a").props.disabled).toBe(true);
+  act(() => root.render(work(true)));
+  act(() => byTestID(root, "bot-activity-toggle-a").props.onPress());
+  expect(textOf(byTestID(root, "bot-activity-empty-a"))).toBe("No steps to show yet.");
+});

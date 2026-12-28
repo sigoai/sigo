@@ -1,5 +1,3 @@
-import { rightPanelCommandTitle } from "@sigo/commands";
-import { PanelRight } from "lucide-react";
 import {
   createContext,
   useEffect,
@@ -12,8 +10,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
+import { cn } from "../../ui/index.ts";
+import { useShortcut } from "../keyboard/shortcuts.ts";
 import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
+import { CloseBotHomeContext } from "./bot-home-card.tsx";
+import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
 import type { BotPanelHost, BotPanelState } from "./bot-panel-host.ts";
 import { BOT_HOME_MAX_WIDTH, BOT_HOME_MIN_WIDTH } from "./bot-panel-store.ts";
 import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-panel-layout.ts";
@@ -22,15 +23,17 @@ import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-pa
 export const RevealConversationContext = createContext<() => void>(() => undefined);
 
 /**
- * The two cards of the Bot page (DeskBotChat board, decision 0203): the conversation, and Bot home
- * beside it or, while the page leaves the conversation less than 480px, over it. It needs nothing
- * from the shell around it.
+ * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0220): the conversation, and Bot home beside it
+ * or, while the page leaves the conversation less than 480px, over it. `Tasks` and `Settings` in the title row open it,
+ * and a second press closes it. It needs nothing from the shell around it.
  */
 export function BotPageLayout({
   label,
   title,
   open,
+  tab,
   onOpenChange,
+  onOpenTab,
   home,
   homeLabel,
   panelHost,
@@ -40,7 +43,10 @@ export function BotPageLayout({
   /** The start of the title row: what the page is about. */
   readonly title: ReactNode;
   readonly open: boolean;
+  /** Which of the two words is shown, or was last. */
+  readonly tab: BotHomeTab;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenTab: (tab: BotHomeTab) => void;
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
@@ -95,7 +101,30 @@ export function BotPageLayout({
         <header data-slot="bot-page-title" className="bot-page-title">
           {title}
           {available && (
-            <PanelToggle ref={toggleRef} homeId={homeId} open={open} onToggle={toggle} />
+            <nav aria-label="Beside the conversation" className="ml-auto flex flex-none gap-0.5">
+              {BOT_HOME_TABS.map(({ id, label: name }) => {
+                const on = open && tab === id;
+                return (
+                  <button
+                    key={id}
+                    ref={tab === id ? toggleRef : undefined}
+                    type="button"
+                    data-slot={`bot-${id}-button`}
+                    aria-pressed={on}
+                    aria-controls={homeId}
+                    onClick={() => (on ? onOpenChange(false) : onOpenTab(id))}
+                    className={cn(
+                      "h-7 cursor-pointer rounded-row border-0 px-2.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+                      on
+                        ? "bg-fill-selected text-fg"
+                        : "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
+                    )}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </nav>
           )}
         </header>
         <div
@@ -138,41 +167,12 @@ export function BotPageLayout({
             className="bot-page-resize"
             {...handle}
           />
-          <RevealConversationContext value={reveal}>{home}</RevealConversationContext>
+          <CloseBotHomeContext value={close}>
+            <RevealConversationContext value={reveal}>{home}</RevealConversationContext>
+          </CloseBotHomeContext>
         </aside>
       )}
     </div>
-  );
-}
-
-function PanelToggle({
-  ref,
-  homeId,
-  open,
-  onToggle,
-}: {
-  readonly ref: RefObject<HTMLButtonElement | null>;
-  readonly homeId: string;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}) {
-  const label = rightPanelCommandTitle("bot-home", open);
-  const hint = useShortcutHint("toggle-right-panel");
-  return (
-    <button
-      ref={ref}
-      type="button"
-      data-slot="bot-home-toggle"
-      data-active={open}
-      aria-label={label}
-      aria-pressed={open}
-      aria-controls={homeId}
-      title={hint ? `${label} ${hint}` : label}
-      onClick={onToggle}
-      className="right-rail-icon-btn ml-auto"
-    >
-      <PanelRight aria-hidden="true" className="size-4" />
-    </button>
   );
 }
 

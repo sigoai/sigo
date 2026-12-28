@@ -1,5 +1,6 @@
-import type { CoreTerminalRef } from "@sigo/bots/contract";
+import type { LocalTaskRow } from "@sigo/bots/contract";
 import {
+  isTaskAsk,
   newerResult,
   type LivePreviewTarget,
   type LocalTaskCard as LocalTaskCardModel,
@@ -7,40 +8,60 @@ import {
 } from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 
-import { Button } from "../../ui/index.ts";
-import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
+import { LocalTaskRows, Button } from "../../ui/index.ts";
 import type { BotLocalTasks } from "./bots-api.ts";
 import { LocalTaskCard, LocalTaskChangesDialog } from "./local-task-card.tsx";
 
-/** What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line. */
+/**
+ * The Local Tasks of a Bot in its conversation (decision 0220): what was settled, one row for each Task that goes on, and
+ * last the results to look at. What asks something stands in the card at the bottom instead.
+ */
 export function BotLocalTaskCards({
   botName,
-  tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
-  onOpenTerminal,
+  rows,
+  tasks: { answer, cards, failed, retry, target },
+  onOpenTask,
+  onRequestChanges,
   onOpenPreview,
 }: {
   readonly botName: string;
-  readonly tasks: Pick<
-    BotLocalTasks,
-    "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target" | "waits"
-  >;
-  readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
+  readonly rows: readonly LocalTaskRow[];
+  readonly tasks: Pick<BotLocalTasks, "answer" | "cards" | "failed" | "retry" | "target">;
+  readonly onOpenTask: (taskId: string) => void;
+  /** The next words in the message field say what should change. */
+  readonly onRequestChanges: (card: LocalTaskCardModel) => void;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
 }) {
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const shown = useRef(new Map<string, HTMLElement>());
 
-  function placeOf({ terminal }: LocalTaskCardModel) {
-    return {
-      kind: "chat" as const,
-      ...(terminal && hasTerminal(terminal) && { onOpenTerminal: () => onOpenTerminal(terminal) }),
-    };
-  }
-
   /** The newer result of the same Task, when there is one to go to. */
   function newerOf(card: LocalTaskCardModel) {
     const newer = newerResult(cards, card);
     return newer && (() => shown.current.get(newer.key)?.focus());
+  }
+
+  function show(card: LocalTaskCardModel) {
+    const preview = card.kind === "review" ? card.preview : undefined;
+    return (
+      // The page of the Task leads here.
+      <div key={card.key} data-task-id={card.task.id}>
+        <LocalTaskCard
+          card={card}
+          botName={botName}
+          place={{ kind: "chat" }}
+          onAnswer={(value) => answer(card, value)}
+          onOpenChanges={setChanges}
+          onOpenPreview={preview && (() => onOpenPreview(preview))}
+          onRequestChanges={() => onRequestChanges(card)}
+          onShowNewer={newerOf(card)}
+          ref={(element) => {
+            if (element) shown.current.set(card.key, element);
+            else shown.current.delete(card.key);
+          }}
+        />
+      </div>
+    );
   }
 
   return (
@@ -53,28 +74,9 @@ export function BotLocalTaskCards({
           </Button>
         </p>
       )}
-      <BotAttemptWaits waits={waits} hasTerminal={hasTerminal} onOpenTerminal={onOpenTerminal} />
-      {cards.map((card) => {
-        const preview = card.kind === "review" ? card.preview : undefined;
-        return (
-          // Bot home leads here by the Task.
-          <div key={card.key} data-task-id={card.task.id}>
-            <LocalTaskCard
-              card={card}
-              botName={botName}
-              place={placeOf(card)}
-              onAnswer={(value) => answer(card, value)}
-              onOpenChanges={setChanges}
-              onOpenPreview={preview && (() => onOpenPreview(preview))}
-              onShowNewer={newerOf(card)}
-              ref={(element) => {
-                if (element) shown.current.set(card.key, element);
-                else shown.current.delete(card.key);
-              }}
-            />
-          </div>
-        );
-      })}
+      {cards.filter(({ open }) => !open).map(show)}
+      {rows.length > 0 && <LocalTaskRows tasks={rows} onOpen={onOpenTask} />}
+      {cards.filter((card) => card.open && !isTaskAsk(card)).map(show)}
       <LocalTaskChangesDialog
         target={target}
         changes={changes}

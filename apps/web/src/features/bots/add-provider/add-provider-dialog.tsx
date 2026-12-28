@@ -19,7 +19,7 @@ import {
 } from "@sigo/model-access/headless";
 import { ChevronLeft, X } from "lucide-react";
 
-import { Dialog, DialogContent, DialogTitle, toast } from "../../../ui/index.ts";
+import { Dialog, DialogContent, DialogTitle, thinScrollPointer, toast } from "../../../ui/index.ts";
 import { useCredentialBalance, useModelAccessMutations } from "../model-access-api.ts";
 import { useCodingPlanSignIn } from "../use-coding-plan-sign-in.ts";
 import { AddProviderConnectStep } from "./connect-step.tsx";
@@ -134,7 +134,10 @@ export function AddProviderDialogSurface({
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-1 pb-5">
+      <div
+        {...thinScrollPointer}
+        className="thin-scroll flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-1 pb-5"
+      >
         {state.step === "list" && (
           <AddProviderListStep
             computerName={computerName}

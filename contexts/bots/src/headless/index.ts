@@ -67,6 +67,15 @@ export {
   type LocalTaskCard,
   type ReviewChangesRef,
 } from "./local-task-cards.ts";
+export {
+  askReply,
+  isTaskAsk,
+  waitingAsks,
+  type AskReply,
+  type BotAsk,
+  type TaskAskCard,
+} from "./bot-asks.ts";
+export { useBotReply, type BotReply } from "./use-bot-reply.ts";
 export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
 export type { DecideLocalTask } from "./local-task-answers.ts";
 export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";

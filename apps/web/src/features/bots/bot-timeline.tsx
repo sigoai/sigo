@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 
-import { Button } from "../../ui/index.ts";
+import { Button, thinScrollPointer } from "../../ui/index.ts";
 
 export interface BotTimelineHandle {
   scrollToTask(taskId: string): void;
@@ -93,13 +93,16 @@ export function BotTimeline({
         onScroll={onScroll}
         onWheelCapture={onWheelCapture}
         data-slot="bot-timeline-scroll"
+        // The one scrollbar of the app (rule M20), stronger while the list is scrolled back.
+        data-scrolled-back={detached ? "" : undefined}
+        {...thinScrollPointer}
         // Positioned, so what is placed or hidden inside scrolls and is cut off with it.
-        className="relative flex min-h-0 flex-1 flex-col overflow-auto"
+        className="chat-scroll thin-scroll relative flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <div
           ref={contentRef}
           // The session Chat's reading column (ChatThread and DeskBotChat boards): at most 720 with 20px gutters.
-          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-none flex-col gap-5 px-5 pt-5 pb-4"
+          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-none flex-col gap-4 px-5 pt-5 pb-4"
         >
           {children}
         </div>

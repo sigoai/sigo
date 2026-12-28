@@ -11,7 +11,7 @@ import {
   type AgentRequestReply,
   type AgentRequestView,
 } from "@sigo/bots/contract";
-import { useRequestSteps } from "@sigo/bots/headless";
+import { useRequestSteps, type RequestSteps } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -40,18 +40,21 @@ import {
 export interface AgentRequestCardProps {
   readonly request: AgentRequestView;
   readonly place: DecisionCardPlace;
+  /** Held by the message field below, which takes the words. Without it the card has a field of its own. */
+  readonly steps?: RequestSteps | undefined;
   readonly onAnswer: (reply: AgentRequestReply) => void;
 }
 
 /** What an agent of a Bot asks its owner, because the Bot did not answer it (rules A19 and A24). */
-export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardProps) {
+export function AgentRequestCard({ request, place, steps, onAnswer }: AgentRequestCardProps) {
   const colors = useThemeColors();
   const { ask, state, waiting, taskTitle, about, guardrail } = request;
   const questions = ask.kind === "questions" ? ask.questions : [];
-  const { step, last, chosen, choose, words, write, canSubmit, submit, back } = useRequestSteps(
-    questions,
-    (answers) => onAnswer({ kind: "answer", answers }),
+  // The host shows each request in a card of its own, so there is only one here.
+  const ownSteps = useRequestSteps("", questions, (answers) =>
+    onAnswer({ kind: "answer", answers }),
   );
+  const { step, last, chosen, choose, words, write, canSubmit, submit, back } = steps ?? ownSteps;
   const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // A tap that was meant for what was here before is lost (rule A6).
@@ -66,7 +69,11 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
   const title = requestTitle(request, step);
   const explanation = requestExplanation(request);
   const typing = words !== undefined;
-  const steps = `Question ${step + 1} of ${questions.length}`;
+  const count = `Question ${step + 1} of ${questions.length}`;
+  const bottom = place.kind === "bottom" ? place : undefined;
+  // At the bottom of the conversation the message field takes the words, and sends what is marked. A question that takes
+  // no words leaves the field to the Bot, so what is marked is sent from here.
+  const sendsHere = question && (bottom ? question.several && !own : question.several || typing);
   // Home shows that a Guardrail waits; what it would allow is read in the conversation (decision 0174).
   const review = place.kind === "home" && ask.kind === "approval" ? place.onOpenChat : undefined;
 
@@ -74,9 +81,14 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
     if (ready) submit();
   }
 
+  function approve() {
+    if (settled) onAnswer({ kind: "approve" });
+  }
+
   const card = (
     <CardSurface
       label={`${guardrail ? "Guardrail" : "Question"}: ${title}`}
+      place={place.kind}
       testID="agent-request-card"
     >
       <CardHeader
@@ -92,35 +104,32 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
         (back ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${steps}. Back to question ${step}`}
+            accessibilityLabel={`${count}. Back to question ${step}`}
             onPress={back}
-            className="-mb-3 min-h-[48px] flex-row items-center gap-1.5 self-start"
+            className="-my-2 min-h-[44px] flex-row items-center gap-1.5 self-start active:opacity-70"
           >
             <Icon name="chevron-back" size={12} color={colors.fgMuted} />
-            <Text className="text-body text-fg-muted">{steps}</Text>
+            <Text className="text-body text-fg-muted">{count}</Text>
           </Pressable>
         ) : (
-          <Text className="-mb-2 mt-3 text-body text-fg-muted">{steps}</Text>
+          <Text className="mb-1 text-body text-fg-muted">{count}</Text>
         ))}
       <CardTitle>{title}</CardTitle>
       {explanation && <CardText>{explanation}</CardText>}
       {about !== "" && step === 0 && <CardText>{about}</CardText>}
       {question?.several && !line && <CardText>You can choose more than one.</CardText>}
       {!review && step === 0 && text.fields.length > 0 && (
-        <View className="mt-3">
-          <ApprovalText
-            review={text}
-            stale={false}
-            testID="agent-request"
-            onShowFullText={() => setFullText(true)}
-          />
-        </View>
+        <ApprovalText
+          review={text}
+          scrolls={bottom !== undefined}
+          onShowFullText={() => setFullText(true)}
+        />
       )}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}
       {question && question.options.length > 0 && !line && (
-        <View className="-mx-[18px] mt-3">
+        <View className={`-mx-[18px] mt-3.5 ${bottom && !sendsHere ? "-mb-[14px]" : ""}`}>
           <RequestOptions
-            scrolls={false}
+            scrolls={bottom !== undefined}
             answering={{
               question: { several: question.several, options: requestOptions(question) },
               ticked: chosen.map(String),
@@ -144,32 +153,43 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
         <CardProblem>{`Not sent. ${delivery.reason}`}</CardProblem>
       )}
       {!review && text.state === "closed" && !line && <CardEffect>{text.reason}</CardEffect>}
-      {!line && (ask.kind !== "terminal" || review) && (
+      {review && !line && (
         <CardActions>
-          {review && (
-            <CardButton tone="primary" onPress={review}>
-              Review
-            </CardButton>
-          )}
-          {ask.kind === "approval" && !review && (
-            <>
-              <CardButton
-                tone="primary"
-                disabled={!ready || text.state !== "ready"}
-                onPress={() => onAnswer({ kind: "approve" })}
-              >
-                {delivery?.state === "sending" ? "Sending\u2026" : "Approve"}
-              </CardButton>
-              <CardButton
-                tone="secondary"
-                disabled={!ready}
-                onPress={() => onAnswer({ kind: "decline" })}
-              >
-                Decline
-              </CardButton>
-            </>
-          )}
-          {question && (question.several || typing) && (
+          <CardButton tone="primary" onPress={review}>
+            Review
+          </CardButton>
+        </CardActions>
+      )}
+      {ask.kind === "approval" && !review && !line && (
+        <CardActions row>
+          <CardButton
+            tone="primary"
+            disabled={!ready || text.state !== "ready"}
+            testID="agent-request-approve"
+            onPress={approve}
+          >
+            {delivery?.state === "sending" ? "Sending\u2026" : "Approve"}
+          </CardButton>
+          <CardButton
+            tone="secondary"
+            disabled={!ready}
+            testID="agent-request-decline"
+            onPress={() => onAnswer({ kind: "decline" })}
+          >
+            Decline
+          </CardButton>
+        </CardActions>
+      )}
+      {ask.kind === "terminal" && bottom?.onOpenTerminal && !line && (
+        <CardActions>
+          <CardButton tone="primary" onPress={bottom.onOpenTerminal}>
+            Open terminal
+          </CardButton>
+        </CardActions>
+      )}
+      {question && !line && (sendsHere || (own && !bottom)) && (
+        <CardActions>
+          {sendsHere && (
             <CardButton tone="primary" disabled={!ready || !canSubmit} onPress={send}>
               {delivery?.state === "sending"
                 ? "Sending\u2026"
@@ -177,6 +197,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
             </CardButton>
           )}
           {own &&
+            !bottom &&
             (typing ? (
               <CardButton tone="ghost" onPress={() => write(undefined)}>
                 Cancel
@@ -188,7 +209,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
             ))}
         </CardActions>
       )}
-      {!line && !typing && <CardWaysOut place={place} offline={state.state === "offline"} />}
+      {!line && !typing && <CardWaysOut place={place} />}
     </CardSurface>
   );
 

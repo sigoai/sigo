@@ -121,7 +121,7 @@ export function SkillDetailSurface({
       data-skill-slug={detail.slug}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <BotHomeCardBar onBack={leave} discard={dirty ? detail.name : undefined}>
+      <BotHomeCardBar to="Skills" onBack={leave} discard={dirty ? detail.name : undefined}>
         <h2 className={BOT_HOME_BAR_TITLE_CLASS} title={`/${detail.slug}`}>
           <span className="truncate">{detail.name}</span>
           {dirty && (

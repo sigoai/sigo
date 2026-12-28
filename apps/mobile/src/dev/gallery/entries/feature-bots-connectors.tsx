@@ -17,9 +17,9 @@ import {
   type ConnectorCardState,
 } from "../../../bots/connectors/connector-card.tsx";
 import { ConnectorList } from "../../../bots/connectors/connector-list.tsx";
-import { ConnectorsNoticeBar } from "../../../bots/connectors/notice-bar.tsx";
 import { ReviewPage } from "../../../bots/connectors/review-page.tsx";
 import { BrowserPage, CodePage, TokenPage } from "../../../bots/connectors/sign-in-pages.tsx";
+import { SheetNoticeBar } from "../../../bots/sheet-notice-bar.tsx";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry, GalleryState } from "../gallery-types.ts";
 
@@ -110,9 +110,10 @@ function List({
         {...props}
       />
       {notice !== undefined && (
-        <ConnectorsNoticeBar
-          notice={{ text: notice, ...(undo && { undo: { id: "", level: "off" as const } }) }}
-          onUndo={noop}
+        <SheetNoticeBar
+          testID="connectors-notice"
+          text={notice}
+          action={undo ? { label: "Undo", testID: "connectors-undo", onPress: noop } : undefined}
         />
       )}
     </Page>
@@ -378,7 +379,6 @@ const card = (
     <ConnectorCard
       payload={payload}
       place={IRIS}
-      timeLabel="2m"
       state={cardState}
       onStart={noop}
       onUseToken={noop}

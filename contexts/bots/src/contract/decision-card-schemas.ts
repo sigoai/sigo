@@ -31,7 +31,6 @@ import {
   type SettledErrorAnswer,
   type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
-import type { SettledLine } from "./review-view.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
@@ -156,12 +155,6 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
   ],
 );
 
-const CONNECTOR_DONE = {
-  reconnect: "Signed in again",
-  connect: "Connected",
-  turn_on: "Turned on",
-} as const;
-
 /** What an open connector card says under its title. `computer` stands inside a sentence. */
 export function connectorCardText(
   { ask, account, why }: ConnectorDecisionPayload,
@@ -176,140 +169,4 @@ export function connectorCardText(
   if (ask === "connect") return needs;
   const at = `${computer.charAt(0).toUpperCase()}${computer.slice(1)}`;
   return `${needs} ${at} is already signed in${account ? ` as ${account}` : ""}.`;
-}
-
-/** The one line of a connector card that is settled. Undefined while the card itself is shown. */
-export function connectorCardLine(
-  card: Extract<BotDecisionCardView, { kind: "connector" }>,
-  when: string,
-  currentDeviceLabel: string,
-): SettledLine | undefined {
-  if (card.status === "pending") return undefined;
-  if (card.status !== "answered" || !card.answer)
-    return { result: "No longer needed", note: card.staleReason ?? when };
-  if (card.answer.decision === "done")
-    return { result: CONNECTOR_DONE[card.payload.ask], note: when };
-  const elsewhere = card.answeredBy !== undefined && card.answeredBy !== currentDeviceLabel;
-  return {
-    result: "Not now",
-    note: elsewhere ? `Answered on ${card.answeredBy} \u00b7 ${when}` : when,
-  };
-}
-
-/** Format a single-line collapsed summary for a settled DecisionCard (Decision 0050). */
-export function formatDecisionResolvedLine(
-  card: BotDecisionCardView,
-  currentDeviceLabel?: string,
-): { readonly text: string; readonly elsewhere: boolean } {
-  const actor = card.answeredBy?.trim();
-  const elsewhere = Boolean(
-    actor &&
-    actor !== "You" &&
-    currentDeviceLabel !== undefined &&
-    actor.toLowerCase() !== currentDeviceLabel.trim().toLowerCase(),
-  );
-  const onDevice = elsewhere && actor ? ` on ${actor}` : "";
-
-  switch (card.kind) {
-    case "question": {
-      const answer = card.answer;
-      const reply =
-        answer?.kind === "option"
-          ? answer.label
-          : answer?.kind === "text"
-            ? answer.text
-            : answer?.kind === "picks"
-              ? // Several questions: each one's picked labels, in question order.
-                (card.payload.questions ?? [])
-                  .map(({ options }, index) =>
-                    options
-                      .filter((option) => answer.picks[index]?.includes(option.key))
-                      .map((option) => option.label)
-                      .join(", "),
-                  )
-                  .join("; ")
-              : "";
-      if (elsewhere && actor) {
-        return { text: reply ? `Replied on ${actor}: ${reply}` : `Replied on ${actor}`, elsewhere };
-      }
-      return { text: reply ? `You replied: ${reply}` : "You replied", elsewhere: false };
-    }
-    case "guardrail": {
-      if (card.answer?.decision === "reject") {
-        const note = card.answer.note?.trim();
-        if (elsewhere && actor) {
-          return {
-            text: note ? `Declined on ${actor}: ${note}` : `Declined on ${actor}`,
-            elsewhere,
-          };
-        }
-        return { text: note ? `You declined: ${note}` : "You declined", elsewhere: false };
-      }
-      return {
-        text: elsewhere ? `Approved${onDevice}` : `You approved ${card.payload.title}`,
-        elsewhere,
-      };
-    }
-    case "delivery": {
-      if (card.answer?.decision === "request_changes") {
-        const note = card.answer.note.trim();
-        if (elsewhere && actor) {
-          return {
-            text: note ? `Requested changes on ${actor}: ${note}` : `Requested changes on ${actor}`,
-            elsewhere,
-          };
-        }
-        return {
-          text: note ? `You requested changes: ${note}` : "You requested changes",
-          elsewhere: false,
-        };
-      }
-      const prSuffix = card.payload.prLabel ? ` · ${card.payload.prLabel} merged to main` : "";
-      return {
-        text: elsewhere ? `Approved the merge${onDevice}` : `You approved the merge${prSuffix}`,
-        elsewhere,
-      };
-    }
-    case "error": {
-      if (card.answer?.decision === "retry") {
-        return {
-          text: elsewhere && actor ? `Retried on ${actor}` : "You retried the message",
-          elsewhere,
-        };
-      }
-      if (card.answer?.decision === "dismiss") {
-        return {
-          text: elsewhere && actor ? `Dismissed on ${actor}` : "You dismissed it",
-          elsewhere,
-        };
-      }
-      if (card.answer?.decision === "cancel_task") {
-        return {
-          text: elsewhere ? `Canceled the task${onDevice}` : "You canceled the task",
-          elsewhere,
-        };
-      }
-      return {
-        text: elsewhere ? `Sent new direction${onDevice}` : "You sent a new direction",
-        elsewhere,
-      };
-    }
-    case "setting": {
-      if (card.answer?.decision === "later") {
-        return { text: elsewhere ? `Deferred${onDevice}` : "Deferred for later", elsewhere };
-      }
-      return {
-        text: elsewhere ? `Updated setting${onDevice}` : `Applied ${card.payload.title}`,
-        elsewhere,
-      };
-    }
-    case "connector": {
-      const result =
-        card.answer?.decision === "not_now" ? "Not now" : CONNECTOR_DONE[card.payload.ask];
-      return {
-        text: `${result} · ${card.payload.title}${elsewhere ? ` · Answered${onDevice}` : ""}`,
-        elsewhere,
-      };
-    }
-  }
 }

@@ -144,7 +144,7 @@ function Conversation({ payload, live }: { payload: ConnectorDecisionPayload; li
   } satisfies BotDecisionCardView;
   return (
     <>
-      {cards.render(card, { timeLabel: "2m", answering: false, onNotNow })}
+      {cards.render(card, { answering: false, onNotNow })}
       {cards.sheet}
     </>
   );

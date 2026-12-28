@@ -1,31 +1,20 @@
 import { expect, test } from "vitest";
 
 import {
-  BOT_CONVERSATION_STARTERS,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
+  countRules,
   createDefaultBotGuardrails,
-  DEFAULT_GUARDRAILS_SUMMARY,
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
   formatBotCreatedNotice,
-  formatDecisionResolvedLine,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
   type BotConversationItem,
-  type BotDecisionCardView,
 } from "./contract.ts";
 import { createDefaultBotResponder } from "./testing/index.ts";
 
-test("first-message contract: canonical starters, guardrails summary, created notice, and state detection", () => {
-  expect(BOT_CONVERSATION_STARTERS).toEqual([
-    "Take issues assigned to me and open PRs with evidence",
-    "Watch Sentry and fix new errors on a branch",
-    "Review PRs against their checklist",
-  ]);
-  expect(DEFAULT_GUARDRAILS_SUMMARY).toBe(
-    "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.",
-  );
+test("first-message contract: created notice, defaults of a new Bot, and state detection", () => {
   expect(formatBotCreatedNotice("local", "MacBook Pro")).toBe(
     "Just created · running on MacBook Pro",
   );
@@ -122,8 +111,6 @@ test("first-message contract: canonical starters, guardrails summary, created no
       },
     }),
   ).toBe(false);
-  const firstStarter = BOT_CONVERSATION_STARTERS[0];
-  expect(firstStarter).toBe("Take issues assigned to me and open PRs with evidence");
   expect(
     isBotFirstMessageState({
       items: [
@@ -134,7 +121,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
           botId: "bot_1",
           seq: 3,
           turnId: "t2",
-          text: firstStarter ?? "",
+          text: "Take my Linear issues",
           steered: false,
           createdAt: 2000,
         },
@@ -144,32 +131,11 @@ test("first-message contract: canonical starters, guardrails summary, created no
   expect(isBotFirstMessageState({ items: baseItems.slice(1) })).toBe(false);
 });
 
-test("formats settled card collapsed line for same device vs another device", () => {
-  const card: BotDecisionCardView = {
-    id: "card_1",
-    botId: "bot_1",
-    kind: "guardrail",
-    status: "answered",
-    version: 2,
-    payload: {
-      title: "migration 0312",
-      ruleId: "merge_main",
-      ruleLabel: "No unapproved merge to main branch",
-      actionCommand: "git merge main",
-    },
-    answer: { decision: "approve" },
-    answeredBy: "iPhone",
-    createdAt: 1000,
-    updatedAt: 2000,
-    settledAt: 2000,
-  };
-
-  const elsewhere = formatDecisionResolvedLine(card, "MacBook Pro");
-  expect(elsewhere).toEqual({ text: "Approved on iPhone", elsewhere: true });
-
-  const local = formatDecisionResolvedLine(card, "iPhone");
-  expect(local.elsewhere).toBe(false);
-  expect(local.text).toContain("You approved");
+test("only the lines of a Bot's rules that say something are counted", () => {
+  const rules = (content: string) => countRules([{ kind: "soul", content }]);
+  expect(rules("# How I work\n\n- Ask before a merge\n- Never push to main\n---\n")).toBe(2);
+  expect(rules("")).toBe(0);
+  expect(countRules([{ kind: "memory", content: "- A note" }])).toBe(0);
 });
 
 test("the default guardrails are enabled and cannot be delegated", () => {

@@ -6,9 +6,13 @@ export {
   type OpenLivePreviewResponse,
 } from "./contract/live-preview.ts";
 export {
+  agentLabel,
+  agentOf,
   localTaskHome,
+  localTaskRow,
   type LocalTaskHome,
-  type LocalTaskHomeRow,
+  type LocalTaskRow,
+  type LocalTaskRowContext,
   type LocalTaskResultRow,
 } from "./contract/local-task-home.ts";
 export {
@@ -76,6 +80,7 @@ export {
   type LendCardContext,
   type LendProblem,
   type LendTaskView,
+  type OpenProposalView,
   type ProposalView,
   type TerminalOnScreen,
 } from "./contract/lending-view.ts";
@@ -87,12 +92,16 @@ export {
   type TaskDetailsView,
   type TaskWordsView,
 } from "./contract/task-details.ts";
-export { attemptWaits, type AttemptWait } from "./contract/attempt-waits.ts";
 export {
-  BOT_CONVERSATION_STARTERS,
+  localTaskPage,
+  type LocalTaskPage,
+  type TaskMoment,
+  type TaskMomentBy,
+} from "./contract/local-task-page.ts";
+export {
+  BOT_IDEAS,
   BOT_PRESET_IDS,
   BOT_PRESETS,
-  DEFAULT_GUARDRAILS_SUMMARY,
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
   botHalftonePath,
@@ -127,6 +136,7 @@ export {
   botDecisionStatusSchema,
   botGuardrailRuleSchema,
   createDefaultBotGuardrails,
+  guardrailName,
   deliveryDecisionPayloadSchema,
   errorDecisionAnswerSchema,
   errorDecisionPayloadSchema,
@@ -134,9 +144,7 @@ export {
   BOT_TURN_FAILURE_CODES,
   canRetryTurn,
   isTurnErrorCard,
-  connectorCardLine,
   connectorCardText,
-  formatDecisionResolvedLine,
   guardrailDecisionAnswerSchema,
   guardrailDecisionPayloadSchema,
   questionDecisionAnswerSchema,
@@ -222,6 +230,7 @@ export {
   getBotResponseSchema,
   importBotMigrationRequestSchema,
   importBotMigrationResponseSchema,
+  countRules,
   isBotFirstMessageState,
   isBotUnread,
   listBotsResponseSchema,
@@ -307,6 +316,7 @@ export {
 
 export * from "./contract/agent-request-view.ts";
 export * from "./contract/answering-view.ts";
+export * from "./contract/decision-card-view.ts";
 export * from "./contract/failed-question-view.ts";
 export * from "./contract/review-view.ts";
 export {

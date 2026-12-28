@@ -463,6 +463,13 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "BotBlocks.dc.html": {
+      "x": 20960,
+      "y": -3600,
+      "w": 680,
+      "h": 200,
+      "title": "Component · BotBlocks what only a Bot's conversation has"
+    },
     "BotDecisionCard.dc.html": {
       "x": 8640,
       "y": -3600,
@@ -1346,6 +1353,7 @@
     "MainInsertFile.dc.html",
     "MainPromptJump.dc.html",
     "DeskAddMachine.dc.html",
+    "BotBlocks.dc.html",
     "BotDecisionCard.dc.html",
     "DeskBotChat.dc.html",
     "DeskBotMaterials.dc.html",

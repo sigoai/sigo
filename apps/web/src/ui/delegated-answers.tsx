@@ -110,8 +110,11 @@ function DelegatedAnswer({
             onCancel={() => setWords(undefined)}
           />
           {delivery.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
-          <div className="py-3">
+          <div className="flex py-3">
             <CardActions>
+              <CardButton tone="plain" onClick={() => setWords(undefined)}>
+                Cancel
+              </CardButton>
               <CardButton
                 tone="main"
                 shortcut="field"
@@ -119,9 +122,6 @@ function DelegatedAnswer({
                 onClick={send}
               >
                 {sending ? "Sending\u2026" : "Send"}
-              </CardButton>
-              <CardButton tone="plain" onClick={() => setWords(undefined)}>
-                Cancel
               </CardButton>
             </CardActions>
           </div>

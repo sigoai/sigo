@@ -9,7 +9,7 @@ import {
 import { ChevronRight, Search, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { cn, ConnectorMark } from "../../../ui/index.ts";
+import { cn, ConnectorMark, thinScrollPointer } from "../../../ui/index.ts";
 import { Choices } from "./choices.tsx";
 import { whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
 import {
@@ -82,7 +82,10 @@ export function CatalogStep({
           className="mt-2.5"
         />
       )}
-      <div className="-mx-2.5 mt-3.5 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">
+      <div
+        {...thinScrollPointer}
+        className="thin-scroll -mx-2.5 mt-3.5 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto"
+      >
         {unused.length > 0 && (
           <Group name={`Already on ${place.computerName}`}>
             {unused.map(({ row, detail, another }) => (

@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0050 Bot chat: body text plus one kind of decision card
 
+> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): questions, guardrails and errors stand in the one card at the bottom of the conversation, and `Decline with note…` is gone: the message field takes the words.
+
 > Amended by [0208](./0208-one-review-card-and-the-failed-question.md) (2026-12-26): a delivery is the Review card, and an error is a Question in the error style.
 
 > **Amended 2026-12-26 by [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md).** A decision is one of three kinds: `Question`, `Guardrail`, `Review`. A failure is a `Question` shown in the error style, not a fourth kind.

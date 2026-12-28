@@ -181,12 +181,14 @@ export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export { LocalTaskRows } from "./patterns/local-task-rows/LocalTaskRows.tsx";
 export {
   LendProposalCard,
   LendTaskCard,
+  LentLine,
+  type LendProposalCardProps,
   type LendTaskCardProps,
 } from "./patterns/bot-lend-card/BotLendCard.tsx";
-export { TaskDetailsCard } from "./patterns/bot-lend-card/TaskDetailsCard.tsx";
 export { LendSheet, type LendSheetProps } from "./patterns/lend-sheet/LendSheet.tsx";
 export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
 export {

@@ -1,8 +1,8 @@
-// What Bot home lists: the Local Tasks of one Bot, and the results that they brought.
-import { attemptWait } from "./attempt-waits.ts";
-import { formatBotRelativeTime } from "./bot-helpers.ts";
+// The Local Tasks of one Bot as rows: in its conversation, and beside it on `Tasks` (decision 0220). The same state has
+// the same words everywhere.
+import type { BotAgentDriver } from "./core-schemas.ts";
 import type { CapturedChanges, DeliveryPreview } from "./delivery-evidence.ts";
-import type { LocalTask, OpenTaskDecision } from "./local-tasks.ts";
+import type { LocalTask, TaskAttempt } from "./local-tasks.ts";
 
 /** One result, by what `View all changes` needs to open it. */
 export interface LocalTaskResultRow {
@@ -16,97 +16,147 @@ export interface LocalTaskResultRow {
   readonly preview?: DeliveryPreview;
 }
 
-export interface LocalTaskHomeRow {
+export interface LocalTaskRow {
   readonly id: string;
   readonly title: string;
-  /** What there is to say about it now, and since when. */
-  readonly note?: string;
+  /** What is true of it now, in one sentence. Unset when its name says enough. */
+  readonly line?: string;
+  /** The sign of the sidebar. Unset while it stands still and needs nobody. */
+  readonly sign?: "needs" | "working";
+  /** Whose mark it has. `unknown` works in a terminal that a person lent; unset, nobody has it yet. */
+  readonly agent?: BotAgentDriver | "unknown";
 }
 
 export interface LocalTaskHome {
-  readonly needsYou: readonly LocalTaskHomeRow[];
-  readonly working: readonly LocalTaskHomeRow[];
-  readonly nobodyWorking: readonly LocalTaskHomeRow[];
+  /** What goes on, what needs the owner first. */
+  readonly now: readonly LocalTaskRow[];
+  readonly notStarted: readonly LocalTaskRow[];
   /** The last finished first. */
-  readonly done: readonly LocalTaskHomeRow[];
-  /** The newest result of each Task that was not given up, the newest first. */
-  readonly results: readonly LocalTaskResultRow[];
+  readonly done: readonly LocalTaskRow[];
 }
 
-const NEEDS_YOU_FOR: Record<OpenTaskDecision["kind"], string> = {
-  review: "to review",
-  guardrail: "asks first",
-  question: "has a question",
-  failure: "failed",
+export interface LocalTaskRowContext {
+  /** The agent that this Bot gives its Tasks to. */
+  readonly agent: BotAgentDriver;
+  readonly now: number;
+  /** The computer of the Bot, while it cannot be reached. */
+  readonly offline?: string | undefined;
+}
+
+const AGENT_NAMES: Readonly<Record<BotAgentDriver, string>> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
 };
 
+/** The agent of an Attempt. Sigo does not record which one works in a terminal that was lent. */
+export function agentOf(
+  attempt: TaskAttempt | undefined,
+  agent: BotAgentDriver,
+): BotAgentDriver | "unknown" {
+  return attempt?.lentTerminal ? "unknown" : agent;
+}
+
+export function agentLabel(agent: BotAgentDriver | "unknown"): string {
+  return agent === "unknown" ? "The agent" : AGENT_NAMES[agent];
+}
+
+function untouched({ state, attempts }: LocalTask): boolean {
+  return state === "nobody_working" && attempts.length === 0;
+}
+
 /** A canceled Task is in none of the lists. */
-export function localTaskHome(tasks: readonly LocalTask[], now: number): LocalTaskHome {
-  const inState = (state: LocalTask["state"]) => tasks.filter((task) => task.state === state);
-  const rows = (listed: readonly LocalTask[], note: (task: LocalTask, now: number) => string) =>
-    listed.map((task) => ({ id: task.id, title: task.title, note: note(task, now) }));
+export function localTaskHome(
+  tasks: readonly LocalTask[],
+  context: LocalTaskRowContext,
+): LocalTaskHome {
+  const rows = tasks.map((task) => ({ task, row: localTaskRow(task, context) }));
+  const pick = (belongs: (task: LocalTask) => boolean) =>
+    rows.filter(({ task }) => belongs(task)).map(({ row }) => row);
   return {
-    needsYou: rows(inState("needs_you"), needsYouNote),
-    working: rows(inState("working"), workingNote),
-    nobodyWorking: inState("nobody_working").map(({ id, title }) => ({ id, title })),
-    done: rows(
-      inState("done").toSorted((a, b) => (acceptedAt(b) ?? 0) - (acceptedAt(a) ?? 0)),
-      (task) => since("accepted", acceptedAt(task), now),
-    ),
-    results: tasks
-      .filter(({ state }) => state !== "canceled")
-      .flatMap(resultOf)
-      .toSorted((a, b) => b.presentedAt - a.presentedAt),
+    now: [
+      ...pick(({ state }) => state === "needs_you"),
+      ...pick(({ state }) => state === "working"),
+      ...pick((task) => task.state === "nobody_working" && !untouched(task)),
+    ],
+    notStarted: pick(untouched),
+    done: tasks
+      .filter(({ state }) => state === "done")
+      .toSorted((a, b) => (acceptedAt(b) ?? 0) - (acceptedAt(a) ?? 0))
+      .map((task) => localTaskRow(task, context)),
   };
 }
 
-function since(words: string, at: number | undefined, now: number): string {
-  return at === undefined ? words : `${words} \u00b7 ${formatBotRelativeTime(at, now)}`;
+export function localTaskRow(task: LocalTask, context: LocalTaskRowContext): LocalTaskRow {
+  const { id, title, attempts, state } = task;
+  const last = attempts.at(-1);
+  const row = { id, title };
+  if (state === "done" || state === "canceled") return row;
+  const agent = last && last.state !== "queued" && { agent: agentOf(last, context.agent) };
+  return { ...row, ...agent, ...taskNow(task, context) };
 }
 
-function needsYouNote(task: LocalTask, now: number): string {
-  const open = task.openDecisions[0];
-  if (!open) return "needs you";
-  return since(NEEDS_YOU_FOR[open.kind], waitsSince(task, open), now);
-}
-
-function waitsSince(task: LocalTask, open: OpenTaskDecision): number | undefined {
-  switch (open.kind) {
-    case "review":
-      return task.revisions.find(({ number }) => number === open.revision)?.presentedAt;
-    case "failure":
-      return task.attempts.find(({ id }) => id === open.attemptId)?.endedAt;
-    case "question":
-    case "guardrail":
-      return task.agentRequests.find(({ id }) => id === open.requestId)?.askedAt;
+function taskNow(
+  { state, openDecisions, attempts, coreUnreachable, lent }: LocalTask,
+  { agent, now, offline }: LocalTaskRowContext,
+): Pick<LocalTaskRow, "line" | "sign"> {
+  const attempt = attempts.at(-1);
+  if (state === "needs_you") {
+    const review = openDecisions[0]?.kind === "review";
+    return { sign: "needs", line: review ? "Ready for you to look at" : "Needs your answer" };
   }
+  if (state === "nobody_working")
+    return attempts.length > 0 ? { line: "Nobody is working on it" } : {};
+  if (offline) return { line: `Goes on when ${offline} is back` };
+  if (coreUnreachable) return { line: "Goes on when its terminal is back" };
+  // The card of a loan has its own words for its message field.
+  if (attempt?.messageWaits && !(lent?.inUse && lent.giving === "waits_for_field"))
+    return {
+      sign: "needs",
+      line:
+        attempt.messageWaits === "unsent_text"
+          ? "Finish what you typed in its terminal"
+          : "Look at its terminal to go on",
+    };
+  if (attempt?.state === "queued") return { line: "Starts next" };
+  if (attempt?.state === "waiting_for_limit")
+    return {
+      line:
+        attempt.limitResetsAt === undefined
+          ? "Your plan is used up for now"
+          : `Your plan is used up until ${clockTime(attempt.limitResetsAt, now)}`,
+    };
+  return { sign: "working", line: `${agentLabel(agentOf(attempt, agent))} is working on it` };
 }
 
-function workingNote(task: LocalTask, now: number): string {
-  const wait = attemptWait(task, now);
-  if (wait) return `${wait.state.charAt(0).toLowerCase()}${wait.state.slice(1)}`;
-  return since("working", task.attempts.at(-1)?.startedAt, now);
+/** Another day than today is named. */
+function clockTime(at: number, now: number): string {
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  return new Date(at).toLocaleString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(!sameDay && { month: "short", day: "numeric" }),
+  });
 }
 
 function acceptedAt({ acceptedRevision, revisions }: LocalTask): number | undefined {
   return revisions.find(({ number }) => number === acceptedRevision)?.answeredAt;
 }
 
-function resultOf(task: LocalTask): readonly LocalTaskResultRow[] {
+/** The newest result of a Task that is still open or was accepted. */
+export function localTaskResult(task: LocalTask): LocalTaskResultRow | undefined {
   const revision = task.revisions.findLast(
     ({ review }) => review === "open" || review === "accepted",
   );
-  if (!revision) return [];
+  if (!revision) return undefined;
   const evidence = task.attempts.find(({ id }) => id === revision.attemptId)?.evidence;
-  return [
-    {
-      taskId: task.id,
-      attemptId: revision.attemptId,
-      revision: revision.number,
-      title: task.title,
-      presentedAt: revision.presentedAt,
-      ...(evidence?.changes.kind === "captured" && { captured: evidence.changes }),
-      ...(evidence?.preview && { preview: evidence.preview }),
-    },
-  ];
+  return {
+    taskId: task.id,
+    attemptId: revision.attemptId,
+    revision: revision.number,
+    title: task.title,
+    presentedAt: revision.presentedAt,
+    ...(evidence?.changes.kind === "captured" && { captured: evidence.changes }),
+    ...(evidence?.preview && { preview: evidence.preview }),
+  };
 }

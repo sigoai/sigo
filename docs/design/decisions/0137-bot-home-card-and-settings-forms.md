@@ -7,6 +7,8 @@ date: 2026-12-14
 
 # 0137 Bot home is a card again with no Home title, the settings gear sits in its corner, thin scrolling, and Bot settings forms with labels, value rows, and confirmed deletes
 
+> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): the settings of a Bot are one short list of rows without section headings.
+
 > 2026-12-14. Revises [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md) (the 44px Bot home header with its "Home" title), [Decision 0134](./0134-light-palette-grouped-surfaces-and-airy-chat.md) (restores Bot home's own region, which the unified right rail had dropped) and [Decision 0135](./0135-bot-settings-one-section-pattern.md) (the identity row in Settings, "Bot model is one list", and "Runtime environment").
 
 ## Background

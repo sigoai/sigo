@@ -20,7 +20,13 @@ import {
   WithRegistry,
 } from "./chat-fixtures.tsx";
 
-const delivered = () => Promise.resolve(true);
+const DECISION = {
+  currentDeviceLabel: "iPhone",
+  when: "2m",
+  botName: "Iris",
+  onAnswer: noop,
+  onOpenBotSettings: noop,
+} as const;
 
 export const chatCompositeEntries: readonly GalleryEntry[] = [
   {
@@ -28,54 +34,25 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
     states: [
       {
         label: "platform=ios, kind=guardrail, state=open",
-        render: () => (
-          <BotDecisionCard
-            card={GALLERY_BOT_GUARDRAIL}
-            timeLabel="waiting 1 min"
-            onAnswer={delivered}
-            onReply={delivered}
-          />
-        ),
+        render: () => <BotDecisionCard {...DECISION} card={GALLERY_BOT_GUARDRAIL} />,
       },
       {
         label: "platform=ios, kind=guardrail, state=longText",
-        render: () => (
-          <BotDecisionCard
-            card={GALLERY_BOT_GUARDRAIL_LONG}
-            timeLabel="waiting 1 min"
-            onAnswer={delivered}
-            onReply={delivered}
-          />
-        ),
+        render: () => <BotDecisionCard {...DECISION} card={GALLERY_BOT_GUARDRAIL_LONG} />,
       },
       {
         label: "platform=ios, kind=guardrail, state=outsideText",
-        render: () => (
-          <BotDecisionCard
-            card={GALLERY_BOT_GUARDRAIL_OUTSIDE}
-            timeLabel="waiting 1 min"
-            botName="Iris"
-            onAnswer={delivered}
-            onOpenBotSettings={noop}
-            onReply={delivered}
-          />
-        ),
+        render: () => <BotDecisionCard {...DECISION} card={GALLERY_BOT_GUARDRAIL_OUTSIDE} />,
       },
       {
         label: "platform=ios, kind=delivery, state=stale",
-        render: () => (
-          <BotDecisionCard
-            card={GALLERY_BOT_DELIVERY}
-            timeLabel="6 min"
-            onAnswer={delivered}
-            onReply={delivered}
-          />
-        ),
+        render: () => <BotDecisionCard {...DECISION} card={GALLERY_BOT_DELIVERY} />,
       },
       {
         label: "platform=ios, state=resolvedElsewhere",
         render: () => (
           <BotDecisionCard
+            {...DECISION}
             card={{
               ...GALLERY_BOT_GUARDRAIL,
               id: "gallery-resolved",
@@ -83,8 +60,6 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
               answeredBy: "MacBook Pro",
               answer: { decision: "approve" },
             }}
-            currentDeviceLabel="iPhone"
-            timeLabel="2 min ago"
           />
         ),
       },
@@ -92,6 +67,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
         label: "platform=ios, state=stale",
         render: () => (
           <BotDecisionCard
+            {...DECISION}
             card={{
               ...GALLERY_BOT_GUARDRAIL,
               id: "gallery-stale",

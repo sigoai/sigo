@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:86a2b02358e5cb0f`
+- Source hash: `sha256:ff0c5425819244fc`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -770,6 +770,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “marked it as waiting for PAY-39”
 - “handed it to Iris”
 - “answered Iris: Only Safari”
+- “tried it for Iris”
 - “asked for changes”
 - “accepted the result”
 - “merged #10812”

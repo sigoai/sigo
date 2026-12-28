@@ -1,56 +1,34 @@
-import { BOT_CONVERSATION_STARTERS, DEFAULT_GUARDRAILS_SUMMARY } from "@sigo/bots/contract";
-import { Shield } from "lucide-react";
+import { BOT_IDEAS, type BotSummary } from "@sigo/bots/contract";
+
+import { BotAvatar, BotIdeas, thinScrollPointer } from "../../ui/index.ts";
 
 /**
- * First-message starters and default guardrails summary rendered for a newly created Bot
- * before the first user message (DeskBotNew board `step=firstMessage`).
+ * A Bot that nobody wrote to yet asks one thing (DeskBotNew board, `step=firstMessage`, decision 0220). A press writes
+ * the words in the message field, where they can still be changed.
  */
-export function BotFirstMessagePrompts({
-  disabled = false,
-  onSelectStarter,
-  onViewGuardrails,
+export function BotFirstPage({
+  bot,
+  onPick,
 }: {
-  readonly disabled?: boolean | undefined;
-  readonly onSelectStarter: (starter: string) => void;
-  readonly onViewGuardrails: () => void;
+  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly onPick: (idea: string) => void;
 }) {
   return (
-    <>
-      <div
-        role="group"
-        aria-label="Starters"
-        data-slot="bot-starters"
-        className="flex flex-col items-start gap-2"
-      >
-        {BOT_CONVERSATION_STARTERS.map((starter) => (
-          <button
-            key={starter}
-            type="button"
-            data-slot="bot-starter-button"
-            disabled={disabled}
-            onClick={() => onSelectStarter(starter)}
-            className="min-h-8.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 py-1.5 text-left text-body-lg text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {starter}
-          </button>
-        ))}
+    <div
+      data-slot="bot-first-page"
+      {...thinScrollPointer}
+      className="chat-scroll thin-scroll flex min-h-0 flex-1 flex-col items-center overflow-auto px-5 py-6 text-center"
+    >
+      <div className="my-auto flex w-full max-w-110 flex-col items-center">
+        <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} className="size-13" />
+        <h2 className="m-0 mt-4.5 text-headline font-semibold text-balance text-fg">
+          What should {bot.name} do?
+        </h2>
+        <p className="m-0 mt-1 mb-6 text-body-xl text-pretty text-fg-muted">
+          It works on its own and asks you when it needs a decision.
+        </p>
+        <BotIdeas ideas={BOT_IDEAS} onPick={onPick} />
       </div>
-
-      <p
-        data-slot="bot-first-message-guardrails"
-        className="m-0 flex items-center gap-1.5 text-label text-fg-muted"
-      >
-        <Shield aria-hidden="true" className="size-3.5 flex-none" />
-        <span>{DEFAULT_GUARDRAILS_SUMMARY}</span>
-        <button
-          type="button"
-          data-slot="bot-guardrails-view-button"
-          onClick={onViewGuardrails}
-          className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent underline underline-offset-2 transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          View
-        </button>
-      </p>
-    </>
+    </div>
   );
 }

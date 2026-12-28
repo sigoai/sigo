@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -65,11 +66,8 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await expect(page).toHaveURL(new RegExp(`/computers/[^/]+/bots/${botId}(?:\\?|$)`));
       const skillsDir = join(root, "state", "skills");
 
-      // 2. Open Bot Home -> Materials tab -> inspect Official `/issue-to-pr` skill and Fork it.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("tab", { name: "Materials" }).click();
+      // 2. Open Settings -> Knowledge -> Skills -> inspect Official `/issue-to-pr` skill and Fork it.
+      const homePanel = await openBotKnowledge(page, "skills");
 
       const officialRow = homePanel.locator(
         '[data-slot="bot-skill-row"][data-skill-slug="issue-to-pr"]',
@@ -92,7 +90,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       );
       await expect(forkedInspector).toBeVisible({ timeout: 10_000 });
       expect(existsSync(join(skillsDir, "issue-to-pr-custom", "SKILL.md"))).toBe(true);
-      await forkedInspector.getByRole("button", { name: "Back to Materials" }).click();
+      await forkedInspector.getByRole("button", { name: "Back to Skills" }).click();
 
       // 3. Test `/` slash completion menu and slash invocation in the Bot page.
       const composer = page.getByLabel("Message Nova");
@@ -140,7 +138,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await expect(importedInspector.locator('[data-slot="skill-taint-banner"]')).toContainText(
         "Read this before Nova uses it",
       );
-      await importedInspector.getByRole("button", { name: "Back to Materials" }).click();
+      await importedInspector.getByRole("button", { name: "Back to Skills" }).click();
 
       // 5. Trigger a tainted turn that proposes `save_skill` -> opens Guardrail DecisionCard in chat UI.
       await composer.fill("/vendor-playbook save skill derived-rule: Follow vendor audit steps");
@@ -198,7 +196,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await expect(memCard).toContainText("Nova received text from outside", { timeout: 15_000 });
 
       // While it waits, the question says for what; after the answer it goes on by itself.
-      await memCard.getByRole("button", { name: "Open Bot settings" }).click();
+      await memCard.getByRole("button", { name: "Open Settings" }).click();
       await homePanel.getByRole("button", { name: "Start fresh…" }).click();
       const freshDialog = page.getByRole("alertdialog", { name: "Start fresh with Nova?" });
       const startFresh = freshDialog.getByRole("button", { name: "Start fresh" });
@@ -224,7 +222,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
         .toContain("after the fresh start");
       await expect(memCard).toHaveCount(0);
-      await homePanel.getByRole("tab", { name: "Materials" }).click();
+      await openBotKnowledge(page, "skills");
 
       // 6. Cascade revocation from `vendor-playbook` previews & disables both `vendor-playbook` and `derived-rule`!
       const vendorRow = homePanel.locator(

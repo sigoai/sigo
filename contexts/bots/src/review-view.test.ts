@@ -1,14 +1,12 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  acceptEffect,
-  changedFileNames,
+  checkedCount,
   checklistView,
   failureLine,
   failureWords,
   leftoverWords,
   reviewLine,
-  unprovenMark,
   verdictBasis,
   type ChecklistItemView,
   type FailureCauseView,
@@ -54,48 +52,17 @@ describe("the checklist of a review", () => {
     expect(ids(checklistView(items(8)).folded)).toEqual(["6", "7"]);
   });
 
-  test.each([
-    [[], undefined, "Accept finishes the Task without a checklist. It does not merge anything."],
-    [[met("a")], undefined, "Accept finishes the Task. It does not merge anything."],
-    [
-      [met("a"), met("b"), open("c")],
-      "1 of 3 not verified",
-      "Accept finishes the Task with 1 item not verified. It does not merge anything.",
-    ],
-    [
-      [notMet("a"), met("b")],
-      "1 of 2 not met",
-      "Accept finishes the Task with 1 item not met. It does not merge anything.",
-    ],
-    [
-      [open("a"), notMet("b"), open("c"), open("d")],
-      "1 not met, 3 not verified",
-      "Accept finishes the Task with 1 item not met and 3 not verified. It does not merge anything.",
-    ],
-  ])("counts what Accept includes, case %#", (items, mark, effect) => {
-    expect(unprovenMark(items)).toBe(mark);
-    expect(acceptEffect(items)).toBe(effect);
+  test("counts what was checked once, also when nothing is missing", () => {
+    expect(checkedCount([])).toBeUndefined();
+    expect(checkedCount([met("a"), met("b")])).toBe("All checked");
+    expect(checkedCount([met("a"), notMet("b"), open("c")])).toBe("1 of 3 checked");
   });
 
-  test("an item without a check says what the person can do", () => {
-    expect(verdictBasis(open("a"), true)).toBe(
-      "No check covers this. Try it yourself, or request changes.",
-    );
-    expect(verdictBasis(met("a"), true)).toBe("14 passed");
-    const inPreview = { ...open("a"), inPreview: true } as const;
-    expect(verdictBasis(inPreview, true)).toBe("No check covers this. Try it in the preview.");
-    // Over a page there is no way to the preview.
-    expect(verdictBasis(inPreview, false)).not.toContain("preview");
+  test("each item says what shows it, or what the person can do", () => {
+    expect(verdictBasis(met("a"))).toBe("14 passed");
+    expect(verdictBasis(notMet("a"))).toBe("Does not work yet: 1 of 6 failed");
+    expect(verdictBasis(open("a"))).toBe("Nobody checked this. Try it yourself.");
   });
-});
-
-test.each([
-  [6, ["a/one.ts", "two.ts", "b/three.ts", "four.ts"], "one.ts, two.ts, three.ts and 3 more"],
-  [2, ["a/one.ts", "two.ts"], "one.ts and two.ts"],
-  [1, ["one.ts"], "one.ts"],
-  [4, [], ""],
-])("names the changed files, case %#", (fileCount, paths, names) => {
-  expect(changedFileNames({ kind: "files", fileCount, added: 1, removed: 0, paths })).toBe(names);
 });
 
 test("one line says how a review ended, and none while it is on the screen", () => {
@@ -113,12 +80,11 @@ test("one line says how a review ended, and none while it is on the screen", () 
   expect(line({ state: "open", delivery: { state: "idle" } })).toBeUndefined();
   expect(line({ state: "superseded", by: 2, onScreen: true, when: "2m" })).toBeUndefined();
   expect(line({ state: "superseded", by: 2, onScreen: false, when: "2m" })).toEqual({
-    result: "Superseded by r2",
-    note: "2m",
+    result: "Replaced by a newer one",
   });
   expect(line({ state: "accepted", when: "2m", elsewhere: true })).toEqual({
-    result: "Accepted r1",
-    note: "Answered elsewhere \u00b7 2m",
+    result: "Accepted on another device",
+    done: true,
   });
 });
 
@@ -139,25 +105,15 @@ describe("a failure", () => {
     ]);
     expect(steps({ kind: "lost", ...task })[0]).toBe("Start again");
     expect(steps({ kind: "stopped", ...task })[0]).toBe("Start again");
-    expect(steps({ kind: "model", model: "DeepSeek", canRetry: true })).toEqual([
-      "Retry",
-      "Use another model",
-    ]);
-  });
-
-  test("a turn of a Routine has no Retry and does not promise one", () => {
-    const words = failureWords({ kind: "model", model: "DeepSeek", canRetry: false }, "Iris");
-    expect(words.steps.map(({ label }) => label)).toEqual(["Use another model", "Dismiss"]);
-    expect(words.text).toBe("Nothing was changed.");
   });
 
   test("claims a second try only when there was one", () => {
     const text = (tries: number) =>
       failureWords({ kind: "worktree", said: "fatal", taskTitle: "T", tries }, "Iris").text;
     expect(text(2)).toBe(
-      "No agent was started, and your own files were not touched. Iris tried twice.",
+      "Git could not make a folder for it. Nothing was changed. Iris tried twice.",
     );
-    expect(text(1)).toBe("No agent was started, and your own files were not touched.");
+    expect(text(1)).toBe("Git could not make a folder for it. Nothing was changed.");
   });
 
   test("says in one line how it was settled", () => {
@@ -174,7 +130,7 @@ describe("a failure", () => {
   });
 });
 
-test("what is left after Accept names the revision and the count", () => {
+test("what is left after Accept says how much", () => {
   const words = leftoverWords({
     revision: 1,
     directory: "/tmp/w",
@@ -187,6 +143,6 @@ test("what is left after Accept names the revision and the count", () => {
     canDiscard: true,
     state: { state: "open", delivery: { state: "idle" } },
   });
-  expect(words.title).toBe("2 files changed after r1");
+  expect(words.title).toBe("2 files changed after you accepted");
   expect(words.discardTitle).toBe("Discard the changes in 2 files?");
 });

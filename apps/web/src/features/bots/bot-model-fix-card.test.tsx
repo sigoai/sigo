@@ -1,10 +1,14 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
-import type { CodingPlanReadiness, ModelReadiness } from "@sigo/model-access/contract";
+import type {
+  CodingPlanReadiness,
+  ModelAccessOverviewResponse,
+  ModelReadiness,
+} from "@sigo/model-access/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
-import { NewBotModelRow } from "./new-bot-model-row.tsx";
+import { BotModelFix } from "./bot-model-fix-card.tsx";
+import { NewBotModelRow, newBotModelChoices } from "./new-bot-model-row.tsx";
 
 vi.mock("./model-access-api.ts", () => ({
   useModelAccessOverview: () => ({
@@ -29,50 +33,44 @@ const signIn: BotModelReadiness = {
   checkedAt: 1,
 };
 
-function plan(
-  codingPlan: CodingPlanReadiness["codingPlan"],
-  displayName: string,
-  state: ModelReadiness["state"],
-): CodingPlanReadiness {
-  return { codingPlan, displayName, readiness: { state, fix: null, checkedAt: 1 } };
+const rejectedKey: BotModelReadiness = {
+  state: "credential_rejected",
+  credentialId: "cred-1",
+  fix: { kind: "replace_key", credentialId: "cred-1" },
+  checkedAt: 1,
+};
+
+function fix(readiness: BotModelReadiness) {
+  const calls = { onOpenModelSettings: vi.fn(), onReplaceKey: vi.fn() };
+  const { container } = render(
+    <BotModelFix
+      environmentId="env-1"
+      botId="bot-1"
+      botName="Iris"
+      runtime="local"
+      readiness={readiness}
+      {...calls}
+    />,
+  );
+  return { container, ...calls };
 }
 
-describe("Bot model readiness in the Bot session (decision 0122)", () => {
-  test("the header stays quiet while Ready and names any other readiness", () => {
-    const { rerender } = render(
-      <BotReadinessStatus readiness={{ state: "ready", fix: null, checkedAt: 1 }} />,
-    );
-    expect(screen.queryByRole("status")).toBeNull();
-    rerender(<BotReadinessStatus readiness={signIn} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Sign in required");
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+describe("Bot model readiness in the conversation of a Bot (decision 0122)", () => {
+  test("a rejected key names the provider, and leads to its replacement or to another model", () => {
+    const { onOpenModelSettings, onReplaceKey } = fix(rejectedKey);
+    expect(screen.getByRole("status", { name: "Anthropic rejected the key" })).toBeVisible();
+    press("Replace key");
+    expect(onReplaceKey).toHaveBeenCalledExactlyOnceWith("cred-1");
+    expect(onOpenModelSettings).not.toHaveBeenCalled();
+    press("Use another model");
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });
 
-  test("the fix card for a rejected key names the provider and opens model settings", () => {
-    const onOpenModelSettings = vi.fn();
-    render(
-      <BotModelFix
-        environmentId="env-1"
-        botId="bot-1"
-        botName="Iris"
-        runtime="local"
-        readiness={{
-          state: "credential_rejected",
-          credentialId: "cred-1",
-          fix: { kind: "replace_key", credentialId: "cred-1" },
-          checkedAt: 1,
-        }}
-        onOpenModelSettings={onOpenModelSettings}
-      />,
-    );
-    expect(screen.getByRole("status", { name: "Anthropic rejected Iris's API key" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choose another model" }));
-    expect(onOpenModelSettings).toHaveBeenCalledTimes(2);
-  });
-
-  test("the fix card for an out-of-credit key links to the provider billing page and offers another model", () => {
-    const onOpenModelSettings = vi.fn();
-    const outOfCreditReadiness: BotModelReadiness = {
+  test("a key without credit opens the billing page of its provider, or another model", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const { onOpenModelSettings } = fix({
       state: "limit_reached",
       credentialId: "cred-1",
       fix: {
@@ -82,126 +80,77 @@ describe("Bot model readiness in the Bot session (decision 0122)", () => {
         billingUrl: "https://console.anthropic.com/settings/billing",
       },
       checkedAt: 1,
-    };
-    const { rerender } = render(<BotReadinessStatus readiness={outOfCreditReadiness} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Out of credit");
-
-    rerender(
-      <BotModelFix
-        environmentId="env-1"
-        botId="bot-1"
-        botName="Iris"
-        runtime="local"
-        readiness={outOfCreditReadiness}
-        onOpenModelSettings={onOpenModelSettings}
-      />,
+    });
+    expect(screen.getByRole("status", { name: "Anthropic has no credit left" })).toBeVisible();
+    press("Add credit");
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      "https://console.anthropic.com/settings/billing",
+      "_blank",
+      "noopener,noreferrer",
     );
-    expect(
-      screen.getByRole("status", { name: "Iris paused: your Anthropic account is out of credit" }),
-    ).toBeVisible();
-    const addCreditLink = screen.getByRole("link", { name: "Add credit" });
-    expect(addCreditLink).toHaveAttribute("href", "https://console.anthropic.com/settings/billing");
-    expect(addCreditLink).toHaveAttribute("target", "_blank");
-    fireEvent.click(screen.getByRole("button", { name: "Choose another model" }));
-    expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
+    press("Use another model");
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });
 
-  test("Replace key invokes onReplaceKey when supplied", () => {
-    const onReplaceKey = vi.fn();
-    const onOpenModelSettings = vi.fn();
-    render(
-      <BotModelFix
-        environmentId="env-1"
-        botId="bot-1"
-        botName="Iris"
-        runtime="local"
-        readiness={{
-          state: "credential_rejected",
-          credentialId: "cred-1",
-          fix: { kind: "replace_key", credentialId: "cred-1" },
-          checkedAt: 1,
-        }}
-        onOpenModelSettings={onOpenModelSettings}
-        onReplaceKey={onReplaceKey}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
-    expect(onReplaceKey).toHaveBeenCalledWith("cred-1");
-    expect(onOpenModelSettings).not.toHaveBeenCalled();
-  });
-
-  test("Sign in opens the coding plan's sign-in terminal", () => {
-    render(
-      <BotModelFix
-        environmentId="env-1"
-        botId="bot-1"
-        botName="Iris"
-        runtime="local"
-        readiness={signIn}
-        onOpenModelSettings={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  test("Sign in opens the sign-in terminal of the coding plan", () => {
+    fix(signIn);
+    press("Sign in");
     expect(startSignIn).toHaveBeenCalledWith("codex");
   });
 
-  test("Ready shows no fix card", () => {
-    const { container } = render(
-      <BotModelFix
-        environmentId="env-1"
-        botId="bot-1"
-        botName="Iris"
-        runtime="local"
-        readiness={{ state: "ready", fix: null, checkedAt: 1 }}
-        onOpenModelSettings={vi.fn()}
-      />,
-    );
-    expect(container).toBeEmptyDOMElement();
+  test("Ready shows no card", () => {
+    expect(fix({ state: "ready", fix: null, checkedAt: 1 }).container).toBeEmptyDOMElement();
   });
 });
 
-describe("New Bot `Bot model` line (DeskBotNew model axis)", () => {
-  const plans = [
-    plan("claude-code", "Claude Code", "sign_in_required"),
-    plan("codex", "Codex", "ready"),
-    plan("antigravity", "Antigravity", "not_found"),
-  ];
+describe("Model of New Bot (DeskBotNew `state=models|noModel`)", () => {
+  function plan(
+    codingPlan: CodingPlanReadiness["codingPlan"],
+    displayName: string,
+    state: ModelReadiness["state"],
+  ): CodingPlanReadiness {
+    return { codingPlan, displayName, readiness: { state, fix: null, checkedAt: 1 } };
+  }
+  const overview = (codingPlans: readonly CodingPlanReadiness[]) =>
+    ({ codingPlans, credentials: [], botModels: [] }) as unknown as ModelAccessOverviewResponse;
 
-  test("shows the automatically picked coding plan and lets the owner choose another", () => {
+  test("the ready plans come first, and one that needs a sign-in can be chosen too", async () => {
     const onChoose = vi.fn();
+    const choices = newBotModelChoices(
+      overview([
+        plan("claude-code", "Claude Code", "sign_in_required"),
+        plan("codex", "Codex", "ready"),
+      ]),
+    );
     render(
       <NewBotModelRow
         environmentId="env-1"
-        codingPlans={plans}
-        autoPicked={plans[1]}
-        chosen={null}
-        computerLabel="MacBook Pro"
+        choices={choices}
+        chosen={choices[0]}
         onChoose={onChoose}
       />,
     );
     expect(detect).toHaveBeenCalled();
-    expect(screen.getByText("Codex")).toBeVisible();
-    expect(screen.getByText("Coding plan · Ready · picked automatically")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Claude Code · Sign in required" }));
-    expect(onChoose).toHaveBeenCalledWith("claude-code");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Model: Codex" }), { key: "Enter" });
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "CodexYour plan",
+      "Claude CodeSign in required",
+    ]);
+    expect(items[0]).toBeChecked();
+    fireEvent.click(items[1]!);
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith("plan:claude-code");
   });
 
-  test("says no model is ready when nothing is signed in", () => {
+  test("without any plan or key there is nothing to choose", () => {
     render(
       <NewBotModelRow
         environmentId="env-1"
-        codingPlans={plans.filter((candidate) => candidate.codingPlan !== "codex")}
-        autoPicked={undefined}
-        chosen={null}
-        computerLabel="MacBook Pro"
+        choices={newBotModelChoices(undefined)}
+        chosen={undefined}
         onChoose={vi.fn()}
       />,
     );
-    expect(screen.getByText("No model ready")).toBeVisible();
-    expect(
-      screen.getByText("Nothing is signed in on MacBook Pro. You can connect one after Create."),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Choose…" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Model: nothing yet" })).toBeDisabled();
   });
 });
