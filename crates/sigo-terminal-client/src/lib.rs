@@ -19,6 +19,7 @@ mod scrollback;
 mod search;
 mod selection;
 mod session;
+mod tasks;
 mod types;
 mod wheel;
 
