@@ -284,18 +284,20 @@ impl Lark {
             99_991_400 => Err(Error::RateLimited(wait)),
             99_991_662 | 99_991_673 => Err(Error::TurnedOff),
             // One code for a wrong App Secret, an unknown App ID and, by the documentation, an app
-            // that is not in use. Only the words tell them apart.
-            10_003 | 10_014 | 10_015 => {
+            // that is not in use. Only the words tell them apart, and only words that name the App
+            // Secret mean that a new one would help.
+            10_014 => {
                 let said = status.msg.to_ascii_lowercase();
-                let refused = ["app secret invalid", "app id not exists", "invalid param"]
-                    .iter()
-                    .any(|reason| said.contains(reason));
-                Err(if refused || status.code == 10_015 {
+                Err(if said.contains("app secret invalid") {
                     Error::Rejected
+                } else if said.contains("app id not exists") {
+                    Error::UnknownAccount
                 } else {
                     Error::TurnedOff
                 })
             }
+            // Documented as a wrong form of the credential, and as a wrong App Secret.
+            10_003 | 10_015 => Err(Error::Rejected),
             _ => Err(Error::Unavailable),
         }
     }

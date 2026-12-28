@@ -95,8 +95,8 @@ function open(first?: ReturnType<typeof account>, afterCheck?: ReturnType<typeof
     user,
     credentials,
     onTryAgain,
-    refuse: (status?: StatusCode) => {
-      refusal = status === undefined ? undefined : new DaemonRpcError(status, "", "no");
+    refuse: (status?: StatusCode, code = "") => {
+      refusal = status === undefined ? undefined : new DaemonRpcError(status, code, "no");
     },
     lose: (lost: boolean) => {
       unreachable = lost;
@@ -306,12 +306,43 @@ test("a rejected App Secret is replaced for the same app", async () => {
   await user.type(screen.getByLabelText("App Secret"), "fixture");
   refuse(StatusCode.INVALID_ARGUMENT);
   await user.click(await button("Connect"));
-  expect(await screen.findByText(/Lark refused this App Secret/u)).toBeVisible();
+  expect(
+    await screen.findByText(/App Secret of Iris for Payments, not of another app/u),
+  ).toBeVisible();
   refuse();
   await user.click(await button("Connect"));
   expect(await screen.findByText("Not finished")).toBeVisible();
   expect(credentials).toHaveLength(2);
   expect(credentials[1]).toMatchObject({ value: { appId: "cli_sample", appSecret: "fixture" } });
+});
+
+test("another app than the connected one is refused by name of the reason", async () => {
+  const { user, refuse } = open();
+  await fill(user);
+  refuse(StatusCode.ALREADY_EXISTS, "account_mismatch");
+  await user.click(await button("Connect"));
+  expect(await screen.findByText(/Iris is connected to another app already/u)).toBeVisible();
+  refuse(StatusCode.ALREADY_EXISTS);
+  await user.click(await button("Connect"));
+  expect(await screen.findByText(/Another Bot on MacBook Pro uses this app/u)).toBeVisible();
+});
+
+test("a secret, an app that is off and a slow connection each name their own next step", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { become } = open(account(ChatAccountStatus.CREDENTIAL_NEEDED));
+  expect(await screen.findByText("App Secret needed")).toBeVisible();
+  expect(await button("Enter App Secret")).toBeEnabled();
+  await act(() => become(account(ChatAccountStatus.TURNED_OFF)));
+  expect(await screen.findByText("Turned off in Lark")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Enter App Secret" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Show in Lark" })).toHaveAttribute(
+    "href",
+    `${CONSOLE}/baseinfo`,
+  );
+  await act(() => become(account(ChatAccountStatus.CONNECTING)));
+  expect(await screen.findByText(/will reconnect to Lark automatically/u)).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(screen.getByText(/Check the connection on MacBook Pro/u)).toBeVisible();
 });
 
 test("the code is copied with the chat that opens, and the QR code opens the same chat", async () => {
