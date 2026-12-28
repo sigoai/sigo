@@ -73,13 +73,14 @@ fn link_members(
 fn ambiguous(written: &str, members: &[&WorkspaceMember]) -> CliError {
     let candidates: Vec<String> = members
         .iter()
-        .map(|member| match &member.email {
-            Some(email) => format!(
+        .map(|member| {
+            // A Guest does not see the addresses of the others.
+            let address = member.email.as_deref();
+            format!(
                 "{} (@{})",
                 sanitize_display(&member.name),
-                sanitize_display(email)
-            ),
-            None => sanitize_display(&member.name),
+                sanitize_display(address.unwrap_or(member.account_id.as_str()))
+            )
         })
         .collect();
     CliError::new(
@@ -90,7 +91,7 @@ fn ambiguous(written: &str, members: &[&WorkspaceMember]) -> CliError {
             members.len(),
             candidates.join(", ")
         ),
-        "Write the email address after the @ to say who is meant.",
+        "Write the full name, or what stands in brackets, to say who is meant.",
     )
 }
 
@@ -105,7 +106,7 @@ fn mention(member: &WorkspaceMember) -> String {
     format!("[@{label}](sigo://member/{})", member.account_id)
 }
 
-/// Who is meant: an email address, a full name, or a first name, in this order. The longest one counts, so
+/// Who is meant: an Account ID, an email address, a full name, or a first name, in this order. The longest one counts, so
 /// that `@Mei Chen` is not the member called Mei.
 fn find_named<'a>(after: &str, members: &'a [WorkspaceMember]) -> Option<Named<'a>> {
     let by = |called: fn(&WorkspaceMember) -> &str| {
@@ -121,7 +122,8 @@ fn find_named<'a>(after: &str, members: &'a [WorkspaceMember]) -> Option<Named<'
             .collect();
         Some(Named { len, members })
     };
-    by(|member| member.email.as_deref().unwrap_or_default())
+    by(|member| member.account_id.as_str())
+        .or_else(|| by(|member| member.email.as_deref().unwrap_or_default()))
         .or_else(|| by(|member| member.name.trim()))
         .or_else(|| by(|member| member.name.split_whitespace().next().unwrap_or_default()))
 }
@@ -277,6 +279,7 @@ mod tests {
                 "ask @lake@example.test.",
                 "ask [@Sam Lake](sigo://member/sam2).",
             ),
+            ("@sam2", "[@Sam Lake](sigo://member/sam2)"),
             ("@noor", "[@Noor \\[ops\\]](sigo://member/noor)"),
             (
                 "\u{8bf7}@\u{674e}\u{96f7}\u{770b}",

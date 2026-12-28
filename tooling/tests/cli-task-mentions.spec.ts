@@ -94,6 +94,7 @@ test("the CLI mentions a member, and names the candidates when several share the
     expect(shared.code, shared.output).toBe(2);
     expect(JSON.parse(shared.stdout)).toMatchObject({
       error: {
+        // A Guest does not see the addresses of the others.
         message: expect.stringMatching(
           /^@sam is the name of 2 members: (?=.*Sam Hill \(@\S+\))(?=.*Sam Lake \(@\S+\))/,
         ),

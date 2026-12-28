@@ -19,7 +19,7 @@ function Suggestion({
   readonly statuses: readonly TaskStatusRow[];
 }) {
   if (suggestion.kind === "member") {
-    const { name, isGuest } = suggestion.person;
+    const { name, email, isGuest } = suggestion.person;
     return (
       <>
         <span
@@ -28,7 +28,10 @@ function Suggestion({
         >
           {name.slice(0, 1).toLocaleUpperCase()}
         </span>
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {name}
+          {suggestion.sharesName && email && <span className="text-fg-subtle"> {email}</span>}
+        </span>
         {isGuest && <span className="flex-none text-label text-fg-muted">Guest</span>}
       </>
     );

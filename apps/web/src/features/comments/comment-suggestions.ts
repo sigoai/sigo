@@ -16,7 +16,13 @@ export interface CommentSuggestionCommand extends EditorMenuCommand {
 }
 
 export type CommentSuggestion =
-  | { readonly kind: "member"; readonly id: string; readonly person: CommentPerson }
+  | {
+      readonly kind: "member";
+      readonly id: string;
+      readonly person: CommentPerson;
+      /** Another member has the same name. */
+      readonly sharesName: boolean;
+    }
   | {
       readonly kind: "task";
       readonly id: string;
@@ -61,7 +67,11 @@ function suggestPeople(references: CommentReferences, query: string): CommentSug
     const fits =
       words.every((word) => name.includes(word)) ||
       person.email.toLocaleLowerCase().startsWith(words.join(" "));
-    return fits ? [{ kind: "member" as const, id: person.id, person }] : [];
+    if (!fits) return [];
+    const sharesName = references.people.some(
+      (other) => other.id !== person.id && other.name === person.name,
+    );
+    return [{ kind: "member" as const, id: person.id, person, sharesName }];
   });
 }
 

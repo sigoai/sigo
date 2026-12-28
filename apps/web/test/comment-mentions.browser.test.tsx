@@ -67,10 +67,10 @@ const REFERENCES: CommentReferences = {
   },
 };
 
-function Page() {
+function Page({ references = REFERENCES }: { references?: CommentReferences }) {
   const [value, setValue] = useState("");
   return (
-    <CommentReferencesContext value={REFERENCES}>
+    <CommentReferencesContext value={references}>
       <div style={{ width: 640, padding: 24 }}>
         <CommentComposer
           label="Add a comment"
@@ -115,6 +115,18 @@ test("@ lists the members but not the writer, and says who is a Guest", async ()
     "aria-activedescendant",
     screen.getByRole("option", { selected: true }).id,
   );
+});
+
+test("two members with one name are told apart by their addresses", async () => {
+  const twin = { id: "sam2", name: "Sam", email: "lake@example.test", isGuest: false };
+  render(<Page references={{ ...REFERENCES, people: [...REFERENCES.people, twin] }} />);
+  await write("@");
+  expect(options()).toEqual([
+    "MMei",
+    "LLeen",
+    "SSam sam@example.testGuest",
+    "SSam lake@example.test",
+  ]);
 });
 
 test("the keys choose a person, and Enter and Esc belong to the list while it is open", async () => {

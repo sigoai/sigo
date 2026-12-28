@@ -94,7 +94,7 @@ test("people name each other and link Tasks, and the linked Task says where", as
       title: "Refund in full",
       statusId: "status_in_review",
     });
-    await expect(link).toHaveAttribute("title", "Refund in full (In Review)");
+    await expect(link).toHaveAttribute("title", "Refund in full (In review)");
     await link.click();
     await expect(mei).toHaveURL(/PAY-2/);
     await expect(mentions(mei)).toHaveCount(1);
