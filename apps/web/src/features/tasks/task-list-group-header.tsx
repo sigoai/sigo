@@ -35,7 +35,7 @@ export function TaskListGroupHeader({
   );
   if (item.kind === "updates-header")
     return (
-      <h2 className="m-0 flex h-8 items-center gap-2.5 px-7 text-body font-semibold text-fg">
+      <h2 className="m-0 mt-2 flex h-8 items-center gap-2.5 px-8.5 text-body font-semibold text-fg">
         {label}
         <span className="font-normal text-fg-subtle tabular-nums">{item.taskIds.length}</span>
       </h2>

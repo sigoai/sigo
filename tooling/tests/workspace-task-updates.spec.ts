@@ -48,14 +48,14 @@ async function stored(page: Page): Promise<string> {
       if (!name) continue;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(new Error("Could not open the database."));
+        request.addEventListener("success", () => resolve(request.result));
+        request.addEventListener("error", () => reject(new Error("No database.")));
       });
       for (const store of db.objectStoreNames) {
         const request = db.transaction(store).objectStore(store).getAll();
         found.push(
           await new Promise((resolve) => {
-            request.onsuccess = () => resolve(request.result);
+            request.addEventListener("success", () => resolve(request.result));
           }),
         );
       }

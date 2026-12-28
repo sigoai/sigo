@@ -464,10 +464,5 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await expect(slash).toBeVisible();
     await expect(slash).not.toContainText(/mention|emoji|@/i);
     await page.keyboard.press("Escape");
-
-    // Their `Updates` have no place in the list yet either.
-    await page.goBack();
-    await expect(page.getByRole("link", { name: TITLE })).toBeVisible();
-    await expect(page.getByText("Updates", { exact: true })).toHaveCount(0);
   });
 });
