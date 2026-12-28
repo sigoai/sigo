@@ -49,6 +49,18 @@ it("puts a thread that waits to be sent last, whatever the clock of the device s
   ]);
 });
 
+it("keeps in sight where the Task is mentioned", () => {
+  const run = [1, 2, 3, 4].map((at) => event(`e${at}`, at));
+  const said = event("said", 5, { kind: "mentioned" });
+  expect(order([...run, said, event("e6", 6)], [])).toEqual([
+    "Show 2 earlier events: e1,e2",
+    "e3",
+    "e4",
+    "said",
+    "e6",
+  ]);
+});
+
 it("folds and merges events only between two threads", () => {
   const run = [1, 2, 3, 4].map((at) => event(`e${at}`, at));
   expect(order(run, [thread("a", 5)])).toEqual(["Show 2 earlier events: e1,e2", "e3", "e4", "a"]);

@@ -18,6 +18,7 @@ use sigo_workspace_replica::{
 use uuid::Uuid;
 
 use crate::codes::ErrorCode;
+use crate::comment_mentions::link_mentions;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
@@ -974,6 +975,7 @@ pub async fn run_comment(
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
     assert_can_send(&viewed.workspace, POST_TASK_COMMENT_MUTATION)?;
 
+    let body = link_mentions(&state_dir, &viewed.workspace.id, body).await?;
     let id: TaskCommentId = new_id()?;
     let payload = match thread {
         None => json!({ "id": id, "taskId": viewed.task.id, "body": body }),

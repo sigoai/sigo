@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 
 import { CommentFilesContext } from "../../features/comments/comment-files.ts";
+import { CommentReferencesContext } from "../../features/comments/comment-references.ts";
 import type { CommentUpload } from "../../features/comments/comment-uploads.ts";
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
 import type { TaskCommentDrafts } from "../../features/tasks/task-comment-drafts.ts";
@@ -20,6 +21,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { WithOpenTool, Written } from "../task-activity-hands.tsx";
 import { CUSTOMER_SEES, FILES, draftsOf } from "./task-activity-files.ts";
+import { BOARD_MEMBERS } from "./task-activity-members.ts";
 
 // The Activity of a Task (TaskActivity board, decision 0215), at the 680px of the board and with its words.
 
@@ -366,6 +368,18 @@ export const taskActivityEntries = {
         <Written reply text="I can test it on an iPad this afternoon.">
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-mentioning": {
+    covers: [],
+    render: () => (
+      <GalleryState title="Choosing a person with @" code="state=mentioning">
+        <CommentReferencesContext value={BOARD_MEMBERS}>
+          <Written reply text="Can you @">
+            <Activity />
+          </Written>
+        </CommentReferencesContext>
       </GalleryState>
     ),
   },

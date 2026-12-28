@@ -45,6 +45,8 @@ export function taskActivityItems(
     isCollapsible: (entry) =>
       entry.kind === "event" &&
       entry.event.via === undefined &&
+      // Where a Task is mentioned leads to what was said about it, so it stays in sight.
+      entry.event.kind !== "mentioned" &&
       entry.event.kind !== "labels_changed",
   });
 }

@@ -6,8 +6,8 @@ use super::{
     ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView,
     TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow,
     TaskViewData, Value, Workspace, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId,
-    WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject, WorkspacePullOutput,
-    WorkspaceQueryInput, WorkspaceReply, effective_task_project_id, json,
+    WorkspaceMember, WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject,
+    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply, effective_task_project_id, json,
     matching_workspace_projects, read_workspace_default, resolve_account, resolve_task_status,
     save_workspace_default, select_task_rows, service_failure, sort_workspace_projects,
     task_project_progress, unconfirmed_service_write,
@@ -508,6 +508,19 @@ fn project_view(
         progress: Some(progress),
         cache: None,
     })))
+}
+
+/// Who is in a Workspace. The local replica does not have them.
+pub(crate) async fn read_workspace_members(
+    state_dir: &Path,
+    workspace_id: &WorkspaceId,
+) -> Result<Vec<WorkspaceMember>, CliError> {
+    let account = resolve_account(state_dir, true).await?;
+    ServiceClient::with_timeout(account.service, LIVE_HTTP_TIMEOUT)
+        .map_err(workspace_read_error)?
+        .list_workspace_members(account.credential.bearer.expose_secret(), workspace_id)
+        .await
+        .map_err(workspace_read_error)
 }
 
 pub async fn resolve_live_task(

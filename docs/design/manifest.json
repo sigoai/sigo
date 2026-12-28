@@ -10246,14 +10246,6 @@
           "what": "The emoji of a reaction is in color.",
           "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
           "ticket": "SIGO-1369"
-        },
-        {
-          "state": {
-            "state": "open|offline"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10269,14 +10261,6 @@
       "fixture": "gallery:task-activity-writing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "writing"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
         {
           "state": {
             "state": "writing"
@@ -10316,14 +10300,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
@@ -10345,14 +10321,6 @@
           "state": {
             "state": "refused"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
@@ -10369,16 +10337,7 @@
       },
       "fixture": "gallery:task-activity-resolved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "resolved|conclusion"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10391,16 +10350,7 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "hover"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10413,16 +10363,7 @@
       },
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10436,14 +10377,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
         {
           "state": {
             "state": "editing"
@@ -10513,16 +10446,7 @@
       },
       "fixture": "gallery:task-activity-linked",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "linked"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10543,14 +10467,27 @@
           "what": "The six emoji are in color, and are others than the stand-ins.",
           "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
           "ticket": "SIGO-1369"
-        },
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-mentioning",
+      "status": "partial",
+      "exceptions": [
         {
           "state": {
-            "state": "reacting"
+            "state": "mentioning"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10570,7 +10507,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|unread"
+        "state": "unread"
       },
       "platform": "desktop",
       "target": {
@@ -10597,14 +10534,6 @@
           "what": "The emoji of a reaction is in color.",
           "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
           "ticket": "SIGO-1369"
-        },
-        {
-          "state": {
-            "state": "open|offline"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10620,14 +10549,6 @@
       "fixture": "gallery:task-activity-writing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "writing"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
         {
           "state": {
             "state": "writing"
@@ -10667,14 +10588,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
@@ -10696,14 +10609,6 @@
           "state": {
             "state": "refused"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
           "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
           "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
@@ -10720,16 +10625,7 @@
       },
       "fixture": "gallery:task-activity-resolved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "resolved|conclusion"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10742,16 +10638,7 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "hover"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10764,16 +10651,7 @@
       },
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10787,14 +10665,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        },
         {
           "state": {
             "state": "editing"
@@ -10864,16 +10734,7 @@
       },
       "fixture": "gallery:task-activity-linked",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "linked"
-          },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10894,14 +10755,27 @@
           "what": "The six emoji are in color, and are others than the stand-ins.",
           "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
           "ticket": "SIGO-1369"
-        },
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-mentioning",
+      "status": "partial",
+      "exceptions": [
         {
           "state": {
-            "state": "reacting"
+            "state": "mentioning"
           },
-          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
-          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1379"
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10921,7 +10795,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|unread"
+        "state": "unread"
       },
       "platform": "web",
       "target": {

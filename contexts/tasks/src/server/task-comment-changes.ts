@@ -17,6 +17,7 @@ import {
   type TaskComment,
 } from "../contract/task-comments.ts";
 import { TASK_RESTORE_WINDOW_MS } from "../domain/permissions.ts";
+import { announceMentionedTasks, recordTaskCommentMentions } from "./task-comment-mentions.ts";
 import { emitReactionsOf, forgetReactionsOf } from "./task-comment-reactions.ts";
 import {
   emitComment,
@@ -59,6 +60,7 @@ export function handleEditTaskComment(
   syncCommentReferences(ctx, id, body);
   const edited = { ...comment, body, editedAt: ctx.now };
   emitComment(ctx, edited);
+  recordTaskCommentMentions(ctx, edited);
   return { comment: edited };
 }
 
@@ -88,6 +90,7 @@ export function handleDeleteTaskComment(
     redactResult: (result) => withoutText(result, id, ctx.now),
   });
   scheduleForgetting(ctx);
+  announceMentionedTasks(ctx, id);
   emitReactionsOf(ctx, id, false);
 
   const { threadId } = comment;
@@ -134,6 +137,7 @@ export function handleRestoreTaskComment(
   const threadWasGone = !hasLiveComment(ctx.tx, thread.id);
   ctx.tx.run("UPDATE task_comments SET deleted_at = NULL, deleted_by = NULL WHERE id = ?", id);
   scheduleForgetting(ctx);
+  announceMentionedTasks(ctx, id);
 
   const comment = requireComment(ctx.tx, id);
   syncCommentReferences(ctx, id, comment.body);

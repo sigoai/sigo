@@ -1,4 +1,8 @@
-import { normalizeCalloutVariant, readAttachmentPath } from "@sigo/collab/schema";
+import {
+  normalizeCalloutVariant,
+  normalizeCollabMentionKind,
+  readAttachmentPath,
+} from "@sigo/collab/schema";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import {
   useLayoutEffect,
@@ -21,6 +25,7 @@ import {
   useSaveCommentFile,
 } from "./comment-attachment-list.tsx";
 import { splitCommentAttachments } from "./comment-attachments.ts";
+import { CommentMention } from "./comment-mention.tsx";
 import { commentTree } from "./comment-tree.ts";
 
 /** An upload in the middle of a sentence. The page cannot open its address without the credential. */
@@ -86,12 +91,28 @@ function Picture({ src = "", alt = "" }: ComponentPropsWithoutRef<"img">) {
   return <CommentImage url={src} name={alt || "image"} />;
 }
 
+/** The only `span` in the tree of a comment is a mention. */
+function Mention({
+  "data-mention-kind": kind,
+  "data-mention-id": targetId = "",
+  "data-mention-label": label = "",
+}: {
+  "data-mention-kind"?: unknown;
+  "data-mention-id"?: string;
+  "data-mention-label"?: string;
+}) {
+  return (
+    <CommentMention kind={normalizeCollabMentionKind(kind)} targetId={targetId} label={label} />
+  );
+}
+
 const COMPONENTS: Partial<Components> = {
   a: Link,
   aside: Callout,
   img: Picture,
   input: Checkbox,
   pre: ({ children }) => <ReplyCodeBlock>{children}</ReplyCodeBlock>,
+  span: Mention,
   table: Table,
 };
 

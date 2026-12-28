@@ -83,6 +83,21 @@ it("makes the creator, every owner and everyone who comments follow a Task", asy
   ]);
 });
 
+it("makes people follow a Task when a comment names them for the first time", async () => {
+  const f = await openWorkspace();
+  const naming = (...ids: string[]) => ids.map((id) => `[@${id}](sigo://member/${id})`).join(" ");
+  await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
+  await f.mutate("ada", "tasks.postComment", { id: "why", taskId: "task", body: naming("bea") });
+  expect(await f.followers()).toEqual(["ada", "bea"]);
+
+  // An edit adds the new ones. Who stopped stays out, named before or not.
+  await f.setFollowing("bea", false);
+  await f.setFollowing("cem", false);
+  const body = naming("bea", "cem", "gus", "stranger");
+  await f.mutate("ada", "tasks.editComment", { id: "why", body });
+  expect(await f.followers()).toEqual(["ada", "gus"]);
+});
+
 it("makes people follow the Tasks that a batch creates or gives them", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.createMany", {

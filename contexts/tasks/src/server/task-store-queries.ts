@@ -20,6 +20,7 @@ import {
   type TaskContext,
   type TaskEvent,
 } from "../contract.ts";
+import { readTaskMentionEvents } from "./task-comment-mentions.ts";
 import { readTaskDiscussion } from "./task-comment-store.ts";
 import { buildDeletedTaskInfo, projectForTask } from "./task-store-records.ts";
 import {
@@ -52,7 +53,15 @@ export function handleListEventsQuery(
      ORDER BY created_at ASC, rowid ASC`,
     parsed.data.taskId,
   );
-  return { events: rows.map(toTaskEvent) };
+  const mentions = readTaskMentionEvents(ctx.store, parsed.data.taskId, ctx.workspaceKey);
+  const events = rows.map(toTaskEvent);
+  // The sort is stable, so events of one moment keep the order in which they were written.
+  return {
+    events:
+      mentions.length === 0
+        ? events
+        : [...events, ...mentions].sort((a, b) => a.createdAt - b.createdAt),
+  };
 }
 
 const projectCompletionRowSchema = taskCompletionSchema.extend({

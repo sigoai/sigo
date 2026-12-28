@@ -477,6 +477,8 @@ enum TaskCommand {
     },
     /// Comment on a Task. Starts a thread, or replies to one with `--thread`.
     ///
+    /// `@Name` or `@email` mentions a member of the Workspace. In code, or as `\\@`, it stays text.
+    ///
     /// A comment posted from a coding agent's terminal says which agent wrote it. That needs the
     /// Computer service: without it the comment carries only your name.
     Comment {

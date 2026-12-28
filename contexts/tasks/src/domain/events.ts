@@ -18,6 +18,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   labels_changed: "labels_changed";
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
+  mentioned: "mentioned";
   deleted: "deleted";
   restored: "restored";
 }> = z.enum([
@@ -32,6 +33,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "labels_changed",
   "parent_task_changed",
   "sub_tasks_added",
+  "mentioned",
   "deleted",
   "restored",
 ]);
@@ -82,16 +84,36 @@ const taskLabelEventPayloadSchema: z.ZodObject<{
   removedLabels: z.array(taskLabelEventEntrySchema),
 });
 
+const taskMentionedPayloadSchema: z.ZodObject<{
+  mentionedIn: z.ZodObject<{
+    taskId: z.ZodString;
+    identifier: z.ZodString;
+    title: z.ZodString;
+    threadId: z.ZodString;
+    commentId: z.ZodString;
+  }>;
+}> = z.object({
+  mentionedIn: z.object({
+    taskId: z.string(),
+    identifier: z.string(),
+    title: z.string(),
+    threadId: z.string(),
+    commentId: z.string(),
+  }),
+});
+
 export const taskEventPayloadSchema: z.ZodUnion<
   [
     typeof taskParentEventPayloadSchema,
     typeof taskSubTasksAddedPayloadSchema,
     typeof taskLabelEventPayloadSchema,
+    typeof taskMentionedPayloadSchema,
   ]
 > = z.union([
   taskParentEventPayloadSchema,
   taskSubTasksAddedPayloadSchema,
   taskLabelEventPayloadSchema,
+  taskMentionedPayloadSchema,
 ]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
 export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
@@ -207,6 +229,11 @@ export function formatTaskEventSummary(
       const count =
         event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
       return `${actor} added ${count} sub-task${count === 1 ? "" : "s"}`;
+    }
+    case "mentioned": {
+      const source =
+        event.payload && "mentionedIn" in event.payload ? event.payload.mentionedIn : undefined;
+      return `Mentioned in ${source?.identifier ?? "another Task"} by ${actor}`;
     }
     case "deleted":
       return `${actor} deleted this Task`;

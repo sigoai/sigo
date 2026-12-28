@@ -1,6 +1,5 @@
 import {
   markdownToProseMirrorJson,
-  mentionDisplayText,
   normalizeCalloutVariant,
   normalizeCollabMentionKind,
   readAttachmentPath,
@@ -60,18 +59,11 @@ function inlineElement(node: JSONContent): ElementContent {
     case "hardBreak":
       return element("br");
     case "mentionChip":
-      return element(
-        "span",
-        [
-          text(
-            mentionDisplayText(
-              normalizeCollabMentionKind(node.attrs?.["kind"]),
-              stringAttr(node, "label"),
-            ),
-          ),
-        ],
-        { className: ["sigo-mention-chip"] },
-      );
+      return element("span", [], {
+        dataMentionKind: normalizeCollabMentionKind(node.attrs?.["kind"]),
+        dataMentionId: stringAttr(node, "targetId"),
+        dataMentionLabel: stringAttr(node, "label"),
+      });
     default:
       return blockElement(node);
   }

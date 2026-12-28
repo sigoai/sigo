@@ -3,7 +3,8 @@ import { MAX_TASK_COMMENT_LENGTH } from "@sigo/tasks/contract";
 import type { Editor } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { EditorContent, useEditor } from "@tiptap/react";
+import type { Transaction } from "@tiptap/pm/state";
+import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import {
   useEffect,
   useId,
@@ -20,6 +21,7 @@ import { Button, cn } from "../../ui/index.ts";
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { collabCodeHighlightPluginKey } from "../documents/collab-code-highlight.ts";
 import { DocumentSlashMenu } from "../documents/document-slash-menu.tsx";
+import { useEditorMenu } from "../documents/use-editor-menu.ts";
 import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../tasks/task-undo-stack.ts";
 import {
@@ -31,7 +33,20 @@ import {
   type CommentAttachmentField,
 } from "./comment-attachment-field.tsx";
 import { joinCommentAttachments, splitCommentAttachments } from "./comment-attachments.ts";
+import { CommentMentionNodeView } from "./comment-mention.tsx";
+import { useCommentReferences } from "./comment-references.ts";
+import {
+  COMMENT_SUGGESTIONS_HEIGHT,
+  COMMENT_SUGGESTIONS_INSET,
+  CommentSuggestionList,
+} from "./comment-suggestion-list.tsx";
+import {
+  applyCommentSuggestion,
+  commentSuggestions,
+  findCommentSuggestionCommand,
+} from "./comment-suggestions.ts";
 import { commentMarkdown } from "./comment-text.ts";
+import { linkAllTaskKeys, linkTypedTaskKeys } from "./link-task-keys.ts";
 import { useAfterPress } from "./use-after-press.ts";
 
 export interface CommentComposerProps {
@@ -54,6 +69,22 @@ export interface CommentComposerProps {
 
 const BUTTON_CLASS = "h-7 gap-1.75 px-3 text-body";
 const PROBLEM_CLASS = "mt-2 mb-0 text-body leading-5 text-danger";
+
+function createExtensions(label: string) {
+  const blocks = withCollabBlockViews(createCollabExtensions(), {
+    serviceOrigin: "",
+    getToken: undefined,
+  });
+  return [
+    ...blocks.map((extension) =>
+      extension.name === "mentionChip"
+        ? extension.extend({ addNodeView: () => ReactNodeViewRenderer(CommentMentionNodeView) })
+        : extension,
+    ),
+    UndoRedo,
+    Placeholder.configure({ placeholder: label }),
+  ];
+}
 
 /** Puts another text in the editor as if it had just opened: `Undo` must not bring back a comment that was posted. */
 function replaceText(editor: Editor, markdown: string) {
@@ -104,6 +135,17 @@ export function CommentComposer({
     containerRef: container,
     ...(files && { onPickImage: pick }),
   });
+  const references = useCommentReferences();
+  const suggestionsId = useId();
+  const suggestions = useEditorMenu({
+    containerRef: container,
+    height: COMMENT_SUGGESTIONS_HEIGHT,
+    startInset: COMMENT_SUGGESTIONS_INSET,
+    // The list belongs to the caret: it goes when the focus does.
+    find: (current) => (current.isFocused ? findCommentSuggestionCommand(current) : null),
+    itemsOf: (command) => commentSuggestions(references, command),
+    apply: applyCommentSuggestion,
+  });
   /** The text the editor holds, which `value` follows a render later. */
   const held = useRef(text);
   const attached = useRef(attachments);
@@ -117,7 +159,8 @@ export function CommentComposer({
 
   const length = value.trim().length;
   const excess = length - MAX_TASK_COMMENT_LENGTH;
-  const sendable = (length > 0 || uploads.length > 0) && excess <= 0;
+  // Nothing is posted while a name is half written.
+  const sendable = (length > 0 || uploads.length > 0) && excess <= 0 && !suggestions.menuProps;
   const open = focused || length > 0 || uploads.length > 0;
 
   function submit() {
@@ -125,6 +168,8 @@ export function CommentComposer({
       setHurried(uploads.map(({ id }) => id));
       return;
     }
+    // A key at the end of the text is not a link yet: more digits could have followed.
+    if (editor) linkAllTaskKeys(editor, references?.tasks);
     const markdown = joinCommentAttachments(held.current.trim(), attached.current);
     if (markdown.length === 0 || markdown.length > MAX_TASK_COMMENT_LENGTH) return;
     onSubmit(markdown);
@@ -153,11 +198,16 @@ export function CommentComposer({
   /**
    * Posts with Cmd+Enter. The key belongs to the field while it has the focus, also when there is nothing to
    * send (rule A7). It is taken before the editor sees it: in WebKit the editor drops every Enter that
-   * comes right after an input method is done, and people post what they have just composed.
+   * comes right after an input method is done, and people post what they have just composed. The open list of
+   * people or Tasks has the keys before it, so that no half-written name is posted.
    */
-  function onPostKey(event: ReactKeyboardEvent) {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+  function onFirstKey(event: ReactKeyboardEvent) {
     if (isTaskComposingKey(event.nativeEvent)) return;
+    if (suggestions.handleKeyDown(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) submit();
@@ -178,29 +228,27 @@ export function CommentComposer({
     return false;
   }
 
-  function onChange(editor: Editor) {
-    const markdown = commentMarkdown(editor.state.doc);
+  function onChange(current: Editor, transaction: Transaction) {
+    linkTypedTaskKeys(current, references?.tasks, transaction);
+    const markdown = commentMarkdown(current.state.doc);
     if (markdown === held.current) return;
     held.current = markdown;
     setLeftOut(undefined);
     onValueChange(joinCommentAttachments(markdown, attached.current));
   }
 
-  function onSelection(editor: Editor) {
-    slash.sync(editor);
-    setInTable(editor.isActive("table"));
+  function onSelection(current: Editor) {
+    slash.sync(current);
+    suggestions.sync(current);
+    setInTable(current.isActive("table"));
   }
 
-  const handlers = useRef({ onKeyDown, onChange, onSelection });
+  const handlers = useRef({ onKeyDown, onChange, onSelection, onLeave: suggestions.close });
   useEffect(() => {
-    handlers.current = { onKeyDown, onChange, onSelection };
+    handlers.current = { onKeyDown, onChange, onSelection, onLeave: suggestions.close };
   });
 
-  const [extensions] = useState(() => [
-    ...withCollabBlockViews(createCollabExtensions(), { serviceOrigin: "", getToken: undefined }),
-    UndoRedo,
-    Placeholder.configure({ placeholder: label }),
-  ]);
+  const [extensions] = useState(() => createExtensions(label));
   const editor = useEditor({
     extensions,
     ...(text && { content: markdownToProseMirrorJson(text) }),
@@ -214,12 +262,27 @@ export function CommentComposer({
       },
       handleKeyDown: (_view, event) => handlers.current.onKeyDown(event),
     },
-    onUpdate: ({ editor: current }) => {
-      handlers.current.onChange(current);
+    onUpdate: ({ editor: current, transaction }) => {
+      handlers.current.onChange(current, transaction);
       handlers.current.onSelection(current);
     },
     onSelectionUpdate: ({ editor: current }) => handlers.current.onSelection(current),
+    onFocus: ({ editor: current }) => handlers.current.onSelection(current),
+    onBlur: () => handlers.current.onLeave(),
   });
+
+  const list = suggestions.menuProps;
+  const activeOption = list && `${suggestionsId}-${list.selectedIndex}`;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !activeOption) return undefined;
+    const { dom } = editor.view;
+    dom.setAttribute("aria-controls", suggestionsId);
+    dom.setAttribute("aria-activedescendant", activeOption);
+    return () => {
+      dom.removeAttribute("aria-controls");
+      dom.removeAttribute("aria-activedescendant");
+    };
+  }, [editor, activeOption, suggestionsId]);
 
   // Another text came from outside: the draft was sent, discarded, or given back.
   useLayoutEffect(() => {
@@ -245,7 +308,7 @@ export function CommentComposer({
       ref={container}
       data-slot="comment-composer"
       className="relative"
-      onKeyDownCapture={onPostKey}
+      onKeyDownCapture={onFirstKey}
       onFocus={() => setFocused(true)}
       onBlur={onBlur}
       onPasteCapture={onPaste}
@@ -305,6 +368,13 @@ export function CommentComposer({
         )}
       </div>
       {slash.menuProps && <DocumentSlashMenu {...slash.menuProps} describeItems />}
+      {list && (
+        <CommentSuggestionList
+          {...list}
+          id={suggestionsId}
+          statuses={references?.tasks?.statuses ?? []}
+        />
+      )}
       {excess > 0 ? (
         <p role="alert" id={problemId} className={PROBLEM_CLASS}>
           {`Too long to post. A comment can have up to ${MAX_TASK_COMMENT_LENGTH.toLocaleString("en-US")} characters. `}

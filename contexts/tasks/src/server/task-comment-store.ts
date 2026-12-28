@@ -18,6 +18,7 @@ import {
   type TaskCommentThread,
   type TaskCommentThreadView,
 } from "../contract/task-comments.ts";
+import { recordTaskCommentMentions } from "./task-comment-mentions.ts";
 import { followTask } from "./task-followers.ts";
 import { buildDeletedTaskConflictError } from "./task-store-records.ts";
 import { readStoredTask } from "./task-store-schema.ts";
@@ -175,6 +176,7 @@ export function handlePostTaskComment(
   syncCommentReferences(ctx, comment.id, comment.body);
   emitComment(ctx, comment);
   followTask(ctx, thread.taskId, ctx.actorAccountId);
+  recordTaskCommentMentions(ctx, comment);
   return { comment };
 }
 

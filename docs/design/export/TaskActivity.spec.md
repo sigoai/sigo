@@ -26,34 +26,36 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / offline | desktop | partial | 2 |
-| state=writing | desktop | partial | 4 |
-| state=replying | desktop | partial | 2 |
-| state=refused | desktop | partial | 2 |
-| state=resolved / conclusion | desktop | partial | 1 |
-| state=hover | desktop | partial | 1 |
-| state=menu | desktop | partial | 1 |
-| state=editing | desktop | partial | 2 |
+| state=open / empty / offline | desktop | partial | 1 |
+| state=writing | desktop | partial | 3 |
+| state=replying | desktop | partial | 1 |
+| state=refused | desktop | partial | 1 |
+| state=resolved / conclusion | desktop | partial | 0 |
+| state=hover | desktop | partial | 0 |
+| state=menu | desktop | partial | 0 |
+| state=editing | desktop | partial | 1 |
 | state=deleted | desktop | partial | 1 |
 | state=long | desktop | partial | 2 |
-| state=linked | desktop | partial | 1 |
-| state=reacting | desktop | partial | 2 |
+| state=linked | desktop | partial | 0 |
+| state=reacting | desktop | partial | 1 |
+| state=mentioning | desktop | partial | 1 |
 | state=attachments | desktop | partial | 0 |
-| state=mentioning / unread | desktop | not-started | 0 |
-| state=open / empty / offline | web | partial | 2 |
-| state=writing | web | partial | 4 |
-| state=replying | web | partial | 2 |
-| state=refused | web | partial | 2 |
-| state=resolved / conclusion | web | partial | 1 |
-| state=hover | web | partial | 1 |
-| state=menu | web | partial | 1 |
-| state=editing | web | partial | 2 |
+| state=unread | desktop | not-started | 0 |
+| state=open / empty / offline | web | partial | 1 |
+| state=writing | web | partial | 3 |
+| state=replying | web | partial | 1 |
+| state=refused | web | partial | 1 |
+| state=resolved / conclusion | web | partial | 0 |
+| state=hover | web | partial | 0 |
+| state=menu | web | partial | 0 |
+| state=editing | web | partial | 1 |
 | state=deleted | web | partial | 1 |
 | state=long | web | partial | 2 |
-| state=linked | web | partial | 1 |
-| state=reacting | web | partial | 2 |
+| state=linked | web | partial | 0 |
+| state=reacting | web | partial | 1 |
+| state=mentioning | web | partial | 1 |
 | state=attachments | web | partial | 0 |
-| state=mentioning / unread | web | not-started | 0 |
+| state=unread | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -89,10 +91,10 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=linked | light | `TaskActivity/state-linked.light.png` |
 | state=reacting | dark | `TaskActivity/state-reacting.dark.png` |
 | state=reacting | light | `TaskActivity/state-reacting.light.png` |
-| state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
-| state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
 | state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
+| state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
+| state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 

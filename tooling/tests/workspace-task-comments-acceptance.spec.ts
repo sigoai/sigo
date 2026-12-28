@@ -254,6 +254,15 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         "true",
       );
       await reply(page, `Answer of the ${name}`);
+      // Name somebody.
+      await field(page).click();
+      await page.keyboard.type(`The ${name} asks @`);
+      const other = page.getByRole("option").first();
+      await expect(other).toBeVisible();
+      const chosen = (await other.locator(".truncate").textContent()) ?? "";
+      await page.keyboard.press("Enter");
+      await page.keyboard.press(`${projectMod}+Enter`);
+      await expect(texts(page).filter({ hasText: `The ${name} asks @${chosen}` })).toHaveCount(1);
       await choose(page, `Answer of the ${name}`, "Edit");
       await expect(field(page, "Edit comment")).toBeFocused();
       await page.keyboard.type(", changed");
@@ -441,22 +450,15 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await openMenu(page, "Safari only.");
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /mention|subscribe/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /subscribe/i })).toHaveCount(0);
 
-    // `@` and `#` are letters, and `/` offers nobody.
+    // `/` offers nobody.
     await field(page).click();
     await expect(
       activity(page).getByRole("button", {
         name: /^(?!Attach a file|Comment|Following|Leave a|More|React)/,
       }),
     ).toHaveCount(0);
-    for (const key of ["@", "@Me", "#", "#PAY"]) {
-      await page.keyboard.type(key);
-      await expect(page.getByRole("listbox")).toHaveCount(0);
-      await expect(page.getByRole("menu")).toHaveCount(0);
-      await page.keyboard.type(" ");
-    }
-    await page.keyboard.press("Enter");
     await page.keyboard.type("/");
     const slash = page.locator(".sigo-doc-slash-menu");
     await expect(slash).toBeVisible();

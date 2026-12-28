@@ -6,6 +6,7 @@ import type { TaskComment, TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks
 import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
+import { CommentReferencesContext } from "../comments/comment-references.ts";
 import { NewCommentsButton } from "./new-comments-button.tsx";
 import { sendTaskComment } from "./send-task-comment.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
@@ -17,6 +18,7 @@ import { usePointedComment } from "./use-pointed-comment.ts";
 import { useTaskActivityEvents } from "./use-task-activity-events.ts";
 import { useTaskCommentActions } from "./use-task-comment-actions.ts";
 import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
+import { useTaskCommentReferences } from "./use-task-comment-references.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
@@ -73,6 +75,8 @@ export function TaskActivityTimeline({
   const editing = useTaskCommentEditing(task.id);
   const actionsFor = useTaskCommentActions(task, editing, canPost);
 
+  const references = useTaskCommentReferences(task, threads, statuses);
+
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
     const author = { id: currentAccountId, name: roster.get(currentAccountId) ?? null };
@@ -106,7 +110,7 @@ export function TaskActivityTimeline({
   }
 
   return (
-    <>
+    <CommentReferencesContext value={references}>
       <TaskActivityView
         ref={root}
         settled={known}
@@ -145,6 +149,6 @@ export function TaskActivityTimeline({
       <FloatOverTaskPage>
         <NewCommentsButton news={news} onShow={point} />
       </FloatOverTaskPage>
-    </>
+    </CommentReferencesContext>
   );
 }
