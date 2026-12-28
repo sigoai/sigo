@@ -405,14 +405,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
             .await
             .is_err()
     );
-    let internal = RuntimeInternalServiceClient::new(runtime.rpc.clone());
-    assert!(
-        internal
-            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
-            .await
-            .unwrap()
-            .idle
-    );
+    wait_idle(&runtime).await;
     let expired = runtime.pair_link(&account.id).await;
     clock.advance(Duration::from_secs(600));
     telegram.push(message(1, 7, &expired)).await;
@@ -421,18 +414,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
         runtime.account(&bot).await.status(),
         ChatAccountStatus::NotPaired
     );
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !internal
-            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
-            .await
-            .unwrap()
-            .idle
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("expired pairing lease");
+    wait_idle(&runtime).await;
     sigo_protocol::routines::v1::RoutinesServiceClient::new(runtime.rpc.clone())
         .set_bot_routine_mute(
             &sigo_protocol::routines::v1::SetBotRoutineMuteRequest {
@@ -498,13 +480,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     assert!(!snapshot.push_alerts[0].resolved);
     runtime.check_migration(&bot).await;
 
-    assert!(
-        !internal
-            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
-            .await
-            .unwrap()
-            .idle
-    );
+    assert!(!internal_idle(&runtime).await);
     chats
         .remove_chat_account(
             &RemoveChatAccountRequest {
@@ -514,13 +490,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
         )
         .await
         .unwrap();
-    assert!(
-        internal
-            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
-            .await
-            .unwrap()
-            .idle
-    );
+    wait_idle(&runtime).await;
     runtime.stop().await;
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(&dir)
         .unwrap()
@@ -1331,7 +1301,8 @@ async fn an_expired_link_releases_the_lease_even_during_a_stalled_poll() {
         runtime.account(&bot).await.status(),
         ChatAccountStatus::NotPaired
     );
-    assert!(internal_idle(&runtime).await);
+    // Listing the account holds a short-lived lease until the RPC finishes.
+    wait_idle(&runtime).await;
     runtime.stop().await;
     assert_eq!(telegram.polls().await.len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
@@ -1551,14 +1522,7 @@ async fn rejected_credentials_release_the_lease_until_the_owner_replaces_them() 
     let (bot, account, _) = pair(&runtime, &telegram).await;
     telegram.rotate_token().await;
     wait_status(&runtime, &bot, ChatAccountStatus::TokenRejected).await;
-    let internal = RuntimeInternalServiceClient::new(runtime.rpc.clone());
-    assert!(
-        internal
-            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
-            .await
-            .unwrap()
-            .idle
-    );
+    wait_idle(&runtime).await;
     runtime.stop().await;
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(&dir)
         .unwrap()
