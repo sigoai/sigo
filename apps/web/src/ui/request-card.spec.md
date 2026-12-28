@@ -22,7 +22,7 @@ What an agent asks, with its options: above the message field in [ChatThread](./
 ## States
 
 - `platform`: desk / ios / android
-- `requestMode`: options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable
+- `requestMode`: options / longOptions / question / many / several / longList / permission / longPermission / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 ## Props mapping

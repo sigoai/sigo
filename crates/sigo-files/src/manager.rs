@@ -133,6 +133,8 @@ struct TerminalLocation {
 enum FilePaneAuth {
     Layout,
     TerminalRoot,
+    /// A file that was sent into a terminal, such as an image of a Chat message.
+    Sent,
 }
 
 #[derive(Debug, Clone)]

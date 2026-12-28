@@ -6,6 +6,7 @@ import {
   type ListProps as NshListProps,
   type ListRef,
   type ScrollProps as NshScrollProps,
+  type ScrollRef,
   split,
 } from "nsh";
 import { Scrollbar } from "nsh/base";
@@ -41,6 +42,7 @@ export interface ScrollProps {
   testID?: string;
   onScroll?: NonNullable<NshScrollProps["onScroll"]>;
   children?: JSX.Element;
+  ref?: (scroll: ScrollRef) => void;
 }
 
 /**
@@ -48,6 +50,7 @@ export interface ScrollProps {
  */
 export function Scroll(props: ScrollProps) {
   const [passed] = split(props, [
+    "ref",
     "horizontal",
     "fadingEdgeLength",
     "class",

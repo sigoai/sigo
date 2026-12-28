@@ -74,6 +74,8 @@ function SettingMenu(props: { readonly chat: ChatModel; readonly setting: Access
   const value = () => chosen() || setting().waiting || setting().value;
 
   const setOpen = (next: boolean) => {
+    // A press on the button also arrives as `onOpenChange`: the choices are read once.
+    if (next === open()) return;
     open.set(next);
     if (!next) return;
     read.set(null);

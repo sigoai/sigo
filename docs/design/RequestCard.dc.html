@@ -59,7 +59,8 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","longPermission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
+const LONG = `ssh -o BatchMode=yes -o ConnectTimeout=8 deploy@example.com 'hostname; date -Is; docker ps --filter name=app --format "{{.ID}} {{.Image}} {{.Status}} {{.Names}}"; docker compose version; df -h / /var/lib/docker'`;
 class Component extends DCLogic {
   renderVals() {
     const platform = this.props.platform ?? 'desk';
@@ -68,12 +69,12 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     const theme = this.props.theme ?? 'dark';
     // question = Claude Code's question tool, whose options have descriptions (decision 0119); notSent = the answer did not leave
-    // many = several answers fit. several = the second of two questions, whose answer sends both. longList = more options than fit. permission = what the agent wants to run
+    // many = several answers fit. several = the second of two questions, whose answer sends both. longList = more options than fit. permission = what the agent wants to run. longPermission = the same while the message field has the focus: no key works, so no number is shown and the words start under the question
     const mode = this.props.requestMode ?? 'options';
     const settled = this.props.settled === true || this.props.settled === 'true';
     const approval = mode.startsWith('approval');
     const asked = mode === 'question';
-    const many = mode === 'many', list = mode === 'longList', permission = mode === 'permission';
+    const many = mode === 'many', list = mode === 'longList', typing = mode === 'longPermission', permission = mode === 'permission' || typing;
     // The largest text size on the phone, 1 to 1.5 (checklist section 3)
     const k = Number(this.props.textScale ?? 1);
     const type = (size, line) => 'font-size: ' + Math.round(size * k) + 'px; line-height: ' + Math.round(line * k) + 'px;';
@@ -105,7 +106,7 @@ class Component extends DCLogic {
       problem: 'margin: 2px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--danger);',
       note: 'margin: 10px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
       // Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing
-      option: 'position: relative; background: transparent; width: 100%; min-height: 34px; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px 0; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
+      option: 'position: relative; background: transparent; width: 100%; min-height: 34px; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px ' + (typing ? 10 : 0) + 'px; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
       // As wide as the + of the message field, so numbers, boxes and the + are one column and all the words start on one line
       key: 'width: 30px; flex: none; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; color: var(--fg-subtle);',
       optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;',
@@ -121,7 +122,8 @@ class Component extends DCLogic {
     const checks = ['Watching a terminal', 'Taking control of it', 'Typing with the keyboard on the screen'], phones = ['Android emulator', 'Pixel over USB'];
     const words = { longOptions: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'], many: checks, several: phones,
       longList: ['English', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Dutch', 'Polish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Thai', 'Vietnamese'],
-      permission: ['Yes', 'Yes, and do not ask again for gh pr merge', 'No'] }[mode] ?? ['Mark as unverified', 'Wait for Android'];
+      permission: ['Yes', 'Yes, and do not ask again for gh pr merge', 'No'],
+      longPermission: ['Yes, proceed', "Yes, and don't ask again for commands that start like this one", 'No, and tell Codex what to do differently'] }[mode] ?? ['Mark as unverified', 'Wait for Android'];
     const why = asked ? ['The Android checks stay open. The ticket moves to done now.', 'The ticket stays in review until Android is tested on a device.'] : mode === 'several' ? ['Starts at once. The keyboard is not the one of a phone.', 'Needs the phone on the cable. Shows what people get.'] : [];
     // The message field right below takes an answer in the person's own words, so there is no row for it (rule A5). The number keys end at 9; the arrow keys reach every row
     const own = this.props.options ?? words.map((text, i) => ({ key: i < 9 ? String(i + 1) : '', text, description: why[i] ?? '' }));
@@ -135,9 +137,9 @@ class Component extends DCLogic {
       answered: settled && !approval, open: !settled && !approval,
       rows: options,
       hasWait: !phone && !!this.props.waited && !many && !permission && mode !== 'several', waited: this.props.waited ?? '',
-      question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
-      about: many ? 'You can choose more than one.' : permission ? 'Merge the pull request of SIGO-13' : '', command: permission ? 'gh pr merge 45 --squash --delete-branch' : '',
-      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
+      question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?', longPermission: 'Would you like to run the following command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
+      about: many ? 'You can choose more than one.' : typing ? 'Allow a read-only check of the containers and the free disk space on the server?' : permission ? 'Merge the pull request of SIGO-13' : '', command: typing ? LONG : permission ? 'gh pr merge 45 --squash --delete-branch' : '',
+      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many && !typing, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
       problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
       answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
       optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'margin: 14px -18px 0;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),

@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:d27818e48b4a6400`
+- Source hash: `sha256:edc007963f887bea`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -163,7 +163,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{images}}`
     - div role=“group” aria-label=“2 images”
       - each `{{images}}` as `i`
-        - svg role=“img” aria-label=“{{i.label}}”
+        - button aria-label=“{{i.label}}” type=“button”
+          - svg
         - if `{{i.busy}}` “⠹”
         - button aria-label=“Remove {{i.label}}” type=“button”
           - svg

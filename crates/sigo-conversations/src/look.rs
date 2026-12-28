@@ -371,7 +371,7 @@ fn key_names(word: &str) -> Option<Vec<String>> {
     None
 }
 
-fn key_name(word: &str) -> Option<String> {
+pub(crate) fn key_name(word: &str) -> Option<String> {
     let lower = word.to_lowercase();
     let named = match lower.as_str() {
         "esc" | "escape" => "esc",

@@ -115,7 +115,7 @@ export function threadScene(state: string, now: number): ChatScene {
         rows: [],
         view: {
           ...live(PHASE.notStarted),
-          sent: [{ id: "s1", text: "Fix the failing check", images: [] }],
+          sent: [{ id: "s1", text: "Fix the failing check", images: [], at: now }],
         },
       };
     case "loading":

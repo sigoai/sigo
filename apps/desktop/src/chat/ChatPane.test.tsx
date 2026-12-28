@@ -14,6 +14,7 @@ import {
   item,
   line,
   options,
+  panel,
   PHASE,
   reply,
   request,
@@ -136,6 +137,20 @@ test("a number that is typed answers nothing, and the words answer instead", asy
   expect(app.value(FIELD)).toBe("");
 });
 
+test("options start under the question while their numbers do not work", async () => {
+  const { app } = await openChat([{ view: asking("longPermission") }]);
+  await app.waitFor("Yes, proceed");
+  const left = (selector: string) => app.layout(selector)?.x ?? Number.NaN;
+  // The padding of the question.
+  const question = left("chat-request-card") + 18;
+  await leaveField(app);
+  await app.waitFor("text:1");
+  expect(left("text:Yes, proceed")).toBeGreaterThan(question);
+  await app.type(FIELD, "x");
+  await app.waitUntil(() => !app.shows("text:1"));
+  expect(left("text:Yes, proceed")).toBe(question);
+});
+
 test("questions come one by one, go back, and are answered together", async () => {
   const { app, done } = await openChat([{ view: asking("several") }]);
   expect(app.shows("Question 1 of 2")).toBe(true);
@@ -182,6 +197,29 @@ test("an answer from another device says where and what, and one from here says 
   expect(app.shows("Yes")).toBe(true);
   await app.press("Go on");
   expect(app.shows("Answered on iPhone")).toBe(false);
+});
+
+test("a long screen of the agent opens at its end, where it asks", async () => {
+  const lines = Array.from({ length: 40 }, (_, at) => `line ${at}`);
+  const { app } = await openChat([
+    { view: view(status(PHASE.panel(panel([...lines, "Send input?"])))) },
+  ]);
+  await app.waitFor("Send input?");
+  const box = app.layout("chat-panel-screen");
+  const end = app.layout("text:Send input?");
+  if (!box || !end) throw new Error("the screen is not laid out");
+  expect(end.y).toBeGreaterThan(box.y);
+  expect(end.y + end.height <= box.y + box.height).toBe(true);
+});
+
+test("a message stands above the work it began, and one sent during it below", async () => {
+  const message = (id: string, at: number) => ({ id, text: `message ${id}`, images: [], at });
+  const sent = [message("s1", NOW - 66_000), message("s2", NOW - 1000)];
+  const { app } = await openChat([{ view: { ...WORKING, sent } }]);
+  await app.waitFor("message s2");
+  const top = (selector: string) => app.layout(selector)?.y ?? Number.NaN;
+  expect(top("chat-sent-s1")).toBeLessThan(top("chat-now"));
+  expect(top("chat-now")).toBeLessThan(top("chat-sent-s2"));
 });
 
 test("the agent's own screen takes its keys and the words that are typed", async () => {

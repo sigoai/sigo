@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:a8d2fd1bf7fc727a`
+- Source hash: `sha256:b24266e7f1c5d016`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 360
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `platform` | enum | desk / ios / android | "desk" |
 | `theme` | enum | dark / light | "dark" |
-| `requestMode` | enum | options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable | "options" |
+| `requestMode` | enum | options / longOptions / question / many / several / longList / permission / longPermission / notSent / approval / approval-expired / approval-unavailable | "options" |
 | `settled` | boolean | true / false | false |
 | `waited` | data | — | — |
 | `question` | data | — | — |
@@ -28,7 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, requestMode=options / question / longOptions / many / several / longList / permission, settled=false | desktop | partial | 0 |
+| platform=desk, requestMode=options / question / longOptions / many / several / longList / permission / longPermission, settled=false | desktop | partial | 0 |
 | platform=desk, requestMode=notSent, settled=false | desktop | partial | 0 |
 | platform=desk, requestMode=options, settled=true | desktop | partial | 0 |
 | platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 1 |
@@ -64,6 +64,8 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | platform=desk, requestMode=longList, settled=false | light | `RequestCard/platform-desk__requestMode-longList__settled-false.light.png` |
 | platform=desk, requestMode=permission, settled=false | dark | `RequestCard/platform-desk__requestMode-permission__settled-false.dark.png` |
 | platform=desk, requestMode=permission, settled=false | light | `RequestCard/platform-desk__requestMode-permission__settled-false.light.png` |
+| platform=desk, requestMode=longPermission, settled=false | dark | `RequestCard/platform-desk__requestMode-longPermission__settled-false.dark.png` |
+| platform=desk, requestMode=longPermission, settled=false | light | `RequestCard/platform-desk__requestMode-longPermission__settled-false.light.png` |
 | platform=desk, requestMode=notSent, settled=false | dark | `RequestCard/platform-desk__requestMode-notSent__settled-false.dark.png` |
 | platform=desk, requestMode=notSent, settled=false | light | `RequestCard/platform-desk__requestMode-notSent__settled-false.light.png` |
 | platform=desk, requestMode=options, settled=true | dark | `RequestCard/platform-desk__requestMode-options__settled-true.dark.png` |
@@ -195,6 +197,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “ssh -o BatchMode=yes -o ConnectTimeout=8 deploy@example.com 'hostname; date -Is; docker ps --filter name=app --format "{{.ID}} {{.Image}} {{.Status}} {{.Names}}"; docker compose version; df -h / /var/lib/docker'”
 - “Watching a terminal”
 - “Taking control of it”
 - “Typing with the keyboard on the screen”
@@ -219,6 +222,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Yes”
 - “Yes, and do not ask again for gh pr merge”
 - “No”
+- “Yes, proceed”
+- “Yes, and don't ask again for commands that start like this one”
+- “No, and tell Codex what to do differently”
 - “Mark as unverified”
 - “Wait for Android”
 - “The Android checks stay open. The ticket moves to done now.”
@@ -235,8 +241,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Which phone should I use?”
 - “Which language should I check first?”
 - “Allow this command?”
+- “Would you like to run the following command?”
 - “Mark the Android items as unverified and move on to done?”
 - “You can choose more than one.”
+- “Allow a read-only check of the containers and the free disk space on the server?”
 - “Merge the pull request of SIGO-13”
 - “gh pr merge 45 --squash --delete-branch”
 - “Question 2 of 2”

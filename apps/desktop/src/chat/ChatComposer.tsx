@@ -103,6 +103,7 @@ export function ChatComposer(props: ChatComposerProps) {
                 onCaret={(at) => caret.set(at)}
                 inFront={props.inFront}
                 onRef={(node) => field.set(node)}
+                onOpenFile={props.onOpenFile}
               />
             </If>
           </View>

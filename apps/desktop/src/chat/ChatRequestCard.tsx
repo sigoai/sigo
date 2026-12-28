@@ -169,6 +169,8 @@ interface OptionRowProps {
 
 function OptionRow(props: OptionRowProps) {
   const ticks = () => props.ticked() !== null;
+  // Without a number or a box the words start under the question (decision 0221).
+  const bare = () => !ticks() && !props.keysWork();
   return (
     <View
       testID={`chat-option-${props.option().id}`}
@@ -180,15 +182,17 @@ function OptionRow(props: OptionRowProps) {
           : props.option().label
       }
       ref={props.onRef}
-      class="min-h-[34px] flex-row items-start gap-2 rounded-(--radius-row) py-[7px] pr-2.5 hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
+      class={`min-h-[34px] flex-row items-start gap-2 rounded-(--radius-row) py-[7px] pr-2.5 ${bare() ? "pl-2.5" : ""} hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus cursor-default`}
       onPress={props.onPress}
     >
       <If
         when={ticks()}
         else={
-          <Text class="w-[30px] shrink-0 text-center text-(--text-body) leading-[20px] text-fg-subtle tabular-nums select-none">
-            {props.keysWork() ? props.number() : ""}
-          </Text>
+          <If when={!bare()}>
+            <Text class="w-[30px] shrink-0 text-center text-(--text-body) leading-[20px] text-fg-subtle tabular-nums select-none">
+              {props.number()}
+            </Text>
+          </If>
         }
       >
         <View

@@ -1280,7 +1280,7 @@
       "board": "RequestCard",
       "state": {
         "platform": "desk",
-        "requestMode": "options|question|longOptions|many|several|longList|permission",
+        "requestMode": "options|question|longOptions|many|several|longList|permission|longPermission",
         "settled": "false"
       },
       "platform": "desktop",

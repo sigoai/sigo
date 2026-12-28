@@ -19,6 +19,7 @@ import { phaseOf } from "./chat-session.ts";
 import { bindSuggestionField } from "./chat-suggestion.ts";
 import { ChatComposerAttachments } from "./ChatComposerAttachments.tsx";
 import { ChatPlusMenu } from "./ChatComposerMenus.tsx";
+import type { OpenChatFile } from "./ChatLines.tsx";
 
 /** What was typed for the thing before does not go into what has just come up (rule A6). */
 const NEW_TARGET_MS = 600;
@@ -41,6 +42,7 @@ export interface ChatFieldProps {
   /** This Chat has the keyboard of its window. */
   readonly inFront: Accessor<boolean>;
   readonly onRef: (field: InputRef) => void;
+  readonly onOpenFile: OpenChatFile;
 }
 
 /** The last row of the card: a message, an answer, or what is typed into the agent's screen. */
@@ -132,6 +134,7 @@ export function ChatField(props: ChatFieldProps) {
       <ChatComposerAttachments
         attachments={compose.attachments.items}
         onRemove={compose.attachments.remove}
+        onOpenFile={props.onOpenFile}
       />
       <View class="flex-row items-end gap-1">
         <ChatPlusMenu

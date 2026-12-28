@@ -311,6 +311,7 @@ export interface ChatSentVm {
   id: string;
   text: string;
   images: (string)[];
+  at: number;
 }
 
 export interface ChatSettingVm {

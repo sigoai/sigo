@@ -1,12 +1,13 @@
-import { computed, effect, List, signal, Text, untracked, View } from "nsh";
+import { type Accessor, computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { Icon, WorkingText } from "../ui/index.ts";
 import { imagePath } from "./chat-attachments.ts";
 import { type ChatFollow, FOLLOW_SLACK } from "./chat-follow.ts";
 import type { ChatModel } from "./chat-model.ts";
 import { steady } from "./chat-session.ts";
+import type { ChatSent } from "./chat-state.ts";
 import { dayLabel, elapsed, startsDay } from "./chat-words.ts";
-import { ChatBubble } from "./ChatBubble.tsx";
+import { ChatBubble, type ChatImages } from "./ChatBubble.tsx";
 import { type ChatRowActions, ChatRowView } from "./ChatRows.tsx";
 
 export interface ChatThreadProps extends Omit<ChatRowActions, "details"> {
@@ -123,14 +124,38 @@ export function ChatThread(props: ChatThreadProps) {
   );
 }
 
+function SentMessages(props: ChatImages & { readonly messages: Accessor<readonly ChatSent[]> }) {
+  return (
+    <Each of={props.messages()} key={(message) => message.id}>
+      {(message) => (
+        <View class="pb-4">
+          <ChatBubble
+            testID={`chat-sent-${message().id}`}
+            text={message().text}
+            images={message().images.map(imagePath)}
+            imageOf={props.imageOf}
+            onOpenFile={props.onOpenFile}
+          />
+        </View>
+      )}
+    </Each>
+  );
+}
+
 /** What stands after the rows: the line of what runs now, and messages that are not rows yet. */
 function ChatTail(props: ChatThreadProps) {
   const { chat } = props;
   const sent = steady(() => chat.session.view().sent);
   const queued = steady(() => chat.status()?.queued ?? []);
   const working = chat.working;
+  /** Its row can come long after the agent began with it; one sent during a turn waits below. */
+  const startsWork = ({ at }: ChatSent) => {
+    const since = working()?.since;
+    return since === undefined || at + (chat.session.view().state?.clock ?? 0) <= since;
+  };
   return (
     <View ref={props.follow.tail} class={COLUMN}>
+      <SentMessages {...props} messages={() => sent().filter(startsWork)} />
       <If when={(working()?.line ?? "") !== ""}>
         <View testID="chat-now" role="status" class="flex-row items-center gap-2 pb-4">
           <WorkingText text={working()?.line ?? ""} />
@@ -139,19 +164,7 @@ function ChatTail(props: ChatThreadProps) {
           </Text>
         </View>
       </If>
-      <Each of={sent()} key={(message) => message.id}>
-        {(message) => (
-          <View class="pb-4">
-            <ChatBubble
-              testID={`chat-sent-${message().id}`}
-              text={message().text}
-              images={message().images.map(imagePath)}
-              imageOf={props.imageOf}
-              onOpenFile={props.onOpenFile}
-            />
-          </View>
-        )}
-      </Each>
+      <SentMessages {...props} messages={() => sent().filter((message) => !startsWork(message))} />
       <If when={sent().length > 0 && !working()}>
         <View testID="chat-starting" role="status" class="pb-4">
           <WorkingText text="Starting" />
