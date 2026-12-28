@@ -26,7 +26,7 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
   <sc-if value="{{showBar}}" hint-placeholder-val="{{ true }}">
   <div style="position: absolute; inset: 0; z-index: 10; pointer-events: none">
-    <dc-import name="DeskWorkspaceBar" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="{{barMenu}}" workspace="{{barWorkspace}}" primary="{{barPrimary}}" offline="{{barOffline}}" guest="{{guest}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="{{barMenu}}" workspace="{{barWorkspace}}" primary="{{barPrimary}}" offline="{{barOffline}}" sync="{{barSync}}" guest="{{guest}}" hint-size="100%,900px"></dc-import>
   </div>
   </sc-if>
   <sc-if value="{{message}}" hint-placeholder-val="{{ false }}">
@@ -304,6 +304,7 @@ body{margin:0}
         <sc-if value="{{blank.shape}}" hint-placeholder-val="{{ false }}"><div style="flex: none; width: 184px; height: 184px; margin-bottom: 20px"><dc-import name="EmptyArt" theme="{{theme}}" shape="{{blank.shape}}" hint-size="184px,184px"></dc-import></div></sc-if>
         <h2 style="margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance">{{blank.title}}</h2>
         <p style="margin: 4px 0 0; max-width: 480px; font-size: 13px; line-height: 20px; color: var(--fg-muted); text-wrap: balance">{{blank.text}}</p>
+        <sc-if value="{{blank.note}}" hint-placeholder-val="{{ false }}"><p style="margin: 18px 0 0; font-size: 13px; line-height: 32px; font-variant-numeric: tabular-nums">{{blank.note}}</p></sc-if>
         <sc-if value="{{blank.buttons}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px; margin-top: 18px"><sc-for list="{{blank.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.name}}</button></sc-for></div></sc-if>
       </section>
     </sc-if>
@@ -322,7 +323,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","mine","updates","updates-empty","empty","first-load","loading","loadError","offline","offline-pending","unavailable","noWorkspaces","guest","pending-number","undo-toast","members","switcher","switcherDeleted","row","filter-menu","status-filter","assignee-filter","filter-any","filter-closed","filter-empty","project-filter","project-group","label-group","nested","progress-tip","parent-deleted","scrolled-end","label-picker","assignee-picker","labels-more","label-not-added","labels-undo-refused","bulk","bulk-labels","bulk-assign","bulk-confirm","display","sub-tasks-display","list-drag","board","board-scrolled","display-board","swimlanes","label-board","label-board-drag","drag-manual","drag-sorted","drag-multi","drag-denied","keyboard-lift","keyboard-moved","move-menu","view","view-changed","view-menu","view-more","view-new","view-label-gone","view-gone"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","mine","updates","updates-empty","empty","first-load","loading","loadError","update-required","update-downloading","update-ready","server-behind","offline","offline-pending","unavailable","noWorkspaces","guest","pending-number","undo-toast","members","switcher","switcherDeleted","row","filter-menu","status-filter","assignee-filter","filter-any","filter-closed","filter-empty","project-filter","project-group","label-group","nested","progress-tip","parent-deleted","scrolled-end","label-picker","assignee-picker","labels-more","label-not-added","labels-undo-refused","bulk","bulk-labels","bulk-assign","bulk-confirm","display","sub-tasks-display","list-drag","board","board-scrolled","display-board","swimlanes","label-board","label-board-drag","drag-manual","drag-sorted","drag-multi","drag-denied","keyboard-lift","keyboard-moved","move-menu","view","view-changed","view-menu","view-more","view-new","view-label-gone","view-gone"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'all';
@@ -340,6 +341,15 @@ class Component extends DCLogic {
       offline: { title: 'You are offline', text: 'Your Workspaces come back with the connection. Agents on this computer keep running.', button: 'Try again', quiet: true },
       loadError: { title: 'Your Workspaces did not load', text: 'Sigo did not get an answer. Nothing is lost.', button: 'Try again', quiet: true }
     };
+    // Sync stopped until one side is updated, and nothing of this Workspace is on this device yet (ADR-0090). With Tasks here the list stays, and only the bar says it (DeskWorkspaceBar)
+    const oldText = 'This version of Sigo can no longer sync. Changes you made are kept on this device, and you can copy them after the update.';
+    const oldTitle = 'Update Sigo to open Payments', web = this.props.platform === 'web';
+    const held = {
+      'update-required': { title: oldTitle, text: oldText, button: web ? 'Reload' : 'Update' },
+      'update-downloading': { title: oldTitle, text: oldText, note: 'Downloading Sigo 0.2.0, 45%' },
+      'update-ready': { title: oldTitle, text: oldText, note: 'Sigo 0.2.0 is ready', button: 'Restart' },
+      'server-behind': { title: 'Your server is being updated', text: 'This version of Sigo is newer than your server. Payments opens by itself once the server is updated.' }
+    }[state];
     const message = MESSAGES[state], isEmpty = state === 'empty', loading = state === 'loading' || state === 'first-load';
     const guest = state === 'guest', mine = state === 'mine';
     const isBoard = ['board', 'board-scrolled', 'display-board', 'label-board', 'label-board-drag', 'drag-manual', 'drag-sorted', 'drag-multi', 'drag-denied', 'keyboard-lift', 'keyboard-moved', 'move-menu', 'swimlanes'].includes(state);
@@ -555,17 +565,18 @@ class Component extends DCLogic {
     const toastStyle = (bottom, detail) => 'position: absolute; z-index: 8; bottom: ' + bottom + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 4px; min-height: 36px; ' + (detail ? 'padding: 8px 8px 8px 16px; border-radius: var(--radius-panel);' : 'padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule);') + ' background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover);';
     const button = (name, filled) => ({ name, style: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; ' + (filled ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') });
     const blank = message ? { shape: message.shape, title: message.title, text: message.text, buttons: message.button ? [button(message.button, !message.quiet)] : null }
+      : held ? { title: held.title, text: held.text, note: held.note, buttons: held.button ? [button(held.button, true)] : null }
       : isEmpty ? { shape: 'tasks', title: 'What needs to be done?', text: 'Write it down, then assign it to someone or to a Bot.', buttons: [button('New Task', true), button('Import from GitHub…')] }
       : state === 'updates-empty' ? { title: 'Nothing new', text: 'Comments and changes on Tasks you follow show up here.', buttons: [button('All tasks')] }
       : state === 'filter-empty' ? { title: 'No Tasks match', text: 'Nothing in Staging has the label Bug.', buttons: [button('Clear filters')] }
       : state === 'view-label-gone' ? { title: 'This View looks for a deleted label', text: 'Pick another label, or clear the filter.', buttons: [button('Clear filters')] } : null;
-    const hasTasks = !message && !isEmpty && !loading, notice = NOTICES[state];
+    const hasTasks = !message && !held && !isEmpty && !loading, notice = NOTICES[state];
     const count = onlyFinished ? 0 : open.length;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
       shellWidth: small ? 'narrow' : 'wide', shellWorkspaces: state === 'noWorkspaces' ? 'none' : 'shared', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
-      showBar: !message, message, barMenu: { switcher: 'workspaces', switcherDeleted: 'recentlyDeleted', members: 'members' }[state] ?? 'closed', barWorkspace: isEmpty ? 'design-crit' : 'payments', barPrimary: !isEmpty, barOffline: state === 'offline-pending', guest,
+      showBar: !message, message, barMenu: { switcher: 'workspaces', switcherDeleted: 'recentlyDeleted', members: 'members' }[state] ?? 'closed', barWorkspace: isEmpty ? 'design-crit' : 'payments', barPrimary: !isEmpty && !held, barOffline: state === 'offline-pending', barSync: held ? state : 'fine', guest,
       workspaceName: isEmpty ? 'Design Crit' : 'Payments', hasTasks, canOwn: !guest, arranges: !forUpdates, readAll: state === 'updates',
       views: shownViews.map((name) => { const on = name === openView, own = on && !BUILT_IN.includes(name) && !guest; return { name, count: name === 'Updates' && state !== 'updates-empty' ? '4' : '', on: String(on), lock: name === 'My week', menu: own, pad: own ? '0 2px 0 12px' : '0 12px', expanded: String(state === 'view-menu' && on), hover: on ? '' : 'ws-quiet', style: 'height: 28px; display: flex; align-items: center; border-radius: var(--radius-capsule); font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg); font-weight: 600;' : 'color: var(--fg-muted);'),
         actions: state === 'view-menu' && on ? ['Edit View…', 'Copy link', 'Move left', 'Move right', 'Delete View'].map((item, i) => ({ name: item, line: i === 4, style: menuRow(!i) })) : null }; }),

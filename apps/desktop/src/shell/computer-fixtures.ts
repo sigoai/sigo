@@ -39,6 +39,9 @@ export function makeFixtureUpdaterSnapshot(currentVersion = "0.4.0"): UpdaterSna
     announce: false,
     autoCheck: true,
     disabled: false,
+    unsyncedChanges: 0,
+    syncStopped: false,
+    restartWaits: false,
     menuLabel: "Check for Updates...",
     menuEnabled: true,
   };

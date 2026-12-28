@@ -146,7 +146,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         layout.clone(),
         account.clone(),
         computers.clone(),
-        commands.clone(),
+        (commands.clone(), updater.clone()),
         Some((live_previews.clone(), runtime.spawner())),
         projection.clone(),
     );

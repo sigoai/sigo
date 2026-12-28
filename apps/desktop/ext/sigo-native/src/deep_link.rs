@@ -76,11 +76,12 @@ mod tests {
         let computers = ComputersManager::new(&runtime, account.clone(), workbench);
         let shortcuts = crate::shortcuts::ShortcutsController::from_env(&runtime);
         let web_surface = WebSurfaceController::from_env(
-            store,
+            store.clone(),
             layout.clone(),
             account,
             computers.clone(),
             &shortcuts,
+            crate::updater::UpdaterStore::disabled(store, &runtime),
         );
 
         let _ = web_surface.open_tab(

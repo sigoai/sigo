@@ -34,9 +34,12 @@ import {
 import { render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { DesktopHostContext } from "../desktop-host/use-desktop-host.ts";
 import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
-import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
+import { WorkspaceOfflineStatus } from "./workspace-sync-status.tsx";
+import { WorkspaceNewTaskButton } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
 export const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -365,6 +368,8 @@ export function renderList(options: {
   readonly initialProgress?: { loaded: number; total: number } | null;
   readonly initialOffline?: boolean;
   readonly initialPendingCount?: number;
+  /** Desktop around the page; a browser without it. */
+  readonly desktopHost?: DesktopHost;
 }) {
   const workspace: Workspace = {
     ...WORKSPACE,
@@ -372,27 +377,29 @@ export function renderList(options: {
     canInvite: (options.role ?? "owner") !== "guest",
   };
   return render(
-    <WorkspaceTasksSyncProvider
-      workspace={workspace}
-      members={MEMBERS}
-      currentAccountId="acc-zio"
-      sessionOverride={options.session}
-      {...(options.initialFirstLoad !== undefined && {
-        initialFirstLoad: options.initialFirstLoad,
-      })}
-      {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
-      {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
-      {...(options.initialPendingCount !== undefined && {
-        initialPendingCount: options.initialPendingCount,
-      })}
-    >
-      <WorkspaceOfflineStatus />
-      <WorkspaceNewTaskButton />
-      <TaskListView
-        onOpenTask={options.onOpenTask ?? vi.fn()}
-        now={NOW}
-        fixedProjectId={options.fixedProjectId}
-      />
-    </WorkspaceTasksSyncProvider>,
+    <DesktopHostContext value={options.desktopHost}>
+      <WorkspaceTasksSyncProvider
+        workspace={workspace}
+        members={MEMBERS}
+        currentAccountId="acc-zio"
+        sessionOverride={options.session}
+        {...(options.initialFirstLoad !== undefined && {
+          initialFirstLoad: options.initialFirstLoad,
+        })}
+        {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
+        {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
+        {...(options.initialPendingCount !== undefined && {
+          initialPendingCount: options.initialPendingCount,
+        })}
+      >
+        <WorkspaceOfflineStatus />
+        <WorkspaceNewTaskButton />
+        <TaskListView
+          onOpenTask={options.onOpenTask ?? vi.fn()}
+          now={NOW}
+          fixedProjectId={options.fixedProjectId}
+        />
+      </WorkspaceTasksSyncProvider>
+    </DesktopHostContext>,
   );
 }

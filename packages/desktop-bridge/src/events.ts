@@ -1,4 +1,8 @@
-import { type NativeToWeb } from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
+import {
+  DesktopUpdatePhase,
+  type NativeToWeb,
+  type SyncDesktopUpdate,
+} from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
 import { fromProtoDensity, fromProtoTheme } from "./preferences.ts";
 import {
   type DesktopBridgeCarrierEvent,
@@ -8,6 +12,7 @@ import {
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePreferences,
   type DesktopBridgeShortcutsSyncEvent,
+  type DesktopBridgeUpdate,
 } from "./types.ts";
 
 export interface DesktopBridgeEventBus {
@@ -15,6 +20,7 @@ export interface DesktopBridgeEventBus {
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
@@ -27,10 +33,34 @@ export interface DesktopBridgeEventBus {
   clear(): void;
 }
 
+function fromProtoUpdate({ phase, version, percent }: SyncDesktopUpdate): DesktopBridgeUpdate {
+  switch (phase) {
+    case DesktopUpdatePhase.CHECKING:
+      return { phase: "checking" };
+    case DesktopUpdatePhase.DOWNLOADING:
+      return { phase: "downloading", version, percent };
+    case DesktopUpdatePhase.PREPARING:
+      return { phase: "preparing", version };
+    case DesktopUpdatePhase.READY:
+      return { phase: "ready", version };
+    case DesktopUpdatePhase.RESTARTING:
+      return { phase: "restarting", version };
+    case DesktopUpdatePhase.FAILED:
+      return { phase: "failed" };
+    case DesktopUpdatePhase.UP_TO_DATE:
+      return { phase: "up-to-date" };
+    case DesktopUpdatePhase.OFF:
+      return { phase: "off" };
+    default:
+      return { phase: "idle" };
+  }
+}
+
 export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const navigateListeners = new Set<(event: DesktopBridgeNavigateEvent) => void>();
   const closeTabListeners = new Set<(tabId: string) => void>();
   const toggleRightPanelListeners = new Set<(tabId: string) => void>();
+  const updateListeners = new Set<(update: DesktopBridgeUpdate) => void>();
   const signInReturnedListeners = new Set<(answer: string) => void>();
   const preferencesListeners = new Set<(prefs: DesktopBridgePreferences) => void>();
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
@@ -57,6 +87,9 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       } else if (envelope.payload.case === "toggleRightPanel") {
         const tabId = envelope.payload.value.tabId;
         for (const listener of toggleRightPanelListeners) listener(tabId);
+      } else if (envelope.payload.case === "syncDesktopUpdate") {
+        const update = fromProtoUpdate(envelope.payload.value);
+        for (const listener of updateListeners) listener(update);
       } else if (envelope.payload.case === "connectorSignInReturned") {
         const answer = envelope.payload.value.answer;
         for (const listener of signInReturnedListeners) listener(answer);
@@ -148,6 +181,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         toggleRightPanelListeners.delete(listener);
       };
     },
+    onDesktopUpdate(listener) {
+      updateListeners.add(listener);
+      return () => {
+        updateListeners.delete(listener);
+      };
+    },
     onConnectorSignInReturned(listener) {
       signInReturnedListeners.add(listener);
       return () => {
@@ -194,6 +233,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       navigateListeners.clear();
       closeTabListeners.clear();
       toggleRightPanelListeners.clear();
+      updateListeners.clear();
       signInReturnedListeners.clear();
       preferencesListeners.clear();
       shortcutsListeners.clear();

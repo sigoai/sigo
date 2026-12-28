@@ -45,6 +45,14 @@ body{margin:0}
         Sending 3 changes…
       </span>
     </sc-if>
+    <!-- Sync stopped until one side is updated (ADR-0090): what is here stays readable, and the button is the way out. On the web it reloads the page; on Desktop it runs the updater of the app, and the label follows it -->
+    <sc-if value="{{sync}}" hint-placeholder-val="{{ false }}">
+      <span role="status" style="display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0 {{syncPad}} 0 0; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5h7a2.75 2.75 0 0 0 .4-5.47A4 4 0 0 0 4.3 6.1 3.25 3.25 0 0 0 4.5 12.5z"></path><path d="M8 7v2M8 10.900v.1"></path></svg>
+        {{sync.label}}
+      </span>
+      <sc-if value="{{sync.button}}" hint-placeholder-val="{{ true }}"><button type="button" style="height: 28px; flex: none; margin-right: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{sync.button}}</button></sc-if>
+    </sc-if>
     <!-- Workspace members live in the Workspace (ADR-0033): three of them and how many there are; it opens the menu of people, which also invites -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{membersExpanded}}" aria-label="{{membersLabel}}" style="{{stackBtn}}">
       <sc-for list="{{faces}}" as="m" hint-placeholder-count="3">
@@ -120,7 +128,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","design-crit"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"explainerTab":{"editor":null},"$preview":{"width":1440,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","design-crit"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"sync":{"editor":"enum","options":["fine","update-required","update-downloading","update-ready","server-behind"],"default":"fine"},"explainerTab":{"editor":null},"$preview":{"width":1440,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -132,7 +140,16 @@ class Component extends DCLogic {
     const isOffline = flag(this.props.offline);
     // Online with changes not synced yet; offline wins because its label already counts pending changes
     const isPending = flag(this.props.pending) && !isOffline;
-    const showPrimary = this.props.primary !== false && this.props.primary !== 'false' && !guest && tab !== 'explainers';
+    // update-required: this version can no longer sync. server-behind: the server cannot yet, and sync goes on by itself
+    const sync = {
+      'update-required': { label: 'Update required · 3 changes pending', button: this.props.platform === 'web' ? 'Reload' : 'Update' },
+      'update-downloading': { label: 'Downloading Sigo 0.2.0, 45% · 3 changes pending' },
+      'update-ready': { label: 'Sigo 0.2.0 is ready · 3 changes pending', button: 'Restart' },
+      'server-behind': { label: 'Your server is being updated · 3 changes pending' }
+    }[this.props.sync];
+    // Nothing can be written while this version cannot sync
+    const cannotWrite = String(this.props.sync ?? '').startsWith('update');
+    const showPrimary = this.props.primary !== false && this.props.primary !== 'false' && !guest && !cannotWrite && tab !== 'explainers';
 
     // The Workspaces of the sample data: two are shared, two are only yours
     const WORKSPACES = [{ name: 'Payments', key: 'PAY', tone: 1 }, { name: 'Design Crit', key: 'CRIT', tone: 3 }, { name: 'Side project', key: 'SIDE', tone: 2, own: true }, { name: 'Home lab', key: 'LAB', tone: 4, own: true }];
@@ -173,7 +190,7 @@ class Component extends DCLogic {
       switcherBtn: 'height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 14px; border: 0; border-radius: var(--radius-capsule); color: var(--fg); font: inherit; font-weight: ' + 400 + '; background: ' + (switcherOpen ? 'var(--fill-selected)' : 'transparent') + ';',
       workspaceInitial: workspace.name.charAt(0),
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
-      showPrimary, isOffline, isPending, primaryName: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
+      showPrimary, isOffline, isPending, sync, syncPad: sync?.button ? '2px' : '8px', primaryName: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       // narrow: the chosen tab already says what is new, so the button gives up that word and every tab stays readable
       primaryLabel: narrow ? 'New' : tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       members, faces: members.slice(0, 3), memberCount: String(members.length), membersPlace: 'right: ' + (showPrimary ? narrow ? 84 : { tasks: 122, projects: 136, documents: 152, designs: 134 }[tab] : 18) + 'px;', membersOpen, membersExpanded: String(membersOpen), membersLabel: members.length + ' people', membersHeading: members.length + ' people',

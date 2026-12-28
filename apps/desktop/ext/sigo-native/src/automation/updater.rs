@@ -23,6 +23,7 @@ pub(super) async fn dispatch(
             let silent = flag("silent").unwrap_or(false);
             updater.install_and_restart(silent).await
         }
+        "updater.installAnyway" => updater.install_anyway().await,
         "updater.markAnnounced" => updater.mark_announced().await,
         "updater.setAutoCheck" => match flag("enabled") {
             Some(enabled) => updater.set_auto_check_preference(enabled).await,

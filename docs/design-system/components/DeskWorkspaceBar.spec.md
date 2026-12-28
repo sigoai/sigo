@@ -29,6 +29,7 @@ The title row of a Workspace page: Workspace switcher, `Tasks` / `Projects` / `D
 - `primary`: true / false
 - `offline`: true / false (decision 0124: a quiet label before the people, `Offline. 3 changes will be sent later`; no banner)
 - `pending`: true / false (online, but local changes are still on their way: the same quiet label reads `Sending 3 changes…` with an upload cloud; `offline=true` wins)
+- `sync`: fine / update-required / update-downloading / update-ready / server-behind (decision 0228: sync stopped until one side is updated. The quiet label says so with what is pending, and a small gray button beside it is the way out: `Reload` on the web, the next step of the updater on Desktop. `server-behind` has no button and keeps the filled one, because changes are still taken)
 - `guest`: true / false (decision 0124: the viewer is a Guest, so the filled button is left out, never shown disabled)
 - `width`: wide / narrow (narrow = the sidebar is folded, so the row starts after its button and the window controls, and the filled button only says `New`; the selected tab says of what)
 
@@ -45,6 +46,7 @@ The selected tab and the button of an open menu are `fill-selected` with no shad
 | `primary`      | —       | Pending: hidden when the selected tab shows its own empty-state action.                               |
 | `offline`      | —       | Pending: the Workspace replica is offline; the label counts unsent changes.                           |
 | `pending`      | —       | Pending: online with changes that are not sent yet.                                                   |
+| `sync`         | `state` | `WorkspaceSyncStatus`: `upgrade-required` with `RequiredUpdate`, or `service-behind`.                 |
 | `explainerTab` | Pending | Selects Explainers after Designs and hides the primary button in `DeskExplainerList` (decision 0146). |
 | `guest`        | —       | Pending: the viewer's Workspace role is `Guest`.                                                      |
 | `width`        | —       | Pending: the row leaves room for the window controls below 820px.                                     |
@@ -53,6 +55,7 @@ The selected tab and the button of an open menu are `fill-selected` with no shad
 
 - `surface-pane`: ring around overlapping avatars
 - `fill-selected`: selected tab, button of an open menu
+- `fill-regular`: button of a stopped sync
 - `fill-strong`: avatar background, `Restore` button
 - `fill-primary`: filled button
 - `fg-on-primary`: its label

@@ -13,7 +13,7 @@ import {
 import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
 import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
-import { UpdateRequiredNotice } from "../../updater/UpdateNotices.tsx";
+import { UpdateStandingNotice } from "../../updater/UpdateNotices.tsx";
 import { ExplainerPeek, stageKind } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
@@ -210,7 +210,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
               class="absolute top-0 right-2 bottom-2"
               style={{ left: pageLeft(), pointerEvents: "box-none" }}
             >
-              <UpdateRequiredNotice updater={props.updaterSnapshot} />
+              <UpdateStandingNotice updater={props.updaterSnapshot} />
             </View>
           ) : null}
           <ToastViewport pageLeft={pageLeft} />

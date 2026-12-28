@@ -49,6 +49,21 @@ pub enum UpdateStep {
     Install,
 }
 
+/// Changes on this device that the Service does not have yet, as the page counts them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnsyncedChanges {
+    pub changes: u32,
+    /// This version can no longer sync (ADR-0090). Only the update helps, so nothing waits for it.
+    pub sync_stopped: bool,
+}
+
+impl UnsyncedChanges {
+    /// An update can leave them behind: a newer version does not send what an older one wrote.
+    pub(crate) fn hold_updates(self) -> bool {
+        self.changes > 0 && !self.sync_stopped
+    }
+}
+
 /// The updater as the UI sees it. It changes only when something shown does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +84,12 @@ pub struct UpdaterSnapshot {
     pub auto_check: bool,
     /// `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off.
     pub disabled: bool,
+    /// How many changes are not synced yet, while an update is ready.
+    pub unsynced_changes: u32,
+    /// They cannot sync with this version, so the update does not wait for them.
+    pub sync_stopped: bool,
+    /// The restart was asked for, and comes once the changes are synced.
+    pub restart_waits: bool,
     /// The item in the Sigo menu.
     pub menu_label: String,
     pub menu_enabled: bool,

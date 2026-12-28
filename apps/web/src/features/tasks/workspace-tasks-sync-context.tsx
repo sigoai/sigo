@@ -56,12 +56,13 @@ import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
 import { WorkspaceCommentFiles } from "./workspace-comment-files.tsx";
 
 export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
+  const desktopHost = useDesktopHost();
   if (props.sessionOverride) {
     return (
       <ActiveWorkspaceTasksSyncProvider
         {...props}
         service={undefined}
-        desktopHost={undefined}
+        desktopHost={desktopHost}
         serviceOrigin="https://api.sigo.sh"
       />
     );
@@ -189,6 +190,16 @@ function ActiveWorkspaceTasksSyncProvider({
       ? Object.values(collabPendingState.counts).reduce((sum, count) => sum + count, 0)
       : 0;
   const pendingCount = initialPendingCount ?? activeState.pendingCount + activeCollabPending;
+  // Before the stored changes are read, a count of none would be wrong.
+  const reportedWorkspaceId =
+    activeState.session && activeState.replicaPhase !== "hydrating"
+      ? activeState.workspaceId
+      : null;
+  const syncStopped = activeState.syncStatus === "upgrade-required";
+  useEffect(() => {
+    if (reportedWorkspaceId === null) return;
+    desktopHost?.update.reportUnsynced(reportedWorkspaceId, { changes: pendingCount, syncStopped });
+  }, [desktopHost, pendingCount, reportedWorkspaceId, syncStopped]);
   const isOffline = initialOffline ?? (!browserOnline || activeState.syncStatus === "disconnected");
   const isDesktop = desktopHost !== undefined;
   const isHydrating =

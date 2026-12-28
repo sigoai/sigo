@@ -117,6 +117,45 @@ describe("DesktopHost (host: desktop mode)", () => {
     expect(tokenKeyCalls).toEqual([]);
   });
 
+  test("reports the unsynced changes of all Workspaces as one, again after a page load, and none after sign-out", () => {
+    const { transport, sent, deliver } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+    const reports = () =>
+      sent.flatMap(({ payload }) =>
+        payload.case === "reportUnsyncedChanges"
+          ? [{ changes: payload.value.changes, syncStopped: payload.value.syncStopped }]
+          : [],
+      );
+
+    desktopHost.update.reportUnsynced("ws-1", { changes: 0, syncStopped: false });
+    expect(reports()).toEqual([]);
+    desktopHost.update.reportUnsynced("ws-1", { changes: 2, syncStopped: true });
+    // One Workspace can still sync, so waiting makes sense.
+    desktopHost.update.reportUnsynced("ws-2", { changes: 1, syncStopped: false });
+    desktopHost.update.reportUnsynced("ws-2", { changes: 1, syncStopped: false });
+    desktopHost.notifyWebSurfaceReady("/", 0);
+    deliver({
+      requestId: "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.SIGNED_OUT,
+          serviceOrigin: SERVICE.origin,
+          token: "",
+          expiresAtMs: 0n,
+          accountId: "",
+        },
+      },
+    });
+    expect(reports()).toEqual([
+      { changes: 2, syncStopped: true },
+      { changes: 3, syncStopped: false },
+      { changes: 3, syncStopped: false },
+      { changes: 0, syncStopped: false },
+    ]);
+  });
+
   test("enforceShell redirects /login away to / and requests native sign-in", () => {
     const { transport, sent } = createFakeTransport();
     const desktopHost = createDesktopHost(transport);

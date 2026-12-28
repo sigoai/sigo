@@ -33,6 +33,8 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
         return;
       }
       runtime.setStatus(message.status);
+      // This tab shows what the device has, as the leader does, instead of loading on.
+      if (message.status === "service-behind") runtime.rejectReady(new SyncUpgradeRequiredError());
       if (message.status === "synced") {
         void runtime.hydrateFromStorage().then(() => {
           runtime.resolveReady();

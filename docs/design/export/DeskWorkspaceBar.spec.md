@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:3cffeafc610eb9c2`
+- Source hash: `sha256:a0d97122b86cba92`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 360
@@ -25,6 +25,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `offline` | boolean | true / false | false |
 | `pending` | boolean | true / false | false |
 | `guest` | boolean | true / false | false |
+| `sync` | enum | fine / update-required / update-downloading / update-ready / server-behind | "fine" |
 | `explainerTab` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -42,6 +43,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=desktop, offline=false, pending=false, guest=false, width=wide | desktop | not-started | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=web, offline=false, pending=false, guest=false | web | not-started | 0 |
 | tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false, width=narrow, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
+| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / server-behind, platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 
@@ -353,6 +356,22 @@ State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/e
 | platform=web, tab=designs, menu=workspaces, workspace=design-crit, primary=false, offline=false, pending=false, guest=false | light | `DeskWorkspaceBar/platform-web__tab-designs__menu-workspaces__workspace-design-crit__primary-false__offline-false__pending-false__guest-false.light.png` |
 | platform=desktop, width=narrow, tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false | dark | `DeskWorkspaceBar/platform-desktop__width-narrow__tab-documents__menu-closed__workspace-payments__primary-false__offline-false__pending-false__guest-false.dark.png` |
 | platform=desktop, width=narrow, tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false | light | `DeskWorkspaceBar/platform-desktop__width-narrow__tab-documents__menu-closed__workspace-payments__primary-false__offline-false__pending-false__guest-false.light.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=fine | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-fine.dark.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=fine | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-fine.light.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-required | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-required.dark.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-required | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-required.light.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-downloading | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-downloading.dark.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-downloading | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-downloading.light.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-ready | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-ready.dark.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=update-ready | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-update-ready.light.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=server-behind | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-server-behind.dark.png` |
+| platform=desktop, tab=tasks, menu=closed, workspace=payments, sync=server-behind | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-closed__workspace-payments__sync-server-behind.light.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=fine | dark | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-fine.dark.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=fine | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-fine.light.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=update-required | dark | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-update-required.dark.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=update-required | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-update-required.light.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=server-behind | dark | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-server-behind.dark.png` |
+| platform=web, tab=tasks, menu=closed, workspace=payments, sync=server-behind | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__sync-server-behind.light.png` |
 
 ## Shared components
 
@@ -360,7 +379,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -387,6 +406,12 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span role=“status”
       - svg
       - “Sending 3 changes…”
+  - if `{{sync}}`
+    - span role=“status”
+      - svg
+      - “{{sync.label}}”
+    - if `{{sync.button}}`
+      - button type=“button” “{{sync.button}}”
   - button aria-label=“{{membersLabel}}” aria-expanded=“{{membersExpanded}}” type=“button”
     - each `{{faces}}` as `m` “{{m.letter}}”
     - “{{memberCount}}”
@@ -457,6 +482,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Update required · 3 changes pending”
+- “Reload”
+- “Update”
+- “Downloading Sigo 0.2.0, 45% · 3 changes pending”
+- “Sigo 0.2.0 is ready · 3 changes pending”
+- “Restart”
+- “Your server is being updated · 3 changes pending”
 - “Payments”
 - “PAY”
 - “Design Crit”

@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:52ae028ed8577013`
+- Source hash: `sha256:6c2b107c1d137422`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -91,6 +91,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=bulk-confirm, platform=desktop | desktop | partial | 1 |
 | state=assignee-filter / assignee-picker / bulk-assign, platform=web | web | partial | 1 |
 | state=bulk-confirm, platform=web | web | partial | 1 |
+| state=update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
+| state=update-required / server-behind, platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -448,11 +450,23 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=bulk-assign | light | `DeskTaskList/platform-web__state-bulk-assign.light.png` |
 | platform=web, state=bulk-confirm | dark | `DeskTaskList/platform-web__state-bulk-confirm.dark.png` |
 | platform=web, state=bulk-confirm | light | `DeskTaskList/platform-web__state-bulk-confirm.light.png` |
+| platform=desktop, state=update-required | dark | `DeskTaskList/platform-desktop__state-update-required.dark.png` |
+| platform=desktop, state=update-required | light | `DeskTaskList/platform-desktop__state-update-required.light.png` |
+| platform=desktop, state=update-downloading | dark | `DeskTaskList/platform-desktop__state-update-downloading.dark.png` |
+| platform=desktop, state=update-downloading | light | `DeskTaskList/platform-desktop__state-update-downloading.light.png` |
+| platform=desktop, state=update-ready | dark | `DeskTaskList/platform-desktop__state-update-ready.dark.png` |
+| platform=desktop, state=update-ready | light | `DeskTaskList/platform-desktop__state-update-ready.light.png` |
+| platform=desktop, state=server-behind | dark | `DeskTaskList/platform-desktop__state-server-behind.dark.png` |
+| platform=desktop, state=server-behind | light | `DeskTaskList/platform-desktop__state-server-behind.light.png` |
+| platform=web, state=update-required | dark | `DeskTaskList/platform-web__state-update-required.dark.png` |
+| platform=web, state=update-required | light | `DeskTaskList/platform-web__state-update-required.light.png` |
+| platform=web, state=server-behind | dark | `DeskTaskList/platform-web__state-server-behind.dark.png` |
+| platform=web, state=server-behind | light | `DeskTaskList/platform-web__state-server-behind.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true, workspace-open={{barWorkspace}})
-- **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=tasks, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{barPrimary}}, offline={{barOffline}}, guest={{guest}})
+- **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=tasks, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{barPrimary}}, offline={{barOffline}}, sync={{barSync}}, guest={{guest}})
 - **StatusPicker** (theme={{theme}}, state=filter, placed=true)
 - **AssigneePicker** (theme={{theme}}, state=filter, placed=true)
 - **LabelPicker** (theme={{theme}}, state=filter, placed=true)
@@ -810,6 +824,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - component **EmptyArt**
       - h2 “{{blank.title}}”
       - p “{{blank.text}}”
+      - if `{{blank.note}}`
+        - p “{{blank.note}}”
       - if `{{blank.buttons}}`
         - each `{{blank.buttons}}` as `b`
           - button type=“button” “{{b.name}}”
@@ -892,6 +908,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “Your Workspaces did not load”
 - “Sigo did not get an answer. Nothing is lost.”
+- “This version of Sigo can no longer sync. Changes you made are kept on this device, and you can copy them after the update.”
+- “Update Sigo to open Payments”
+- “Reload”
+- “Update”
+- “Downloading Sigo 0.2.0, 45%”
+- “Sigo 0.2.0 is ready”
+- “Restart”
+- “Your server is being updated”
+- “This version of Sigo is newer than your server. Payments opens by itself once the server is updated.”
 - “M”
 - “0Z”
 - “M8 8L8”

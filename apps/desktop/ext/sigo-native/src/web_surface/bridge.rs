@@ -136,6 +136,14 @@ impl BridgePort for WebSurfaceController {
         self.projection.report_waiting_mentions(waiting);
     }
 
+    fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()> {
+        Box::pin(self.updater.page_unsynced(changes, sync_stopped))
+    }
+
+    fn request_update(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.updater.page_requests_update())
+    }
+
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
         self.projection.set_web_palette_results(
             items

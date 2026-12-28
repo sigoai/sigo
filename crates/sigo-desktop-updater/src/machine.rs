@@ -4,7 +4,8 @@ use std::time::SystemTime;
 
 use crate::feed::{FeedAnswer, FeedError, Release, RequiredVersion};
 use crate::files::{UpdateHandoffReceipt, UpdatePreferences, WindowBounds};
-use crate::snapshot::{UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot};
+use crate::relaunch::Relaunch;
+use crate::snapshot::{UnsyncedChanges, UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot};
 
 /// Who asked for a check, and for what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,23 @@ impl Asked {
     fn is_quiet(self) -> bool {
         matches!(self, Self::Nobody | Self::Device)
     }
+}
+
+/// What an install does while changes are not synced yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhileUnsynced {
+    /// Starts once they are synced.
+    Wait,
+    /// Leaves the update for later. Nobody asked for this install.
+    Skip,
+    Install,
+}
+
+/// An install that waits until every change is synced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WaitingInstall {
+    pub(crate) silent: bool,
+    pub(crate) relaunch: Relaunch,
 }
 
 /// What the owner does after a decision.
@@ -63,6 +81,8 @@ pub(crate) struct Machine {
     /// When the feed last answered, by the wall clock.
     pub(crate) last_check: Option<SystemTime>,
     pub(crate) window: WindowContext,
+    unsynced: UnsyncedChanges,
+    waiting_install: Option<WaitingInstall>,
 }
 
 impl Machine {
@@ -91,7 +111,30 @@ impl Machine {
                 active_tab: String::from("main"),
                 bounds: None,
             },
+            unsynced: UnsyncedChanges::default(),
+            waiting_install: None,
         }
+    }
+
+    /// Whether a ready update has to stay where it is for now.
+    pub(crate) fn holds_install(&self) -> bool {
+        matches!(self.state, UpdateState::Ready { .. }) && self.unsynced.hold_updates()
+    }
+
+    /// A restart that the user asked for here is not replaced by one that another device wants.
+    pub(crate) fn wait_to_install(&mut self, install: WaitingInstall) {
+        if self.waiting_install.is_none_or(|waiting| waiting.silent) {
+            self.waiting_install = Some(install);
+        }
+    }
+
+    /// Takes the new count, and the install that waited for it, if it waits no longer.
+    pub(crate) fn unsynced(&mut self, unsynced: UnsyncedChanges) -> Option<WaitingInstall> {
+        self.unsynced = unsynced;
+        if self.holds_install() {
+            return None;
+        }
+        self.waiting_install.take()
     }
 
     /// Starts a check, or takes the version that an earlier one found. Nothing starts while
@@ -234,6 +277,7 @@ impl Machine {
         self.state = UpdateState::Restarting {
             version: version.clone(),
         };
+        self.waiting_install = None;
         Some(receipt)
     }
 
@@ -274,6 +318,11 @@ impl Machine {
     pub(crate) fn snapshot(&self) -> UpdaterSnapshot {
         let required = self.required.as_ref().map(|r| r.version.clone());
         let item = UpdateItem::new(&self.state, required.as_deref());
+        // The count changes with every edit. It only matters to an update that is ready.
+        let unsynced = match self.state {
+            UpdateState::Ready { .. } if self.unsynced.changes > 0 => self.unsynced,
+            _ => UnsyncedChanges::default(),
+        };
         UpdaterSnapshot {
             announce: self.announced_version().is_some_and(|version| {
                 self.preferences.dismissed_version.as_deref() != Some(version)
@@ -284,6 +333,9 @@ impl Machine {
             just_updated: self.just_updated,
             auto_check: self.preferences.auto_check,
             disabled: self.disabled,
+            unsynced_changes: unsynced.changes,
+            sync_stopped: unsynced.sync_stopped,
+            restart_waits: self.waiting_install.is_some(),
             menu_label: item.menu_label(),
             menu_enabled: item.enabled && !self.disabled,
         }

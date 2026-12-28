@@ -1,9 +1,9 @@
 import { type Accessor, computed, effect, untracked } from "nsh";
 import type { UpdaterSnapshot } from "sigo-native";
 
-import { Notice, toast } from "../ui/index.ts";
+import { dismissToast, Notice, toast } from "../ui/index.ts";
 import { openReleaseNotes, remember, runUpdateAction } from "./update-actions.ts";
-import { requiredNotice } from "./update-words.ts";
+import { standingNotice, unsyncedDetail } from "./update-words.ts";
 
 /** Long enough to find the button in it (`DeskUpdateComplete.dc.html`). */
 const DURATION_MS = 10_000;
@@ -22,7 +22,9 @@ export interface UpdateNoticesProps {
  */
 export function UpdateNotices(props: UpdateNoticesProps) {
   const news = computed(() => {
-    const { announce, justUpdated, requiredVersion } = props.updater();
+    const { announce, justUpdated, requiredVersion, restartWaits } = props.updater();
+    // The notice that stays says it from now on, and there is one at a time.
+    if (restartWaits) return "standing";
     if (!props.mainWindowFocused()) return "none";
     if (justUpdated) return "updated";
     return announce && !requiredVersion ? "waiting" : "none";
@@ -31,7 +33,12 @@ export function UpdateNotices(props: UpdateNoticesProps) {
   effect(() => {
     const kind = news();
     if (kind === "none") return;
-    const { state, currentVersion } = untracked(props.updater);
+    if (kind === "standing") {
+      dismissToast(TOAST_ID);
+      return;
+    }
+    const snapshot = untracked(props.updater);
+    const { state, currentVersion } = snapshot;
     if (kind === "updated") {
       toast({
         id: TOAST_ID,
@@ -45,7 +52,7 @@ export function UpdateNotices(props: UpdateNoticesProps) {
       toast({
         id: TOAST_ID,
         title: `Sigo ${state.version} is ready`,
-        description: "Your agents keep running",
+        description: unsyncedDetail(snapshot) ?? "Your agents keep running",
         durationMs: DURATION_MS,
         action: { label: "Restart", onPress: () => void runUpdateAction("restart") },
       });
@@ -65,21 +72,24 @@ export function UpdateNotices(props: UpdateNoticesProps) {
   return null;
 }
 
-/** Stays until this version, which is too old to go on, is replaced (`DP-122`). */
-export function UpdateRequiredNotice(props: { readonly updater: Accessor<UpdaterSnapshot> }) {
-  const required = computed(() => props.updater().requiredVersion);
-  const words = () => requiredNotice(props.updater());
+/**
+ * Stays until this version, which is too old to go on, is replaced (`DP-122`), and while a restart
+ * waits for changes to sync.
+ */
+export function UpdateStandingNotice(props: { readonly updater: Accessor<UpdaterSnapshot> }) {
+  const words = () => standingNotice(props.updater());
+  const shown = computed(() => words() !== null);
   return (
     <>
       {() => {
-        if (!required()) return null;
+        if (!shown()) return null;
         return (
           <Notice
-            testID="desktop-update-required"
+            testID="desktop-update-standing"
             text={words()?.text ?? ""}
             detail={words()?.detail}
             busy={words()?.busy ?? false}
-            action={requiredAction(words())}
+            action={standingAction(words())}
           />
         );
       }}
@@ -87,12 +97,12 @@ export function UpdateRequiredNotice(props: { readonly updater: Accessor<Updater
   );
 }
 
-function requiredAction(words: ReturnType<typeof requiredNotice>) {
+function standingAction(words: ReturnType<typeof standingNotice>) {
   const action = words?.action;
   return (
     action && {
       label: action.label,
-      testID: "desktop-update-required-action",
+      testID: "desktop-update-standing-action",
       onPress: () => void runUpdateAction(action.run),
     }
   );
