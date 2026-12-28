@@ -12,7 +12,8 @@ import { Fragment } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { PersonMark, hasLeft, type TaskActivityRoster } from "./task-activity-people.tsx";
-import { formatShortDueDate, formatTaskUpdatedTime } from "./task-glyphs.tsx";
+import { TaskActivityGlyph, TaskActivityRow } from "./task-activity-row.tsx";
+import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskMentionedRow } from "./task-mentioned-row.tsx";
 
 type LabelChanges = Extract<TaskEventPayload, { addedLabels: unknown }>;
@@ -255,25 +256,23 @@ export function ActivityEventRow({
     </span>
   );
   return (
-    <li
-      data-slot="task-activity-row"
-      data-event-kind={event.kind}
-      className="flex items-start gap-2.5 py-1.25"
+    <TaskActivityRow
+      event={event}
+      now={now}
+      mark={
+        line.kind === "person" ? (
+          <PersonMark name={line.actor} />
+        ) : (
+          <TaskActivityGlyph>
+            {line.kind === "owner-cleared" ? (
+              <UserX className="size-3.5" strokeWidth={1.5} />
+            ) : (
+              <Unlink className="size-3.5" strokeWidth={1.5} />
+            )}
+          </TaskActivityGlyph>
+        )
+      }
     >
-      {line.kind === "person" ? (
-        <PersonMark name={line.actor} />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="grid size-4.5 flex-none place-items-center text-fg-subtle"
-        >
-          {line.kind === "owner-cleared" ? (
-            <UserX className="size-3.5" strokeWidth={1.5} />
-          ) : (
-            <Unlink className="size-3.5" strokeWidth={1.5} />
-          )}
-        </span>
-      )}
       {subTasks ? (
         <details className="min-w-0 flex-1">
           <summary className="cursor-pointer rounded-row text-body text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus">
@@ -299,9 +298,6 @@ export function ActivityEventRow({
       ) : (
         summary
       )}
-      <span className="flex-none text-label leading-5 text-fg-subtle tabular-nums">
-        {formatTaskUpdatedTime(event.createdAt, now)}
-      </span>
-    </li>
+    </TaskActivityRow>
   );
 }

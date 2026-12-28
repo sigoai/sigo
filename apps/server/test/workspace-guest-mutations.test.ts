@@ -57,7 +57,7 @@ it("refuses a Guest every synced mutation that is not opened to Guests", async (
         error instanceof Error &&
         "code" in error &&
         error.code === "GUEST_READ_ONLY" &&
-        error.message === "Guests have read-only access.",
+        error.message === "Guests can only view and comment in this Workspace.",
     );
     expect(refused.map(({ type }) => type)).toEqual(
       types.filter((type) => !GUEST_MUTATIONS.has(type)),

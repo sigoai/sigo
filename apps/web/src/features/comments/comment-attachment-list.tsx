@@ -3,7 +3,7 @@ import { File } from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
-import { downloadFile } from "../../ui/lib/csv.ts";
+import { downloadFile } from "../../ui/lib/download-file.ts";
 import type { CommentAttachment } from "./comment-attachments.ts";
 import { CommentFilesContext } from "./comment-files.ts";
 

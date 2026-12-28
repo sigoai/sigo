@@ -152,8 +152,12 @@ function WorkspaceTasksCardLoaded({
     resolveTaskIdentifier,
     toastNotice,
     commentDrafts,
+    isOffline,
+    isHydrating,
   } = useWorkspaceTasksSession();
   const tasks = useWorkspaceTasks(session);
+  // Until then a Task that is missing here may still be on its way.
+  const hasEveryTask = !isHydrating && (isOffline || syncStatus !== "connecting");
 
   const selectedTask = selectedTaskKey
     ? matchLocalTask(tasks.items, selectedTaskKey, workspaceKey)
@@ -196,7 +200,7 @@ function WorkspaceTasksCardLoaded({
     const isForeignKey =
       parsed !== null && workspaceKey.length > 0 && parsed.key !== workspaceKey.toUpperCase();
 
-    if (!tasks.isReady && !isForeignKey) return;
+    if (!hasEveryTask && !isForeignKey) return;
 
     let cancelled = false;
 
@@ -270,8 +274,7 @@ function WorkspaceTasksCardLoaded({
     selectedTask,
     selectedTaskKey,
     session,
-    syncStatus,
-    tasks.isReady,
+    hasEveryTask,
     workspace.id,
     workspaceKey,
   ]);

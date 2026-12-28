@@ -29,7 +29,7 @@ import {
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
-  type WorkspaceMutationDeclaration,
+  type RegisteredWorkspaceMutation,
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
@@ -56,9 +56,7 @@ export {
   type WorkspaceHookContext,
   type WorkspaceLifecycleHooks,
   type WorkspaceMutationContext,
-  type WorkspaceMutationDeclaration,
   type WorkspaceMutationHandler,
-  type WorkspaceMutationMinimumRole,
   type WorkspaceQueryContext,
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
@@ -73,7 +71,7 @@ export { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "./workspace-store-kernel-migr
 export class WorkspaceStoreKernel {
   private readonly store: SqliteStore;
   private readonly modules: readonly WorkspaceContentModule[];
-  private readonly mutations: Map<string, WorkspaceMutationDeclaration>;
+  private readonly mutations: Map<string, RegisteredWorkspaceMutation>;
   private readonly queryHandlers: Map<string, WorkspaceQueryHandler>;
   private readonly bodyAdapters: Map<string, WorkspaceEntityBodyAdapter>;
   private readonly now: () => number;
@@ -119,16 +117,14 @@ export class WorkspaceStoreKernel {
     this.bodyAdapters = new Map();
     for (const mod of this.modules) {
       if (mod.mutations) {
-        for (const [type, mutation] of Object.entries(mod.mutations)) {
+        for (const [type, handler] of Object.entries(mod.mutations)) {
           if (this.mutations.has(type)) {
             throw new Error(`Duplicate WorkspaceStore mutation handler: ${type}`);
           }
-          this.mutations.set(
-            type,
-            typeof mutation === "function"
-              ? { minimumRole: "member", handler: mutation }
-              : mutation,
-          );
+          this.mutations.set(type, {
+            minimumRole: mod.syncContract?.mutations[type]?.minimumRole ?? "member",
+            handler,
+          });
         }
       }
       if (mod.queries) {

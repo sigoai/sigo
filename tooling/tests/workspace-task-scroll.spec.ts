@@ -4,7 +4,12 @@ import {
   CREATE_DOCUMENT_MUTATION,
   createDocumentId,
 } from "../../contexts/documents/src/contract.ts";
-import { UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import {
+  CREATE_MANY_TASKS_MUTATION,
+  POST_TASK_COMMENT_MUTATION,
+  UPDATE_TASK_MUTATION,
+} from "../../contexts/tasks/src/contract.ts";
+import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { expectStillWhileScrolling } from "./scroll-stillness.ts";
@@ -74,6 +79,56 @@ test("scrolling the List keeps every row in place and the row under the pointer 
       .poll(async () => (await active.getAttribute("data-task-id")) === (await hoveredTask(list)))
       .toBe(true);
   });
+});
+
+test("scrolling Updates and a discussion keeps every row and comment in place", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const mei = createWorkspaceHttpClient({
+      workspaceId: fixture.workspace.id,
+      serviceOrigin: fixture.service.origin.origin,
+      getToken: () => fixture.member.sessionToken,
+    });
+    const send = (type: string, payload: unknown) =>
+      mei.mutate({ mutationId: crypto.randomUUID(), type, payload });
+    // Mei hands them to Leen, so each is an update.
+    await send(CREATE_MANY_TASKS_MUTATION, {
+      tasks: Array.from({ length: 50 }, (_, index) => ({
+        id: `handed-${index}`,
+        title: `Handed over ${index}`,
+        ownerId: fixture.owner.accountId,
+      })),
+    });
+    const post = (index: number) =>
+      send(POST_TASK_COMMENT_MUTATION, {
+        id: `said-${index}`,
+        taskId: "handed-0",
+        body: `Comment ${index}`,
+      });
+    for (let index = 0; index < 40; index += 1) await post(index);
+
+    const page = await fixture.openOwner();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await taskViewTab(page, "Updates, 50 new").click();
+    const list = page.getByRole("region", { name: "Task groups" });
+    await expectStillWhileScrolling(list, '[data-slot="task-row"]');
+    await list.evaluate((element) => element.scrollTo(0, 0));
+
+    // It opens at the first new comment, which it holds in view until the person scrolls.
+    await list.getByRole("link", { name: /^PAY-1 / }).click();
+    const task = page.getByRole("region", { name: "Task", exact: true });
+    await expectStillWhileScrolling(task, "[data-comment-id]", {
+      afterwards: async () => {
+        await post(40);
+        await expect(task.locator('[data-comment-id="said-40"]')).toBeAttached();
+      },
+    });
+  } finally {
+    await fixture.dispose();
+  }
 });
 
 test("keyboard navigation keeps the active row when it scrolls the List under a resting pointer", async ({

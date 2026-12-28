@@ -7,6 +7,7 @@ import {
   groupTaskCommentThreads,
   type TaskComment,
 } from "./contract.ts";
+import { isTaskComment, taskCommentSchema } from "./contract/task-comments.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
 
@@ -300,4 +301,46 @@ it("keeps the opening comment first, whatever a device's clock says", () => {
     ["early"],
     ["late", "offline-reply"],
   ]);
+});
+
+it("reads a row without Zod as the contract does", () => {
+  const row = {
+    id: "why",
+    taskId: "task",
+    threadId: "why",
+    body: "",
+    authorId: "ada",
+    authorName: null,
+    via: null,
+    createdAt: 0,
+    editedAt: null,
+    deletedAt: null,
+  };
+  const rows: unknown[] = [
+    row,
+    { ...row, body: null, deletedAt: 2 },
+    { ...row, authorId: "x".repeat(128), authorName: "Ada", via: "Codex", editedAt: 1 },
+    null,
+    [],
+    "why",
+    {},
+    { ...row, id: "" },
+    { ...row, taskId: "x".repeat(65) },
+    { ...row, threadId: undefined },
+    { ...row, authorId: "x".repeat(129) },
+    { ...row, authorId: "" },
+    { ...row, authorName: undefined },
+    { ...row, via: 1 },
+    { ...row, body: undefined },
+    { ...row, createdAt: -1 },
+    { ...row, createdAt: 1.5 },
+    { ...row, createdAt: "0" },
+    { ...row, editedAt: undefined },
+    { ...row, editedAt: 2 ** 53 },
+    { ...row, body: null },
+    { ...row, deletedAt: 2 },
+  ];
+  const read = rows.map((raw) => isTaskComment(raw));
+  expect(read).toEqual(rows.map((raw) => taskCommentSchema.safeParse(raw).success));
+  expect(read.filter(Boolean)).toHaveLength(3);
 });

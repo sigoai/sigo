@@ -8,12 +8,13 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
-    CREATE_TASK_MUTATION, CacheInfo, POST_TASK_COMMENT_MUTATION, ReplicaMutation, TaskComment,
-    TaskCommentThreadView, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
-    TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
-    find_task_status_by_name, parse_task_identifier, resolve_task_status, suggest_task_statuses,
-    task_status_for_role, validate_replica_mutation,
+    CREATE_TASK_MUTATION, CacheInfo, POST_TASK_COMMENT_MUTATION, ReplicaMutation,
+    TASK_COMMENT_LENGTH_RULE, TaskComment, TaskCommentThreadView, TaskFilters, TaskListRow,
+    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
+    UPDATE_TASK_MUTATION, find_task_status_by_name, parse_task_identifier, resolve_task_status,
+    suggest_task_statuses, task_status_for_role, validate_replica_mutation,
 };
 use uuid::Uuid;
 
@@ -140,7 +141,7 @@ fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), Cli
     if !workspace.role.may_send(mutation_type) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view and comment in this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             "sigo task list",
         ));
     }
@@ -462,7 +463,7 @@ async fn write_task(
         return Err(CliError::new(
             ErrorCode::Usage,
             if mutation_type == POST_TASK_COMMENT_MUTATION {
-                "A comment must contain 1 to 65,536 characters."
+                TASK_COMMENT_LENGTH_RULE
             } else {
                 "Invalid Task fields. Check the supported values."
             },

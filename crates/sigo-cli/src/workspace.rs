@@ -19,10 +19,11 @@ use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
-use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_service_client::{
-    WorkspaceMember, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
+    GUEST_REFUSAL_MESSAGE, WorkspaceMember, WorkspaceMutateInput, WorkspacePullOutput,
+    WorkspaceQueryInput, WorkspaceRole,
 };
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
     CacheInfo, POST_TASK_COMMENT_MUTATION, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation,

@@ -33,7 +33,10 @@ export function executeWorkspaceMutation(
     authorize: (tx) => {
       const access = readWorkspaceAccess(tx, input.accountId);
       if (access.role === "guest" && mutation?.minimumRole !== "guest") {
-        throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
+        throw new WorkspaceStoreError(
+          "GUEST_READ_ONLY",
+          "Guests can only view and comment in this Workspace.",
+        );
       }
       if (!input.internal && input.mutationId.startsWith("room:")) {
         throw new WorkspaceStoreError(

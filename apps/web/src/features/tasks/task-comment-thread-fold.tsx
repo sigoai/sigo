@@ -16,18 +16,19 @@ export interface TaskThreadLayout {
   readonly hidden: number;
 }
 
-/** What is left of a resolved thread when it is folded. */
-export function taskThreadLayout({
-  id,
-  comments,
-  resolution,
-}: TaskDiscussionThread): TaskThreadLayout {
+/** What is left of a resolved thread when it is folded. It never hides an edit that is open. */
+export function taskThreadLayout(
+  { id, comments, resolution }: TaskDiscussionThread,
+  isEdited: (commentId: string) => boolean,
+): TaskThreadLayout {
   const conclusion = comments.find(
     (comment) => comment.id === resolution?.conclusionId && comment.body !== null,
   );
-  const folded = conclusion
-    ? comments.filter((comment) => comment.id === id || comment === conclusion)
-    : [];
+  const folded = comments.filter(
+    (comment) =>
+      (conclusion !== undefined && (comment.id === id || comment === conclusion)) ||
+      (comment.body !== null && isEdited(comment.id)),
+  );
   const hidden = comments.filter(
     (comment) => comment.body !== null && !folded.includes(comment),
   ).length;

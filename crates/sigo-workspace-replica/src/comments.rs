@@ -16,6 +16,9 @@ pub const POST_TASK_COMMENT_MUTATION: &str = "tasks.postComment";
 /// The longest comment the Service keeps, in UTF-16 code units as `@sigo/tasks` counts them.
 pub const MAX_TASK_COMMENT_LENGTH: usize = 65_536;
 
+/// Tells people about [`MAX_TASK_COMMENT_LENGTH`].
+pub const TASK_COMMENT_LENGTH_RULE: &str = "A comment must contain 1 to 65,536 characters.";
+
 /// Its id is the id of the comment that opens it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -253,9 +256,7 @@ pub(crate) fn validate_post_comment(
         .map(str::trim)
         .ok_or(ReplicaValidationError::Missing("body"))?;
     if body.is_empty() || body.encode_utf16().count() > MAX_TASK_COMMENT_LENGTH {
-        return Err(ReplicaValidationError::Rule(
-            "a comment must contain 1 to 65,536 characters",
-        ));
+        return Err(ReplicaValidationError::Rule(TASK_COMMENT_LENGTH_RULE));
     }
     Ok(())
 }

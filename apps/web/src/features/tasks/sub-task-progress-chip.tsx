@@ -86,12 +86,7 @@ export function SubTaskProgressChip({
             </button>
           )}
         </TooltipTrigger>
-        <TooltipContent
-          side="bottom"
-          sideOffset={5}
-          showArrow={false}
-          className="border-line-overlay bg-surface-popover text-fg-on-popover"
-        >
+        <TooltipContent side="bottom" sideOffset={5} showArrow={false} color="popover">
           <div className="grid gap-1">
             {counts.map(({ status, count }) => (
               <div key={status.id} className="flex items-center gap-1.5">

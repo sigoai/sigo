@@ -46,7 +46,12 @@ import {
   findCommentSuggestionCommand,
 } from "./comment-suggestions.ts";
 import { commentMarkdown } from "./comment-text.ts";
-import { linkAllTaskKeys, linkTypedTaskKeys } from "./link-task-keys.ts";
+import {
+  followUnlinkedKeys,
+  linkAllTaskKeys,
+  linkTypedTaskKeys,
+  type UnlinkedKeys,
+} from "./link-task-keys.ts";
 import { useAfterPress } from "./use-after-press.ts";
 
 export interface CommentComposerProps {
@@ -149,6 +154,7 @@ export function CommentComposer({
   /** The text the editor holds, which `value` follows a render later. */
   const held = useRef(text);
   const attached = useRef(attachments);
+  const unlinked = useRef<UnlinkedKeys>([]);
   /** Why some files were left out. */
   const [leftOut, setLeftOut] = useState<string>();
   /** The uploads that somebody did not want to wait for. */
@@ -169,7 +175,7 @@ export function CommentComposer({
       return;
     }
     // A key at the end of the text is not a link yet: more digits could have followed.
-    if (editor) linkAllTaskKeys(editor, references?.tasks);
+    if (editor) linkAllTaskKeys(editor, references?.tasks, unlinked.current);
     const markdown = joinCommentAttachments(held.current.trim(), attached.current);
     if (markdown.length === 0 || markdown.length > MAX_TASK_COMMENT_LENGTH) return;
     onSubmit(markdown);
@@ -262,6 +268,9 @@ export function CommentComposer({
       },
       handleKeyDown: (_view, event) => handlers.current.onKeyDown(event),
     },
+    onTransaction: ({ transaction }) => {
+      unlinked.current = followUnlinkedKeys(unlinked.current, transaction);
+    },
     onUpdate: ({ editor: current, transaction }) => {
       handlers.current.onChange(current, transaction);
       handlers.current.onSelection(current);
@@ -292,7 +301,10 @@ export function CommentComposer({
     held.current = text;
     if (written && text.endsWith(written))
       insertBefore(editor, text.slice(0, -written.length).trimEnd());
-    else replaceText(editor, text);
+    else {
+      replaceText(editor, text);
+      unlinked.current = [];
+    }
   }, [editor, text, value]);
 
   const said = waitsFor ?? leftOut ?? problem;

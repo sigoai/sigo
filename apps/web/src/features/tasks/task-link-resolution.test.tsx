@@ -166,6 +166,7 @@ async function createSession(options: {
 
   return {
     ...session,
+    getStatus: () => "synced",
     query: async (input) => {
       if (input.type === "tasks.getDeletedInfo" && options.deletedInfo) {
         return { deletedInfo: options.deletedInfo };
@@ -228,6 +229,52 @@ describe("WorkspaceTasksCardContent link resolution", () => {
     await waitFor(() => {
       expect(onCanonicalizeTask).toHaveBeenCalledWith("ws-pay", "PAY-41");
     });
+  });
+
+  it("asks the Service about a missing Task once, when every Task has arrived", async () => {
+    const seeded = await createSession({ tasks: [] });
+    sessions.push(seeded);
+    let status: ReturnType<WorkspaceSyncSession["getStatus"]> = "connecting";
+    const listeners = new Set<() => void>();
+    const query = vi.fn(async () => {
+      throw new Error("NOT_FOUND");
+    });
+    const session: WorkspaceSyncSession = {
+      ...seeded,
+      query,
+      getStatus: () => status,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <WorkspaceTasksSyncProvider
+          workspace={WORKSPACE}
+          members={MEMBERS}
+          currentAccountId="acc-zio"
+          sessionOverride={session}
+          resolveTaskIdentifierOverride={async () => null}
+        >
+          <WorkspaceTasksCardContent
+            selectedTaskKey="PAY-41"
+            onOpenTask={vi.fn()}
+            onCloseTask={vi.fn()}
+          />
+        </WorkspaceTasksSyncProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => undefined);
+    expect(query).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Task not found" })).toBeNull();
+
+    act(() => {
+      status = "synced";
+      for (const listener of listeners) listener();
+    });
+    expect(await screen.findByRole("heading", { name: "Task not found" })).toBeVisible();
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("renders Deleted Task page when opening a deleted Task link and restores with the same number", async () => {

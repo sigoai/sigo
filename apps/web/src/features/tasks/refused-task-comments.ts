@@ -12,7 +12,13 @@ import {
 import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 
-import type { ReturnedTaskComment, TaskCommentDraftStore } from "./task-comment-drafts.ts";
+import { copyText } from "../../ui/lib/clipboard.ts";
+import {
+  readDraftTarget,
+  type ReturnedTaskComment,
+  type TaskCommentDraftStore,
+  type TaskCommentDraftTarget,
+} from "./task-comment-drafts.ts";
 import { taskOfCommentTarget } from "./task-comment-place.ts";
 import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 
@@ -50,15 +56,16 @@ const STILL_HERE = "Your text is still here.";
 export const COMMENT_NOT_SAVED_PROBLEM = `Not posted. Sigo could not save it. ${STILL_HERE}`;
 export const EDIT_NOT_SAVED_PROBLEM = `Not saved. Sigo could not save it. ${STILL_HERE}`;
 
-function problemOf(rejection: WorkspaceMutationRejection, target: string): string {
-  const isEdit = target.startsWith("comment:");
+function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDraftTarget): string {
+  const { kind } = readDraftTarget(target);
+  const isEdit = kind === "comment";
   const why = () => {
     if (isOutdatedWorkspaceChange(rejection)) return "It was written before Sigo was updated.";
     if (parseDeletedTaskConflict(rejection)) return "The Task was deleted.";
     if (parseDeletedTaskCommentConflict(rejection)) return "The comment was deleted.";
     if (rejection.code === "NOT_FOUND" && isEdit) return "This comment no longer exists.";
     if (rejection.code === "NOT_FOUND")
-      return target.startsWith("thread:")
+      return kind === "thread"
         ? "This discussion no longer exists."
         : "This Task no longer exists.";
     if (rejection.code === "FORBIDDEN" || rejection.code === "GUEST_READ_ONLY")
@@ -70,21 +77,25 @@ function problemOf(rejection: WorkspaceMutationRejection, target: string): strin
   return `${isEdit ? "Not saved" : "Not posted"}. ${reason} ${STILL_HERE}`;
 }
 
+/** Its Task is null when neither the refusal nor this device can name it. */
+type RefusedTaskComment = Omit<ReturnedTaskComment, "taskId"> & { readonly taskId: string | null };
+
 /**
  * The text of a refused change and the field it came from, or null for every other change. The refusal of
  * a reply or an edit may not name the Task.
  */
 export function refusedTaskComment(
   rejection: WorkspaceMutationRejection,
-): ReturnedTaskComment | null {
+): RefusedTaskComment | null {
   const written = writtenIn(rejection);
   if (!written) return null;
   const { target } = written;
+  const { kind, id } = readDraftTarget(target);
   const gone = parseDeletedTaskConflict(rejection) ?? parseDeletedTaskCommentConflict(rejection);
   return {
     ...written,
     mutationId: rejection.mutationId,
-    taskId: target.startsWith("task:") ? target.slice("task:".length) : (gone?.taskId ?? null),
+    taskId: kind === "task" ? id : (gone?.taskId ?? null),
     problem: problemOf(rejection, target),
   };
 }
@@ -92,7 +103,7 @@ export function refusedTaskComment(
 async function refusedCommentOfTask(
   session: WorkspaceSyncSession,
   rejection: WorkspaceMutationRejection,
-): Promise<ReturnedTaskComment | null> {
+): Promise<RefusedTaskComment | null> {
   const comment = refusedTaskComment(rejection);
   if (!comment || comment.taskId !== null) return comment;
   return { ...comment, taskId: (await taskOfCommentTarget(session, comment.target)) ?? null };
@@ -105,24 +116,29 @@ async function oneTabAtATime<T>(workspaceId: string, move: () => Promise<T>): Pr
   return locks ? locks.request(`sigo:refused-task-comments:${workspaceId}`, move) : move();
 }
 
-/** Moves the text of every kept refusal to its draft, oldest first, and returns what it moved. */
+/**
+ * Moves the text of every kept refusal to its draft, oldest first, and returns what this start has to tell.
+ * A text whose Task is not known would be in a draft that no page shows, so the outbox keeps it.
+ */
 export async function giveBackRefusedComments(
   session: WorkspaceSyncSession,
   drafts: TaskCommentDraftStore,
 ): Promise<readonly WorkspaceMutationRejection[]> {
   const isOver = () => ["closed", "revoked"].includes(session.getStatus());
   return oneTabAtATime(session.workspaceId, async () => {
-    const moved: WorkspaceMutationRejection[] = [];
+    const told: WorkspaceMutationRejection[] = [];
     for (const rejection of (await session.listArchivedMutations?.()) ?? []) {
       const comment = await refusedCommentOfTask(session, rejection);
       // Signing out or leaving has just removed the drafts from this device.
       if (isOver()) break;
       if (!comment) continue;
-      const kept = drafts.giveBack(comment);
-      moved.push(rejection);
+      told.push(rejection);
+      const { taskId } = comment;
+      if (taskId === null) continue;
+      const kept = drafts.giveBack({ ...comment, taskId });
       if (kept) await session.discardArchivedMutation?.(rejection.mutationId);
     }
-    return moved;
+    return told;
   });
 }
 
@@ -130,31 +146,28 @@ export async function giveBackRefusedComments(
 function noticeOf(
   session: WorkspaceSyncSession,
   rejection: WorkspaceMutationRejection,
-  comment: ReturnedTaskComment,
-  onCopied: () => void,
+  comment: RefusedTaskComment,
+  copy: () => void,
 ): Omit<TaskToastNotice, "id"> {
   const aboutTaskId = comment.taskId ?? undefined;
-  const isEdit = comment.target.startsWith("comment:");
+  const isEdit = readDraftTarget(comment.target).kind === "comment";
   const message = isEdit ? "Your edit was not saved" : "Your comment was not posted";
   const deleted = parseDeletedTaskConflict(rejection);
-  const place = deleted
-    ? `${deleted.identifier} was deleted by ${deleted.deletedByName}.`
-    : parseDeletedTaskCommentConflict(rejection) && "The comment was deleted.";
-  if (place)
+  const place = () => {
+    if (deleted) return `${deleted.identifier} was deleted by ${deleted.deletedByName}.`;
+    if (parseDeletedTaskCommentConflict(rejection)) return "The comment was deleted.";
+    if (comment.taskId !== null) return null;
+    return isEdit ? "The comment is not here any more." : "The discussion is not here any more.";
+  };
+  const detail = place();
+  if (detail)
     return {
       kind: "rejected",
       message,
-      detail: place,
+      detail,
       aboutTaskId,
       undoable: false,
-      action: {
-        label: "Copy text",
-        onSelect: () => {
-          void navigator.clipboard.writeText(comment.text).then(onCopied, () => {
-            // The browser refused clipboard access; the notice stays open for another try.
-          });
-        },
-      },
+      action: { label: "Copy text", onSelect: copy },
     };
   const task = comment.taskId
     ? session.getCollection(tasksCollectionDescriptor).get(comment.taskId)
@@ -177,13 +190,23 @@ export function useRefusedTaskComments(
     (
       from: WorkspaceSyncSession,
       rejection: WorkspaceMutationRejection,
-      comment: ReturnedTaskComment,
-    ) =>
+      comment: RefusedTaskComment,
+    ) => {
+      async function copy() {
+        const refused = "The text was not copied. Allow the clipboard for this page and try again.";
+        if (!(await copyText(comment.text, refused))) return;
+        showToast({ kind: "info", message: "Comment copied", undoable: false });
+        // No draft has it, so until now the outbox kept it.
+        if (comment.taskId === null) await from.discardArchivedMutation?.(rejection.mutationId);
+      }
       showToast(
-        noticeOf(from, rejection, comment, () =>
-          showToast({ kind: "info", message: "Comment copied", undoable: false }),
-        ),
-      ),
+        noticeOf(from, rejection, comment, () => {
+          void copy().catch(() => {
+            // The replica is closed. The next start offers the text again.
+          });
+        }),
+      );
+    },
   );
   const giveBack = useEffectEvent((from: WorkspaceSyncSession) =>
     giveBackRefusedComments(from, drafts).catch(() => {
@@ -202,8 +225,8 @@ export function useRefusedTaskComments(
     // What the last run of Sigo could not finish, and what an older version wrote.
     void session.localReady
       .then(() => (over ? [] : giveBack(session)))
-      .then(async (moved) => {
-        for (const rejection of moved) await tellOf(rejection);
+      .then(async (told) => {
+        for (const rejection of told) await tellOf(rejection);
       });
     const stop = session.onMutationRejected((rejection) => {
       if (!TASK_COMMENT_TEXT_MUTATIONS.has(rejection.type)) return;

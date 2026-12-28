@@ -1,16 +1,16 @@
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
-    FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, LIST_DOCUMENTS_QUERY,
-    LIVE_HTTP_TIMEOUT, MutationData, POST_TASK_COMMENT_MUTATION, PROJECTS_COLLECTION, Path,
-    ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount, ResolvedTask,
-    ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView,
-    TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow,
-    TaskViewData, Value, Workspace, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId,
-    WorkspaceMember, WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject,
-    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply, effective_task_project_id, json,
-    matching_workspace_projects, read_workspace_default, resolve_account, resolve_task_status,
-    save_workspace_default, select_task_rows, service_failure, sort_workspace_projects,
-    task_project_progress, unconfirmed_service_write,
+    FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, POST_TASK_COMMENT_MUTATION,
+    PROJECTS_COLLECTION, Path, ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount,
+    ResolvedTask, ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext,
+    TaskRow, TaskStatusRow, TaskViewData, Value, Workspace, WorkspaceDocument,
+    WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember, WorkspaceMutateInput,
+    WorkspaceOperation, WorkspaceProject, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply,
+    effective_task_project_id, json, matching_workspace_projects, read_workspace_default,
+    resolve_account, resolve_task_status, save_workspace_default, select_task_rows,
+    service_failure, sort_workspace_projects, task_project_progress, unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -138,7 +138,7 @@ async fn mutate(
     if !workspace.role.may_send(&mutation.mutation_type) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view and comment in this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             next_cmd,
         ));
     }

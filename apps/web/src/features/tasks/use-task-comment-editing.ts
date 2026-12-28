@@ -3,9 +3,8 @@ import type { TaskComment } from "@sigo/tasks/contract";
 import { useState } from "react";
 
 import { sendTaskComment } from "./send-task-comment.ts";
+import { readDraftTarget } from "./task-comment-drafts.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
-
-const DRAFT_OF_COMMENT = "comment:";
 
 /** The edits that are open on the page of a Task. */
 export interface TaskCommentEditing {
@@ -23,11 +22,10 @@ export function useTaskCommentEditing(taskId: string): TaskCommentEditing {
   const kept = useStore(
     drafts,
     useShallow((all) =>
-      Object.entries(all).flatMap(([target, draft]) =>
-        target.startsWith(DRAFT_OF_COMMENT) && draft.taskId === taskId
-          ? [target.slice(DRAFT_OF_COMMENT.length)]
-          : [],
-      ),
+      Object.entries(all).flatMap(([target, draft]) => {
+        const { kind, id } = readDraftTarget(target);
+        return kind === "comment" && draft.taskId === taskId ? [id] : [];
+      }),
     ),
   );
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
@@ -40,13 +38,13 @@ export function useTaskCommentEditing(taskId: string): TaskCommentEditing {
     open: (id) => setAsked((before) => new Set([...before, id])),
     close(id) {
       setAsked((before) => new Set([...before].filter((other) => other !== id)));
-      drafts.uploads.stop(`${DRAFT_OF_COMMENT}${id}`);
-      drafts.write(`${DRAFT_OF_COMMENT}${id}`, taskId, "");
+      drafts.uploads.stop(`comment:${id}`);
+      drafts.write(`comment:${id}`, taskId, "");
     },
     save({ id, body }, markdown) {
       if (markdown === body) return;
       if (currentAccountId === null) return;
-      const edit = drafts.send(`${DRAFT_OF_COMMENT}${id}`, taskId, markdown);
+      const edit = drafts.send(`comment:${id}`, taskId, markdown);
       sendTaskComment(session, drafts, { id: currentAccountId, name: null }, edit);
     },
   };

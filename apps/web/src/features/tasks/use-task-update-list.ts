@@ -14,7 +14,7 @@ export function useTaskUpdateList(session: WorkspaceSyncSession): readonly TaskW
   const updates = useTaskUpdates(session);
   // A Task that was deleted here a moment ago still has its update.
   const { items: tasks } = useWorkspaceTasks(session);
-  // The rows keep their identity, so that the list measures nothing again.
+  // The rows are read through the collection, so the compiler would not see that they depend on `tasks`.
   return useMemo(() => {
     const collection = session.getCollection(tasksCollectionDescriptor);
     const listed: TaskWithUpdate[] = [];

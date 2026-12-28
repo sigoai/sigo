@@ -8,7 +8,11 @@ import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { useEffect, useEffectEvent } from "react";
 
 import { COMMENT_NOT_SAVED_PROBLEM, EDIT_NOT_SAVED_PROBLEM } from "./refused-task-comments.ts";
-import type { SendingTaskComment, TaskCommentDraftStore } from "./task-comment-drafts.ts";
+import {
+  readDraftTarget,
+  type SendingTaskComment,
+  type TaskCommentDraftStore,
+} from "./task-comment-drafts.ts";
 
 // The way of a text from its field to the outbox (ADR-0112). The draft store keeps it until the outbox has it. When Sigo
 // stops in between, the next start sends it again under the same id, which the outbox and the Service take only once.
@@ -32,9 +36,7 @@ export function sendTaskComment(
   { id, target, taskId, text }: SendingTaskComment,
   { resume = false } = {},
 ): void {
-  const separator = target.indexOf(":");
-  const kind = target.slice(0, separator);
-  const about = target.slice(separator + 1);
+  const { kind, id: about } = readDraftTarget(target);
   const queueing = { resume, onQueued: () => drafts.sent(id) };
   const { confirmed } =
     kind === "comment"

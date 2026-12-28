@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -439,6 +447,7 @@ test("attaches files to a comment, and saves one marked as downloaded @desktop-n
     await client.windowScreenshot({ path: test.info().outputPath("task-comment-files.png") });
 
     const saved = join(downloads, "trace.command");
+    writeFileSync(saved, "what was there before");
     await click(file);
     await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8")).toBe("trace");
     // macOS asks before it runs what came from somebody else.

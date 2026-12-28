@@ -3,8 +3,9 @@ import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import { useState } from "react";
 
 import { Button } from "../../ui/index.ts";
+import { copyText } from "../../ui/lib/clipboard.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
-import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
+import { readDraftTarget, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 
 /** What was written on a Task that has no field for it any more (DeskTaskDetail `deleted-comment`). */
 export function UnsentTaskComments({
@@ -34,13 +35,14 @@ export function StrandedTaskComments({
   readonly taskId: string;
 }) {
   const all = useStore(drafts, (state) => state);
-  const hasField = (target: string) =>
-    target.startsWith("task:") ||
-    threads.some(
-      ({ id, comments }) =>
-        target === `thread:${id}` ||
-        comments.some((said) => said.body !== null && target === `comment:${said.id}`),
+  const hasField = (target: string) => {
+    const { kind, id } = readDraftTarget(target);
+    if (kind === "task") return true;
+    if (kind === "thread") return threads.some((thread) => thread.id === id);
+    return threads.some(({ comments }) =>
+      comments.some((said) => said.id === id && said.body !== null),
     );
+  };
   const stranded = Object.entries(all).filter(
     ([target, draft]) => draft.taskId === taskId && !hasField(target),
   );
@@ -68,17 +70,14 @@ function UnsentTaskComment({
   readonly text: string;
   readonly onDiscard?: () => void;
 }) {
-  const title = target.startsWith("comment:")
-    ? "Your edit was not saved"
-    : "Your comment was not posted";
+  const title =
+    readDraftTarget(target).kind === "comment"
+      ? "Your edit was not saved"
+      : "Your comment was not posted";
   const [copied, setCopied] = useState<string | null>(null);
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(text);
-    } catch {
-      // The browser refused clipboard access. The text can still be selected.
-    }
+    const done = await copyText(text, "Could not copy. Select the text and copy it instead.");
+    if (done) setCopied(text);
   }
   return (
     <section

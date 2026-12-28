@@ -561,6 +561,28 @@ test("opens the field of a thread for a reply that was refused", async () => {
   expect(field()).toHaveTextContent("");
 });
 
+test("offers the text of a reply whose discussion nobody knows, until it is copied", async () => {
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error());
+  onTestFinished(() => writeText.mockRestore());
+  const { emitRejection, session } = await openTask(TALK);
+  emitRejection({
+    ...refusal("m-1", { id: "a", threadId: "gone", body: "Refused reply" }),
+    code: "NOT_FOUND",
+  });
+  expect(await screen.findByText("Your comment was not posted")).toBeVisible();
+  expect(toast().textContent).toContain("The discussion is not here any more.");
+  const copy = within(toast()).getByRole("button", { name: "Copy text" });
+  await userEvent.click(copy);
+  expect(await session.listArchivedMutations?.()).toHaveLength(1);
+  expect(copy).toBeVisible();
+
+  writeText.mockResolvedValue();
+  await userEvent.click(copy);
+  expect(await screen.findByText("Comment copied")).toBeVisible();
+  expect(writeText).toHaveBeenLastCalledWith("Refused reply");
+  await waitFor(async () => expect(await session.listArchivedMutations?.()).toEqual([]));
+});
+
 test("opens the edit again with the text that was refused, and says why", async () => {
   const { emitRejection } = await openTask(TALK);
   const payload = { id: "c-2", body: "Better words" };
@@ -596,6 +618,27 @@ test("keeps the reply that is being written in sight when its thread is folded",
   await userEvent.click(activity().getByRole("button", { name: "Reply" }));
   expect(said()).toEqual([...everything, "Half a thought"]);
   expect(activity().queryByText("Conclusion")).toBeNull();
+});
+
+test("keeps an edit in sight when its thread is folded, also one that was refused", async () => {
+  const { emitRejection } = await openTask(REPLIES, {
+    resolution: { ...BY_MEI, conclusionId: null },
+  });
+  expect(activity().queryByRole("article")).toBeNull();
+  const payload = { id: "c-2", body: "Better words" };
+  emitRejection({ ...refusal("m-1", payload), type: "tasks.editComment" });
+  await waitFor(() => expect(field("Edit comment")).toHaveTextContent("Better words"));
+  expect(comments()).toHaveLength(1);
+  expect(activity().getByRole("alert").textContent).toContain("Your text is still here.");
+  cleanup();
+
+  // Folded around a conclusion, it no longer counts as hidden.
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  expect(comments()).toHaveLength(3);
+  expect(field("Edit comment")).toHaveTextContent("Better words");
+  expect(activity().getByRole("button", { name: "1 more reply" })).toBeVisible();
+  await userEvent.click(activity().getByRole("button", { name: "Cancel" }));
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
 });
 
 test("takes the conclusion away with its comment, and brings both back", async () => {

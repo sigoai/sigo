@@ -32,6 +32,9 @@ import {
 } from "../contract.ts";
 import { buildTaskListRows } from "../domain/task-list-rows.ts";
 
+// This package is built without the React Compiler, so its hooks memoize by hand: a discussion keeps its open partition,
+// and derived rows keep their identity for the clients that measure them.
+
 export {
   TASK_SYNC_COLLECTIONS,
   createTaskOptimistically,

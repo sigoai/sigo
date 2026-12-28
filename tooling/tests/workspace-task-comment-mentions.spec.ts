@@ -110,6 +110,17 @@ test("people name each other and link Tasks, and the linked Task says where", as
     });
     await expect(row).toHaveCount(1);
 
+    // Without the Service, this device still knows whom a comment can name.
+    const membersOfWorkspace = `**/v1/workspaces/${fixture.workspace.id}/members`;
+    await leen.route(membersOfWorkspace, (route) => route.abort());
+    await leen.reload();
+    await field(leen).click();
+    await leen.keyboard.type("@");
+    await expect(options(leen)).toHaveText([/Guest observer.*Guest$/, /Mei$/]);
+    await leen.keyboard.press("Escape");
+    await leen.keyboard.press("Backspace");
+    await leen.unroute(membersOfWorkspace);
+
     // A deleted Task and a person who left still read.
     await leenSends(DELETE_TASK_MUTATION, { id: "refund" });
     const text = texts(leen).last();

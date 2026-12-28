@@ -28,7 +28,36 @@ function changedRange({ mapping }: Transaction): Range | undefined {
   return range;
 }
 
-function link(editor: Editor, tasks: CommentTasks, { from, to }: Range, caret?: number): void {
+/** Where the text of a key stands that was a link until `Undo` took it back. */
+export type UnlinkedKeys = readonly Range[];
+
+/** Follows the unlinked keys through a change. `Redo` and a deletion end them. */
+export function followUnlinkedKeys(before: UnlinkedKeys, transaction: Transaction): UnlinkedKeys {
+  const { mapping, docs } = transaction;
+  const kept = before.flatMap(({ from, to }) => {
+    const [start, end] = [mapping.mapResult(from, 1), mapping.mapResult(to, -1)];
+    return start.deletedAfter || end.deletedBefore ? [] : [{ from: start.pos, to: end.pos }];
+  });
+  if (!isHistoryTransaction(transaction)) return kept;
+  mapping.maps.forEach((map, index) => {
+    const after = mapping.slice(index + 1);
+    map.forEach((oldStart, oldEnd, start, end) => {
+      let hadLink = false;
+      docs[index]?.nodesBetween(oldStart, oldEnd, ({ type }) => {
+        hadLink ||= type.name === "mentionChip";
+      });
+      if (hadLink && end > start) kept.push({ from: after.map(start, 1), to: after.map(end, -1) });
+    });
+  });
+  return kept;
+}
+
+function link(
+  editor: Editor,
+  tasks: CommentTasks,
+  { from, to }: Range,
+  { caret, unlinked = [] }: { readonly caret?: number; readonly unlinked?: UnlinkedKeys },
+): void {
   const { state, schema, view } = editor;
   const type = schema.nodes["mentionChip"];
   const code = schema.marks["code"];
@@ -46,6 +75,7 @@ function link(editor: Editor, tasks: CommentTasks, { from, to }: Range, caret?: 
       const end = start + match[0].length;
       // More digits may follow at the caret.
       if (start > to || end < from || end === caret) continue;
+      if (unlinked.some((key) => key.from < end && key.to > start)) continue;
       if ([code, anchor].some((mark) => state.doc.rangeHasMark(start, end, mark))) continue;
       const key = match[1]?.toUpperCase();
       const task = tasks.rows.list().find((row) => row.identifier === key);
@@ -73,10 +103,14 @@ export function linkTypedTaskKeys(
 ): void {
   if (!tasks || isHistoryTransaction(transaction) || editor.view.composing) return;
   const range = changedRange(transaction);
-  if (range) link(editor, tasks, range, editor.state.selection.head);
+  if (range) link(editor, tasks, range, { caret: editor.state.selection.head });
 }
 
-/** Links every key in the text, which is about to be posted. */
-export function linkAllTaskKeys(editor: Editor, tasks: CommentTasks | undefined): void {
-  if (tasks) link(editor, tasks, { from: 0, to: editor.state.doc.content.size });
+/** Links every key in the text, which is about to be posted, but not those that `Undo` unlinked. */
+export function linkAllTaskKeys(
+  editor: Editor,
+  tasks: CommentTasks | undefined,
+  unlinked: UnlinkedKeys,
+): void {
+  if (tasks) link(editor, tasks, { from: 0, to: editor.state.doc.content.size }, { unlinked });
 }

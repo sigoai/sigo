@@ -54,7 +54,8 @@ export function TaskFollowButton({
           align="end"
           sideOffset={5}
           showArrow={false}
-          className="max-w-72 border-line-overlay bg-surface-popover text-fg-on-popover"
+          color="popover"
+          className="max-w-72"
         >
           <p className="m-0">
             {following ? "You hear about this Task. Press to stop" : "Hear about this Task"}

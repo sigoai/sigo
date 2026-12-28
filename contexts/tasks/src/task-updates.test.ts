@@ -432,6 +432,7 @@ it("reads a row without Zod as the contract does", () => {
     { ...row, news: { ...comment, actorId: "x".repeat(129) } },
     { ...row, through: 0, news: comment },
     { ...row, at: 1.5, news: comment },
+    { ...row, at: 2 ** 53, news: comment },
     { ...row, firstCommentId: 1, news: comment },
     { ...row, mentionedAt: false, news: comment },
     { ...row, news: { ...comment, excerpt: null } },

@@ -6,10 +6,12 @@ import { expect, it } from "vitest";
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import { createTestHarness, itemsDescriptor } from "./testing/workspace-sync-harness.ts";
 import {
+  isOutdatedWorkspaceChange,
   openWorkspaceSyncSession,
   type WorkspaceMutationRejection,
 } from "./workspace-sync-client.ts";
 import { workspaceSyncDbName, workspaceSyncMetadataFields } from "./workspace-sync-idb.ts";
+import { workspaceMutationRejectionSchema } from "./workspace-sync-outbox.ts";
 
 // Replicas belong to one contract version (ADR-0090): another version discards the cached rows and
 // never replays queued changes, but keeps their content for the person to copy.
@@ -121,8 +123,10 @@ it.each([
         payload: { id: "draft", title: "Written offline" },
         code: "INVALID_MUTATION",
         reason: expect.stringContaining("older version of Sigo"),
+        data: { reason: "outdated_change" },
       };
       expect(rejected).toEqual([outdated]);
+      expect(rejected.map(isOutdatedWorkspaceChange)).toEqual([true]);
       expect(await databaseNames(indexedDB)).toEqual([
         workspaceSyncDbName(serviceOrigin, workspaceId, "alice"),
       ]);
@@ -187,4 +191,17 @@ it("leaves an unowned replica that another Account already claimed", async () =>
   bob.close();
   expect(rejected).toEqual([]);
   expect(await databaseNames(indexedDB)).toContain(unownedDb);
+});
+
+it("knows an outdated change by its data, and one that an earlier version stored by its text", () => {
+  const refusal = { mutationId: "m", type: "items.create", payload: {}, code: "INVALID_MUTATION" };
+  const isOutdated = (rest: { readonly reason: string; readonly data?: unknown }) =>
+    isOutdatedWorkspaceChange(workspaceMutationRejectionSchema.parse({ ...refusal, ...rest }));
+  // Releases before SIGO-1369 stored exactly this.
+  const stored =
+    "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.";
+  expect(isOutdated({ reason: stored })).toBe(true);
+  expect(isOutdated({ reason: "Other words", data: { reason: "outdated_change" } })).toBe(true);
+  expect(isOutdated({ reason: "Name is required" })).toBe(false);
+  expect(isOutdated({ reason: stored, data: { reason: "task_deleted" } })).toBe(false);
 });

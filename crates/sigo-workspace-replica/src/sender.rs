@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_service_client::WorkspaceMutateInput;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceMutateInput};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::Notify;
@@ -53,7 +53,7 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
                 return None;
             }
             let detail = if code_str == "GUEST_READ_ONLY" {
-                Some("Guests can only view and comment in this Workspace.".to_owned())
+                Some(GUEST_REFUSAL_MESSAGE.to_owned())
             } else if mutation_type.starts_with("projects.")
                 || matches!(
                     mutation_type,
