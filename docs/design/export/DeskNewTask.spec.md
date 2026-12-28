@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:8ce6bbe1210005d5`
+- Source hash: `sha256:ff48e3d5cf04820e`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -99,7 +99,7 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--accent`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -168,6 +168,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“status”
     - “Show the card brand while typing was added to Planned”
     - button type=“button” “Open”
+    - button aria-label=“Close message” type=“button”
+      - svg
 
 ## Copy
 
@@ -190,6 +192,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌥⌘⏎”
 - “Show the card brand while typing was added to Planned”
 - “Open”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 

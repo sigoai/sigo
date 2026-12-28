@@ -3,7 +3,7 @@
 # Desktop · Several agents on one task (DeskTries)
 
 - Source: [DeskTries.dc.html](../DeskTries.dc.html)
-- Source hash: `sha256:c81b46627fe1b4d1`
+- Source hash: `sha256:9c02b4b490d30cd8`
 - Page title: Desktop · Several agents on one task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -49,7 +49,7 @@ State screenshots (run `pnpm design:render DeskTries` into `docs/design/export/D
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
+`--danger`, `--elevation-composer-focus`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -119,6 +119,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button”
         - “Undo”
         - “⌘Z”
+      - button aria-label=“Close message” type=“button”
+        - svg
 
 ## Copy
 
@@ -138,6 +140,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code and Antigravity are closed”
 - “Undo”
 - “⌘Z”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 

@@ -19,8 +19,12 @@ The notice with `Undo` had the border and the shadow of a menu, and a filled but
 - **The line and the shadow are those of the chat card.** No button in it is filled.
 - **What leaves by itself has a close button.** What stays as long as it is true, such as a lost connection, has none.
 - **Closing the notice of a close ends the programs at once.** It is the end of the notice, as after 5 seconds ([0184](./0184-closing-ends-and-agents-are-deleted.md)).
+- **A notice of an answer that can still be taken back has only `Undo`** (rule A12). A close button would not say whether the answer is sent.
 
-This is the native window of Desktop. The pages that Web draws keep their notices until they follow.
+Desktop had it first. Web follows since the same day, on the word of the owner to make both the same:
+
+- The notice of a close stands at the bottom center of the page, above a message field, as on Desktop.
+- What an action reports elsewhere on Web stays a stack in the corner, clear of an open side card ([0137](./0137-bot-home-card-and-settings-forms.md)): several can be there at once. Only the look is the one of this decision, without a mark or a color for success and failure. The sentence says it.
 
 ## Rejected alternatives
 

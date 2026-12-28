@@ -170,6 +170,16 @@ test("the program of a closed tab ends only when its notice goes", async () => {
   expect(layout.store.getState().notice).toBeUndefined();
 });
 
+test("closing the notice by hand ends the program at once", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  await layout.close({ spaceId: "s", tabId: "b" }, NAMES);
+  layout.holdNotice(true);
+  layout.closeNotice();
+  expect(layout.store.getState().notice).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(computer.ended).toEqual(["t2"]);
+});
+
 test("undo brings the same tab back in front, and its program runs on", async () => {
   const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });

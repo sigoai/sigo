@@ -3,7 +3,7 @@
 # Desktop · Install sigo command (DeskCliInstall)
 
 - Source: [DeskCliInstall.dc.html](../DeskCliInstall.dc.html)
-- Source hash: `sha256:40e468282db5cc88`
+- Source hash: `sha256:c7e9e698e889e138`
 - Page title: Desktop · Install the sigo command
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -42,7 +42,7 @@ State screenshots (run `pnpm design:render DeskCliInstall` into `docs/design/exp
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

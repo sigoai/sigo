@@ -167,7 +167,7 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
     await expect(
       statusRow(settings, "Staging QA").getByRole("button", { name: /Color of Staging QA: Blue/ }),
     ).toBeVisible();
-    await notice.getByRole("button", { name: "Dismiss notice" }).click();
+    await notice.getByRole("button", { name: "Close message" }).click();
 
     const started = settings.getByRole("region", { name: "Started", exact: true });
     const order = () =>

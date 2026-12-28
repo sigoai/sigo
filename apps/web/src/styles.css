@@ -1076,6 +1076,23 @@ body:has(> [data-slot="desktop-update-restarting"])
   visibility: hidden;
   content-visibility: hidden;
 }
+/* What was just closed stands at the bottom center of the page, above the message field of a chat (rule M8). */
+.workbench-notice {
+  grid-area: panes;
+  align-self: end;
+  z-index: var(--z-overlay);
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  padding-bottom: 16px;
+  pointer-events: none;
+}
+.workbench-shell:has(
+    :is([data-slot="chat-composer"], [data-slot="message-composer"]):not([hidden] *, [inert] *)
+  )
+  > .workbench-notice {
+  padding-bottom: 148px;
+}
 /* Toasts stay over the work area while Files is docked or Bot home stands beside the conversation: that is where the user
    just acted, and a toast there would cover its next control. Over the work area, they leave no room, so toasts stay put. */
 html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))

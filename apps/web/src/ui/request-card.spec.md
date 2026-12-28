@@ -12,7 +12,7 @@ What an agent asks, with its options: above the message field in [ChatThread](./
 - `section` named `Waiting for reply`, without a frame: whoever shows it draws that.
 - `Question 2 of 2` when there are several; from the second on it is a button that goes back one.
 - The question at 15 / 22, weight 600, then what the agent says about it (Markdown, `fg-muted`), the command word for word in monospace on `fill-faint`, and the changes it asks for.
-- One row for each option, as wide as the card and all alike (rule A5): the number in a 30px column, or a 16px box when several answers fit, then the label and its description. More than six rows scroll.
+- One row for each option, as wide as the card and all alike (rule A5): the number in a 30px column, at 55% while it does not work ([0224](../../../../docs/design/decisions/0224-the-numbers-of-options-always-show-on-desktop.md)), or a 16px box when several answers fit, then the label and its description. More than six rows scroll.
 - `AnsweredCard` says who answered elsewhere, and what, for a moment (rule A13).
 
 ## Variants
@@ -50,13 +50,9 @@ What an agent asks, with its options: above the message field in [ChatThread](./
 
 - The options are one tab stop; the arrows move between them, and Enter picks one only after they did (rule A6). `1`-`9` work with the focus in the card, 600 ms after it came.
 - Options that can be combined are `checkbox`es.
-- A number is not part of a button's name; `aria-keyshortcuts` says it.
+- A number is not part of a button's name; `aria-keyshortcuts` says it. The faint number is a control that does not work now, so 4.5:1 does not apply to it.
 
 ## Do not
 
 - Do not mark or suggest an option.
 - Do not move the focus to a request that arrives.
-
-## Deviations
-
-- The numbers show only while they work, with the focus in the card. The board always draws them.

@@ -5,6 +5,8 @@ import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
+  NoticeButton,
+  NoticeCard,
   Popover,
   PopoverAnchor,
   PopoverArrow,
@@ -134,6 +136,33 @@ function ToasterGallery() {
   );
 }
 
+function NoticeGallery() {
+  return (
+    <>
+      <GalleryState title="one line / with a key / without a way back">
+        <div className="flex flex-col items-start gap-3">
+          <NoticeCard text="Closed vim" onClose={() => undefined}>
+            <NoticeButton>Undo</NoticeButton>
+          </NoticeCard>
+          <NoticeCard text="PAY-38 moved to Accepted" onClose={() => undefined}>
+            <NoticeButton keys={"\u2318Z"}>Undo</NoticeButton>
+          </NoticeCard>
+          <NoticeCard text="You left the terminal. Press Return to type in it again." />
+        </div>
+      </GalleryState>
+      <GalleryState title="with a line that explains it">
+        <NoticeCard
+          text="Staging is deleted"
+          detail="Its 4 Tasks are in In review now"
+          onClose={() => undefined}
+        >
+          <NoticeButton keys={"\u2318Z"}>Undo</NoticeButton>
+        </NoticeCard>
+      </GalleryState>
+    </>
+  );
+}
+
 export const overlayFloatingEntries = {
   "hover-card": {
     covers: [HoverCard, HoverCardContent, HoverCardTrigger],
@@ -153,6 +182,7 @@ export const overlayFloatingEntries = {
     render: PopoverGallery,
   },
   "portal-container": { covers: [PortalContainerProvider], render: PortalContainerGallery },
+  notice: { covers: [NoticeButton, NoticeCard], render: NoticeGallery },
   toaster: { covers: [Toaster], render: ToasterGallery },
   tooltip: {
     covers: [

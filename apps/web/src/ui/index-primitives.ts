@@ -246,6 +246,7 @@ export { Kbd, KbdGroup } from "./kbd.tsx";
 export { Label } from "./label.tsx";
 export { LimitNotice } from "./limit-notice.tsx";
 export type { LimitNoticeKind, LimitNoticeProps } from "./limit-notice.tsx";
+export { NoticeButton, NoticeCard } from "./notice.tsx";
 export {
   Menubar,
   MenubarCheckboxItem,

@@ -35,7 +35,7 @@ body{margin:0}
 .wp-actions button{height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;background:transparent;color:var(--fg)}
 .wp-actions .main{background:var(--fill-primary);color:var(--fg-on-primary)}
 .wp-actions kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
-.wp-toast{position:absolute;z-index:4;left:50%;bottom:62px;transform:translateX(-50%);padding:11px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.wp-toast{position:absolute;z-index:4;left:50%;bottom:62px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;min-height:36px;box-sizing:border-box;padding:4px 4px 4px 16px;border-radius:var(--radius-capsule);background:var(--surface-popover);box-shadow:var(--elevation-composer-focus);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
 @container (max-width: 520px){
   .wp-bar{flex-wrap:wrap;padding:6px 8px 24px 20px;font-size:13px;line-height:18px}.wp-bar .meta{order:2;width:100%}.wp-bar .verify{order:3;width:100%}
   .wp .wp-report{height:44px}
@@ -59,7 +59,7 @@ body{margin:0}
       <div class="wp-reasons" role="radiogroup" aria-labelledby="wp-report"><sc-for list="{{reasons}}" as="r" hint-placeholder-count="4"><button type="button" class="wp-reason" role="radio" aria-checked="{{r.on}}"><span>{{r.text}}</span><sc-if value="{{r.chosen}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></button></sc-for></div>
       <div class="wp-actions"><button type="button">Cancel</button><button type="button" class="main">Send report<kbd aria-hidden="true">⌘⏎</kbd></button></div>
     </section></div></sc-if>
-    <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}"><div class="wp-toast" role="status">Thank you. We will look at it.</div></sc-if>
+    <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}"><div class="wp-toast" role="status">Thank you. We will look at it.<button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></sc-if>
   </div>
 </div>
 </x-dc>

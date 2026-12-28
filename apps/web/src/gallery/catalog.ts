@@ -105,6 +105,7 @@ export const GALLERY_ENTRIES = [
   { id: "task-sub-tasks", title: "Task Sub-tasks" },
   { id: "task-sub-task-dialog", title: "Task Sub-task Dialog" },
   { id: "textarea", title: "Textarea" },
+  { id: "notice", title: "Notice" },
   { id: "toaster", title: "Toaster" },
   { id: "toggle", title: "Toggle" },
   { id: "toggle-group", title: "ToggleGroup" },

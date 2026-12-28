@@ -3,7 +3,7 @@ import { useStore } from "@sigo/state/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { Button } from "../../ui/index.ts";
+import { NoticeButton, NoticeCard } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 
@@ -13,11 +13,12 @@ export interface ShownCloseNotice {
   readonly coreId: string;
   readonly text: string;
   readonly detail: string | null;
-  readonly failed: boolean;
   /** Resolves with where the tab is now, or undefined when it could not come back. */
   readonly undo: (() => Promise<{ spaceId: string; tabId: string } | undefined>) | undefined;
   /** Its time stops while the pointer or the keyboard is on it. */
   readonly hold: (held: boolean) => void;
+  /** Ends it at once, and with it what can no longer be undone. */
+  readonly close: () => void;
 }
 
 /**
@@ -48,36 +49,27 @@ export function CloseNotice() {
   });
   return (
     // Always there, so that a screen reader hears what appears in it.
-    <div role="status" className="fixed right-4 bottom-4 z-(--z-overlay)">
+    <div role="status" className="workbench-notice">
       {notice && (
-        <div
+        <NoticeCard
           data-slot="close-notice"
           onPointerEnter={() => notice.hold(true)}
           onPointerLeave={() => notice.hold(false)}
           onFocus={() => notice.hold(true)}
           onBlur={() => notice.hold(false)}
-          className="flex max-w-90 items-center gap-3 rounded-card border border-line-overlay bg-surface-popover py-2 pr-2 pl-4 text-body text-fg shadow-overlay"
+          text={notice.text}
+          detail={[failed === notice && "It did not open again. Try again.", notice.detail]
+            .filter(Boolean)
+            .join(" ")}
+          onClose={notice.close}
+          className="pointer-events-auto"
         >
-          <div className="flex min-w-0 flex-col py-0.5">
-            <span className={notice.failed ? "truncate text-danger" : "truncate"}>
-              {notice.text}
-            </span>
-            {failed === notice && (
-              <span className="text-label text-danger">It did not open again. Try again.</span>
-            )}
-            {notice.detail && <span className="text-label text-fg-muted">{notice.detail}</span>}
-          </div>
           {notice.undo && (
-            <Button
-              type="button"
-              size="small"
-              aria-label="Undo close"
-              onClick={() => void undo(notice)}
-            >
+            <NoticeButton aria-label="Undo close" onClick={() => void undo(notice)}>
               Undo
-            </Button>
+            </NoticeButton>
           )}
-        </div>
+        </NoticeCard>
       )}
     </div>
   );
