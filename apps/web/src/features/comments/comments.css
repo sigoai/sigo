@@ -97,3 +97,32 @@
     animation: none;
   }
 }
+
+/* A person or a Task in a text: the chip of the board. */
+.sigo-comment-text .sigo-comment-mention {
+  padding: 0 0.25rem;
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  color: var(--fg);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.sigo-comment-text a.sigo-comment-mention:hover {
+  background: var(--fill-hover);
+}
+
+.sigo-comment-text a.sigo-comment-mention:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+}
+
+.sigo-comment-text .sigo-comment-mention[data-gone] {
+  color: var(--fg-subtle);
+  font-weight: 400;
+}
+
+.sigo-comment-field .ProseMirror-selectednode .sigo-comment-mention {
+  background: var(--fill-selected);
+}

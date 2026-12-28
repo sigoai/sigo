@@ -74,12 +74,13 @@ function announceTask(ctx: WorkspaceMutationContext, taskId: string): void {
   emitTask(ctx, toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task)));
 }
 
+const keyOf = (kind: MentionKind, id: string) => `${kind}:${id}`;
+
 /** Writes down whom and what a posted or edited comment names, and tells what it did not name before. */
 export function recordTaskCommentMentions(
   ctx: WorkspaceMutationContext,
   comment: TaskComment,
 ): NewTaskCommentMentions {
-  const keyOf = (kind: MentionKind, id: string) => `${kind}:${id}`;
   const before = new Map(
     ctx.tx
       .all(
@@ -136,41 +137,42 @@ export function readTaskMentionEvents(
   taskId: string,
   workspaceKey: string,
 ): TaskEvent[] {
-  return tx
-    .all(
-      `SELECT m.comment_id, c.thread_id, m.first_at, c.author_id, c.author_name, c.via,
-              source.id AS task_id, source.number, source.title
-       FROM task_comment_mentions m
-       JOIN task_comments c ON c.id = m.comment_id
-       JOIN task_comment_threads t ON t.id = c.thread_id
-       JOIN tasks source ON source.id = t.task_id
-       WHERE m.kind = 'task' AND m.target_id = ? AND m.is_current = 1
-         AND c.deleted_at IS NULL AND source.deleted_at IS NULL
-       ORDER BY m.first_at, m.comment_id`,
+  const rows = tx.all(
+    `SELECT m.comment_id, c.thread_id, m.first_at, c.author_id, c.author_name, c.via,
+            source.id AS task_id, source.number, source.title
+     FROM task_comment_mentions m
+     JOIN task_comments c ON c.id = m.comment_id
+     JOIN task_comment_threads t ON t.id = c.thread_id
+     JOIN tasks source ON source.id = t.task_id
+     WHERE m.kind = 'task' AND m.target_id = ? AND m.is_current = 1
+       AND c.deleted_at IS NULL AND source.deleted_at IS NULL
+     ORDER BY m.first_at, m.comment_id`,
+    taskId,
+  );
+  const events: TaskEvent[] = [];
+  for (const raw of rows) {
+    const row = mentionedInRowSchema.parse(raw);
+    events.push({
+      id: `mention:${row.comment_id}`,
       taskId,
-    )
-    .map((raw) => {
-      const row = mentionedInRowSchema.parse(raw);
-      return {
-        id: `mention:${row.comment_id}`,
-        taskId,
-        kind: "mentioned",
-        actorAccountId: row.author_id,
-        actorName: row.author_name,
-        ...(row.via !== null && { via: row.via }),
-        fromValue: null,
-        toValue: null,
-        payload: {
-          mentionedIn: {
-            taskId: row.task_id,
-            identifier: formatTaskIdentifier(workspaceKey, row.number),
-            title: row.title,
-            threadId: row.thread_id,
-            commentId: row.comment_id,
-          },
+      kind: "mentioned",
+      actorAccountId: row.author_id,
+      actorName: row.author_name,
+      ...(row.via !== null && { via: row.via }),
+      fromValue: null,
+      toValue: null,
+      payload: {
+        mentionedIn: {
+          taskId: row.task_id,
+          identifier: formatTaskIdentifier(workspaceKey, row.number),
+          title: row.title,
+          threadId: row.thread_id,
+          commentId: row.comment_id,
         },
-        note: null,
-        createdAt: row.first_at,
-      };
+      },
+      note: null,
+      createdAt: row.first_at,
     });
+  }
+  return events;
 }

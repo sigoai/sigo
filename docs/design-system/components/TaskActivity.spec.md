@@ -14,7 +14,9 @@ What happened to a Task and what people said about it, in one list, with the fie
 - Comment: an 18px mark, a 20px line with the name and the time, then the body at 14px on 22px. `via Codex`, `Former member` and `Conclusion` follow the name; `Edited` stands before the time.
 - Thread: the first comment, its replies 28px further in, and `Leave a reply…` at the end. One level only.
 - Field: one line high, `radius-row`, on `fill-faint`. With text or the focus it has a foot: attach at the start, the button at the end. The same field writes a comment, a reply, and an edit.
-- In code the field is [`CommentComposer`](../../../apps/web/src/features/comments/comment-composer.tsx) and the text is [`CommentBody`](../../../apps/web/src/features/comments/comment-body.tsx). They take a label and Markdown and know nothing of Tasks, so Documents and Explainers can use them too.
+- In code the field is [`CommentComposer`](../../../apps/web/src/features/comments/comment-composer.tsx) and the text is [`CommentBody`](../../../apps/web/src/features/comments/comment-body.tsx). They take a label and Markdown. What `@` and `#` offer comes from [`CommentReferencesContext`](../../../apps/web/src/features/comments/comment-references.ts), so Documents and Explainers can use them too.
+- Mention: a chip at 14px on `fill-regular`, 4px at its sides. A person is `@Mei`; a Task is its key, with its title and status on hover, and leads there. A deleted Task is struck through with `Deleted`, a person who left is `fg-subtle`.
+- List for `@` and `#`: 240px for people, 300px for Tasks, rows of 28px, under the caret or over it. The keys and the pointer move one selection. Enter and Esc belong to the list while it is open.
 - The tools of a comment, React and More, show under the pointer or the focus and stay reachable with the keyboard.
 
 ## Variants

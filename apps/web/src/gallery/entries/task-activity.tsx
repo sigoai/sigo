@@ -8,6 +8,10 @@ import {
 } from "@sigo/tasks/contract";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import {
+  CommentReferencesContext,
+  type CommentReferences,
+} from "../../features/comments/comment-references.ts";
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
 import type {
   TaskCommentDraftStore,
@@ -175,6 +179,17 @@ const ANSWER = said("Leen", "Safari 17.0 and 17.2 fail, 17.1 works. We fix all o
 const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
 const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([REPLY_ID]);
+
+/** The members on the board, the people of the Task first. */
+const REFERENCES: CommentReferences = {
+  currentAccountId: ME,
+  people: ["Mei", "Leen", ME, "Ana", "Ken", "Sam"].map((name) => ({
+    id: name,
+    name,
+    email: "",
+    isGuest: name === "Sam",
+  })),
+};
 
 /** Drafts that end with the page. */
 function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
@@ -372,6 +387,18 @@ export const taskActivityEntries = {
         <Written reply text="I can test it on an iPad this afternoon.">
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-mentioning": {
+    covers: [],
+    render: () => (
+      <GalleryState title="Choosing a person with @" code="state=mentioning">
+        <CommentReferencesContext value={REFERENCES}>
+          <Written reply text="Can you @">
+            <Activity />
+          </Written>
+        </CommentReferencesContext>
       </GalleryState>
     ),
   },

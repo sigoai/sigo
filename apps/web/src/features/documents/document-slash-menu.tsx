@@ -8,6 +8,7 @@ import {
   OVERLAY_SHORTCUT_CLASS,
   overlayContentVariants,
 } from "../../ui/index.ts";
+import type { EditorMenuCommand, EditorMenuPosition } from "./use-editor-menu.ts";
 
 // Full `/` command menu matching DeskWorkspaceDocuments (`slash` state; Decision 0077, ADR-0069).
 // Grouped into Text, Lists, and Blocks with Markdown shortcut badges and one-line descriptions.
@@ -40,11 +41,7 @@ export interface DocumentSlashItem {
   readonly keywords: readonly string[];
 }
 
-export interface ActiveDocumentSlashCommand {
-  readonly from: number;
-  readonly to: number;
-  readonly query: string;
-}
+export type ActiveDocumentSlashCommand = EditorMenuCommand;
 
 export const DOCUMENT_SLASH_GROUPS: readonly DocumentSlashGroup[] = ["Text", "Lists", "Blocks"];
 
@@ -276,17 +273,12 @@ export function applyDocumentSlashItem(
   }
 }
 
-/** Under the line of the `/`, or over it, no higher than the room there. */
-export type DocumentSlashMenuPosition =
-  | { readonly top: number; readonly left: number }
-  | { readonly bottom: number; readonly left: number; readonly maxHeight: number };
-
 export interface DocumentSlashMenuProps {
   readonly items: readonly DocumentSlashItem[];
   readonly selectedIndex: number;
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: DocumentSlashItem) => void;
-  readonly position?: DocumentSlashMenuPosition | undefined;
+  readonly position?: EditorMenuPosition | undefined;
   /** Each item's description under its name (Task detail, decision 0166) instead of one footer for the pointed item. */
   readonly describeItems?: boolean | undefined;
 }

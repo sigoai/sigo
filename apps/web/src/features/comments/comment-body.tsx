@@ -1,4 +1,4 @@
-import { normalizeCalloutVariant } from "@sigo/collab/schema";
+import { normalizeCalloutVariant, normalizeCollabMentionKind } from "@sigo/collab/schema";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import {
   useLayoutEffect,
@@ -15,6 +15,7 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { ReplyCodeBlock } from "../../ui/code/markdown-pre.tsx";
 import { safeUrl } from "../../ui/code/reply-links.ts";
 import { CalloutIcon } from "../documents/collab-block-views.tsx";
+import { CommentMention } from "./comment-mention.tsx";
 import { commentTree } from "./comment-tree.ts";
 
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
@@ -55,11 +56,27 @@ function Checkbox({ checked, "aria-label": label }: ComponentPropsWithoutRef<"in
   return <input type="checkbox" checked={checked} disabled readOnly aria-label={label} />;
 }
 
+/** The only `span` in the tree of a comment is a mention. */
+function Mention({
+  "data-mention-kind": kind,
+  "data-mention-id": targetId = "",
+  "data-mention-label": label = "",
+}: {
+  "data-mention-kind"?: unknown;
+  "data-mention-id"?: string;
+  "data-mention-label"?: string;
+}) {
+  return (
+    <CommentMention kind={normalizeCollabMentionKind(kind)} targetId={targetId} label={label} />
+  );
+}
+
 const COMPONENTS: Partial<Components> = {
   a: Link,
   aside: Callout,
   input: Checkbox,
   pre: ({ children }) => <ReplyCodeBlock>{children}</ReplyCodeBlock>,
+  span: Mention,
   table: Table,
 };
 

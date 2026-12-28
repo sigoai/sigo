@@ -13,6 +13,7 @@ import { Fragment } from "react";
 import { cn } from "../../ui/index.ts";
 import { PersonMark, hasLeft, type TaskActivityRoster } from "./task-activity-people.tsx";
 import { formatShortDueDate, formatTaskUpdatedTime } from "./task-glyphs.tsx";
+import { TaskMentionedRow } from "./task-mentioned-row.tsx";
 
 type LabelChanges = Extract<TaskEventPayload, { addedLabels: unknown }>;
 
@@ -199,6 +200,15 @@ export function ActivityEventRow({
   readonly roster: TaskActivityRoster;
   readonly now: number;
 }) {
+  if (event.payload && "mentionedIn" in event.payload)
+    return (
+      <TaskMentionedRow
+        event={event}
+        source={event.payload.mentionedIn}
+        roster={roster}
+        now={now}
+      />
+    );
   const line = formatActivityLine(event, {
     statusNames,
     roster,
