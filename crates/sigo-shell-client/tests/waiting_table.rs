@@ -72,6 +72,7 @@ struct Agent {
     snoozed_until: Option<u64>,
     muted: bool,
     lent_to: Option<String>,
+    without_tab: bool,
 }
 
 #[derive(Deserialize)]
@@ -182,7 +183,7 @@ fn inbox_of(computer: &Computer) -> InboxSnapshotInfo {
             turn: 1,
             parent_core_id: None,
             parent_terminal_id: None,
-            detached: false,
+            detached: agent.without_tab,
             cwd: String::new(),
             request: None,
             mark: InboxMarkInfo {

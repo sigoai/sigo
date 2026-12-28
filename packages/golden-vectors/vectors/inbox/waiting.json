@@ -16,7 +16,8 @@
               "since": 1000000000001,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             },
             {
               "core": "core",
@@ -25,7 +26,8 @@
               "since": 1000000000002,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [],
@@ -70,7 +72,8 @@
               "since": 1000000000040,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             },
             {
               "core": "core",
@@ -79,7 +82,8 @@
               "since": 1000000000005,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [
@@ -358,7 +362,8 @@
               "since": 1000000000010,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": "iris"
+              "lentTo": "iris",
+              "withoutTab": false
             }
           ],
           "devices": [],
@@ -436,7 +441,8 @@
               "since": 1000000000010,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": "iris"
+              "lentTo": "iris",
+              "withoutTab": false
             }
           ],
           "devices": [],
@@ -474,7 +480,8 @@
               "since": 1000000000001,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [
@@ -529,7 +536,8 @@
               "since": 1000000000050,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [],
@@ -654,7 +662,8 @@
               "since": 1000000000001,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             },
             {
               "core": "core",
@@ -663,7 +672,8 @@
               "since": 1000000000040,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [
@@ -772,7 +782,8 @@
               "since": 1000000000001,
               "snoozedUntil": 1000003600000,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             },
             {
               "core": "core",
@@ -781,7 +792,8 @@
               "since": 1000000000010,
               "snoozedUntil": null,
               "muted": true,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [],
@@ -805,6 +817,58 @@
       }
     },
     {
+      "name": "an agent that no tab shows waits like any other, one that no tab shows and works does not",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "needs_you",
+              "since": 1000000000002,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null,
+              "withoutTab": true
+            },
+            {
+              "core": "core",
+              "terminal": "t2",
+              "state": "error",
+              "since": 1000000000001,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null,
+              "withoutTab": true
+            },
+            {
+              "core": "core",
+              "terminal": "t3",
+              "state": "in_progress",
+              "since": 1000000000003,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null,
+              "withoutTab": true
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": []
+        }
+      ],
+      "workspaces": [],
+      "expected": {
+        "counts": { "bots": 0, "terminals": 2, "workspaces": 0 },
+        "next": [
+          { "thing": "agent/mac/core/t2", "opens": "terminal" },
+          { "thing": "agent/mac/core/t1", "opens": "terminal" }
+        ]
+      }
+    },
+    {
       "name": "things that wait equally long are in the order of their names",
       "computers": [
         {
@@ -818,7 +882,8 @@
               "since": 1000000000010,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             },
             {
               "core": "core",
@@ -827,7 +892,8 @@
               "since": 1000000000010,
               "snoozedUntil": null,
               "muted": false,
-              "lentTo": null
+              "lentTo": null,
+              "withoutTab": false
             }
           ],
           "devices": [],

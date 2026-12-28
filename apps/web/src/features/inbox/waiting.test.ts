@@ -34,6 +34,7 @@ const computerSchema = z.strictObject({
       snoozedUntil: since.nullable(),
       muted: z.boolean(),
       lentTo: z.string().nullable(),
+      withoutTab: z.boolean(),
     }),
   ),
   devices: z.array(z.strictObject({ id: z.string(), expiresAt: since })),
@@ -106,7 +107,7 @@ type Workspace = z.infer<typeof workspaceSchema>;
 /** The Inbox of a computer as its Host daemon reports it. */
 function inboxOf({ id, connected, agents, operations }: Computer): AccountComputerInbox {
   const entries = agents.map((agent): InboxEntry => {
-    const { core, terminal, state, lentTo } = agent;
+    const { core, terminal, state, lentTo, withoutTab } = agent;
     return {
       reference: { environmentId: id, coreId: core, terminalId: terminal },
       createdAt: 1,
@@ -123,6 +124,7 @@ function inboxOf({ id, connected, agents, operations }: Computer): AccountComput
       cwd: null,
       request: null,
       mark: { ...NO_INBOX_MARK, snoozedUntil: agent.snoozedUntil, muted: agent.muted },
+      ...(withoutTab && { detached: true as const }),
       ...(lentTo && {
         loan: {
           botId: lentTo,

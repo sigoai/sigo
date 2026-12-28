@@ -83,6 +83,11 @@ function awayState(
   return ["Connecting", "You can open and answer these when it is connected."];
 }
 
+/** An agent that needs the person has a row of its own, also when no tab shows it (decisions 0184 and 0227). */
+function withRowWhileItAsks(entry: InboxEntry): InboxEntry {
+  return entry.group === "attention" ? { ...entry, detached: undefined } : entry;
+}
+
 export function accountInboxView(
   inboxes: readonly AccountComputerInbox[],
   followed: ReadonlySet<string>,
@@ -90,7 +95,7 @@ export function accountInboxView(
 ): AccountInboxView {
   const live = inboxes.filter(({ computer, connected }) => computer.online && connected);
   const { entries, snoozed } = partitionSnoozed(live.flatMap(({ inbox }) => inbox?.entries ?? []));
-  const sections = arrangeInbox(entries);
+  const sections = arrangeInbox(entries.map(withRowWhileItAsks));
   const rowsOf = new Map<InboxListGroup, InboxRow[]>([
     ["pinned", []],
     ["snoozed", snoozed.map((entry) => ({ entry, helpers: [] }))],
