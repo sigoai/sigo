@@ -1,4 +1,4 @@
-import { computed, effect, mount, setColorScheme, signal } from "nsh";
+import { computed, effect, mount, setColorScheme, signal, untracked } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
@@ -91,7 +91,9 @@ function openMainWindow() {
 Application.on("reopen", openMainWindow);
 effect(() => {
   const open = computerSnapshot().windowOpen;
-  if (open !== mainWindowOpen()) {
+  // Only a change on the native side counts. Right after the person closed the window it still says
+  // open, and following that would open the window again.
+  if (open !== untracked(mainWindowOpen)) {
     mainWindowOpen.set(open);
   }
 });
