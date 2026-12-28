@@ -7,6 +7,7 @@ pub use client::{
     IdleStatus, PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate,
     TerminalLoan, WakeResult, WebhookResult,
 };
+pub(crate) mod first_bot;
 mod forward;
 pub use forward::{
     RuntimeExitClass, RuntimeUnavailable, RuntimeWakeSource, classify_runtime_exit,
@@ -14,6 +15,7 @@ pub use forward::{
 };
 mod runtime_bot_push;
 mod snapshot;
+pub(crate) use snapshot::has_no_bot;
 pub use snapshot::{has_configured_work, has_webhook_endpoints};
 #[cfg(test)]
 mod tests;

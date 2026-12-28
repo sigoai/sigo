@@ -8,10 +8,12 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use crate::records::{BotDocument, BotSummary};
 use serde_json::Value;
+use sigo_coding_plans::model_readiness_to_json;
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
-use crate::config::ActivityPort;
+use crate::config::{ActivityPort, ModelAccessPort};
+use crate::conversions::first_bot_to_json;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
 use crate::turns::store::TurnStore;
@@ -27,6 +29,7 @@ pub(crate) struct BotCore {
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
+    pub model_access: Option<Arc<dyn ModelAccessPort>>,
     revision: AtomicI64,
     events_tx: broadcast::Sender<StreamEventEnvelope>,
 }
@@ -39,6 +42,7 @@ impl BotCore {
         state_dir: &Path,
         clock: Arc<dyn Clock>,
         activity: Arc<dyn ActivityPort>,
+        model_access: Option<Arc<dyn ModelAccessPort>>,
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
@@ -55,6 +59,7 @@ impl BotCore {
             state_dir: state_dir.to_owned(),
             clock,
             activity,
+            model_access,
             revision: AtomicI64::new(1),
             events_tx,
         })
@@ -123,16 +128,29 @@ impl BotCore {
         if let Ok(bots) = self.bot_store.list_bots().await {
             let rev = self.next_revision();
             let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
-            self.emit_event(
-                "bots_updated",
-                rev,
-                None,
-                &serde_json::json!({
-                    "kind": "bots_updated",
-                    "revision": rev,
-                    "bots": bots_json,
-                }),
-            );
+            let mut event = serde_json::json!({
+                "kind": "bots_updated",
+                "revision": rev,
+                "bots": bots_json,
+            });
+            self.describe_first_bot(&bots, &mut event).await;
+            self.emit_event("bots_updated", rev, None, &event);
+        }
+    }
+
+    /// The model readiness of the first Bot; `None` while it is not known.
+    pub(crate) async fn first_bot_readiness(&self) -> Option<Value> {
+        let readiness = self.model_access.as_ref()?.first_bot_model().await?;
+        Some(model_readiness_to_json(&readiness))
+    }
+
+    /// A computer without a Bot has a first one that does not exist yet (ADR-0118).
+    pub(crate) async fn describe_first_bot(&self, bots: &[BotSummary], event: &mut Value) {
+        if bots.is_empty()
+            && let Some(fields) = event.as_object_mut()
+        {
+            let first = first_bot_to_json(self.first_bot_readiness().await);
+            fields.insert("firstBot".to_owned(), first);
         }
     }
 

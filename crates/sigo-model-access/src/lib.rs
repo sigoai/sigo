@@ -9,7 +9,6 @@ mod choices;
 mod config;
 mod conversion;
 mod crypto;
-mod discovery;
 mod endpoint_guard;
 mod error;
 mod probe;

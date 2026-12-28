@@ -5,49 +5,14 @@ use std::collections::HashSet;
 use crate::catalog::DetectedCliAgent;
 use crate::store::QuotaWindowState;
 use serde::{Deserialize, Serialize};
-use sigo_types::id::CredentialId;
+pub use sigo_coding_plans::{ModelReadiness, ModelReadinessFix};
+use sigo_coding_plans::{coding_plan_fix, plan_problem};
 
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_coding_plan_setup, get_model_provider,
     subscription_key_for_cli,
 };
 use super::store::{StoredCredential, StoredSlotTarget};
-
-/// Readiness of the selected model and its available recovery action.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ModelReadiness {
-    pub state: String,
-    pub coding_plan: String,
-    pub credential_id: Option<CredentialId>,
-    pub fix: Option<ModelReadinessFix>,
-    pub checked_at: Option<i64>,
-}
-
-/// The action a person can take to restore model availability.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ModelReadinessFix {
-    Install {
-        coding_plan: String,
-        command: String,
-        guide_url: String,
-    },
-    SignIn {
-        coding_plan: String,
-        command: String,
-    },
-    WaitForReset {
-        resets_at: Option<i64>,
-    },
-    ReplaceKey {
-        credential_id: Option<CredentialId>,
-    },
-    AddCredit {
-        credential_id: Option<CredentialId>,
-        provider_name: String,
-        billing_url: String,
-    },
-    OpenModelSettings,
-}
 
 pub(crate) struct CodingPlanReadiness {
     pub coding_plan: String,
@@ -104,43 +69,10 @@ fn resolve_slot_error(
         }
         "subscription_cli" => {
             let cli_kind = target.cli_kind.as_deref().unwrap_or("claude-code");
-            if exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind)) {
-                return Some("limit_reached");
-            }
-            let agent = discovery.iter().find(|item| item.id.as_str() == cli_kind);
-            match agent.map(|a| a.status.as_str()) {
-                None | Some("not_found") => Some("not_found"),
-                Some("sign_in_required") => Some("sign_in_required"),
-                _ => None,
-            }
+            let limited = exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind));
+            plan_problem(cli_kind, discovery, limited)
         }
         _ => Some("no_model"),
-    }
-}
-
-fn coding_plan_fix(state: &str, coding_plan: &str, resets_at: Option<i64>) -> ModelReadinessFix {
-    let setup = get_coding_plan_setup(coding_plan);
-    match state {
-        "not_found" => ModelReadinessFix::Install {
-            coding_plan: coding_plan.to_owned(),
-            command: setup
-                .and_then(|s| s.install_command)
-                .unwrap_or_default()
-                .to_owned(),
-            guide_url: setup
-                .map(|s| s.install_guide_url)
-                .unwrap_or_default()
-                .to_owned(),
-        },
-        "sign_in_required" => ModelReadinessFix::SignIn {
-            coding_plan: coding_plan.to_owned(),
-            command: setup
-                .map(|s| s.sign_in_command)
-                .unwrap_or_default()
-                .to_owned(),
-        },
-        "limit_reached" => ModelReadinessFix::WaitForReset { resets_at },
-        _ => ModelReadinessFix::OpenModelSettings,
     }
 }
 

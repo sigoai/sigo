@@ -242,6 +242,21 @@ message RuntimeStateSnapshot {
   // Holds only while the Runtime runs, so the state file never contains it.
   bool bot_turn_running = 10;
   repeated RuntimeTerminalLoan loans = 11;
+  // Set once the Runtime read its Bots. Without it an empty `bots` says nothing.
+  RuntimeModelFacts model_facts = 12;
+}
+
+// What only the Runtime knows about the models of this computer. The Host daemon needs it to say what
+// the first Bot would answer with while no Runtime runs.
+message RuntimeModelFacts {
+  repeated RuntimeLimitedPlan limited_plans = 1;
+  // An API key works, and its provider has a recommended model.
+  bool key_ready = 2;
+}
+
+message RuntimeLimitedPlan {
+  string coding_plan = 1;
+  optional int64 resets_at = 2;
 }
 
 message WatchRuntimeStateResponse {
@@ -256,6 +271,7 @@ message WatchRuntimeStateResponse {
   optional RuntimeConnectorDegradationList degraded_connectors = 9;
   optional bool bot_turn_running = 10;
   optional RuntimeTerminalLoanList loans = 11;
+  optional RuntimeModelFacts model_facts = 12;
 }
 
 // A terminal that is lent to a Bot now.

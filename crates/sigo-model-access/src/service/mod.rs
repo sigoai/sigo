@@ -7,6 +7,9 @@ use std::time::Duration;
 use crate::catalog::DetectedCliAgent;
 use crate::error::{RequestError, invalid_request};
 use crate::readiness::ModelReadiness;
+use sigo_coding_plans::{
+    LimitedPlan, StoredModelFacts, first_bot_readiness, first_ready_plan, probe_host_runtimes,
+};
 use sigo_store::SqliteStore;
 
 use sigo_types::id::{BotId, CredentialId, ModelId};
@@ -23,7 +26,6 @@ use super::catalog::{
     undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
-use super::discovery::probe_host_runtimes;
 use super::endpoint_guard::{allow_loopback_custom_endpoints, read_provider_base_url_overrides};
 use super::probe::{
     ProviderProbeFailure, discover_custom_endpoint_models, fetch_credential_balance,
@@ -49,6 +51,15 @@ struct QuotaTimerState {
 
 struct DiscoveryFlight {
     in_flight: Option<Arc<Notify>>,
+}
+
+/// Whether this process looked at the coding plans of the computer. What an earlier one saved can be
+/// old: an agent may be signed in since.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanLook {
+    Never,
+    Started,
+    Done,
 }
 
 type ReadinessChangedHook = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
@@ -84,6 +95,7 @@ pub struct ModelAccessServiceState {
     provider_base_urls: HashMap<String, String>,
     allow_loopback_custom: bool,
     discovery_flight: Arc<AsyncMutex<DiscoveryFlight>>,
+    plan_look: Arc<Mutex<PlanLook>>,
     quota_timer: Arc<Mutex<QuotaTimerState>>,
     on_readiness_changed: ReadinessChangedHook,
 }
@@ -106,6 +118,7 @@ impl ModelAccessServiceState {
             provider_base_urls: read_provider_base_url_overrides(),
             allow_loopback_custom: allow_loopback_custom_endpoints(),
             discovery_flight: Arc::new(AsyncMutex::new(DiscoveryFlight { in_flight: None })),
+            plan_look: Arc::new(Mutex::new(PlanLook::Never)),
             quota_timer: Arc::new(Mutex::new(QuotaTimerState {
                 scheduled_wake_at: None,
                 handle: None,
@@ -123,7 +136,7 @@ impl ModelAccessServiceState {
 
     /// Returns the clean login-shell environment used for CLI discovery and Coding coding_plan turns.
     pub fn login_shell_environment() -> HashMap<String, String> {
-        super::discovery::login_shell_environment()
+        sigo_coding_plans::login_shell_environment()
     }
 
     /// Returns the persisted model readiness for `bot_id`.
@@ -152,34 +165,92 @@ impl ModelAccessServiceState {
 
     /// Auto-assigns the first ready Coding coding_plan to a newly created Bot (ADR-0057 / SIGO-638).
     pub async fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
-        let Ok(discovery) = self.store.list_cli_detections().await else {
+        let Ok((discovery, stored)) = self.model_facts().await else {
             return;
         };
-        let Ok(credentials) = self.store.list_credentials().await else {
-            return;
-        };
-        let Ok(quota_windows) = self.store.list_quota_windows().await else {
-            return;
-        };
-        for &cli_kind in CLI_SUBSCRIPTION_KINDS {
-            let brain = StoredSlotTarget {
-                mode: "subscription_cli".to_owned(),
-                provider: brain_adapter_for_cli_kind(cli_kind).to_owned(),
-                model_id: ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID),
-                credential_id: None,
-                cli_kind: Some(cli_kind.to_owned()),
-                effort: None,
-            };
-            let readiness =
-                bot_model_readiness(Some(&brain), &discovery, &credentials, &quota_windows);
-            if readiness.state == "ready" {
-                let _ = self
-                    .store
-                    .upsert_bot_model(bot_id, &brain, None, self.clock.now().0)
-                    .await;
-                return;
-            }
+        if let Some(cli_kind) = first_ready_plan(&discovery, &stored.limited) {
+            self.assign_model(bot_id, &plan_target(cli_kind)).await;
         }
+    }
+
+    /// What the first Bot would answer with (ADR-0118). `None` until this process looked at the coding
+    /// plans; the first question starts that look, and its end reports a change of the readiness.
+    pub async fn first_bot_model(&self) -> Option<ModelReadiness> {
+        let look = {
+            let mut look = self.plan_look.lock_unpoisoned();
+            let known = *look;
+            if known == PlanLook::Never {
+                *look = PlanLook::Started;
+            }
+            known
+        };
+        if look == PlanLook::Never {
+            let state = self.clone();
+            self.tasks.spawn(async move {
+                state.refresh_host_runtimes(false).await;
+                state.notify_readiness_changed();
+            });
+        }
+        if look != PlanLook::Done {
+            return None;
+        }
+        let (discovery, stored) = self.model_facts().await.unwrap_or_default();
+        Some(first_bot_readiness(&discovery, &stored))
+    }
+
+    /// What the Host daemon has to know to say the same while no Runtime runs.
+    pub async fn stored_model_facts(&self) -> StoredModelFacts {
+        self.model_facts().await.unwrap_or_default().1
+    }
+
+    /// Gives the first Bot what [`Self::first_bot_model`] said: a ready plan, else a working API key.
+    pub async fn assign_first_bot_model(&self, bot_id: &BotId) {
+        let Ok((discovery, stored)) = self.model_facts().await else {
+            return;
+        };
+        let target = match first_ready_plan(&discovery, &stored.limited) {
+            Some(cli_kind) => Some(plan_target(cli_kind)),
+            None => self
+                .store
+                .list_credentials()
+                .await
+                .unwrap_or_default()
+                .iter()
+                .find_map(key_target),
+        };
+        if let Some(target) = target {
+            self.assign_model(bot_id, &target).await;
+        }
+    }
+
+    async fn assign_model(&self, bot_id: &BotId, brain: &StoredSlotTarget) {
+        let now = self.clock.now().0;
+        if let Err(error) = self.store.upsert_bot_model(bot_id, brain, None, now).await {
+            tracing::warn!(%bot_id, %error, "The model of a new Bot could not be saved");
+        }
+    }
+
+    async fn model_facts(
+        &self,
+    ) -> Result<(Vec<DetectedCliAgent>, StoredModelFacts), ModelStoreError> {
+        let discovery = self.store.list_cli_detections().await?;
+        let credentials = self.store.list_credentials().await?;
+        let windows = self.store.list_quota_windows().await?;
+        let limited = CLI_SUBSCRIPTION_KINDS.iter().filter_map(|&plan| {
+            let key = subscription_key_for_cli(plan);
+            let window = windows
+                .iter()
+                .find(|window| window.subscription_key == key && window.status == "exhausted")?;
+            Some(LimitedPlan {
+                coding_plan: plan.to_owned(),
+                resets_at: window.resets_at,
+            })
+        });
+        let stored = StoredModelFacts {
+            limited: limited.collect(),
+            key_ready: credentials.iter().any(|key| key_target(key).is_some()),
+        };
+        Ok((discovery, stored))
     }
 
     /// Resolves a Bot's configured model target into credentials and provider details.
@@ -350,6 +421,7 @@ impl ModelAccessServiceState {
         if let Some(ref agents) = result {
             let _ = self.store.save_cli_detections(agents).await;
         }
+        *self.plan_look.lock_unpoisoned() = PlanLook::Done;
 
         let notify = {
             let mut guard = self.discovery_flight.lock().await;
@@ -406,6 +478,33 @@ impl ModelAccessServiceState {
         }
         Ok(())
     }
+}
+
+fn plan_target(cli_kind: &str) -> StoredSlotTarget {
+    StoredSlotTarget {
+        mode: "subscription_cli".to_owned(),
+        provider: brain_adapter_for_cli_kind(cli_kind).to_owned(),
+        model_id: ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID),
+        credential_id: None,
+        cli_kind: Some(cli_kind.to_owned()),
+        effort: None,
+    }
+}
+
+/// A working key with the recommended model of its provider. A custom endpoint has none.
+fn key_target(key: &StoredCredential) -> Option<StoredSlotTarget> {
+    let model = get_model_provider(&key.provider)?.recommended_model;
+    if key.status != "ok" || model.is_empty() {
+        return None;
+    }
+    Some(StoredSlotTarget {
+        mode: key.mode.clone(),
+        provider: key.provider.clone(),
+        model_id: ModelId::from_static(model),
+        credential_id: Some(key.id.clone()),
+        cli_kind: None,
+        effort: None,
+    })
 }
 
 async fn find_slot_model_id_for_credential(

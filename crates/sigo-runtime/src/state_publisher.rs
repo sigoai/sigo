@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_bots::{BotSummary, BotsServiceState, DecisionCardView, ShownLoan, StreamEventEnvelope};
+use sigo_coding_plans::StoredModelFacts;
 use sigo_connectors::ConnectorDegradation;
 use sigo_routines::RoutinesServiceState;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId};
@@ -37,6 +38,8 @@ pub(crate) struct Snapshot {
     degraded_connectors: Vec<ConnectorDegradation>,
     bot_turn_running: bool,
     loans: Vec<ShownLoan>,
+    /// Known once the Bots were read, so the Host daemon can tell no Bot from no answer.
+    model_facts: Option<StoredModelFacts>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -88,6 +91,7 @@ struct PublisherInner {
 #[derive(Default)]
 struct LastRead {
     bots: Vec<BotSummary>,
+    bots_known: bool,
     accounts: Vec<sigo_chat_apps::AccountPresence>,
     tasks: Vec<ShownTask>,
     cards: Vec<DecisionCardView>,
@@ -98,7 +102,9 @@ struct LastRead {
 
 impl LastRead {
     async fn refresh(&mut self, state: &BotsServiceState) {
-        update(&mut self.bots, "Bots", state.summaries().await);
+        let bots = state.summaries().await;
+        self.bots_known |= bots.is_ok();
+        update(&mut self.bots, "Bots", bots);
         let tasks = state.open_local_tasks().await;
         let tasks = tasks.map(|tasks| tasks.iter().filter_map(conversion::shown_task).collect());
         update(&mut self.tasks, "Local Tasks", tasks);
@@ -235,6 +241,7 @@ impl RuntimeStatePublisher {
         let LastRead {
             accounts,
             bots,
+            bots_known,
             tasks,
             cards,
             loans,
@@ -318,6 +325,10 @@ impl RuntimeStatePublisher {
             degraded_connectors,
             bot_turn_running: bots_state.is_some_and(|bots| *bots.turns.watch_running().borrow()),
             loans: loans.clone(),
+            model_facts: match bots_state {
+                Some(bots) if *bots_known => Some(bots.stored_model_facts().await),
+                _ => None,
+            },
         }
     }
 }

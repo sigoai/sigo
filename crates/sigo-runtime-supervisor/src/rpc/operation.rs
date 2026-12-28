@@ -47,6 +47,8 @@ pub enum Call {
     Forward {
         incoming: MuxStream,
         header: OpenHeader,
+        /// The request, when it was already read from `incoming`.
+        first_request: Option<Vec<u8>>,
         call_token: CancellationToken,
         reply: oneshot::Sender<()>,
     },
@@ -152,6 +154,7 @@ impl Call {
             Self::Forward {
                 incoming,
                 header,
+                first_request,
                 call_token,
                 reply,
             } => {
@@ -162,7 +165,13 @@ impl Call {
                         .with_metadata(encode_open_header(&header)),
                 );
                 match upstream {
-                    Ok(stream) => forward_streams(incoming, stream, call_token).await,
+                    Ok(stream) => {
+                        // A stream that failed here ends in the forwarding.
+                        if let Some(request) = first_request {
+                            let _ = stream.send(request).await;
+                        }
+                        forward_streams(incoming, stream, call_token).await;
+                    }
                     Err(error) => {
                         let failure = DomainError::new(
                             ErrorKind::Unavailable,

@@ -59,6 +59,9 @@ function extractSequenceNumbers(rawOutput: string): number[] {
   return seen;
 }
 
+// A computer without a Bot lists its Bots without the Runtime (ADR-0118); its Skills are always read there.
+const RUNTIME_READ = "/api/skills/list";
+
 test("on-demand Runtime crashes and restarts independently of the Host daemon", async () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-workers-"));
   const stateDirectory = join(home, "state");
@@ -70,7 +73,7 @@ test("on-demand Runtime crashes and restarts independently of the Host daemon", 
 
     // On-demand Runtime stays stopped at boot until a Bot/Routine request arrives.
     expect(runtimeChildPids(daemon.pid)).toEqual([]);
-    expect((await owner("/api/bots")).status).toBe(200);
+    expect((await owner(RUNTIME_READ, {})).status).toBe(200);
     await expect.poll(() => runtimeChildPids(daemon.pid).length, { timeout: 10_000 }).toBe(1);
     const [pid] = runtimeChildPids(daemon.pid);
     if (!pid || pid === daemon.pid) throw new Error("Runtime must run as a separate process.");
@@ -81,7 +84,7 @@ test("on-demand Runtime crashes and restarts independently of the Host daemon", 
       expect(response.status).toBe(200);
       expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
       const stoppedSignal = AbortSignal.timeout(300);
-      const blockedStatus = await owner("/api/bots", {}, stoppedSignal).then(
+      const blockedStatus = await owner(RUNTIME_READ, {}, stoppedSignal).then(
         (res) => res.status,
         () => 0,
       );
@@ -94,7 +97,7 @@ test("on-demand Runtime crashes and restarts independently of the Host daemon", 
     await expect.poll(() => runtimeChildPids(daemon.pid), { timeout: 10_000 }).toEqual([]);
 
     // Next Bot request restarts Runtime cleanly with a new PID while the Host daemon stays alive.
-    expect((await owner("/api/bots")).status).toBe(200);
+    expect((await owner(RUNTIME_READ, {})).status).toBe(200);
     await expect.poll(() => runtimeChildPids(daemon.pid).length, { timeout: 12_000 }).toBe(1);
     expect(runtimeChildPids(daemon.pid)[0]).not.toBe(pid);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
@@ -179,7 +182,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
 
     // Wake on-demand Runtime before starting the continuous byte stream.
     expect(runtimeChildPids(hostDaemon.pid)).toEqual([]);
-    expect((await owner("/api/bots")).status).toBe(200);
+    expect((await owner(RUNTIME_READ, {})).status).toBe(200);
     await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
     const [runtimePid] = runtimeChildPids(hostDaemon.pid);
     if (!runtimePid || runtimePid === hostDaemon.pid) {
@@ -213,7 +216,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
     expect(extractSequenceNumbers(liveRelay.output(1).toString("utf8"))).toEqual(expectedSequence);
 
     // Subsequent Bot demand restarts Runtime cleanly with a new PID and then exits idle.
-    expect((await owner("/api/bots")).status).toBe(200);
+    expect((await owner(RUNTIME_READ, {})).status).toBe(200);
     await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
     expect(runtimeChildPids(hostDaemon.pid)[0]).not.toBe(runtimePid);
     await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 30_000 }).toEqual([]);

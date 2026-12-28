@@ -25,6 +25,22 @@ fn require_owner(bot_id: &BotId, conversation_id: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
+/// The words and the ID of a message that can be sent.
+pub(crate) fn parse_message<'a>(
+    text: &'a str,
+    operation_id: &str,
+) -> Result<(&'a str, OperationId), Trailer> {
+    let text = text.trim();
+    let op_id = operation_id
+        .trim()
+        .parse()
+        .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
+    if text.is_empty() || text.chars().count() > 32_000 {
+        return Err(invalid_request("Invalid SendBotMessageRequest."));
+    }
+    Ok((text, op_id))
+}
+
 impl TurnEngine {
     pub async fn send_message(
         &self,
@@ -36,15 +52,7 @@ impl TurnEngine {
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
         require_owner(&bot_id, &req.conversation_id)?;
-        let text = req.text.trim();
-        let op_id: OperationId = req
-            .operation_id
-            .trim()
-            .parse()
-            .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
-        if text.is_empty() || text.chars().count() > 32_000 {
-            return Err(invalid_request("Invalid SendBotMessageRequest."));
-        }
+        let (text, op_id) = parse_message(&req.text, &req.operation_id)?;
 
         let untrusted_source = req.untrusted_source.trim();
         if untrusted_source.len() > 160 {

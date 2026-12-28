@@ -13,6 +13,8 @@ mod document_cli;
 #[cfg(unix)]
 mod evidence_daemon;
 #[cfg(unix)]
+mod first_bot_daemon;
+#[cfg(unix)]
 mod foreman_daemon;
 #[cfg(unix)]
 mod foreman_lent;

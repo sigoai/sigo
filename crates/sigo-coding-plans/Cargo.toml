@@ -1,0 +1,15 @@
+[package]
+name = "sigo-coding-plans"
+description = "The coding plans of a computer: which agents are installed and signed in, and what a Bot without a chosen model answers with."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sigo-types.workspace = true
+tokio = { workspace = true, features = ["process", "rt", "time"] }
+
+[lints]
+workspace = true

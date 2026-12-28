@@ -4,7 +4,7 @@ use super::{
     ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
     ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
     WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, model_readiness_to_json,
+    compute_cli_cursor_prefix_hash,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
@@ -168,7 +168,7 @@ impl TurnEngine {
         let ma = self.ports.model_access.as_ref()?;
 
         let readiness = ma.model_readiness(bot_id).await;
-        Some(model_readiness_to_json(&readiness))
+        Some(sigo_coding_plans::model_readiness_to_json(&readiness))
     }
 
     pub async fn model_readiness_json(&self, bot_id: &BotId) -> String {
@@ -193,6 +193,10 @@ impl TurnEngine {
                 .map(|bots| bots.into_iter().map(|b| b.id).collect())
                 .unwrap_or_default(),
         };
+        if bot_ids.is_none() && ids.is_empty() {
+            // The only Bot is the first one, which the list describes.
+            self.emit_bots_updated().await;
+        }
         for bot_id in ids {
             if self
                 .core
@@ -368,6 +372,7 @@ impl TurnEngine {
         {
             obj.insert("conversation".to_owned(), conv);
         }
+        self.core.describe_first_bot(&bots, &mut payload).await;
         let event_json = serde_json::to_string(&payload)?;
         Ok(StreamEventEnvelope {
             kind: "snapshot".to_owned(),

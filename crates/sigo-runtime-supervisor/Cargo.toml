@@ -10,6 +10,9 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+sigo-coding-plans.workspace = true
+prost.workspace = true
+serde_json.workspace = true
 sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-environment-store.workspace = true
@@ -30,7 +33,6 @@ thiserror.workspace = true
 sigo-platform = { workspace = true, features = ["fd", "host", "process"] }
 
 [dev-dependencies]
-serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "test-util", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 
