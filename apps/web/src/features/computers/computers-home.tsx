@@ -4,7 +4,6 @@ import { getRouteApi } from "@tanstack/react-router";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
-import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pending.tsx";
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
@@ -20,18 +19,13 @@ export function ComputersHome() {
   const desktopHost = useDesktopHost();
   const service = selectedService(route.useSearch(), desktopHost);
   if (!service) return <MissingService />;
-  return <SignedInHome service={service} />;
+  return <AccountHome service={service} />;
 }
 
-function SignedInHome({ service }: { service: URL }) {
+function AccountHome({ service }: { service: URL }) {
   const search = route.useSearch();
   const desktopHost = useDesktopHost();
   const session = useSuspenseQuery(accountSessionQuery(service, desktopHost)).data;
-  if (!session) {
-    return desktopHost ? (
-      <DesktopHostAuthPending service={service} desktopHost={desktopHost} />
-    ) : null;
-  }
   if (desktopHost) {
     const initialRoute =
       typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
@@ -39,11 +33,12 @@ function SignedInHome({ service }: { service: URL }) {
       <DesktopHostSurface
         desktopHost={desktopHost}
         service={service}
-        accountName={session.user.name}
+        account={session && { name: session.user.name }}
         initialRoute={initialRoute}
       />
     );
   }
+  if (!session) return null;
   if (search.explainers) {
     return (
       <div className="workbench-cover text-fg">

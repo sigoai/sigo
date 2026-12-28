@@ -84,6 +84,13 @@ test("another computer opens the way to move there, and the one it is on does no
   expect(onOpenMigration).toHaveBeenCalledExactlyOnceWith("to_cloud");
 });
 
+test("without an account a Bot stays on this computer", async () => {
+  settings({ cloudOffered: false });
+  await press("Computer: Studio");
+  expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
+  expect(screen.getByRole("menuitemradio", { name: /^Studio/ })).toBeChecked();
+});
+
 test("what is read from the computer cannot be opened while it sleeps", () => {
   settings({ canReadLive: false });
   expect(screen.getByRole("button", { name: /^Connectors/ })).toBeDisabled();

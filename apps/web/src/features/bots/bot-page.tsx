@@ -292,6 +292,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                   : undefined
               }
               modelReadiness={view.modelReadiness}
+              cloudOffered={cloudUsage.signedIn}
               cloudUsage={cloudUsage.data}
               canReadLive={canReadLive}
               offlineComputer={isLocalOffline ? computerName : undefined}
@@ -392,7 +393,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
           onOpenOutside={openOutside}
           onReplaceKey={setReplaceCredentialId}
           onViewPlans={() => void navigate(settingsLink("plan"))}
-          onMoveToCloud={() => setMigrationDirection("to_cloud")}
+          onMoveToCloud={cloudUsage.signedIn ? () => setMigrationDirection("to_cloud") : undefined}
           onMoveToLocal={() => setMigrationDirection("to_local")}
           claimedWebhookUrl={claimedWebhookUrl}
           onClaimedWebhookUrlChange={setClaimedWebhookUrl}

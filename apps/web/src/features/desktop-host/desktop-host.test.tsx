@@ -106,7 +106,8 @@ describe("DesktopHost (host: desktop mode)", () => {
     });
 
     await expect(guardPromise).resolves.toBeUndefined();
-    expect(sent.some((msg) => msg.payload.case === "requestNativeSignIn")).toBe(true);
+    // The Bots of this computer need no account, so opening a page never starts a sign-in.
+    expect(sent.map((msg) => msg.payload.case)).toEqual(["requestAccountToken"]);
 
     // Zero token localStorage touches (sigo-account:*).
     const tokenKeyCalls = [

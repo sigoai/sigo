@@ -39,7 +39,7 @@ export interface RowMenusOptions {
   readonly spaces: () => SidebarSpacesSliceVm;
   /** Those on every computer, listed or not. */
   readonly agents: () => readonly SidebarAgent[];
-  readonly bots: () => { readonly signedIn: boolean; readonly hidden: number };
+  readonly hiddenBots: () => number;
   readonly scratch: () => ScratchSnapshot | undefined;
   /** Empty while signed out. */
   readonly serviceOrigin: () => string;
@@ -125,13 +125,11 @@ export function createRowMenus(options: RowMenusOptions) {
 
   /** Menu of the Bots label, the only way back for hidden Bots. */
   const bots = (at: Point) => {
-    const { signedIn, hidden } = options.bots();
-    if (!signedIn) return;
     show(
       "sidebar-bots",
       [
         { id: "new-bot", label: "New Bot", icon: "plus", onSelect: options.onNewBot },
-        hidden > 0 && {
+        options.hiddenBots() > 0 && {
           id: "show-hidden-bots",
           label: "Show hidden Bots",
           icon: "eye",

@@ -53,6 +53,7 @@ export function HomePanel({
             computerName="Studio"
             canReadLive
             offlineComputer={undefined}
+            cloudOffered
             cloudUsage={undefined}
             savingDocument={false}
             updatingBot={false}

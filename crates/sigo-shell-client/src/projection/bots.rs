@@ -1,6 +1,6 @@
 use super::{
-    BTreeSet, BotId, EnvironmentId, Feature, PaletteBotItem, PaletteWorkspaceItem, ProjectionState,
-    SidebarBotItemSlice, SidebarBotsSlice, own_problem,
+    BTreeSet, BotId, ComputerRecord, EnvironmentId, Feature, PaletteBotItem, PaletteWorkspaceItem,
+    ProjectionState, SidebarBotItemSlice, SidebarBotsSlice, own_problem,
 };
 use crate::slices::LocalTaskTarget;
 
@@ -43,6 +43,11 @@ fn new_bot_route(state: &ProjectionState) -> String {
     bot_page("new", environment_id)
 }
 
+/// Bots need no account on this computer. An account adds those of the other ones.
+pub(super) const fn shows_bots(state: &ProjectionState, record: &ComputerRecord) -> bool {
+    state.signed_in || record.meta.is_self
+}
+
 pub(super) fn project_sidebar_bots(
     state: &ProjectionState,
     all_env_ids: &[EnvironmentId],
@@ -56,69 +61,68 @@ pub(super) fn project_sidebar_bots(
     let mut hidden_bot_ids = BTreeSet::new();
     let mut palette_bots = Vec::new();
 
-    if state.signed_in {
-        for env_id in all_env_ids {
-            let Some(record) = state.computers.get(env_id) else {
+    for env_id in all_env_ids {
+        let Some(record) = state.computers.get(env_id) else {
+            continue;
+        };
+        if !shows_bots(state, record) {
+            continue;
+        }
+        let computer_offline = !record.meta.online;
+        for bot in &record.bots {
+            let route = bot_route(&bot.id, env_id);
+            palette_bots.push(PaletteBotItem {
+                bot_id: bot.id.clone(),
+                environment_id: env_id.clone(),
+                name: bot.name.clone(),
+                status: bot.status.clone(),
+                unread: bot.unread || bot.needs_you_count > 0,
+                route: route.clone(),
+                last_message_preview: bot.last_message_preview.clone(),
+            });
+
+            if state.hidden_bot_ids.contains(&bot.id) {
+                hidden_bot_ids.insert(bot.id.clone());
                 continue;
+            }
+
+            let status_lower = bot.status.to_ascii_lowercase();
+            let is_quota_exhausted = status_lower == "quota_exhausted" || status_lower == "quota";
+            let is_manually_paused = bot.paused_at.is_some() || status_lower == "paused";
+            let is_local_offline = computer_offline && !bot.runtime.eq_ignore_ascii_case("cloud");
+            let offline_queue_count = if is_local_offline {
+                bot.in_progress_count.max(bot.needs_you_count)
+            } else {
+                0
             };
-            let computer_offline = !record.meta.online;
-            for bot in &record.bots {
-                let route = bot_route(&bot.id, env_id);
-                palette_bots.push(PaletteBotItem {
-                    bot_id: bot.id.clone(),
-                    environment_id: env_id.clone(),
-                    name: bot.name.clone(),
-                    status: bot.status.clone(),
-                    unread: bot.unread || bot.needs_you_count > 0,
-                    route: route.clone(),
-                    last_message_preview: bot.last_message_preview.clone(),
-                });
+            let offline_computer_name = if is_local_offline {
+                Some(record.meta.name.clone())
+            } else {
+                None
+            };
 
-                if state.hidden_bot_ids.contains(&bot.id) {
-                    hidden_bot_ids.insert(bot.id.clone());
-                    continue;
-                }
+            let item = SidebarBotItemSlice {
+                bot_id: bot.id.clone(),
+                environment_id: env_id.clone(),
+                name: bot.name.clone(),
+                avatar_seed: bot.avatar.seed,
+                avatar_tone: bot.avatar.tone.clamp(1, 5),
+                unread: bot.unread || bot.needs_you_count > 0,
+                needs_you_count: bot.needs_you_count,
+                paused: is_manually_paused || is_quota_exhausted,
+                offline_queue_count,
+                offline_computer_name,
+                quota_exhausted: is_quota_exhausted,
+                last_message_preview: bot.last_message_preview.clone(),
+                last_activity_label: String::new(),
+                route,
+            };
 
-                let status_lower = bot.status.to_ascii_lowercase();
-                let is_quota_exhausted =
-                    status_lower == "quota_exhausted" || status_lower == "quota";
-                let is_manually_paused = bot.paused_at.is_some() || status_lower == "paused";
-                let is_local_offline =
-                    computer_offline && !bot.runtime.eq_ignore_ascii_case("cloud");
-                let offline_queue_count = if is_local_offline {
-                    bot.in_progress_count.max(bot.needs_you_count)
-                } else {
-                    0
-                };
-                let offline_computer_name = if is_local_offline {
-                    Some(record.meta.name.clone())
-                } else {
-                    None
-                };
-
-                let item = SidebarBotItemSlice {
-                    bot_id: bot.id.clone(),
-                    environment_id: env_id.clone(),
-                    name: bot.name.clone(),
-                    avatar_seed: bot.avatar.seed,
-                    avatar_tone: bot.avatar.tone.clamp(1, 5),
-                    unread: bot.unread || bot.needs_you_count > 0,
-                    needs_you_count: bot.needs_you_count,
-                    paused: is_manually_paused || is_quota_exhausted,
-                    offline_queue_count,
-                    offline_computer_name,
-                    quota_exhausted: is_quota_exhausted,
-                    last_message_preview: bot.last_message_preview.clone(),
-                    last_activity_label: String::new(),
-                    route,
-                };
-
-                // Manually paused Bots with no pending work fold into `Paused N`.
-                if is_manually_paused && !is_quota_exhausted && bot.needs_you_count == 0 {
-                    paused_bots.push(item);
-                } else {
-                    active_bots.push(item);
-                }
+            // Manually paused Bots with no pending work fold into `Paused N`.
+            if is_manually_paused && !is_quota_exhausted && bot.needs_you_count == 0 {
+                paused_bots.push(item);
+            } else {
+                active_bots.push(item);
             }
         }
     }
@@ -140,7 +144,7 @@ pub(super) fn project_sidebar_bots(
 
     let slice = SidebarBotsSlice {
         signed_in: state.signed_in,
-        problem: own_problem(state, Feature::Bots).filter(|_| state.signed_in),
+        problem: own_problem(state, Feature::Bots),
         active_bots,
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
@@ -163,7 +167,7 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
-    use crate::slices::{ComputerFilter, InboxEntrySlice, InboxTarget};
+    use crate::slices::{ComputerFilter, InboxTarget};
     use sigo_environment_client::{LocalTaskInboxEntryInfo, LocalTaskWaitKind};
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -172,6 +176,59 @@ mod bots_projection_tests {
             "avatar": {"seed": 2, "tone": 3}, "runtime": runtime, "status": status
         }))
         .unwrap()
+    }
+
+    /// A Bot runs on the computer with the person's own model, so it needs no account (decision 0227).
+    #[test]
+    fn signed_out_lists_the_bots_of_this_computer_alone() {
+        let proj = WorkbenchProjection::new();
+        for (id, is_self, bot, name) in [
+            ("env-local", true, "bot-1", "Iris"),
+            ("env-remote", false, "bot-9", "Nova"),
+        ] {
+            let environment_id: EnvironmentId = id.parse().unwrap();
+            proj.upsert_computer(ComputerMetadataInput {
+                name: id.into(),
+                is_self,
+                online: true,
+                ..ComputerMetadataInput::new(environment_id.clone())
+            });
+            proj.set_computer_bots(
+                &environment_id,
+                vec![sample_bot(bot, name, "active", "local")],
+            );
+            proj.set_waiting_local_tasks(
+                &environment_id,
+                vec![LocalTaskInboxEntryInfo {
+                    task_id: "task-43".parse().unwrap(),
+                    bot_id: bot.parse().unwrap(),
+                    title: "Which branch?".into(),
+                    waits_for: LocalTaskWaitKind::Guardrail,
+                    since: 0,
+                }],
+            );
+        }
+        let sidebar = || {
+            let bots = proj.sidebar_bots().active_bots;
+            bots.into_iter().map(|bot| bot.name).collect::<Vec<_>>()
+        };
+        let palette = || {
+            let bots = proj.palette_index().bots;
+            bots.into_iter().map(|bot| bot.name).collect::<Vec<_>>()
+        };
+
+        assert_eq!(sidebar(), ["Iris"]);
+        assert_eq!(palette(), ["Iris"]);
+        assert_eq!(proj.sidebar_inbox().needs_you_count, 1);
+
+        proj.set_shell_flags("connected", true, false);
+        assert_eq!(sidebar(), ["Iris", "Nova"]);
+        assert_eq!(proj.sidebar_inbox().needs_you_count, 2);
+
+        proj.set_shell_flags("connected", false, false);
+        assert_eq!(sidebar(), ["Iris"]);
+        assert_eq!(palette(), ["Iris"]);
+        assert_eq!(proj.sidebar_inbox().needs_you_count, 1);
     }
 
     #[test]
@@ -213,16 +270,13 @@ mod bots_projection_tests {
             route: "/?workspaces=ws-1".into(),
         }]);
 
-        // Signed out: Bots, Workspaces, and Bot Inbox entries stay hidden.
+        // Signed out: Workspaces and Explainers stay hidden.
         let out = proj.sidebar_bots();
         assert!(!out.signed_in);
-        assert_eq!(out.active_bots, Vec::<SidebarBotItemSlice>::new());
-        assert_eq!(out.paused_bots, Vec::<SidebarBotItemSlice>::new());
         assert_eq!(out.workspaces.len(), 0);
         assert!(!out.explainer_entry_visible);
-        assert_eq!(proj.sidebar_inbox().entries, Vec::<InboxEntrySlice>::new());
 
-        // Sign in (before SPA is ready): Bots and Workspaces appear immediately; Explainers stays hidden.
+        // Sign in (before SPA is ready): Workspaces appear immediately; Explainers stays hidden.
         proj.set_shell_flags("connected", true, false);
         let signed = proj.sidebar_bots();
         assert!(signed.signed_in);

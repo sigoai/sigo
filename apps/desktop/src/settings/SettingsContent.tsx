@@ -95,10 +95,8 @@ export function SettingsContent(props: SettingsContentProps) {
       case "models":
         return (
           <ModelsSettingsPage
-            {...(props.account ? { account: props.account } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
             {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
-            onNavigateSection={(target) => selectSection(target)}
           />
         );
       case "connectors":

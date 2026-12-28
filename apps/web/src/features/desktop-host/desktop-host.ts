@@ -240,9 +240,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       ...(options?.forceRefresh !== undefined && { forceRefresh: options.forceRefresh }),
       ...(targetOrigin !== undefined && { serviceOrigin: targetOrigin }),
     });
-    if (!token) {
-      requestNativeSignInOnce(options?.forceRefresh ? "expired" : "unauthenticated", targetOrigin);
-    }
+    // Without an account the Bots of this computer still work, so only a session that ended asks.
+    if (!token && options?.forceRefresh) requestNativeSignInOnce("expired", targetOrigin);
     return token;
   }
 

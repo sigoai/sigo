@@ -61,6 +61,8 @@ export interface NewBotDialogViewProps {
   };
   readonly computer: { readonly name: string; readonly online: boolean };
   readonly runtimeChoice: NewBotRuntimeChoice;
+  /** Whether there is an account, which the Cloud computer belongs to. */
+  readonly cloudOffered: boolean;
   /** `Model`, for a computer whose plans and keys are known. */
   readonly modelRow?: ReactNode | undefined;
   /** How the sentence below the rows names the model; undefined while nothing is chosen. */
@@ -167,14 +169,16 @@ export function NewBotDialogView(props: NewBotDialogViewProps) {
                   note={computer.online ? "While it is awake" : "Offline"}
                 />
               </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="cloud" disabled={cloud.locked}>
-                <BotSettingsChoice
-                  name={cloud.title}
-                  note={cloud.locked ? cloud.note : "Always on"}
-                />
-              </DropdownMenuRadioItem>
+              {props.cloudOffered && (
+                <DropdownMenuRadioItem value="cloud" disabled={cloud.locked}>
+                  <BotSettingsChoice
+                    name={cloud.title}
+                    note={cloud.locked ? cloud.note : "Always on"}
+                  />
+                </DropdownMenuRadioItem>
+              )}
             </DropdownMenuRadioGroup>
-            {cloud.upgradeLabel && (
+            {props.cloudOffered && cloud.upgradeLabel && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-slot="new-bot-upgrade-link" onSelect={onSeePlans}>
@@ -362,6 +366,7 @@ export function NewBotDialog({
       }}
       computer={{ name: computerName, online: localOnline }}
       runtimeChoice={runtimeChoice}
+      cloudOffered={cloudUsage.signedIn}
       submit={{
         pending: submitting,
         problem,

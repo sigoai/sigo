@@ -202,8 +202,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   };
   const newBot = () => {
     const bots = props.bots?.();
-    if (bots?.signedIn) actions.openPage("bot:new", bots.newBotRoute, "New Bot");
-    else actions.openSettings("account");
+    if (bots) actions.openPage("bot:new", bots.newBotRoute, "New Bot");
   };
 
   // A click on a computer that cannot be reached tries it again, and so does Search.
@@ -255,7 +254,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     nowMs: now,
     spaces: props.spaces,
     agents,
-    bots: () => ({ signedIn: signedIn(), hidden: props.bots?.().hiddenBotIds.length ?? 0 }),
+    hiddenBots: () => props.bots?.().hiddenBotIds.length ?? 0,
     scratch: () => props.scratch?.(),
     serviceOrigin: () => (signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : ""),
     onNewBot: newBot,

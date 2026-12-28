@@ -65,6 +65,10 @@ test("an offline computer says what waits for it, and leads to the cloud", () =>
   press("Move to the cloud\u2026");
   expect(onMoveToCloud).toHaveBeenCalledOnce();
 
+  // Without an account there is no cloud to move to.
+  rerender(bottom({ ...away, onMoveToCloud: undefined }));
+  expect(screen.queryByRole("button", { name: "Move to the cloud\u2026" })).toBeNull();
+
   // What is asked stays in sight, and no answer leaves.
   rerender(bottom({ ...away, asks: [ask] }));
   expect(screen.getByText("Which color?")).toBeVisible();

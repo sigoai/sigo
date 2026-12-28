@@ -24,16 +24,18 @@ import { DesktopHostContext } from "./use-desktop-host.ts";
 
 const SERVICE = new URL("https://api.sigo.test");
 
-function renderSurface() {
+function renderSurface(account: { readonly name: string } | null = { name: "Ada" }) {
   const listeners = new Set<(bytes: Uint8Array) => void>();
   const panelReports: { tabId: string; state: RightPanelState }[] = [];
   const routes: string[] = [];
+  const signInReasons: string[] = [];
   const transport: DesktopBridgeTransport = {
     host: "desktop",
     serviceOrigin: SERVICE.origin,
     send(bytes) {
       const { payload } = decodeWebToNative(bytes);
       if (payload.case === "reportWebRoute") routes.push(payload.value.route);
+      if (payload.case === "requestNativeSignIn") signInReasons.push(payload.value.reason);
       if (payload.case !== "reportRightPanel") return;
       const { tabId, state } = payload.value;
       panelReports.push({ tabId, state });
@@ -59,7 +61,7 @@ function renderSurface() {
         component: () => (
           <QueryClientProvider client={queryClient}>
             <DesktopHostContext value={desktopHost}>
-              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} accountName="Ada" />
+              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} account={account} />
             </DesktopHostContext>
           </QueryClientProvider>
         ),
@@ -77,9 +79,19 @@ function renderSurface() {
   return {
     desktopHost,
     panelReports,
+    signInReasons,
     history,
     /** Routes that native heard of, oldest first. */
     routes,
+    /** Native answers that nobody is signed in. */
+    signedOut: () =>
+      deliver({
+        requestId: "",
+        payload: {
+          case: "sessionCleared",
+          value: { serviceOrigin: SERVICE.origin, reason: "signed_out" },
+        },
+      }),
     open: (tabId: string, route: string) =>
       deliver({
         requestId: String((request += 1)),
@@ -113,6 +125,26 @@ test("New Bot keeps its draft while its tab is hidden, and closing it shows My c
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(surface.routeOf("bot:new")).toBe("/");
   expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");
+});
+
+test("Signed out, the pages of a Bot open and a page of the account offers to sign in", async () => {
+  const surface = renderSurface(null);
+  await surface.signedOut();
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="desktop-bot-surface"]')).not.toBeNull(),
+  );
+
+  await surface.open("bot:new", "/?bot=new&env=env-local");
+  expect(await screen.findByRole("textbox", { name: "Name" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign in in Desktop" })).toBeNull();
+
+  await surface.open("workspaces", "/?workspaces=list");
+  expect(await screen.findByRole("button", { name: "Sign in in Desktop" })).toBeDefined();
+  // Only the person starts a sign-in.
+  expect(surface.signInReasons).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Sign in in Desktop" }));
+  expect(surface.signInReasons).toEqual(["user_action"]);
 });
 
 test("My computers is on one card, and a Bot page draws its own", async () => {

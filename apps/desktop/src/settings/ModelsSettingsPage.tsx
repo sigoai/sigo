@@ -1,10 +1,5 @@
 import { type Accessor, computed, effect, signal, View } from "nsh";
-import {
-  type AccountSnapshot,
-  type ComputersSnapshot,
-  type SidebarBotsSliceVm,
-  SigoModels,
-} from "sigo-native";
+import { type ComputersSnapshot, type SidebarBotsSliceVm, SigoModels } from "sigo-native";
 
 import {
   ProviderMark,
@@ -28,18 +23,15 @@ import {
 } from "./models-types.ts";
 import { ModelsComputerSection } from "./ModelsComputerSection.tsx";
 import { createLoadCounter } from "./plan-usage-helpers.ts";
-import type { DesktopSettingsSection } from "./settings-sections.ts";
 import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
 export interface ModelsSettingsPageProps {
-  readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly initialEntries?: Accessor<readonly ModelsComputerOverviewEntry[] | undefined>;
   readonly initialLoading?: Accessor<boolean>;
   readonly initialError?: Accessor<string>;
   readonly onLoadOverview?: (environmentId: string) => Promise<ModelAccessOverviewData>;
-  readonly onNavigateSection?: (section: DesktopSettingsSection) => void;
 }
 
 interface ProviderFlow {
@@ -62,7 +54,6 @@ const QUICK_START = [
  * Decision 0167). A row opens its details; Add provider is a page of its own.
  */
 export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
-  const signedIn = computed(() => props.account?.().phase === "signedIn");
   const entries = signal<readonly ModelsComputerOverviewEntry[]>(props.initialEntries?.() ?? []);
   const loading = signal<boolean>(props.initialLoading?.() ?? false);
   const errorMessage = signal<string>(props.initialError?.() ?? "");
@@ -80,7 +71,6 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
   });
 
   async function loadAllOverviews() {
-    if (!signedIn()) return;
     if (props.initialEntries?.() !== undefined) {
       entries.set(props.initialEntries() ?? []);
       loading.set(false);
@@ -153,14 +143,7 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
       errorMessage.set(props.initialError?.() ?? "");
       return;
     }
-    if (signedIn()) {
-      void loadAllOverviews();
-    } else {
-      entries.set([]);
-      loading.set(false);
-      errorMessage.set("");
-      activeFlow.set(undefined);
-    }
+    void loadAllOverviews();
   });
 
   async function handleStartCodingPlanSignIn(environmentId: string, codingPlan: string) {
@@ -198,7 +181,7 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
 
   function view() {
     const flow = activeFlow();
-    if (flow && signedIn()) {
+    if (flow) {
       return (
         <AddProviderInlinePanel
           entry={flow.entry}
@@ -226,7 +209,7 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
       <SettingsPageFrame
         title="Models"
         action={
-          signedIn() && hasAnyConnected() && !loading() && !errorMessage() ? (
+          hasAnyConnected() && !loading() && !errorMessage() ? (
             <SettingsButton
               testID="desk-settings-models-add"
               icon="plus"
@@ -244,21 +227,6 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
   }
 
   function content() {
-    if (!signedIn()) {
-      return (
-        <SettingsEmpty
-          testID="desk-settings-signed-out-models"
-          text="Sign in to connect models for your Bots"
-        >
-          <SettingsButton
-            testID="desk-settings-models-go-account"
-            variant="primary"
-            label="Sign in"
-            onPress={() => props.onNavigateSection?.("account")}
-          />
-        </SettingsEmpty>
-      );
-    }
     if (loading()) {
       return <SettingsLoading testID="desk-settings-models-loading" label="Loading models" />;
     }

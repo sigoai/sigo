@@ -17,8 +17,7 @@ export interface SidebarBotsGroupProps {
 
 /** `Bots`, which is always there: its rows, or what it holds, or why it is unavailable. */
 export function SidebarBotsGroup(props: SidebarBotsGroupProps) {
-  // Signed out there are no Bots to miss: the group leads to signing in.
-  const problem = computed(() => (props.bots().signedIn ? props.bots().problem : null));
+  const problem = computed(() => props.bots().problem);
   return (
     <View
       testID="sidebar-group-bots"
@@ -35,7 +34,7 @@ export function SidebarBotsGroup(props: SidebarBotsGroupProps) {
         <SidebarHeadButton
           testID="sidebar-group-add-bots"
           icon="plus"
-          label={props.bots().signedIn ? "New Bot" : "Sign in to create Bots"}
+          label="New Bot"
           onPress={props.onAdd}
         />
       </View>

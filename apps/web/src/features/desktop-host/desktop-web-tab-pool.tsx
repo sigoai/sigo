@@ -15,6 +15,7 @@ import {
   DesktopFirstBotSurface,
   DesktopNewBotSurface,
 } from "./desktop-environment-views.tsx";
+import { DesktopHostAuthPending } from "./desktop-host-auth-pending.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
@@ -28,7 +29,8 @@ import { useDesktopHostTabPool } from "./use-desktop-host.ts";
 interface DesktopHostSurfaceProps {
   readonly desktopHost: DesktopHost;
   readonly service: URL;
-  readonly accountName: string;
+  /** Null while signed out: what is kept on this computer works, and the other pages offer to sign in. */
+  readonly account: { readonly name: string } | null;
   readonly initialRoute: string;
 }
 
@@ -59,14 +61,14 @@ function DesktopWebTabContent({
   active,
   onReplaceRoute,
   service,
-  accountName,
+  account,
 }: {
   readonly desktopHost: DesktopHost;
   readonly tab: MountedWebTab;
   readonly active: boolean;
   readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
-  readonly accountName: string;
+  readonly account: DesktopHostSurfaceProps["account"];
 }) {
   const target = parseDesktopWebRoute(tab.route);
   // One for the life of the tab: a Bot page given another one says goodbye to the first.
@@ -139,6 +141,8 @@ function DesktopWebTabContent({
     );
   }
 
+  if (!account) return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
+
   if (target.kind === "explainers") {
     return (
       <DesktopPageCard peek={tab.peek}>
@@ -169,7 +173,7 @@ function DesktopWebTabContent({
   return (
     <DesktopPageCard>
       <div className="min-h-0 flex-1 overflow-auto">
-        <MyComputersPage service={service} name={accountName} />
+        <MyComputersPage service={service} name={account.name} />
       </div>
     </DesktopPageCard>
   );
@@ -193,7 +197,7 @@ function reportOf({ requestId, tabId, route, peek }: MountedWebTab) {
 export function DesktopHostSurface({
   desktopHost,
   service,
-  accountName,
+  account,
 }: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
   const pool = useDesktopHostTabPool(desktopHost);
   const history = useRouter().history;
@@ -276,7 +280,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
-      <WaitingMentionsReport desktopHost={desktopHost} />
+      {account && <WaitingMentionsReport desktopHost={desktopHost} />}
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"
@@ -312,7 +316,7 @@ export function DesktopHostSurface({
                   active={active}
                   onReplaceRoute={(route) => replaceTabRoute(tab, route)}
                   service={service}
-                  accountName={accountName}
+                  account={account}
                 />
               </TabInFrontContext>
             </div>
