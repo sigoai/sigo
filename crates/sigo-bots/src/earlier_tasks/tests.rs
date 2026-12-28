@@ -793,26 +793,20 @@ async fn later_migrations_run_although_the_tables_of_the_tasks_have_drifted() {
 }
 
 #[tokio::test]
-async fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
+async fn deleting_a_bot_keeps_the_owners_earlier_results() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, _) = folder.open().await;
+    let (store, work) = folder.open().await;
+    let before = tasks_of(&work, "bot_iris").await;
     store
         .delete_bot(&"bot_iris".parse().unwrap())
         .await
         .unwrap();
-    let left: i64 = store
-        .sqlite()
-        .read(|conn| {
-            Ok(conn.query_row(
-                "SELECT (SELECT COUNT(*) FROM bot_earlier_records WHERE bot_id = 'bot_iris')
-                    + (SELECT COUNT(*) FROM task_delivery_patches)
-                    + (SELECT COUNT(*) FROM task_delivery_previews)",
-                [],
-                |row| row.get(0),
-            )?)
-        })
-        .unwrap();
-    assert_eq!(left, 0);
+    let personal = tasks_of(&work, "").await;
+    let done = &personal["task_done"];
+    assert!(done.bot_id.is_empty());
+    assert_eq!(done.state(), LocalTaskState::Done);
+    assert_eq!(done.revisions, before["task_done"].revisions);
+    assert_eq!(done.attempts, before["task_done"].attempts);
     store.close().await;
 }
 

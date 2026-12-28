@@ -206,15 +206,11 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
             .len(),
         1
     );
-    assert!(
-        store
-            .sqlite()
-            .read(move |conn| Ok(matches!(
-                tasks.read(conn, &task("idle")),
-                Err(sigo_tasks::LocalTaskError::NotFound)
-            )))
-            .unwrap()
-    );
+    let idle = store
+        .sqlite()
+        .read(move |conn| Ok(tasks.read(conn, &task("idle")).unwrap()))
+        .unwrap();
+    assert_eq!(idle.assignee, LocalAssignee::Person);
     store.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

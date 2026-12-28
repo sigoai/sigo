@@ -547,24 +547,14 @@ impl BotStore {
             .await
     }
 
-    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
-        self.delete_with_extensions(bot_id, None).await
-    }
-
-    pub(crate) async fn delete_with_extensions(
-        &self,
-        bot_id: &BotId,
-        extensions: Option<std::sync::Arc<dyn crate::MigrationPort>>,
-    ) -> Result<bool, StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                let deleted = delete_bot_in(&tx, &bot_id, extensions.as_deref())?;
-                tx.commit()?;
-                Ok(deleted)
-            })
-            .await
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, crate::AttemptsError> {
+        let work = crate::local_tasks::LocalTaskWork::open(
+            &self.sqlite,
+            std::sync::Arc::new(sigo_types::time::SystemClock),
+        )
+        .await?
+        .map_err(crate::AttemptsError::Task)?;
+        work.delete_bot(bot_id, None).await
     }
 
     /// Checks whether durable active turns prevent idle exit.
@@ -663,10 +653,6 @@ pub(crate) fn delete_bot_in(
     if let Some(port) = extensions {
         port.remove(conn, bot_id)?;
     }
-    conn.execute(
-        "DELETE FROM task_tasks WHERE assignee_bot = ?1",
-        [bot_id.as_str()],
-    )?;
     let deleted = conn.execute(
         "DELETE FROM bot_bots WHERE id = ?1",
         params![bot_id.as_str()],
@@ -1097,7 +1083,9 @@ mod tests {
                  VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2),
                     ('a2', 't2', 0, '{"bot":"a2"}', '"dispatched"', 1, 'queued', 1, NULL);
                  INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
-                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');"#,
+                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');
+                 INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                 VALUES ('t2', '{"start_terminal":{"terminal":"a2","directory":{"named":"/b"}}}', 1);"#,
             )?;
             Ok(())
         })
@@ -1118,6 +1106,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rows, [(true, None, 0), (true, None, 0)]);
+        let pending = upgraded
+            .sqlite()
+            .read(|conn| {
+                Ok(crate::attempts::pending_effects(conn, &"t2".parse().unwrap()).unwrap())
+            })
+            .unwrap();
+        assert!(matches!(
+            pending.as_slice(),
+            [crate::AttemptEffect::StartTerminal {
+                dispatch: sigo_attempts::DispatchSource::Assignee,
+                directory: crate::WorkDirectory::Named(path),
+                ..
+            }] if path == Path::new("/b")
+        ));
         // The time limit that was stored with the Bot is gone, and the owner's own rule stays.
         let rules = upgraded
             .get_bot(&BotId::from_static("bot_old"))

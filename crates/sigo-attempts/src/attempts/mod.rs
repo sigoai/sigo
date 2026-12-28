@@ -61,9 +61,9 @@ pub use self::worktree::check_directory;
 use uuid::Uuid;
 
 use crate::attempt_machine::{
-    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, EventId, OwnerCommand,
-    RequestId, RequestStatus, Supervision, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
-    TerminalHold, WorkDirectory, step_attempt,
+    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, EventId, OwnerCommand, RequestId,
+    RequestStatus, Supervision, SupervisorWake, SystemEvent, TaskOutcome, TaskWork, WorkDirectory,
+    step_attempt,
 };
 
 #[expect(
@@ -93,12 +93,6 @@ pub enum AttemptsError {
     ReportTooLate,
     #[error("Sigo does not know this token.")]
     ReportUnknown,
-    /// A Bot cannot go while a terminal it started may still run.
-    #[error(
-        "A terminal this Bot started is still running, and Sigo cannot reach herdr-core to stop it. \
-         Start herdr-core, then delete the Bot again."
-    )]
-    TerminalsLeft,
     /// The place that keeps the Task refused.
     #[error("{}", .0.message)]
     Task(DomainError),
@@ -147,7 +141,6 @@ impl IntoDomainError for AttemptsError {
                 (ErrorKind::FailedPrecondition, codes::ATTEMPT_REPORT_CLOSED)
             }
             Self::ReportUnknown => (ErrorKind::NotFound, codes::ATTEMPT_REPORT_UNKNOWN),
-            Self::TerminalsLeft => (ErrorKind::Unavailable, codes::CORE_UNAVAILABLE),
             Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
             Self::TerminalBusy => (ErrorKind::FailedPrecondition, codes::TERMINAL_UNAVAILABLE),
             Self::Unreadable { .. } => (ErrorKind::Internal, codes::INTERNAL_ERROR),
@@ -652,6 +645,30 @@ impl Attempts {
         Ok(after)
     }
 
+    /// A queued launch still needs the original agent and terminal label after deletion.
+    /// Keep them with the effect until it settles, independently of the live Assignee.
+    pub fn preserve_dispatch(
+        tx: &Transaction<'_>,
+        task: &TaskId,
+        bot: &BotId,
+        agent_driver: String,
+    ) -> Result<(), AttemptsError> {
+        for (id, mut effect) in (Rows { conn: tx, task }).effects()? {
+            if let AttemptEffect::StartTerminal { dispatch, .. } = &mut effect {
+                *dispatch = crate::DispatchSource::Original {
+                    bot: bot.clone(),
+                    agent_driver,
+                };
+                tx.execute(
+                    "UPDATE attempt_effects SET effect = ?2 WHERE id = ?1",
+                    (id, rows::json(&effect)?),
+                )?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether an unfinished Attempt, or an effect that `executor` takes, still needs the Runtime.
     pub async fn has_unfinished_work(
         &self,
@@ -705,25 +722,6 @@ impl Attempts {
                 ) if it == attempt
             )
         }))
-    }
-
-    /// Whether a Bot terminal of `task` may run: one is held, or is still to be started or stopped.
-    pub fn has_bot_terminal(
-        &self,
-        conn: &Connection,
-        task: &TaskId,
-    ) -> Result<bool, AttemptsError> {
-        let (work, _) = self.read_in(conn, task)?;
-        let held = work.terminals.iter().any(|(terminal, hold)| {
-            matches!(terminal, AttemptTerminal::Bot(_)) && *hold == TerminalHold::Held
-        });
-        let pending = Rows { conn, task }.effects()?.into_iter().any(|(_, it)| {
-            matches!(
-                it,
-                AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_)
-            )
-        });
-        Ok(held || pending)
     }
 
     /// The Tasks with effects to carry out: at start, the ones a crash left behind.

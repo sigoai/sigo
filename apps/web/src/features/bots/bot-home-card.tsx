@@ -170,8 +170,8 @@ export function BotDeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {botName}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently removes {botName}, its conversation history, SOUL.md, and MEMORY.md
-            from this computer.
+            Its Tasks are assigned to you. Work in progress continues. This permanently removes
+            {botName}, its conversation history, SOUL.md, and MEMORY.md from this computer.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

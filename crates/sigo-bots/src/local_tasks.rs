@@ -9,7 +9,9 @@ use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
 use sigo_types::time::Clock;
 
-use crate::attempt_machine::{AttemptId, AttemptInput, EventId, OwnerCommand, TaskOutcome};
+use crate::attempt_machine::{
+    AttemptId, AttemptInput, AttemptStatus, EventId, OwnerCommand, TaskOutcome,
+};
 use crate::attempts::{Attempts, AttemptsError};
 use crate::evidence::Changes;
 
@@ -38,6 +40,14 @@ impl sigo_attempts::TransitionObserver for BotProjections {
         if previous != assignee
             && let LocalAssignee::Bot(bot) = previous
         {
+            if after
+                .unfinished_attempt()
+                .is_some_and(|it| it.status == AttemptStatus::Queued)
+            {
+                let profile =
+                    crate::store::query_bot_by_id(tx, bot)?.ok_or(AttemptsError::NotFound)?;
+                Attempts::preserve_dispatch(tx, task, bot, profile.agent_driver)?;
+            }
             crate::store::sync_bot_task_counts_tx(tx, bot)?;
         }
         if let LocalAssignee::Bot(bot) = assignee {
@@ -127,48 +137,42 @@ impl LocalTaskWork {
         }
     }
 
-    /// Ends the work on every Task of a Bot. Returns the Tasks, whose terminals still have to be
-    /// stopped.
-    pub(crate) async fn end_work_of(&self, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
-        let bot = bot.clone();
-        self.attempts
-            .transaction(move |attempts, tx, now_ms| {
-                let tasks = LocalTaskWork::tasks_of(tx, &bot)?;
-                for task in &tasks {
-                    let (work, _) = attempts.read_in(tx, task)?;
-                    if work.outcome == TaskOutcome::Open {
-                        let event = EventId::new("bot-deleted");
-                        let cancel = AttemptInput::Owner(OwnerCommand::CancelTask);
-                        attempts.apply_in(tx, task, event, cancel, now_ms)?;
-                    }
-                }
-                Ok(tasks)
-            })
-            .await
-    }
-
-    /// Deletes a Bot together with its Local Tasks, which nothing else shows or works. Refuses
-    /// while a terminal it started may still run, since only the rows deleted here know of it.
+    /// Hand over all work and remove the Bot in one transaction. The terminal's origin
+    /// still determines who stops it when the Task ends.
     pub(crate) async fn delete_bot(
         &self,
         bot: &BotId,
         extensions: Option<Arc<dyn crate::MigrationPort>>,
     ) -> Result<bool, AttemptsError> {
         let bot = bot.clone();
-        self.attempts
-            .transaction(move |attempts, tx, _| {
-                for task in LocalTaskWork::tasks_of(tx, &bot)? {
-                    if attempts.has_bot_terminal(tx, &task)? {
-                        return Err(AttemptsError::TerminalsLeft);
+        let (deleted, tasks) = self
+            .attempts
+            .transaction(move |attempts, tx, now_ms| {
+                let tasks = Self::tasks_of(tx, &bot)?;
+                for task in &tasks {
+                    let (work, _) = attempts.read_in(tx, task)?;
+                    if work.outcome == TaskOutcome::Open {
+                        let handover = AttemptInput::Owner(OwnerCommand::Assign {
+                            assignee: LocalAssignee::Person,
+                        });
+                        attempts.apply_in(
+                            tx,
+                            task,
+                            EventId::new("bot-deleted"),
+                            handover,
+                            now_ms,
+                        )?;
                     }
                 }
-                Ok(crate::store::delete_bot_in(
-                    tx,
-                    &bot,
-                    extensions.as_deref(),
-                )?)
+                LocalTasks::release_bot(tx, &bot)?;
+                let deleted = crate::store::delete_bot_in(tx, &bot, extensions.as_deref())?;
+                Ok((deleted, tasks))
             })
-            .await
+            .await?;
+        for task in tasks {
+            self.attempts.at_rest(&task).await;
+        }
+        Ok(deleted)
     }
 
     /// The changes in the result of `attempt`, and the patch of `path` when Sigo kept one. `None`

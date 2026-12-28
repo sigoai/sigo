@@ -262,7 +262,7 @@ async fn a_canceled_task_has_no_open_decision() {
 }
 
 #[tokio::test]
-async fn deleting_a_bot_deletes_its_local_tasks() {
+async fn deleting_a_bot_hands_its_local_tasks_and_reviews_to_the_owner() {
     let bench = Bench::new().await;
     let request = DeleteBotRequest {
         bot_id: bench.bot.to_string(),
@@ -272,19 +272,18 @@ async fn deleting_a_bot_deletes_its_local_tasks() {
         .delete_bot(&request, RpcCallOptions::default())
         .await
         .unwrap();
-    let work = bench.state.local_tasks().unwrap();
-    let kept: i64 = work
-        .attempts
-        .sqlite()
-        .read(|conn| {
-            Ok(conn.query_row(
-                "SELECT (SELECT count(*) FROM task_tasks) + (SELECT count(*) FROM attempt_history)",
-                [],
-                |row| row.get(0),
-            )?)
-        })
-        .unwrap();
-    assert_eq!(kept, 0);
+    let tasks = bench
+        .client
+        .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
+        .await
+        .unwrap()
+        .tasks;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, task().as_str());
+    assert!(tasks[0].bot_id.is_empty());
+    assert_eq!(tasks[0].attempts[0].id, "a1");
+    assert_eq!(tasks[0].revisions[0].review(), Review::Open);
+    assert_eq!(bench.accept(1, "click").await.unwrap().state(), State::Done);
 }
 
 #[tokio::test]

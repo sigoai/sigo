@@ -292,7 +292,8 @@ fn a_dispatched_attempt_is_queued_until_its_terminal_started() {
         effects,
         [Effect::StartTerminal {
             terminal,
-            directory: worktree()
+            directory: worktree(),
+            dispatch: sigo_attempts::DispatchSource::Assignee,
         }]
     );
     assert_eq!(driver.status("a1"), &Status::Queued);
@@ -1325,6 +1326,7 @@ fn restarting_stops_the_bot_terminal_of_an_agent_that_gave_up() {
             Effect::StartTerminal {
                 terminal: driver.bot_terminal("a2"),
                 directory: worktree(),
+                dispatch: sigo_attempts::DispatchSource::Assignee,
             }
         ]
     );
@@ -1342,6 +1344,7 @@ fn restarting_returns_a_lent_terminal_and_never_stops_it() {
             Effect::StartTerminal {
                 terminal: driver.bot_terminal("a2"),
                 directory: worktree(),
+                dispatch: sigo_attempts::DispatchSource::Assignee,
             }
         ]
     );

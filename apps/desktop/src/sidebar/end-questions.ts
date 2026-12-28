@@ -31,12 +31,12 @@ export function deleteQuestion(
   };
 }
 
-/** What a Bot works on is in worktrees of its own, which go with it. */
+/** Deleting the Bot hands its Tasks to the owner. */
 export function deleteBotQuestion(name: string, run: () => Promise<void>): Question {
   return {
     title: `Delete ${name}?`,
     description:
-      "Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.",
+      "Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.",
     action: "Delete Bot",
     busy: "Deleting…",
     onConfirm: run,

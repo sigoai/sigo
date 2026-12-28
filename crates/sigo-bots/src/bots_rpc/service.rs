@@ -155,9 +155,6 @@ impl BotsServiceState {
         request: DeleteBotRequest,
     ) -> Result<DeleteBotResponse, Trailer> {
         let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
-        self.stop_bot_terminals(&bot_id)
-            .await
-            .map_err(super::trailer)?;
         self.delete(&bot_id).await.map_err(super::trailer)?;
         Ok(DeleteBotResponse {
             deleted: true,

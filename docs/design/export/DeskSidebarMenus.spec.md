@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:dc4677c377a36862`
+- Source hash: `sha256:cd5858586a4b72ab`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -265,7 +265,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sentry on-call”
 - “PR acceptance”
 - “Delete Iris?”
-- “Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.”
+- “Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.”
 - “Delete Bot”
 - “Account”
 - “Click. Signed out, the row is Sign in with Settings beside it”

@@ -20,11 +20,12 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
-    ChecklistFinding, CorrectAgentAnswerRequest, CreateBotRequest, DismissLendProposalRequest,
-    EditLocalTaskRequest, GetBotInboxRequest, LendProposal, LendProposalState, LendTerminalRequest,
-    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry,
-    LocalTaskState, LocalTaskWait, MessageWaitReason, ReportAttemptRequest,
-    RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
+    ChecklistFinding, CorrectAgentAnswerRequest, CreateBotRequest, DeleteBotRequest,
+    DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest, LendProposal,
+    LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait,
+    MessageWaitReason, ReportAttemptRequest, RequirementsGiving as Giving, SendBotMessageRequest,
+    TakeBackTerminalRequest, TaskAttemptState,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::BoxFuture;
@@ -1299,6 +1300,58 @@ fn the_original_report_still_counts_after_take_back() {
                 .report_attempt(&request, options())
                 .await
                 .unwrap();
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
+    isolated(
+        deleting_a_bot_during_a_check_presents_the_result_to_the_owner,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let checking = bench.brain_replies(&Reply::when("its agent reported it done").hang());
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            office
+                .client
+                .report_attempt(&request, options())
+                .await
+                .unwrap();
+            checking.event("prompted").await;
+            office
+                .client
+                .delete_bot(
+                    &DeleteBotRequest {
+                        bot_id: office.bot.clone(),
+                    },
+                    options(),
+                )
+                .await
+                .unwrap();
+            let personal = office
+                .client
+                .list_local_tasks(&ListLocalTasksRequest::default(), options())
+                .await
+                .unwrap();
+            let task = &personal.tasks[0];
+            assert_eq!(task.id, lent.id);
+            assert!(task.bot_id.is_empty());
+            assert_eq!(task.revisions.len(), 1);
+            let checks = &task.attempts[0].evidence.as_ref().unwrap().checks;
+            assert_eq!(checks[0].item, "It is tested on Safari");
+            assert_eq!(checks[0].finding(), ChecklistFinding::NotVerified);
             assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
             office.stop().await;
         },
