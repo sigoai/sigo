@@ -124,6 +124,8 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
     for (const title of TITLES) await expect.poll(() => isBold(page, title)).toBe(true);
     await page.getByRole("radio", { name: "List" }).click();
 
+    // The mention also waits in a card (`workspace-waiting-mentions.spec.ts`).
+    await page.getByRole("button", { name: "Later" }).click();
     await updatesTab(page).click();
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Mentions you1", "New2"]);
     await expect(rows(page)).toContainText([
