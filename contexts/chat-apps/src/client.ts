@@ -3,7 +3,9 @@ import {
   GroupAccess,
   ChatAppsService,
   LarkRegion,
+  LarkVersionState,
   type ChatAccount as WireAccount,
+  type LarkSetup as WireSetup,
   type DaemonRpcClient,
 } from "@sigo/daemon-protocol";
 
@@ -13,6 +15,7 @@ import {
   type AllowedGroup,
   type ChatAccount,
   type ChatCredential,
+  type LarkAccount,
   type PairingLink,
 } from "./contract.ts";
 
@@ -24,7 +27,29 @@ const statuses: Partial<Record<number, ChatAccount["status"]>> = {
   [ChatAccountStatus.CREDENTIAL_REJECTED]: "credential_rejected",
   [ChatAccountStatus.USED_ELSEWHERE_WEBHOOK]: "used_elsewhere_webhook",
   [ChatAccountStatus.USED_ELSEWHERE_POLLING]: "used_elsewhere_polling",
+  [ChatAccountStatus.SETUP_UNFINISHED]: "setup_unfinished",
+  [ChatAccountStatus.WAITING_FOR_APPROVAL]: "waiting_for_approval",
+  [ChatAccountStatus.TURNED_OFF]: "turned_off",
 };
+
+const versionStates: Partial<Record<number, string>> = {
+  [LarkVersionState.NONE]: "none",
+  [LarkVersionState.WAITING]: "waiting",
+  [LarkVersionState.REFUSED]: "refused",
+  [LarkVersionState.PUBLISHED]: "published",
+};
+
+const regions: Readonly<Record<LarkAccount["region"], LarkRegion>> = {
+  lark: LarkRegion.LARK,
+  feishu: LarkRegion.FEISHU,
+};
+
+function decodeSetup({ permissions, version }: WireSetup) {
+  return {
+    ...(permissions && { missingPermissions: permissions.missing }),
+    ...(version && { version: { ...version, state: versionStates[version.state] } }),
+  };
+}
 
 function decodeApp(app: WireAccount["app"]) {
   switch (app.case) {
@@ -39,6 +64,8 @@ function decodeApp(app: WireAccount["app"]) {
             : app.value.region === LarkRegion.FEISHU
               ? "feishu"
               : undefined,
+        appId: app.value.appId,
+        ...(app.value.setup && { setup: decodeSetup(app.value.setup) }),
       };
     case undefined:
       return {};
@@ -80,12 +107,37 @@ export async function listChatAccounts(
 export async function connectChatAccount(
   rpc: DaemonRpcClient,
   botId: string,
-  { app, token }: ChatCredential,
+  credential: ChatCredential,
 ): Promise<ChatAccount> {
   const response = await rpc.unary(ChatAppsService.method.connectChatAccount, {
     botId,
-    credential: { case: app, value: { token } },
+    credential:
+      credential.app === "telegram"
+        ? { case: "telegram", value: { token: credential.token } }
+        : {
+            case: "lark",
+            value: {
+              region: regions[credential.region],
+              appId: credential.appId,
+              appSecret: credential.appSecret,
+            },
+          },
   });
+  return decodeAccount(response.account, botId);
+}
+
+/** Has the computer read the setup of a Lark account again. */
+export async function checkLarkSetup(
+  rpc: DaemonRpcClient,
+  botId: string,
+  accountId: string,
+  signal?: AbortSignal,
+): Promise<ChatAccount> {
+  const response = await rpc.unary(
+    ChatAppsService.method.checkLarkSetup,
+    { accountId },
+    signal && { signal },
+  );
   return decodeAccount(response.account, botId);
 }
 

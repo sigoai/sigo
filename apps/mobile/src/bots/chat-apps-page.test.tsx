@@ -112,7 +112,8 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     );
     await see("Add chat app");
     await press("chat-apps-add");
-    await press("chat-apps-confirm");
+    await see("Lark");
+    await press("chat-apps-choose-telegram");
     await see(
       "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
     );

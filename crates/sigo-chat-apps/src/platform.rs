@@ -8,6 +8,7 @@ use crate::{
     Connection, Context, Error, Result,
     account::{Identity, Profile},
     ids::{ChatId, MessageId, ThreadId},
+    lark::{self, AppCredential, Lark},
     store::Store,
     telegram::{self, Telegram},
 };
@@ -16,20 +17,42 @@ use crate::{
 #[derive(Clone)]
 pub struct Clients {
     pub telegram: Telegram,
+    pub lark: Lark,
 }
 
 /// What the owner enters to connect an account.
 pub(crate) enum Credential {
     Telegram { token: SecretString },
+    Lark(AppCredential),
+}
+
+/// A credential that the chat app took. The account keeps the secret, sealed.
+pub(crate) struct Verified {
+    pub identity: Identity,
+    pub secret: SecretString,
+    /// The connection that is open already, on a chat app that connects before anybody pairs.
+    pub socket: Option<lark::Socket>,
 }
 
 impl Credential {
-    /// Asks the chat app whose credential this is. The secret is what the account keeps, sealed.
-    pub(crate) async fn verify(self, clients: &Clients) -> Result<(Identity, SecretString)> {
+    /// Asks the chat app whose credential this is.
+    pub(crate) async fn verify(self, clients: &Clients) -> Result<Verified> {
         match self {
             Self::Telegram { token } => {
                 let identity = clients.telegram.verify(&token).await?;
-                Ok((identity, token))
+                Ok(Verified {
+                    identity,
+                    secret: token,
+                    socket: None,
+                })
+            }
+            Self::Lark(credential) => {
+                let opened = clients.lark.open(credential).await?;
+                Ok(Verified {
+                    identity: opened.identity,
+                    secret: opened.secret,
+                    socket: Some(opened.socket),
+                })
             }
         }
     }
@@ -69,15 +92,15 @@ pub(crate) struct PairingOffer {
 /// A chat app with the credential of one account.
 pub(crate) enum Platform {
     Telegram(telegram::Session),
+    Lark(Box<lark::Session>),
 }
 
 impl Platform {
-    /// `None` where this version has no client for the chat app.
     pub(crate) fn open(
         clients: &Clients,
         identity: &Identity,
         credential: SecretString,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         match &identity.profile {
             Profile::Telegram { username } => telegram::Session::new(
                 clients.telegram.clone(),
@@ -85,8 +108,13 @@ impl Platform {
                 &identity.id,
                 username.clone(),
             )
-            .map(|session| Some(Self::Telegram(session))),
-            Profile::Lark { .. } => Ok(None),
+            .map(Self::Telegram),
+            Profile::Lark { region } => Ok(Self::Lark(Box::new(lark::Session::new(
+                clients.lark.clone(),
+                *region,
+                &identity.id,
+                credential,
+            )))),
         }
     }
 
@@ -94,12 +122,14 @@ impl Platform {
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
         match self {
             Self::Telegram(session) => session.receive(context, connection).await,
+            Self::Lark(session) => Box::pin(session.receive(context, connection)).await,
         }
     }
 
     pub(crate) fn render(&self, text: &str) -> Vec<Part> {
         match self {
             Self::Telegram(_) => telegram::render(text),
+            Self::Lark(_) => vec![lark::plain(text)],
         }
     }
 
@@ -107,6 +137,7 @@ impl Platform {
     pub(crate) fn plain(&self, text: &str) -> Part {
         match self {
             Self::Telegram(_) => telegram::plain(text),
+            Self::Lark(_) => lark::plain(text),
         }
     }
 
@@ -119,18 +150,24 @@ impl Platform {
     ) -> Result<MessageId> {
         match self {
             Self::Telegram(session) => session.send(store, account, message).await,
+            // Nobody can pair yet, so there is nobody to write to (SIGO-1414).
+            Self::Lark(_) => Err(Error::Unavailable),
         }
     }
 
     pub(crate) async fn typing(&self, chat: &ChatId) -> Result<()> {
         match self {
             Self::Telegram(session) => session.typing(chat).await,
+            // Lark has no typing indicator for a bot.
+            Self::Lark(_) => Ok(()),
         }
     }
 
     pub(crate) fn pairing_offer(&self) -> Result<PairingOffer> {
         match self {
             Self::Telegram(session) => session.pairing_offer(),
+            // The code to send in the direct chat comes with SIGO-1414.
+            Self::Lark(_) => Err(Error::Missing),
         }
     }
 
@@ -138,6 +175,8 @@ impl Platform {
     pub(crate) async fn take_over(&self) -> Result<()> {
         match self {
             Self::Telegram(session) => session.remove_webhook().await,
+            // Lark does not say whether another client is connected with the same app.
+            Self::Lark(_) => Err(Error::Missing),
         }
     }
 
@@ -145,6 +184,7 @@ impl Platform {
     pub(crate) fn checkpoints(&self) -> &crate::test_support::Checkpoints {
         match self {
             Self::Telegram(session) => session.checkpoints(),
+            Self::Lark(session) => session.checkpoints(),
         }
     }
 }

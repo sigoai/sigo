@@ -1,6 +1,11 @@
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 
 import {
   listChatAccounts,
@@ -8,14 +13,24 @@ import {
   getPairingLink,
   removeChatAccount,
   activateHere,
+  checkLarkSetup,
   updateAllowedGroup,
 } from "../client.ts";
 import type { AllowedGroup, ChatAccount, ChatCredential, PairingLink } from "../contract.ts";
 
 export { chatAppsSummary, CHAT_APP_GLYPHS } from "./apps.ts";
+export type {
+  LarkMark,
+  LarkSetupButton,
+  LarkSetupStep,
+  LarkSetupView,
+  LarkStepBody,
+  LarkTask,
+} from "./lark-setup.ts";
 export { useChatAppsPage, type AccountBlock, type ChatAppsPageState } from "./chat-apps-page.ts";
 
 export interface BotChatAccounts {
+  readonly queryKey: QueryKey;
   accounts: UseQueryResult<ChatAccount[] | null>;
   connect(credential: ChatCredential): Promise<ChatAccount>;
   pairingLink(accountId: string): Promise<PairingLink>;
@@ -26,6 +41,8 @@ export interface BotChatAccounts {
   ): Promise<void>;
   remove(accountId: string): Promise<void>;
   activateHere(accountId: string): Promise<void>;
+  /** Has the computer read the setup of a Lark account again, and shows what it found. */
+  checkLarkSetup(accountId: string, signal: AbortSignal): Promise<void>;
 }
 
 export function useBotChatAccounts(
@@ -53,7 +70,14 @@ export function useBotChatAccounts(
     void cache.invalidateQueries({ queryKey });
   }
   return {
+    queryKey,
     accounts,
+    checkLarkSetup: async (accountId, signal) => {
+      const checked = await checkLarkSetup(rpc, botId, accountId, signal);
+      cache.setQueryData<ChatAccount[] | null>(queryKey, (saved) =>
+        saved?.map((account) => (account.id === accountId ? checked : account)),
+      );
+    },
     // Keep credentials and one-time links out of Query's caches.
     connect: async (credential) => {
       const account = await connectChatAccount(rpc, botId, credential);

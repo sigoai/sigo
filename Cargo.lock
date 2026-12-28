@@ -3411,7 +3411,9 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "futures-util",
  "markdown",
+ "prost",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -3423,6 +3425,7 @@ dependencies = [
  "sigo-store",
  "sigo-types",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "unicode-segmentation",
  "url",

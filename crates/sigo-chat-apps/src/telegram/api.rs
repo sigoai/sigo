@@ -2,8 +2,7 @@
 //! a transport error nor an untrusted Telegram error description may leave this module.
 
 use super::format::Entity;
-use crate::Error;
-use reqwest::redirect::Policy;
+use crate::{Error, http};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sigo_types::secret::SecretString;
@@ -97,40 +96,9 @@ pub(super) struct Update {
     pub my_chat_member: Option<Value>,
 }
 
-fn transport(error: &reqwest::Error) -> Error {
-    // Never retain the request URL or the response body.
-    let cause = if error.is_timeout() {
-        "timeout"
-    } else if error.is_connect() {
-        "connection"
-    } else if error.is_body() {
-        "body"
-    } else {
-        "request"
-    };
-    Error::Transport(cause)
-}
-
 impl Telegram {
     pub fn new() -> crate::Result<Self> {
-        let http = reqwest::Client::builder()
-            .redirect(Policy::none())
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(40))
-            .use_preconfigured_tls(
-                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-                    rustls::crypto::aws_lc_rs::default_provider(),
-                ))
-                .with_safe_default_protocol_versions()
-                .map_err(|_| Error::Unavailable)?
-                .with_root_certificates(rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                ))
-                .with_no_client_auth(),
-            )
-            .build()
-            .map_err(|error| transport(&error))?;
+        let http = http::client(http::tls()?, Duration::from_secs(40))?;
         Ok(Self {
             http,
             origin: "https://api.telegram.org".to_owned(),
@@ -154,13 +122,13 @@ impl Telegram {
         body: Value,
     ) -> Result<T> {
         let url = format!("{}/bot{}/{method}", self.origin, token.expose_secret());
-        let mut response = self
+        let response = self
             .http
             .post(url)
             .json(&body)
             .send()
             .await
-            .map_err(|error| transport(&error))?;
+            .map_err(|error| http::transport(&error))?;
         let status = response.status().as_u16();
         match status {
             200 | 400 | 429 => {}
@@ -169,13 +137,7 @@ impl Telegram {
             409 => return Err(Failure::Conflict),
             _ => return Err(Error::Http(status).into()),
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|error| transport(&error))? {
-            if bytes.len().saturating_add(chunk.len()) > 8 * 1024 * 1024 {
-                return Err(Error::Unavailable.into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = http::body(response, 8 * 1024 * 1024).await?;
         if status == 400 || status == 429 {
             let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
             if !error.ok

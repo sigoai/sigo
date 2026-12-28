@@ -16,15 +16,6 @@ export type AllowedGroup = z.infer<typeof allowedGroupSchema>;
 
 type EnumOf<T extends string> = z.ZodEnum<{ [K in T]: K }>;
 
-/** What an account can be on every chat app. */
-const status = [
-  "not_paired",
-  "connected",
-  "connecting",
-  "credential_needed",
-  "credential_rejected",
-] as const;
-
 /** Telegram alone lets another receiver take the messages. */
 const telegramStatus = [
   "not_paired",
@@ -34,6 +25,18 @@ const telegramStatus = [
   "credential_rejected",
   "used_elsewhere_webhook",
   "used_elsewhere_polling",
+] as const;
+
+/** On Lark, what is left before pairing happens in its console, and an administrator has a say. */
+const larkStatus = [
+  "not_paired",
+  "connected",
+  "connecting",
+  "credential_needed",
+  "credential_rejected",
+  "setup_unfinished",
+  "waiting_for_approval",
+  "turned_off",
 ] as const;
 
 type Shared = {
@@ -65,17 +68,58 @@ export const telegramAccountSchema: z.ZodObject<
 
 export type TelegramAccount = z.infer<typeof telegramAccountSchema>;
 
+const versionName: z.ZodString = z.string().min(1);
+
+export const larkVersionSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{ state: z.ZodLiteral<"none"> }>,
+    z.ZodObject<{
+      state: z.ZodEnum<{ waiting: "waiting"; refused: "refused" }>;
+      name: z.ZodString;
+    }>,
+    z.ZodObject<{
+      state: z.ZodLiteral<"published">;
+      name: z.ZodString;
+      missingEvents: z.ZodArray<z.ZodString>;
+    }>,
+  ],
+  "state"
+> = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("none") }),
+  z.object({ state: z.enum(["waiting", "refused"]), name: versionName }),
+  z.object({
+    state: z.literal("published"),
+    name: versionName,
+    missingEvents: z.array(z.string().min(1)),
+  }),
+]);
+
+/** What the computer could read of an app. A part it could not read is absent. */
+export const larkSetupSchema: z.ZodObject<{
+  missingPermissions: z.ZodOptional<z.ZodArray<z.ZodString>>;
+  version: z.ZodOptional<typeof larkVersionSchema>;
+}> = z.object({
+  missingPermissions: z.array(z.string().min(1)).optional(),
+  version: larkVersionSchema.optional(),
+});
+
+export type LarkSetup = z.infer<typeof larkSetupSchema>;
+
 export const larkAccountSchema: z.ZodObject<
   Shared & {
     app: z.ZodLiteral<"lark">;
     region: EnumOf<"lark" | "feishu">;
-    status: EnumOf<(typeof status)[number]>;
+    appId: z.ZodString;
+    setup: z.ZodOptional<typeof larkSetupSchema>;
+    status: EnumOf<(typeof larkStatus)[number]>;
   }
 > = z.object({
   ...shared,
   app: z.literal("lark"),
   region: z.enum(["lark", "feishu"]),
-  status: z.enum(status),
+  appId: z.string().regex(/^[A-Za-z0-9_]+$/u),
+  setup: larkSetupSchema.optional(),
+  status: z.enum(larkStatus),
 });
 
 export type LarkAccount = z.infer<typeof larkAccountSchema>;
@@ -91,7 +135,14 @@ export type ChatAccount = z.infer<typeof chatAccountSchema>;
 export type ChatApp = ChatAccount["app"];
 
 /** What the owner enters to connect an account. It never comes back from the computer. */
-export type ChatCredential = { readonly app: "telegram"; readonly token: string };
+export type ChatCredential =
+  | { readonly app: "telegram"; readonly token: string }
+  | {
+      readonly app: "lark";
+      readonly region: LarkAccount["region"];
+      readonly appId: string;
+      readonly appSecret: string;
+    };
 
 export const pairingLinkSchema: z.ZodObject<{ url: z.ZodString; expiresAtMs: z.ZodNumber }> =
   z.object({

@@ -5,7 +5,7 @@ use super::{
 use sigo_bots::{OutsideAccess, OutsideError, OwnerMessages};
 use sigo_chat_apps::{
     Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn,
-    Host, Proposal, Telegram,
+    Host, Lark, Proposal, Telegram,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -431,25 +431,30 @@ pub(super) async fn open(
         relay,
     };
     let telegram = Telegram::new().map_err(DomainError::from)?;
+    let lark = Lark::new().map_err(DomainError::from)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     #[cfg(test)]
-    let (telegram, clock) = {
+    let (telegram, lark, clock) = {
         let mut telegram = telegram;
+        let mut lark = lark;
         let mut clock = clock;
         if let Some(client) = &lifecycle.telegram {
             telegram = client.clone();
+        }
+        if let Some(client) = &lifecycle.lark {
+            lark = client.clone();
         }
         if let Some(fake) = &lifecycle.clock {
             let fake = Arc::clone(fake);
             clock = fake;
         }
-        (telegram, clock)
+        (telegram, lark, clock)
     };
     ChatApps::open(
         sqlite,
         &config.state_dir,
         config.environment_id.to_string(),
-        Clients { telegram },
+        Clients { telegram, lark },
         clock,
         Arc::new(ports),
         sigo_chat_apps::Lifecycle {
