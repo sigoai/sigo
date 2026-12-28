@@ -47,9 +47,6 @@
     "apps/web/src/ui/slider.tsx": {
       "surface-canvas": 1
     },
-    "apps/web/src/ui/sonner.tsx": {
-      "surface-canvas": 1
-    },
     "apps/web/src/ui/tabs.tsx": {
       "surface-canvas": 1
     },
