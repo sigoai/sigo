@@ -53,8 +53,8 @@ function drawAsPage(page: ReactNode) {
   return { rerender: (next: ReactNode) => root.render(next) };
 }
 
-/** Opens the page of `TASK` with these comments. */
-export async function openTask(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
+/** The page of `TASK` with these comments, for a test that puts it somewhere itself. */
+export async function taskPage(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
   const session = await createSeededSession({
     tasks: [TASK],
     comments,
@@ -67,7 +67,7 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
       comments[0] && { resolutions: { [comments[0].id]: initial.resolution } }),
   });
   onTestFinished(() => session.session.close());
-  let hasEverything = false;
+  let hasEverything = initial.synced ?? false;
   const listeners = new Set<() => void>();
   const override: typeof session.session = {
     ...session.session,
@@ -81,6 +81,12 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
       };
     },
   };
+  /** The device has everything now. */
+  const sync = () =>
+    act(() => {
+      hasEverything = true;
+      for (const listener of listeners) listener();
+    });
   const client = createTestQueryClient();
   const page = (props: TaskPageProps) => (
     <QueryClientProvider client={client}>
@@ -104,17 +110,23 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
       </WorkspaceTasksSyncProvider>
     </QueryClientProvider>
   );
-  const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
-  // The connection comes after the page.
-  if (initial.synced)
-    act(() => {
-      hasEverything = true;
-      for (const listener of listeners) listener();
-    });
   return {
     ...session,
     /** The one that the page uses. */
     session: override,
+    sync,
+    page,
+  };
+}
+
+/** Opens the page of `TASK` with these comments. */
+export async function openTask(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
+  const { page, ...task } = await taskPage(comments, { ...initial, synced: false });
+  const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
+  // The connection comes after the page.
+  if (initial.synced) task.sync();
+  return {
+    ...task,
     /** Leaves the page and comes back to it. */
     reopen: () => {
       rerender(<div />);
