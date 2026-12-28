@@ -5,7 +5,7 @@
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
 use crate::bindings::account::snapshot::AccountStatus;
-use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
+use crate::bindings::labels::{AgentLabel, DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::projection::snapshot::*;
 use nsh_core::prelude::PropEnum;
 
@@ -396,6 +396,20 @@ impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
     fn from(thing: sigo_shell_client::WaitingThing) -> Self {
         use sigo_shell_client::{Place, WaitingSubject};
         Self {
+            workspace: match &thing.subject {
+                WaitingSubject::WorkspaceRequest {
+                    workspace_id,
+                    request_id,
+                } => Some(WaitingWorkspaceVm {
+                    workspace_id: workspace_id.clone().into(),
+                    request_id: Some(request_id.clone()),
+                }),
+                WaitingSubject::Mention { workspace_id, .. } => Some(WaitingWorkspaceVm {
+                    workspace_id: workspace_id.clone().into(),
+                    request_id: None,
+                }),
+                _ => None,
+            },
             place: match thing.subject.place() {
                 Place::Bots => PlaceVm::Bots,
                 Place::Terminals => PlaceVm::Terminals,
@@ -498,28 +512,51 @@ impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
 
 impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
     fn from(s: sigo_shell_client::SidebarBotsSlice) -> Self {
-        let map_bot = |b: sigo_shell_client::SidebarBotItemSlice| SidebarBotItemSliceVm {
-            bot_id: b.bot_id.into(),
-            environment_id: b.environment_id.into(),
-            name: b.name,
-            avatar_seed: b.avatar_seed,
-            avatar_tone: b.avatar_tone,
-            unread: b.unread,
-            needs_you_count: b.needs_you_count,
-            paused: b.paused,
-            offline_queue_count: b.offline_queue_count,
-            offline_computer_name: b.offline_computer_name,
-            quota_exhausted: b.quota_exhausted,
-            last_message_preview: b.last_message_preview,
-            last_activity_label: b.last_activity_label,
-            route: b.route,
-        };
+        use sigo_shell_client::BotActivity;
         Self {
             signed_in: s.signed_in,
             problem: problem_vm(s.problem),
-            active_bots: s.active_bots.into_iter().map(map_bot).collect(),
-            paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
-            hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
+            bots: s
+                .bots
+                .into_iter()
+                .map(|b| SidebarBotItemSliceVm {
+                    bot_id: b.bot_id.into(),
+                    environment_id: b.environment_id.into(),
+                    name: b.name,
+                    avatar_seed: b.avatar_seed,
+                    avatar_tone: b.avatar_tone,
+                    unread: b.unread,
+                    line: b.line,
+                    activity: b.activity.map(|activity| match activity {
+                        BotActivity::NeedsYou => AgentLabel::NeedsYou,
+                        BotActivity::Working => AgentLabel::InProgress,
+                    }),
+                    since_ms: b.since_ms,
+                    quiet: b.quiet,
+                    offline: b.offline,
+                    hidden: b.hidden,
+                    route: b.route,
+                })
+                .collect(),
+            first_bot: s.first_bot.map(|b| FirstBotSliceVm {
+                environment_id: b.environment_id.into(),
+                name: b.name,
+                avatar_seed: b.avatar_seed,
+                avatar_tone: b.avatar_tone,
+                route: b.route,
+            }),
+            own_tasks: s
+                .own_tasks
+                .into_iter()
+                .map(|t| OwnTaskSliceVm {
+                    environment_id: t.environment_id.into(),
+                    task_id: t.task_id.into(),
+                    title: t.title,
+                    line: t.line,
+                    since_ms: t.since_ms,
+                    route: t.route,
+                })
+                .collect(),
             new_bot_route: s.new_bot_route,
             workspaces: s
                 .workspaces
@@ -527,15 +564,12 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
                 .map(|w| SidebarWorkspaceItemSliceVm {
                     workspace_id: w.workspace_id.into(),
                     name: w.name,
+                    tone: w.tone,
                     shared: w.shared,
                     route: w.route,
                 })
                 .collect(),
-            explainer: SidebarExplainerVm {
-                explainer_entry_visible: s.explainer_entry_visible,
-                explainer_count: s.explainer_count,
-                has_explainer_unread: s.has_explainer_unread,
-            },
+            explainers_available: s.explainers_available,
             footer_attention_dot: s.footer_attention_dot,
         }
     }

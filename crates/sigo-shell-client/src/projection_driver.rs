@@ -10,7 +10,7 @@ use sigo_environment_client::{
     WindowDemand, WindowWorkGate, jitter_seed,
 };
 use sigo_layout_client::LayoutSceneView;
-use sigo_service_client::ServiceClient;
+use sigo_service_client::{ServiceClient, Workspace};
 use sigo_types::{
     BoxFuture,
     id::{CoreId, EnvironmentId, PaneId, SpaceId},
@@ -31,6 +31,25 @@ const WORKSPACES_RETRY: BackoffConfig = BackoffConfig {
     max_ms: 30_000,
     max_jitter_percent: 20,
 };
+
+/// Which of the four tiles a Workspace has. The Service sends `tile-1` to `tile-4`.
+fn tile_tone(color: &str) -> u32 {
+    color
+        .strip_prefix("tile-")
+        .and_then(|tone| tone.parse().ok())
+        .filter(|tone| (1..=4).contains(tone))
+        .unwrap_or(1)
+}
+
+fn workspace_row(workspace: Workspace) -> SidebarWorkspaceItemSlice {
+    SidebarWorkspaceItemSlice {
+        route: format!("/?workspaces={}", workspace.id),
+        workspace_id: workspace.id,
+        name: workspace.name,
+        tone: tile_tone(&workspace.color),
+        shared: workspace.member_count > 1,
+    }
+}
 
 /// Asks the Service as the signed-in account.
 type AccountSession = (ServiceClient, SecretString);
@@ -148,10 +167,12 @@ impl ProjectionDriver {
         let mut gate = WindowWorkGate::new(&window, &shutdown, "projection");
         while gate.enter().await {
             let (sessions, mut session) = watch::channel(None);
+            let mut lists = session.clone();
             let work = async {
                 tokio::join!(
                     self.follow_shell(shell.as_mut(), &sessions),
                     self.follow_workspaces(&mut session, &mut power),
+                    self.follow_workspace_list(&mut lists),
                     self.follow_computers(&mut computers),
                     self.follow_layout(&mut scene, &mut front),
                     self.follow_local_inbox(&mut environment),
@@ -186,22 +207,7 @@ impl ProjectionDriver {
                         .map(|client| (client, bearer)),
                     None => None,
                 };
-                sessions.send_replace(session.clone());
-                if let Some((client, bearer)) = session
-                    && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
-                {
-                    self.projection.set_workspaces(
-                        workspaces
-                            .into_iter()
-                            .map(|workspace| SidebarWorkspaceItemSlice {
-                                route: format!("/?workspaces={}", workspace.id),
-                                workspace_id: workspace.id,
-                                name: workspace.name,
-                                shared: workspace.member_count > 1,
-                            })
-                            .collect(),
-                    );
-                }
+                sessions.send_replace(session);
             } else if !input.signed_in && last_signed_in {
                 sessions.send_replace(None);
                 self.projection.set_workspaces(Vec::new());
@@ -239,6 +245,7 @@ impl ProjectionDriver {
                         inbox = client.workspace_inbox(bearer.expose_secret()) => match inbox {
                             Ok(inbox) => {
                                 self.projection.set_workspace_inbox(inbox);
+                                self.projection.workspaces_changed();
                                 failures = 0;
                             }
                             // Without an answer it stays as it was.
@@ -255,6 +262,40 @@ impl ProjectionDriver {
             };
             tokio::select! {
                 () = poll => {}
+                changed = sessions.changed() => if changed.is_err() { break },
+            }
+        }
+    }
+
+    /// Lists the Workspaces at sign-in, and again after each answer about what waits and each change
+    /// that a page can have made. A failure keeps the list and is tried again.
+    async fn follow_workspace_list(&self, sessions: &mut watch::Receiver<Option<AccountSession>>) {
+        loop {
+            let session = sessions.borrow_and_update().clone();
+            let read = async {
+                let Some((client, bearer)) = session else {
+                    return std::future::pending().await;
+                };
+                let mut failures = 0;
+                loop {
+                    match client.list_workspaces(bearer.expose_secret()).await {
+                        Ok(workspaces) => {
+                            failures = 0;
+                            let rows = workspaces.into_iter().map(workspace_row);
+                            self.projection.set_workspaces(rows.collect());
+                        }
+                        Err(_) => failures += 1,
+                    }
+                    let retry =
+                        Duration::from_millis(WORKSPACES_RETRY.delay_ms(failures, jitter_seed()));
+                    tokio::select! {
+                        () = self.projection.workspaces_may_differ() => {}
+                        () = tokio::time::sleep(retry), if failures > 0 => {}
+                    }
+                }
+            };
+            tokio::select! {
+                () = read => {}
                 changed = sessions.changed() => if changed.is_err() { break },
             }
         }
@@ -603,6 +644,55 @@ mod tests {
         }
         drop(sessions);
         actor.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_workspace_made_in_a_page_is_listed_at_once() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let projection = WorkbenchProjection::new();
+        projection.set_shell_flags("connected", true, false);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let origin = sigo_service_client::ServiceOrigin::parse(&origin).unwrap();
+        let session = (
+            ServiceClient::new(origin).unwrap(),
+            SecretString::new("session".into()),
+        );
+        let (_sessions, mut rx) = watch::channel(Some(session));
+        let driver = ProjectionDriver::new(projection.clone());
+        let actor = tokio::spawn(async move { driver.follow_workspace_list(&mut rx).await });
+        let mut bots = projection.subscribe_sidebar_bots();
+        for (names, listed) in [
+            (&["Payments"][..], &[("Payments", 2)][..]),
+            (&["Payments", "Design"], &[("Payments", 2), ("Design", 2)]),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0u8; 4096];
+            let read = socket.read(&mut request).await.unwrap();
+            assert!(request[..read].starts_with(b"GET /v1/workspaces "));
+            let rows = names.iter().map(|name| {
+                serde_json::json!({
+                    "id": name.to_lowercase(), "name": name, "key": "K", "color": "tile-2",
+                    "version": 1, "role": "owner", "memberCount": 1, "membersCanInvite": true,
+                    "canInvite": true, "createdAt": 1, "updatedAt": 1,
+                })
+            });
+            let body = serde_json::Value::Array(rows.collect()).to_string();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(head.as_bytes()).await.unwrap();
+            bots.changed().await.unwrap();
+            let workspaces = projection.sidebar_bots().workspaces;
+            let rows: Vec<_> = workspaces
+                .iter()
+                .map(|row| (row.name.as_str(), row.tone))
+                .collect();
+            assert_eq!(rows, listed);
+            projection.workspaces_changed();
+        }
+        actor.abort();
     }
 
     #[tokio::test]

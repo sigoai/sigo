@@ -16,7 +16,6 @@ import {
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
-import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import {
   buildAgentGroups,
   groupRows,
@@ -25,7 +24,6 @@ import {
   WITHOUT_TAB_GROUP,
 } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
-import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { canFilterComputers, computerFilterMenu, hiddenNeeds } from "./sidebar-filter.ts";
 import { buildPlaceRows, type SidebarPlacesInput } from "./sidebar-places.ts";
 import {
@@ -37,7 +35,7 @@ import {
   withoutState,
 } from "./sidebar-row.ts";
 
-const NOWHERE: SidebarFront = { agent: "", space: "space:local:core-fixture:space-1", route: "" };
+const NOWHERE: SidebarFront = { agent: "", space: "space:local:core-fixture:space-1" };
 const NO_FOLDS = { unfolded: new Set<string>(), folded: new Set<string>() };
 const at = (terminalId: string, environmentId = "local"): SidebarFront => ({
   ...NOWHERE,
@@ -140,7 +138,7 @@ function places(
 ) {
   return buildPlaceRows({
     spaces,
-    agents: collectAgents({ computers: spaces.computers, inbox, bots: undefined }),
+    agents: collectAgents({ computers: spaces.computers, inbox }),
     computerFolds: [],
     machineFolds: [],
     icons: {},
@@ -156,10 +154,9 @@ function groups(
   spaces: SidebarSpacesSliceVm,
   inbox: SidebarInboxSliceVm,
   over: Partial<GroupsOptions> = {},
-  bots = makeFixtureBotsSlice("populated", "off", false, false, false),
 ) {
   const { front = NOWHERE, folds = NO_FOLDS, ...options } = over;
-  const agents = collectAgents({ computers: spaces.computers, inbox, bots });
+  const agents = collectAgents({ computers: spaces.computers, inbox });
   // As the list draws them.
   return buildAgentGroups(agents, { sort: "need", nowMs: 0, ...options }).map((group) => {
     const open = isGroupOpen(group, folds, front.agent);
@@ -178,7 +175,7 @@ const drawnRows = (rows: readonly SidebarRow[], front: SidebarFront) =>
 const says = (row: SidebarRow) =>
   [
     "  ".repeat(row.level),
-    row.lead && `${row.lead} · `,
+    row.under && `${row.under} · `,
     row.name,
     row.space?.working ? " (moves)" : "",
     row.state ? ` (${row.state})` : "",
@@ -212,7 +209,7 @@ test("sidebar places: a Space under its computer, a worktree under its checkout,
   expect(rows.filter((row) => isInFront(row, NOWHERE)).map((row) => row.name)).toEqual(["sigo"]);
 
   // A page over the work area hides the tabs, so the Space says it again.
-  const page = { agent: "", space: "", route: "/?bots=x" };
+  const page = { agent: "", space: "" };
   expect(drawnRows(rows, page).map(says)[1]).toBe("  sigo (needs)");
   expect(rows.some((row) => isInFront(row, page))).toBe(false);
 });
@@ -242,8 +239,8 @@ test("sidebar places: the own computer has no host name, and agents outside Spac
     entry("t1", "Done", { ...outside, cwd: "/Users/alex/code/acme-app/" }),
     entry("t2", "Done", { ...outside, cwd: "" }),
   ]);
-  const leads = groups(named, inbox).flatMap((group) => group.rows.map((one) => one.lead));
-  expect(leads).toEqual(["acme-app", "This computer"]);
+  const under = groups(named, inbox).flatMap((group) => group.rows.map((one) => one.under));
+  expect(under).toEqual(["acme-app", "This computer"]);
 });
 
 test("sidebar places: an offline computer waits folded, and opens to what it had", () => {
@@ -384,7 +381,7 @@ test("sidebar filter: its menu says who waits on the computers that are not list
     entry("t1", "Needs you"),
     entry("t4", "Needs you", { environmentId: "tokyo" }),
   ]);
-  const agents = collectAgents({ computers: spaces.computers, inbox, bots: undefined });
+  const agents = collectAgents({ computers: spaces.computers, inbox });
   const calls: string[] = [];
   const menu = computerFilterMenu(spaces, agents, {
     showComputer: (id) => calls.push(id),
@@ -480,13 +477,11 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
     entry("t4", "Needs you", { snoozed: true }),
     entry("t5", "Done"),
     entry("t6", "In progress", { pinned: true }),
-    question("bot-iris", "Needs you", { spaceName: "Iris" }),
-    question("bot-deps", "In progress", { spaceName: "Deps" }),
   ]);
   const listed = groups(spaces, inbox);
   expect(listed.map((group) => [group.label, group.count, group.rows.map(says)])).toEqual([
     ["Pinned", 1, ["sigo · t6 (working)"]],
-    ["Needs you", 2, ["sigo · t3 (needs)", "Iris · task of bot-iris (needs)"]],
+    ["Needs you", 1, ["sigo · t3 (needs)"]],
     ["Working", 1, ["sigo · t1 (working)"]],
     ["Done", 1, ["web · t5 (done)"]],
     ["Snoozed", 1, ["web · t4 (snoozed)"]],
@@ -498,7 +493,6 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
     ["Pinned", ["sigo · t6 (working)"]],
     ["sigo", ["t1 (working)", "t2 (idle)", "t3 (needs)"]],
     ["web", ["t4 (snoozed)", "t5 (done)"]],
-    ["Iris", ["task of bot-iris (needs)"]],
   ]);
 });
 
@@ -578,7 +572,7 @@ test("sidebar agents: one whose tab was just closed is not listed", () => {
   const spaces = makeSpaces({ "space-1": [terminal("t1"), terminal("t2")] });
   const inbox = inboxOf([entry("t1", "Idle"), entry("t2", "Idle"), entry("t3", "Idle")]);
   const closing = new Set(["terminal:local:core:t1", "terminal:local:core:t3"]);
-  const agents = collectAgents({ computers: spaces.computers, inbox, bots: undefined, closing });
+  const agents = collectAgents({ computers: spaces.computers, inbox, closing });
   expect(agents.map((agent) => agent.title)).toEqual(["t2"]);
 });
 
@@ -619,36 +613,19 @@ test("sidebar agents: an operation to approve needs you, once and while it is pe
 
   // Its agent is in no list, so the approval brings the row.
   const alone = groups(makeSpaces(), inboxOf([], [makeFixtureApproval({ terminalId: "gone" })]));
-  expect(alone.flatMap((group) => group.rows.map((row) => row.lead))).toEqual(["This computer"]);
+  expect(alone.flatMap((group) => group.rows.map((row) => row.under))).toEqual(["This computer"]);
 });
 
-test("sidebar agents: what cannot be reached is idle, and a Bot that rests is left out", () => {
+test("sidebar agents: what cannot be reached is idle, and what a Bot works on is with its Bot", () => {
   const spaces = makeSpaces({ "space-4": [terminal("t5")] }, { online: false });
   const inbox = inboxOf([
     entry("t5", "Needs you", { environmentId: "tokyo", computerOffline: true }),
-    question("bot-pr", "In progress", { spaceName: "PR acceptance" }),
+    question("bot-iris", "Needs you", { spaceName: "Iris" }),
   ]);
-  const bots = makeFixtureBotsSlice("localOffline", "off", false, false, false);
-  const listed = groups(spaces, inbox, {}, bots);
-  expect(listed.map((group) => [group.label, group.count, group.tail])).toEqual([
+  expect(groups(spaces, inbox).map((group) => [group.label, group.count, group.tail])).toEqual([
     ["Needs you", 0, null],
     ["Working", 0, null],
     ["Done", 0, null],
     ["Idle", 1, null],
   ]);
-  expect(waitingAgents(inbox)).toHaveLength(0);
-  expect(buildBotRows(bots, makeSpaces()).some((row) => row.extra === "Offline")).toBe(true);
-  expect(buildBotRows(bots, makeSpaces()).every((row) => row.state === null)).toBe(true);
-});
-
-test("sidebar rows: a Bot stays selected while its page is open at one question", () => {
-  const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
-  const row = buildBotRows(bots, makeSpaces())[0]!;
-  const route = bots.activeBots.find((bot) => row.key.endsWith(bot.botId))?.route ?? "";
-  expect(route).not.toBe("");
-  const at = (front: string) => isInFront(row, { ...NOWHERE, route: front });
-  expect(at(route)).toBe(true);
-  expect(at(`${route}&decision=task%3Ad1`)).toBe(true);
-  expect(at(`${route}0`)).toBe(false);
-  expect(at("")).toBe(false);
 });

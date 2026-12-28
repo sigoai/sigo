@@ -14,10 +14,10 @@ import { cleanUp } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { clickView } from "./desktop-native-ui.ts";
+import { clickView, openPlace } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// SIGO-1215: `Open preview` on a Bot's delivery opens the site in a window of its own. The click is
+// SIGO-1215: `Try it` on a Bot's delivery opens the site in a window of its own. The click is
 // a real mouse click in the Web surface, and the link comes from the real Host daemon.
 
 const previewsSchema = z.object({
@@ -74,7 +74,7 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
     root = undefined;
   });
 
-  test("Open preview opens one window of its own, keeps its link to itself, and comes back when the site does", async () => {
+  test("Try it opens one window of its own, keeps its link to itself, and comes back when the site does", async () => {
     test.setTimeout(150_000);
     const sigoBin = compiledSigo();
     test.skip(!existsSync(sigoBin), "Requires the compiled sigo daemon.");
@@ -138,14 +138,14 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
         point = pointSchema.parse(
           await client.webviewEval(`(() => {
                 const button = [...document.querySelectorAll("button")]
-                  .find((each) => each.textContent?.trim() === "Open preview" && !each.disabled);
+                  .find((each) => each.textContent?.trim() === "Try it" && !each.disabled);
                 if (!button) return null;
                 button.scrollIntoView({ block: "center" });
                 const box = button.getBoundingClientRect();
                 return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
               })()`),
         );
-        expect(point, "the delivery offers Open preview").not.toBeNull();
+        expect(point, "the delivery offers Try it").not.toBeNull();
       }).toPass({ timeout: 25_000 });
       expect(await client.call("test.window.clickWebPage", point ?? {})).toEqual({ clicked: true });
     };
@@ -153,6 +153,7 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
     await client.clearExternalUrls();
     // The sign-in went to the browser; from here on nothing does.
     const { lastExternalUrl } = await client.snapshot();
+    await openPlace(client, "bots");
     await clickView(client, `sidebar-row-bot:${bot.id}`);
     expect(await previews()).toEqual([]);
     await openPreview();

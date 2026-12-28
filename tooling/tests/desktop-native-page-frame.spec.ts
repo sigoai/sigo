@@ -13,7 +13,9 @@ import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 
 // A full Web page has the whole stage and draws its own card on it (decision 0203, rules M1 and M2).
 
-const SIDEBAR_WIDTH = 264;
+/** The navigation, and the list beside it (decision 0227). */
+const NAV_WIDTH = 72;
+const SIDEBAR_WIDTH = NAV_WIDTH + 232;
 
 const frameSchema = z.object({
   window: z.object({ width: z.number(), height: z.number() }),
@@ -118,7 +120,7 @@ test.describe("native Desktop page frame @desktop-native", () => {
       ["computers", "/"],
     ] as const;
 
-    // Beside the open sidebar the page reaches 8px over its padding, so the card starts at 264px.
+    // Beside the open sidebar the page reaches 8px over its padding, so the card starts at 304px.
     for (const [name, route] of pages) {
       await client.webviewOpenTab({ tabId: name, route, title: name });
       await expect
@@ -132,7 +134,7 @@ test.describe("native Desktop page frame @desktop-native", () => {
     await client.toggleSidebar();
     for (const [name] of pages) {
       await client.webviewSelectTab(name);
-      await oneCard(1280, name);
+      await oneCard(1280 - NAV_WIDTH + 8, name);
       await client.windowScreenshot({ path: test.info().outputPath(`${name}-no-sidebar.png`) });
     }
 

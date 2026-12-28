@@ -43,6 +43,7 @@ export function NewWorkspaceDialog({
   api,
   workspaces,
   open,
+  closeOnRouteChange = true,
   onOpenChange,
   onCreated,
 }: {
@@ -50,11 +51,13 @@ export function NewWorkspaceDialog({
   /** Workspaces the Account already belongs to: drives the key suggestion, the local conflict check, and the default color. */
   workspaces: readonly Workspace[];
   open: boolean;
+  /** False where the dialog is the page itself. */
+  closeOnRouteChange?: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (workspace: Workspace) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} closeOnRouteChange={closeOnRouteChange} onOpenChange={onOpenChange}>
       {open && (
         <NewWorkspaceForm
           api={api}

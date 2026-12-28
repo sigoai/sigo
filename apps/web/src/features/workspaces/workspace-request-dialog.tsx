@@ -6,8 +6,8 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccountWorkspaceInbox, WorkspaceInboxNeedsYouRows } from "./workspace-inbox-items.tsx";
 
 /**
- * One invitation, request to join or ownership transfer over the native window of Desktop. `Next that needs
- * you` opens it, because the native sidebar has no row for it.
+ * One invitation, request to join or ownership transfer over the native window of Desktop. The
+ * native Workspaces list and `Next that needs you` open it, because a native row cannot answer it.
  */
 export function WorkspaceRequestDialog({
   requestId,

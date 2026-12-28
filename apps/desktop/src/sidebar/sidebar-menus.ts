@@ -365,38 +365,3 @@ export function createInSpaceMenu(
     ...worktreeRows(target, actions),
   ];
 }
-
-export function accountMenu(
-  actions: SidebarActions,
-  options: {
-    readonly explainers: boolean;
-    readonly onSettings: () => void;
-    readonly onExplainers: () => void;
-  },
-): readonly DesktopMenuEntry[] {
-  return [
-    {
-      id: "account-settings",
-      label: "Settings",
-      icon: "settings",
-      shortcut: "mod+,",
-      onSelect: options.onSettings,
-    },
-    {
-      id: "account-add-phone",
-      label: "Add phone…",
-      icon: "smartphone",
-      onSelect: () => actions.openSettings("add-phone"),
-    },
-    options.explainers
-      ? {
-          id: "account-explainers",
-          label: "Explainers",
-          icon: "book-open",
-          onSelect: options.onExplainers,
-        }
-      : null,
-    { type: "separator" },
-    { id: "account-sign-out", label: "Sign out", icon: "log-out", onSelect: actions.signOut },
-  ];
-}

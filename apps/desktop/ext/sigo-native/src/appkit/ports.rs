@@ -2,6 +2,7 @@
 
 use super::pane::viewport::PaneViewport;
 use super::webview::policy::WebOriginMode;
+use super::webview::signed_out_drafts::SignedOutDrafts;
 use sigo_command_client::TerminalKeyRoute;
 use sigo_layout_client::{SolvedLayoutGeometry, SplitDirection, StageSize};
 use sigo_shell_client::explainer_ready::CursorLine;
@@ -81,6 +82,8 @@ pub(crate) struct WebConfiguration {
     pub service: String,
     pub zoom: PageZoomLevel,
     pub store_uuid: Option<String>,
+    /// Handed out once, to the view that is built after signing in.
+    pub signed_out_drafts: Option<SignedOutDrafts>,
 }
 
 pub(crate) trait WebSession: Send + Sync {

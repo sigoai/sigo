@@ -756,7 +756,51 @@
       "board": "DeskNavigation",
       "state": {
         "place": "bots|terminals|workspaces",
-        "state": "normal|narrow|empty|signedOut"
+        "state": "normal|signedOut"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/navigation/Navigation.tsx#Navigation"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-navigation.spec.ts#the Places lead back to their pages, and the native lists and the page stay together",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "place": "workspaces"
+          },
+          "what": "Workspaces lists requests above the Workspaces, and a press opens the request in a dialog",
+          "reason": "The number on the icon always leads to a row. A native row cannot answer an invitation, so the dialog of SIGO-1426 does.",
+          "ticket": "SIGO-1428"
+        },
+        {
+          "state": {
+            "place": "bots"
+          },
+          "what": "An offline Bot names its computer",
+          "reason": "The list has the Bots of every computer, so Offline alone does not say what to wake.",
+          "ticket": "SIGO-1428"
+        }
+      ]
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "terminals",
+        "state": "folded|tooltip"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/navigation/Navigation.tsx#Navigation"
+      },
+      "fixture": "desktop-native:apps/desktop/src/navigation/Navigation.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "bots|terminals|workspaces",
+        "state": "narrow|empty"
       },
       "platform": "desktop",
       "target": {},
@@ -766,7 +810,7 @@
       "board": "DeskNavigation",
       "state": {
         "place": "terminals",
-        "state": "folded|tooltip|narrowList"
+        "state": "narrowList"
       },
       "platform": "desktop",
       "target": {},
@@ -1050,7 +1094,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+        "component": "apps/desktop/src/sidebar/BotsList.tsx#BotsList"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
@@ -1142,7 +1186,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/SidebarAccountRow.tsx#SidebarAccountRow"
+        "component": "apps/desktop/src/sidebar/WorkspacesList.tsx#WorkspacesList"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"

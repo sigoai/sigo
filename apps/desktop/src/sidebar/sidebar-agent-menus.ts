@@ -1,4 +1,4 @@
-import type { OperationApprovalSliceVm } from "sigo-native";
+import type { InboxEntrySliceVm, OperationApprovalSliceVm } from "sigo-native";
 
 import { mapOperationApprovalSlice } from "../inbox/index.ts";
 import { loanRow } from "../lending/index.ts";
@@ -9,11 +9,12 @@ import { canDelete, type SidebarAgentTarget } from "./sidebar-row.ts";
 
 /** What can be said about an agent. No row of these affects another (decision 0166). */
 export function markRows(
-  { target, entry }: Pick<SidebarAgentTarget, "target" | "entry">,
+  entry: InboxEntrySliceVm | null,
   actions: Pick<SidebarActions, "markAgent" | "lend" | "takeBack">,
 ): readonly DesktopMenuEntry[] {
   // What a Bot works on is marked by its Bot.
-  if (!entry || target.kind !== "terminal") return [];
+  if (entry?.target.kind !== "terminal") return [];
+  const { target } = entry;
   const mark = (name: InboxMark) => () => actions.markAgent(target, name);
   return [
     entry.attention.pinned
@@ -79,7 +80,7 @@ export function agentMenu(
     target.placed
       ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
       : null,
-    ...markRows(target, actions),
+    ...markRows(target.entry, actions),
     ...(canDelete(target)
       ? ([
           { type: "separator" },

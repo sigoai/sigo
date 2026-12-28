@@ -64,7 +64,7 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
     const map = new Map<string, string>();
     const slice = props.sidebarBots?.();
     if (!slice) return map;
-    for (const bot of [...slice.activeBots, ...slice.pausedBots]) {
+    for (const bot of slice.bots) {
       map.set(bot.botId, bot.name);
     }
     return map;

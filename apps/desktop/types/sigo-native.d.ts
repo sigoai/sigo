@@ -1068,6 +1068,15 @@ export interface FilesRootVm {
   pinned: boolean;
 }
 
+/** The Bot that a Computer without one offers. The first message to it makes it. */
+export interface FirstBotSliceVm {
+  environmentId: string;
+  name: string;
+  avatarSeed: number;
+  avatarTone: number;
+  route: string;
+}
+
 /** Acyclic view-model snapshot of the Desktop Handoff controller state. */
 export interface HandoffStateVm {
   /** Current machine phase (`"idle"`, `"focusing"`, `"away_no_handoff"`, `"surfaced"`). */
@@ -1635,6 +1644,16 @@ export interface OperationApprovalSliceVm {
 
 export type OuterDropZone = "left" | "right" | "top" | "bottom";
 
+/** A Task that the person supervises without a Bot and that waits for them. */
+export interface OwnTaskSliceVm {
+  environmentId: string;
+  taskId: string;
+  title: string;
+  line: string;
+  sinceMs: number;
+  route: string;
+}
+
 /** A device that can access this computer. */
 export interface OwnerDevice {
   id: string;
@@ -2159,6 +2178,12 @@ export interface PlaceCountsVm {
   workspaces: number;
 }
 
+/** Where the icons of Bots and Workspaces lead back to; `None` where nothing was open yet. */
+export interface PlacePagesVm {
+  bots?: string | null;
+  workspaces?: string | null;
+}
+
 /** One of the three parts of Sigo that the navigation leads to. */
 export type PlaceVm = "bots" | "terminals" | "workspaces";
 
@@ -2434,6 +2459,7 @@ export interface ShortcutsSnapshot {
   commandDispatchCount: number;
 }
 
+/** One row of the list of Bots. */
 export interface SidebarBotItemSliceVm {
   botId: string;
   environmentId: string;
@@ -2441,26 +2467,34 @@ export interface SidebarBotItemSliceVm {
   avatarSeed: number;
   avatarTone: number;
   unread: boolean;
-  needsYouCount: number;
-  paused: boolean;
-  offlineQueueCount: number;
-  offlineComputerName?: string | null;
-  quotaExhausted: boolean;
-  lastMessagePreview: string;
-  lastActivityLabel: string;
+  /** What it asks or does now, or why it does nothing. */
+  line: string;
+  /** `Needs you` or `In progress`; `None` while it neither asks nor works. */
+  activity?: AgentLabel | null;
+  /** When what `line` says began. */
+  sinceMs?: number | null;
+  /** It cannot work now, so its face and name are quiet. */
+  quiet: boolean;
+  /** Its Computer cannot be asked to change it. */
+  offline: boolean;
+  /** The person hid it. It is listed while it needs them or is open. */
+  hidden: boolean;
   route: string;
 }
 
+/** The lists of Bots and of Workspaces. */
 export interface SidebarBotsSliceVm {
   signedIn: boolean;
   problem?: string | null;
-  activeBots: (SidebarBotItemSliceVm)[];
-  pausedBots: (SidebarBotItemSliceVm)[];
-  hiddenBotIds: (string)[];
+  /** The Bots of every Computer, also the hidden ones. */
+  bots: (SidebarBotItemSliceVm)[];
+  /** Set while no Computer has a Bot. */
+  firstBot?: FirstBotSliceVm | null;
+  ownTasks: (OwnTaskSliceVm)[];
   newBotRoute: string;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
+  explainersAvailable: boolean;
   footerAttentionDot: boolean;
-  explainer: SidebarExplainerVm;
 }
 
 /** Read-only view model of `SidebarChrome`. Hidden Bots are in the sidebar Bots slice, and the filter is `shown_environment_id` of the Spaces slice. */
@@ -2471,12 +2505,6 @@ export interface SidebarChromeSnapshot {
   computerFolds: (ComputerFoldVm)[];
   /** Only the Remote machines the person opened or folded. */
   machineFolds: (MachineFoldVm)[];
-}
-
-export interface SidebarExplainerVm {
-  explainerEntryVisible: boolean;
-  explainerCount: number;
-  hasExplainerUnread: boolean;
 }
 
 export interface SidebarInboxSliceVm {
@@ -2533,6 +2561,8 @@ export interface SidebarTerminalSliceVm {
 export interface SidebarWorkspaceItemSliceVm {
   workspaceId: string;
   name: string;
+  /** Color of its tile, from 1 to 4. */
+  tone: number;
   shared: boolean;
   route: string;
 }
@@ -2795,6 +2825,14 @@ export interface WaitingThingVm {
   name: string;
   agent: string;
   device?: WaitingDeviceVm | null;
+  /** Where it waits, for what waits in a Workspace. */
+  workspace?: WaitingWorkspaceVm | null;
+}
+
+export interface WaitingWorkspaceVm {
+  workspaceId: string;
+  /** An invitation, a request to join or an ownership transfer; `None` for a mention. */
+  requestId?: string | null;
 }
 
 /** Why the Web surface host cannot show content. */
@@ -2844,6 +2882,8 @@ export interface WebSurfaceSnapshot {
   /** The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing what was open before: the page at `behind_route`, or the terminals when that is empty. */
   dialog: boolean;
   behindRoute: string;
+  /** The pages that the Places of the current account were left on. */
+  placePages: PlacePagesVm;
   theme: PreferredScheme;
   resolvedTheme: ResolvedScheme;
   density: DisplayDensity;

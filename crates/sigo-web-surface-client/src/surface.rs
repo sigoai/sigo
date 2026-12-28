@@ -1,6 +1,7 @@
 use crate::{
     Command, PageZoomLevel, Snapshot, WebHostEffect, WebHostEvent,
     appearance::{load_persisted_appearance, persist_appearance},
+    place_pages::PlacePagesStore,
     state::{Effect, State},
 };
 use sigo_platform::worker::OwnedWorker;
@@ -48,12 +49,19 @@ impl WebSurface {
             page_zoom: saved.page_zoom,
             ..initial
         };
+        let place_pages = PlacePagesStore::load(&data_dir);
+        let initial = Snapshot {
+            place_pages: place_pages.pages(&initial.service_origin, initial.account_id.as_ref()),
+            ..initial
+        };
         let (tx, snapshot) = watch::channel(initial.clone());
+        let (to_save, saved_pages) = watch::channel(place_pages.clone());
         let (queue, requests) = mpsc::sync_channel(64);
         let owner = OwnedWorker::new("sigo-web-surface", 1);
         let appearance = OwnedWorker::new("sigo-appearance", 1);
-        let mut state = State::new(initial);
+        let mut state = State::new(initial, place_pages);
         let disk = appearance.clone();
+        let pages_disk = OwnedWorker::new("sigo-place-pages", 1);
         // Synchronous NSH calls need their own worker even before the runtime starts.
         if let Err(error) = owner.try_submit(move || {
             for request in requests {
@@ -82,6 +90,20 @@ impl WebSurface {
                         Effect::PicturePage => port.picture_page(),
                         Effect::Zoom(level) => port.zoom(level),
                         Effect::OpenSettings(section) => port.open_settings(section),
+                        Effect::SavePlacePages(pages) => {
+                            to_save.send_replace(pages);
+                            let (path, latest) = (data_dir.clone(), saved_pages.clone());
+                            // A full queue already has a write that reads the latest pages.
+                            if let Err(error) = pages_disk.try_submit(move || {
+                                let pages = latest.borrow().clone();
+                                if let Err(error) = pages.save(&path) {
+                                    tracing::warn!(%error, "could not save the page of each Place");
+                                }
+                            }) && error.kind() != std::io::ErrorKind::WouldBlock
+                            {
+                                tracing::warn!(%error, "could not save the page of each Place");
+                            }
+                        }
                         Effect::SaveAppearance => {
                             let path = data_dir.clone();
                             let latest = tx.subscribe();

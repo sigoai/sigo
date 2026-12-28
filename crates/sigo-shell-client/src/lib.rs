@@ -70,13 +70,14 @@ pub use projection::{
 };
 pub use sidebar_chrome::{Fold, SidebarChrome, SidebarChromeController};
 pub use slices::{
-    BotAvatarSlice, ComputerFilter, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
-    InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
-    InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
-    InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
-    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    BotActivity, BotAvatarSlice, ComputerFilter, ComputerGroupSlice, Density,
+    ExplainerOperationApprovalSlice, FirstBotSlice, InboxAgentRequestSlice, InboxEntrySlice,
+    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
+    InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, LocalTaskTarget,
+    OperationApprovalSlice, OwnTaskSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
+    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
+    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };

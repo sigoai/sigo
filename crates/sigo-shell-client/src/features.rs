@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BackoffConfig, BotCardAskInfo, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
-    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, LocalTaskDecisionsInfo, jitter_seed,
+    BackoffConfig, BotCardAskInfo, BotInboxInfo, BotTasksInfo, BotsStreamPort, CallError,
+    EnvironmentClient, EnvironmentClientError, InboxStreamEvent, InboxStreamPort, jitter_seed,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
@@ -74,10 +74,10 @@ pub trait ShellFeaturesPort: Send + Sync {
     fn bot_inbox(&self) -> BoxFuture<'_, Result<BotInboxInfo, EnvironmentClientError>>;
 
     /// The open decisions of the Local Tasks of one Bot.
-    fn local_task_decisions<'a>(
+    fn bot_tasks<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>>;
+    ) -> BoxFuture<'a, Result<BotTasksInfo, EnvironmentClientError>>;
 
     /// What a Bot itself asks in its conversation.
     fn bot_card_asks<'a>(
@@ -101,11 +101,11 @@ impl ShellFeaturesPort for EnvironmentClient {
         Box::pin(self.get_bot_inbox())
     }
 
-    fn local_task_decisions<'a>(
+    fn bot_tasks<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>> {
-        Box::pin(Self::local_task_decisions(self, bot_id))
+    ) -> BoxFuture<'a, Result<BotTasksInfo, EnvironmentClientError>> {
+        Box::pin(Self::bot_tasks(self, bot_id))
     }
 
     fn bot_card_asks<'a>(
@@ -175,16 +175,20 @@ impl WorkbenchProjection {
             }
             let mut failed = false;
             let mut read = BTreeMap::new();
-            for bot in self.asking_bots(environment_id) {
+            for bot in self.busy_bots(environment_id) {
                 let asks = async {
-                    let tasks = port.local_task_decisions(&bot.id).await?;
+                    let BotTasksInfo { asking, work } = port.bot_tasks(&bot.id).await?;
                     // The whole conversation comes with its cards, so it is not read for nothing.
-                    let cards = if asks_itself(&bot, &tasks) {
+                    let cards = if asks_itself(&bot, &asking) {
                         port.bot_card_asks(&bot.id).await?
                     } else {
                         Vec::new()
                     };
-                    Ok::<_, EnvironmentClientError>(BotAsks { tasks, cards })
+                    Ok::<_, EnvironmentClientError>(BotAsks {
+                        tasks: asking,
+                        cards,
+                        work,
+                    })
                 };
                 let asks = match asks.await {
                     Ok(asks) => Some(asks),
@@ -280,7 +284,7 @@ impl WorkbenchProjection {
                 streams_inbox = event.inbox.is_some();
             }
             if let Some(bots) = event.bots {
-                self.set_computer_bots(environment_id, bots);
+                self.set_offered_bots(environment_id, bots, event.first_bot);
             }
             match event.inbox {
                 Some(local_tasks) => self.set_waiting_local_tasks(environment_id, local_tasks),

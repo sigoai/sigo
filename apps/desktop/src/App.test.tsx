@@ -27,7 +27,7 @@ test("renders the persistent shell without a top bar, and Settings in its own wi
   expect(app.shows("id:desk-main-stage")).toBe(true);
 
   // Opening Settings reveals the independent native window.
-  await app.press("id:sidebar-settings");
+  await app.press("id:navigation-settings");
   await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-account");
   await app.waitFor("Not signed in");

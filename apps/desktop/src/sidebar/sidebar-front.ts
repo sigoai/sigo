@@ -16,10 +16,11 @@ export function createSidebarFront(props: {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly stageMode: Accessor<MainStageMode>;
 }) {
-  const route = computed(() => stageRoute(props.webSurface?.()));
   const workInView = computed(() => {
     const mode = props.stageMode();
-    return route() === "" && (mode === "workbench" || mode === "emptyWork");
+    return (
+      stageRoute(props.webSurface?.()) === "" && (mode === "workbench" || mode === "emptyWork")
+    );
   });
   const agent = computed(() => {
     const terminal = workInView() ? terminalInFront(props.layout?.()) : null;
@@ -34,7 +35,6 @@ export function createSidebarFront(props: {
       spaceId: activeSpaceId,
     });
   });
-  const has = (row: SidebarRow) =>
-    isInFront(row, { agent: agent(), space: space(), route: route() });
-  return { route, agent, has };
+  const has = (row: SidebarRow) => isInFront(row, { agent: agent(), space: space() });
+  return { agent, has };
 }

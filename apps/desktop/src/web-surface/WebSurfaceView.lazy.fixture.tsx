@@ -19,6 +19,7 @@ function hiddenSurface(): WebSurfaceSnapshot {
     peekTitle: "",
     dialog: false,
     behindRoute: "",
+    placePages: { bots: null, workspaces: null },
     theme: "dark",
     resolvedTheme: "dark",
     density: "comfortable",

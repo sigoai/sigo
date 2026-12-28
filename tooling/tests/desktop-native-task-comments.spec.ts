@@ -370,7 +370,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     const written = pulled.collections.find(({ collection }) => collection === "task_comments");
     const { authorId } = z.object({ authorId: z.string() }).parse(written?.items[0]);
     const you = `[@You](sigo://member/${authorId})`;
-    const dot = "sidebar-workspaces-dot";
+    const dot = "navigation-workspaces-count";
     const dotIsGone = () =>
       expect
         .poll(() => client.call("test.ui.visibleIds", {}).then((ids) => JSON.stringify(ids)))

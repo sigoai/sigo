@@ -52,12 +52,13 @@ pub(crate) fn bot_of_route(route: &str) -> Option<String> {
 
 /// Whether the page draws a dialog over the whole window: New Bot, the card of a Local Task, and
 /// signing in to a connector again or reviewing it (`/?connector=<id>&env=<environmentId>`, opened
-/// by Settings), and a request of a Workspace (`/?request=<id>`).
+/// by Settings), a request of a Workspace (`/?request=<id>`), and New Workspace.
 pub(crate) fn is_dialog_route(route: &str) -> bool {
     bot_of_route(route).is_some_and(|bot| bot == "new" || route.contains("&task="))
         || ["connector", "request"]
             .iter()
             .any(|name| query_of_route(route, name).is_some())
+        || query_of_route(route, "workspaces").as_deref() == Some("new")
 }
 
 pub(crate) fn title_for_route(route: &str) -> String {
@@ -139,5 +140,6 @@ mod tests {
             "/?bot=b-1&env=e-1&decision=task%3Ak-1%3Ar1"
         ));
         assert!(!is_dialog_route("/?workspaces=w-1&task=PAY-1"));
+        assert!(is_dialog_route("/?workspaces=new"));
     }
 }

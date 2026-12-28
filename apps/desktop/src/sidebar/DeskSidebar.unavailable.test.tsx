@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-const SIDEBAR = { width: 264, height: 900 };
+const SIDEBAR = { width: 232, height: 900 };
 
 test("Bots that cannot be read say so in their place, and Try again asks again", async () => {
   const app = await open("./DeskSidebar.unavailable.fixture.tsx", SIDEBAR);
@@ -41,6 +41,7 @@ test("a failing Inbox has its own notice and leaves the Bots alone", async () =>
   const app = await open("./DeskSidebar.unavailable.fixture.tsx", SIDEBAR);
 
   await app.press("id:works");
+  await app.press("id:terminals");
   await app.press("id:inbox-fails");
   expect(app.texts()).toContain("Inbox unavailable");
   expect(app.texts()).not.toContain("Bots unavailable");

@@ -5,6 +5,7 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { NewWorkspacePage } from "../workspaces/new-workspace-page.tsx";
 import { WorkspaceInboxReport } from "../workspaces/workspace-inbox-report.tsx";
 import { WorkspaceRequestDialog } from "../workspaces/workspace-request-dialog.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
@@ -151,6 +152,18 @@ function DesktopWebTabContent({
         requestId={target.requestId}
         active={active}
         onClose={() => onReplaceRoute("/")}
+      />
+    );
+  }
+
+  if (target.kind === "new-workspace") {
+    return (
+      <NewWorkspacePage
+        active={active}
+        onClose={() => onReplaceRoute("/")}
+        onCreated={({ id }) =>
+          onReplaceRoute(`/?${new URLSearchParams({ workspaces: id }).toString()}`)
+        }
       />
     );
   }

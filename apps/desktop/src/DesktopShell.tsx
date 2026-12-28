@@ -11,13 +11,13 @@ import {
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
-import { anythingWaits, openNextWaiting, waitingDevices } from "./inbox/next-waiting.ts";
+import { openNextWaiting, waitingDevices } from "./inbox/next-waiting.ts";
+import { Navigation } from "./navigation/Navigation.tsx";
 import { openSettings } from "./settings/index.ts";
 import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
   CARD_GAP,
-  SIDEBAR_OPEN_WIDTH,
-  type CoreLostPhase,
+  corePhaseOf,
   DEFAULT_SIDEBAR_CHROME,
   DeskMainStage,
   DeskRightRailHost,
@@ -29,6 +29,7 @@ import {
   nativeShellChromeActions,
   resolveLeadInset,
   resolveNarrowWindowLayout,
+  resolvePageLeft,
   resolveTabInset,
   resolveWorkArea,
   TAB_STRIP_HEIGHT,
@@ -50,9 +51,9 @@ import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0179,
  * `DU-001`, `DU-002`, SIGO-1104).
  *
- * The sidebar, the tabs of the Space in front, a work area of cards (panes, a Web page, or an
- * empty page), an optional Files card and the overlay root. Panes and the Web surface are hidden,
- * never unmounted, while the window is open.
+ * The navigation, the list of its Place, the tabs of the Space in front, a work area of cards
+ * (panes, a Web page, or an empty page), an optional Files card and the overlay root. Panes and the
+ * Web surface are hidden, never unmounted, while the window is open.
  */
 export function DesktopShell(props: DesktopShellProps) {
   const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
@@ -101,15 +102,7 @@ export function DesktopShell(props: DesktopShellProps) {
     }),
   );
 
-  const corePhase = computed<CoreLostPhase>(() => {
-    const snap = props.computerSnapshot?.();
-    if (!snap || snap.transport === "plannedRestart") return "connected";
-    if (snap.transport === "reconnecting" || snap.corePhase === "reconnecting")
-      return "reconnecting";
-    if (snap.corePhase === "warning") return "warning";
-    if (snap.corePhase === "grace") return "grace";
-    return "connected";
-  });
+  const corePhase = computed(() => corePhaseOf(props.computerSnapshot?.()));
 
   /** Why there are no panes to show, or null when there are. */
   const emptyWork = computed<EmptyWorkKind | null>(() => {
@@ -140,6 +133,8 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
+  const listInline = computed(() => sidebarMode() === "inline");
+  const pageLeft = computed(() => resolvePageLeft(listInline()));
   const paneArea = computed(() => {
     const mode = activeStageMode();
     return mode === "workbench" || mode === "coreLost";
@@ -157,13 +152,13 @@ export function DesktopShell(props: DesktopShellProps) {
         Boolean(props.filesRail?.().offline)),
   );
   const rightRailMode = computed(() => (railArea() ? narrowLayout().rightRailMode : "closed"));
-  const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
+  const leadInset = computed(() => resolveLeadInset(listInline()));
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
     const size = shellSize();
     if (size.width <= 0 || size.height <= 0) return undefined;
     return resolveWorkArea({
       ...size,
-      sidebarInline: sidebarMode() === "inline",
+      sidebarInline: listInline(),
       rightRailInlineWidth: narrowLayout().rightRailInlineWidth,
     });
   });
@@ -237,9 +232,8 @@ export function DesktopShell(props: DesktopShellProps) {
 
   watchUnreachedComputers(props.account);
 
-  // Devices are let in on the Devices page of Settings; the account row leads there.
+  // Devices are let in on the Devices page of Settings; the account leads there.
   const deviceWaiting = computed(() => waitingDevices(props.waiting?.()).length > 0);
-  const needsYou = computed(() => anythingWaits(props.waiting?.()));
 
   cleanup(
     registerComponentCommand("next-attention", () => {
@@ -290,7 +284,7 @@ export function DesktopShell(props: DesktopShellProps) {
       props.tabBar ? (
         <TabStrip
           tabBar={props.tabBar}
-          leadInset={() => resolveTabInset(sidebarMode() === "inline", fullScreen())}
+          leadInset={() => resolveTabInset(listInline())}
           onOpenNewTerminal={handleOpenNewTerminal}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.scratch ? { scratch: props.scratch } : {})}
@@ -319,6 +313,14 @@ export function DesktopShell(props: DesktopShellProps) {
     >
       <View class="flex-1 flex-col" style={{ filter: behind.window() ? "blur(8px)" : "none" }}>
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
+          <Navigation
+            computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
+            deviceWaiting={deviceWaiting}
+            {...(props.waiting ? { waiting: props.waiting } : {})}
+            {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
+            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+            {...(props.account ? { account: props.account } : {})}
+          />
           <DeskSidebarDrawer
             context={chromeContext}
             onDismissOverlay={() => sidebarManualOverlayOpen.set(false)}
@@ -332,17 +334,14 @@ export function DesktopShell(props: DesktopShellProps) {
                   computerFolds={() => chrome().computerFolds}
                   machineFolds={() => chrome().machineFolds}
                   stageMode={activeStageMode}
-                  computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
                   onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
-                  deviceWaiting={deviceWaiting}
-                  workspaceWaiting={() => (props.waiting?.().counts.workspaces ?? 0) > 0}
+                  {...(props.waiting ? { waiting: props.waiting } : {})}
                   {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
                   {...(props.computers ? { computers: props.computers } : {})}
                   {...(props.webSurface ? { webSurface: props.webSurface } : {})}
                   {...(props.layout ? { layout: props.layout } : {})}
-                  {...(props.account ? { account: props.account } : {})}
                   {...(props.scratch ? { scratch: props.scratch } : {})}
                 />
               ) : null
@@ -356,7 +355,6 @@ export function DesktopShell(props: DesktopShellProps) {
             slots={resolvedMainStageSlots}
             webPeekActive={webPeekActive}
             hiddenWorkbenchRailWidth={() => (railArea() ? 0 : narrowLayout().rightRailInlineWidth)}
-            besideSidebar={() => sidebarMode() === "inline"}
             tabs={tabsShown}
             leadInset={leadInset}
             onePane={() => narrowLayout().onePane}
@@ -375,7 +373,7 @@ export function DesktopShell(props: DesktopShellProps) {
             width={() => narrowLayout().filesWidth}
             maxWidth={() => narrowLayout().filesMaxWidth}
             onResize={setFilesWidth}
-            pageLeft={() => (sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP)}
+            pageLeft={pageLeft}
             onClose={() => setRightRailOpenState(false)}
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
@@ -387,7 +385,7 @@ export function DesktopShell(props: DesktopShellProps) {
             style={{
               top: CARD_GAP,
               right: CARD_GAP,
-              left: sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP,
+              left: pageLeft(),
               height: TAB_STRIP_HEIGHT,
               visibility: tabsShown() ? "visible" : "hidden",
               pointerEvents: tabsShown() ? "auto" : "none",
@@ -412,7 +410,7 @@ export function DesktopShell(props: DesktopShellProps) {
             ) : null
           }
         </View>
-        <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
+        <DeskSidebarToggle context={chromeContext} />
       </View>
 
       <DeskOverlayRoot

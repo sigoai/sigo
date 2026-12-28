@@ -1,7 +1,53 @@
 use super::*;
+
+#[test]
+fn each_place_leads_back_to_the_page_it_was_left_on() {
+    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
+    let tab = |id: &str| Some(id.parse::<TabId>().unwrap());
+    let pages = |state: &mut State| {
+        let pages = state.settle().0.place_pages;
+        (
+            pages.bots.unwrap_or_default(),
+            pages.workspaces.unwrap_or_default(),
+        )
+    };
+    state.open_tab(tab("bot:b-1"), "/?bot=b-1&env=e-1", None);
+    state.settle();
+    state.open_tab(tab("workspaces"), "/?workspaces=w-1", None);
+    let request = state.tab_requests[&tab("workspaces").unwrap()].clone();
+    // The page moves on by itself.
+    let route = "/?workspaces=w-1&tab=projects".to_owned();
+    let workspaces = tab("workspaces").unwrap();
+    state.report_web_route(Some(&request), &workspaces, route, String::new(), false);
+    let left = (
+        "/?bot=b-1&env=e-1".to_owned(),
+        "/?workspaces=w-1&tab=projects".to_owned(),
+    );
+    assert_eq!(pages(&mut state), left);
+    // Neither a dialog nor the terminals change it.
+    state.open_tab(tab("bot:new"), "/?bot=new&env=e-1", None);
+    assert_eq!(pages(&mut state), left);
+    state.hide();
+    assert_eq!(pages(&mut state), left);
+
+    let account = |id: Option<&'static str>| Command::Account {
+        service_origin: String::new(),
+        id: id.map(AccountId::from_static),
+    };
+    state.apply(account(Some("zoe")));
+    assert_eq!(pages(&mut state), left);
+    state.open_tab(tab("bot:b-2"), "/?bot=b-2&env=e-1", None);
+    assert_eq!(pages(&mut state).0, "/?bot=b-2&env=e-1");
+    // The page of the account is still in front when it signs out, and is not remembered.
+    state.apply(account(None));
+    assert_eq!(pages(&mut state), left);
+    state.open_tab(tab("bot:b-3"), "/?bot=b-3&env=e-1", None);
+    assert_eq!(pages(&mut state).0, "/?bot=b-3&env=e-1");
+}
+
 #[test]
 fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
-    let mut state = State::new(Snapshot::default());
+    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
     let tab = TabId::from_static("bot:b-1");
     state.open_tab(Some(tab.clone()), "/?bot=b-1", None);
     let previous = state.tab_requests.get(&tab).unwrap().clone();
@@ -23,7 +69,7 @@ fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
 
 #[test]
 fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
-    let mut state = State::new(Snapshot::default());
+    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
     for number in 0..50 {
         state.enqueue_frame(number.to_string());
     }
@@ -47,7 +93,7 @@ fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
 #[test]
 fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
     let returned = || Command::ConnectorSignInReturned("code=one-time&state=s".to_owned().into());
-    let mut web = State::new(Snapshot::default());
+    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
 
     // Without a page it waits for one.
     web.apply(returned());
@@ -65,7 +111,7 @@ fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
 
 #[test]
 fn only_a_visible_page_or_peek_zooms() {
-    let mut state = State::new(Snapshot::default());
+    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
     assert!(!state.apply(Command::Zoom(PageZoom::In)));
     assert_eq!(state.settle().0.page_zoom.percent(), 100);
     state.open_explainer_peek("/?explainers=exp-1", None);
@@ -77,7 +123,7 @@ fn only_a_visible_page_or_peek_zooms() {
 fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
     const BOT: &str = "/?bot=b-1&env=e-1";
     const NEW_BOT: &str = "/?bot=new&env=e-1";
-    let mut web = State::new(Snapshot::default());
+    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
     let report = |web: &mut State, tab_id: &str, route: &str| {
         let tab_id = tab_id.parse::<TabId>().unwrap();
         let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
@@ -151,7 +197,7 @@ fn the_right_panel_follows_the_page_in_front() {
     const BOT: &str = "/?bot=b-1&env=e-1";
     const NEW_BOT: &str = "/?bot=new&env=e-1";
     const WORKSPACES: &str = "/?workspaces=ws-1";
-    let mut web = State::new(Snapshot::default());
+    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
     let start_page = |web: &mut State| {
         web.transition(None, WebHostEvent::Demanded);
         web.transition(None, WebHostEvent::BridgeReady);

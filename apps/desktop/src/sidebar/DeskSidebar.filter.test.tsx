@@ -36,3 +36,12 @@ test("the menu of a computer lists it alone, or all of them again", async () => 
   await app.chooseMenuItem("Show only Mini");
   await app.waitUntil(() => !app.shows(COMPUTER("local")));
 });
+
+test("Bots lists the Bots of every computer, whatever the filter says", async () => {
+  const app = await openFilter();
+  await app.press("id:open-bots");
+  expect(app.shows(FILTER)).toBe(false);
+  // One on this computer, and one on another that is offline.
+  await app.waitFor("Iris");
+  await app.waitFor("MacBook Pro is offline");
+});

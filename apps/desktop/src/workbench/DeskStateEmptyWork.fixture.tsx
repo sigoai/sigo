@@ -206,7 +206,7 @@ mount(() => (
         snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
-        sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}
+        sidebarBots={() => makeFixtureBotsSlice("signedOut")}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
         {...keptChrome}

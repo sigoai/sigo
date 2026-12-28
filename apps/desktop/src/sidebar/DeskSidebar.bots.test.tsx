@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("a Bot row and New Bot open the routes that Rust built", async () => {
   const opened: unknown[][] = [];
   const app = await open("./DeskSidebar.bots.fixture.tsx", {
-    width: 264,
+    width: 232,
     height: 900,
     modules: {
       "sigo-native": {

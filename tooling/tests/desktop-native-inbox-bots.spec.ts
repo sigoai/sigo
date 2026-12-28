@@ -15,7 +15,8 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { countWaiting } from "./desktop-native-waiting.ts";
+import { openPlace } from "./desktop-native-ui.ts";
+import { countWaiting, openNext } from "./desktop-native-waiting.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // What waits on Local Tasks in the sidebar and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
@@ -115,17 +116,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
         .poll(() => client.call("test.window.clickElement", { testId }), { timeout: 25_000 })
         .toEqual({ clicked: true });
     const sidebar = async () => sidebarSchema.parse(await client.call("inbox.sidebar"));
-    // The window runs this Command, so choose the real item once the window knows who waits.
-    const next = async (waiting: number) => {
-      const head = { testId: "sidebar-fold-group:needs" };
-      await expect
-        .poll(async () => JSON.stringify(await client.call("test.window.elementLabel", head)), {
-          timeout: 25_000,
-        })
-        .toContain(String(waiting));
-      const item = ["Terminal", "Navigation", "Next that needs you  ⇧⌘J"];
-      expect(await client.applicationMenuItem(item, true)).toBe(true);
-    };
+    const next = (waiting: number) => openNext(client, waiting);
     const mainArea = async () => {
       const web = await client.webviewState();
       const { peek } = await client.layoutSnapshot();
@@ -158,9 +149,9 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
     });
     const groups = async () => (await sidebar()).entries.map(({ group }) => group);
 
-    // The row of a result opens its card, never a peek.
+    // Next opens the card of a result, never a peek.
     await expect.poll(groups, { timeout: 25_000 }).toEqual(["Needs you"]);
-    await click(`sidebar-row-agent:localTask:${bot.environmentId}:${bot.id}:${review.id}`);
+    await next(1);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(cardOf(review.id));
 
     // Answered anywhere, it leaves the list.
@@ -172,6 +163,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
     // The sidebar row of the Bot opens its conversation.
     await client.webviewHide();
     await expect.poll(mainArea).toEqual({ page: null, peek: null });
+    await openPlace(client, "bots");
     await click(`sidebar-row-bot:${bot.id}`);
     await expect
       .poll(mainArea, { timeout: 25_000 })
