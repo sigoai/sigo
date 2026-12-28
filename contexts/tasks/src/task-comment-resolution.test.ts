@@ -117,6 +117,7 @@ it("opens a resolved thread again in the transaction of a reply", async () => {
   expect(await f.changesSince(seq)).toMatchObject([
     { entityId: "why", payload: { id: "why", resolution: null } },
     { entityId: "but", payload: { threadId: "why" } },
+    { entityId: "task:gus" },
   ]);
 
   // A reply that is refused leaves the thread as it was.

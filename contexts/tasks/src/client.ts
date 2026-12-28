@@ -3,6 +3,7 @@ export {
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
+  taskFollowersCollectionDescriptor,
   taskLabelsCollectionDescriptor,
   taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
@@ -31,6 +32,12 @@ export {
   type TaskDiscussionState,
   type TaskDiscussionThread,
 } from "./client/task-discussion.ts";
+export {
+  createTaskFollowers,
+  setTaskFollowingOptimistically,
+  type TaskFollowers,
+  type TaskFollowersState,
+} from "./client/task-followers.ts";
 export {
   createTaskViewOptimistically,
   deleteTaskViewOptimistically,

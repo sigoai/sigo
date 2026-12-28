@@ -60,6 +60,10 @@ import {
   UPDATE_MANY_TASKS_MUTATION,
 } from "../contract/task-disposition.ts";
 import {
+  SET_TASK_FOLLOWING_MUTATION,
+  TASK_FOLLOWERS_COLLECTION,
+} from "../contract/task-followers.ts";
+import {
   EDIT_TASK_LABEL_GROUPS_MUTATION,
   TASK_LABEL_GROUPS_COLLECTION,
 } from "../contract/task-label-groups.ts";
@@ -91,6 +95,8 @@ import {
   readTaskComments,
 } from "./task-comment-store.ts";
 import { handleSetTaskCommentThreadResolution } from "./task-comment-thread-resolution.ts";
+import { forgetTaskFollower, readTaskFollowers } from "./task-followers.ts";
+import { handleSetTaskFollowing } from "./task-following.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -234,6 +240,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_TASK_COMMENT_MUTATION]: handleDeleteTaskComment,
         [RESTORE_TASK_COMMENT_MUTATION]: handleRestoreTaskComment,
         [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: handleSetTaskCommentThreadResolution,
+        [SET_TASK_FOLLOWING_MUTATION]: handleSetTaskFollowing,
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
@@ -344,6 +351,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     readDeferredSnapshot: (tx) => [
       { collection: TASK_COMMENT_THREADS_COLLECTION, items: readTaskCommentThreads(tx) },
       { collection: TASK_COMMENTS_COLLECTION, items: readTaskComments(tx) },
+      { collection: TASK_FOLLOWERS_COLLECTION, items: readTaskFollowers(tx) },
     ],
     hooks: {
       onWorkspaceInitialized: async (ctx) => {
@@ -352,7 +360,10 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         });
       },
       onMemberRemoved: async (ctx, event) => {
-        await ctx.runSystemTransaction((txCtx) => deletePrivateTaskViews(txCtx, event.accountId));
+        await ctx.runSystemTransaction((txCtx) => {
+          deletePrivateTaskViews(txCtx, event.accountId);
+          forgetTaskFollower(txCtx, event.accountId);
+        });
         const affected = ctx.store.all(
           `SELECT ${TASK_SELECT_COLUMNS}
            FROM tasks

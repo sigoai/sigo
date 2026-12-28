@@ -223,6 +223,7 @@ it("delivers a reply that was written to a thread deleted meanwhile, at any time
     { op: "upsert", entityId: "why", payload: { taskId: "task", resolution: null } },
     { op: "upsert", entityId: "why", payload: { body: null } },
     { op: "upsert", entityId: "late", payload: { body: "On the train" } },
+    { op: "upsert", entityId: "task:gus" },
   ]);
   expect(await f.comments()).toMatchObject([
     { id: "why", body: null },
@@ -387,6 +388,7 @@ it("brings a resolved thread back open with a late reply", async () => {
     { op: "upsert", entityId: "why", payload: { taskId: "task", resolution: null } },
     { op: "upsert", entityId: "why", payload: { body: null } },
     { op: "upsert", entityId: "late", payload: { body: "On the train" } },
+    { op: "upsert", entityId: "task:gus" },
   ]);
   expect(await f.threads()).toMatchObject([{ id: "why", resolution: null }]);
 });

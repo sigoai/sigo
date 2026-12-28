@@ -7,6 +7,7 @@ import {
   migrateTaskCommentThreads,
 } from "./task-comment-thread-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { migrateTaskFollowers } from "./task-followers-migration.ts";
 import {
   taskLabelsSql,
   taskLabelUndoSql,
@@ -408,5 +409,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     { version: 31, name: "thread_task_comments", sql: migrateTaskCommentThreads },
     { version: 32, name: "delete_task_comments", sql: DELETE_TASK_COMMENTS_SQL },
+    { version: 36, name: "create_task_followers", sql: migrateTaskFollowers },
   ],
 };
