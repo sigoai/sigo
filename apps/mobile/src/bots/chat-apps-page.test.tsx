@@ -17,6 +17,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { hairlineWidth: 0.5 },
 }));
 vi.mock("expo-clipboard", () => ({ getStringAsync: async () => "fixture" }));
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../ui/index.ts", async () => ({
@@ -43,8 +44,7 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     id: "account",
     botId: "bot",
     name: "Iris for Payments",
-    username: "iris_example_bot",
-    app: "telegram",
+    app: { case: "telegram", value: { username: "iris_example_bot" } },
     status: ChatAccountStatus.NOT_PAIRED,
     groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
   };
@@ -73,7 +73,7 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
         failRefresh = true;
         return {};
       }
-      case "SubmitTelegramToken":
+      case "ConnectChatAccount":
         current = account;
         return { account };
       case "GetPairingLink":
@@ -156,6 +156,9 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     await see("Remove Payments?");
     await press("chat-apps-confirm");
     expect(readButton()).toBeUndefined();
+    await see("Remove Telegram...");
+    await press("chat-apps-remove-telegram");
+    await see("Remove Telegram?");
     expect(writes).toEqual([
       { case: "access", value: GroupAccess.READ },
       { case: "remove", value: true },

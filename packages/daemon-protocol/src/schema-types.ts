@@ -7,8 +7,15 @@ export type MessageInit<T extends Message> = {
     ? MessageInit<NonNullable<T[K]>> | undefined
     : T[K] extends readonly (infer Item)[]
       ? readonly (Item extends Message ? MessageInit<Item> : Item)[]
-      : T[K];
+      : OneofInit<T[K]>;
 };
+
+/** The chosen case of a oneof can hold a message. Any other field stays as it is. */
+type OneofInit<T> = T extends { readonly case: infer Case; readonly value: infer Value }
+  ? Value extends Message
+    ? { readonly case: Case; readonly value: MessageInit<Value> }
+    : T
+  : T;
 
 export interface ProtoMessageSchema<T extends Message = Message> {
   readonly desc: DescMessage;

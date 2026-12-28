@@ -2,6 +2,7 @@ import {
   ChatAccountStatus,
   GroupAccess,
   ChatAppsService,
+  LarkRegion,
   type ChatAccount as WireAccount,
   type DaemonRpcClient,
 } from "@sigo/daemon-protocol";
@@ -9,8 +10,9 @@ import {
 import {
   chatAccountSchema,
   pairingLinkSchema,
-  type ChatAccount,
   type AllowedGroup,
+  type ChatAccount,
+  type ChatCredential,
   type PairingLink,
 } from "./contract.ts";
 
@@ -18,11 +20,30 @@ const statuses: Partial<Record<number, ChatAccount["status"]>> = {
   [ChatAccountStatus.NOT_PAIRED]: "not_paired",
   [ChatAccountStatus.CONNECTED]: "connected",
   [ChatAccountStatus.CONNECTING]: "connecting",
-  [ChatAccountStatus.TOKEN_NEEDED]: "token_needed",
-  [ChatAccountStatus.TOKEN_REJECTED]: "token_rejected",
+  [ChatAccountStatus.CREDENTIAL_NEEDED]: "credential_needed",
+  [ChatAccountStatus.CREDENTIAL_REJECTED]: "credential_rejected",
   [ChatAccountStatus.USED_ELSEWHERE_WEBHOOK]: "used_elsewhere_webhook",
   [ChatAccountStatus.USED_ELSEWHERE_POLLING]: "used_elsewhere_polling",
 };
+
+function decodeApp(app: WireAccount["app"]) {
+  switch (app.case) {
+    case "telegram":
+      return { app: app.case, username: app.value.username };
+    case "lark":
+      return {
+        app: app.case,
+        region:
+          app.value.region === LarkRegion.LARK
+            ? "lark"
+            : app.value.region === LarkRegion.FEISHU
+              ? "feishu"
+              : undefined,
+      };
+    case undefined:
+      return {};
+  }
+}
 
 function decodeAccount(account: WireAccount | undefined, botId: string): ChatAccount {
   if (!account || account.botId !== botId) throw new Error("Check the Bot and try again.");
@@ -35,7 +56,12 @@ function decodeAccount(account: WireAccount | undefined, botId: string): ChatAcc
           ? "answer_only"
           : undefined,
   }));
-  return chatAccountSchema.parse({ ...account, status: statuses[account.status], groups });
+  return chatAccountSchema.parse({
+    ...account,
+    ...decodeApp(account.app),
+    status: statuses[account.status],
+    groups,
+  });
 }
 
 export async function listChatAccounts(
@@ -51,12 +77,15 @@ export async function listChatAccounts(
   return response.accounts.map((account) => decodeAccount(account, botId));
 }
 
-export async function submitTelegramToken(
+export async function connectChatAccount(
   rpc: DaemonRpcClient,
   botId: string,
-  token: string,
+  { app, token }: ChatCredential,
 ): Promise<ChatAccount> {
-  const response = await rpc.unary(ChatAppsService.method.submitTelegramToken, { botId, token });
+  const response = await rpc.unary(ChatAppsService.method.connectChatAccount, {
+    botId,
+    credential: { case: app, value: { token } },
+  });
   return decodeAccount(response.account, botId);
 }
 

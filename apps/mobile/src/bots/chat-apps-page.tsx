@@ -1,7 +1,15 @@
 // Where people reach a Bot (decision 0220), as a row and a page of its Settings (decision 0225).
-import { useBotChatAccounts, useTelegramSetup, type TelegramSetup } from "@sigo/chat-apps/headless";
+import {
+  CHAT_APP_GLYPHS,
+  chatAppsSummary,
+  useBotChatAccounts,
+  useChatAppsPage,
+  type AccountBlock,
+  type ChatAppsPageState,
+} from "@sigo/chat-apps/headless";
 import * as Clipboard from "expo-clipboard";
 import { Alert, Pressable, Text, TextInput, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import { useNetworkReconnect } from "../app-signals.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -23,16 +31,12 @@ function useChatAccounts({ place, bot }: ChatAppsTarget) {
   return { offline, api: useBotChatAccounts(id, rpc, bot.id, !offline) };
 }
 
-/** `Telegram`, with the dot of what waits when it does not work, or `None`. */
+/** The names of its chat apps, with the dot of what waits when one does not work, or `None`. */
 export function ChatAppsRow({
   onOpen,
   ...target
 }: ChatAppsTarget & { readonly onOpen: () => void }) {
-  const { data } = useChatAccounts(target).api.accounts;
-  const account = data?.[0];
-  const needsYou =
-    account !== undefined && account.status !== "connected" && account.status !== "connecting";
-  const value = data && (account ? "Telegram" : "None");
+  const { value, needsYou } = chatAppsSummary(useChatAccounts(target).api.accounts.data);
   return (
     <SettingsRow
       last={false}
@@ -58,72 +62,110 @@ export function ChatAppsPage({
 }) {
   const { bot, place } = target;
   const { api, offline } = useChatAccounts(target);
-  const flow = useTelegramSetup(api, {
+  const page = useChatAppsPage(api, {
     botName: bot.name,
     computerName: place.computerName,
     offline,
     onTryAgain,
   });
-  return flow.dialog ? (
-    <SetupDialog flow={flow} dialog={flow.dialog} />
-  ) : (
-    <Account flow={flow} botName={bot.name} onOpenModel={onOpenModel} />
+  if (page.dialog) return <SetupDialog flow={page} dialog={page.dialog} />;
+  return (
+    <View className="gap-5">
+      {page.accounts.map((account, index) => (
+        <View key={account.id} className={index > 0 ? "mt-2" : ""}>
+          <Account account={account} page={page} botName={bot.name} onOpenModel={onOpenModel} />
+        </View>
+      ))}
+      {page.empty && (
+        <View className="gap-2">
+          <SettingsGroup onSheet>
+            <SettingsRow label={page.empty.status} />
+            {page.add && (
+              <SettingsRow
+                testID="chat-apps-add"
+                accessibilityRole="button"
+                label="Add chat app"
+                onPress={page.add}
+              />
+            )}
+            {nextStep(page.empty, page.busy)}
+          </SettingsGroup>
+          {page.empty.help && <HomeText>{page.empty.help}</HomeText>}
+        </View>
+      )}
+      {page.notice && <NoticeLine>{page.notice}</NoticeLine>}
+      {page.problem && <HomeProblem>{page.problem}</HomeProblem>}
+    </View>
   );
 }
 
+function NoticeLine({ children }: { readonly children: string }) {
+  return (
+    <Text accessibilityLiveRegion="polite" className="px-1 text-body text-fg-muted">
+      {children}
+    </Text>
+  );
+}
+
+/** Not a component: the group draws its dividers between the rows it can see. */
+function nextStep(row: AccountBlock["row"], busy: boolean) {
+  if (!row.action || !row.label) return null;
+  return (
+    <SettingsRow
+      accessibilityRole="button"
+      accessibilityState={{ disabled: busy }}
+      label={row.label}
+      onPress={() => !busy && row.action?.()}
+    />
+  );
+}
+
+function AppMark({ app }: { readonly app: AccountBlock["app"] }) {
+  const colors = useThemeColors();
+  const glyph = CHAT_APP_GLYPHS[app];
+  if (!glyph) return null;
+  return (
+    <Svg width={24} height={24} viewBox={glyph.viewBox}>
+      <Path fillRule="evenodd" d={glyph.path} fill={colors.fg} />
+    </Svg>
+  );
+}
+
+/** One account: its state, its groups, and what ends it, by name and last. */
 function Account({
-  flow,
+  account,
+  page,
   botName,
   onOpenModel,
 }: {
-  readonly flow: TelegramSetup;
+  readonly account: AccountBlock;
+  readonly page: ChatAppsPageState;
   readonly botName: string;
   readonly onOpenModel: () => void;
 }) {
-  const { account, row, busy, groups, problem, notice } = flow;
+  const { row, groups, editGroup, remove } = account;
   const colors = useThemeColors();
   return (
     <View className="gap-5">
       <View className="gap-2">
         <SettingsGroup onSheet>
           <SettingsRow
-            label={account ? "Telegram" : row.status}
-            {...(account && {
-              sub: <Text className="text-body text-fg-muted">{`@${account.username}`}</Text>,
-              value: (
-                <View className="flex-row items-center gap-1.5">
-                  {row.connected && <View className="size-1.5 rounded-full bg-status-done" />}
-                  <Text accessibilityLiveRegion="polite" className="text-body text-fg-muted">
-                    {row.status}
-                  </Text>
-                </View>
-              ),
-            })}
+            leading={<AppMark app={account.app} />}
+            label={account.label}
+            sub={<Text className="text-body text-fg-muted">{account.handle}</Text>}
+            value={
+              <View className="flex-row items-center gap-1.5">
+                {row.connected && <View className="size-1.5 rounded-full bg-status-done" />}
+                <Text accessibilityLiveRegion="polite" className="text-body text-fg-muted">
+                  {row.status}
+                </Text>
+              </View>
+            }
           />
-          {flow.add && (
-            <SettingsRow
-              testID="chat-apps-add"
-              accessibilityRole="button"
-              label="Add chat app"
-              onPress={flow.add}
-            />
-          )}
-          {row.action && row.label && (
-            <SettingsRow
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              label={row.label}
-              onPress={() => !busy && row.action?.()}
-            />
-          )}
+          {nextStep(row, page.busy)}
         </SettingsGroup>
         {row.help && <HomeText>{row.help}</HomeText>}
-        {notice && (
-          <Text accessibilityLiveRegion="polite" className="px-1 text-body text-fg-muted">
-            {notice}
-          </Text>
-        )}
-        {problem && <HomeProblem>{problem}</HomeProblem>}
+        {account.notice && <NoticeLine>{account.notice}</NoticeLine>}
       </View>
       {groups.length > 0 && (
         <SettingsGroup onSheet caption="Allowed groups">
@@ -134,8 +176,8 @@ function Account({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${group.label} access, ${access}`}
-                  disabled={!flow.editGroup}
-                  onPress={() => flow.editGroup?.(group)}
+                  disabled={!editGroup}
+                  onPress={() => editGroup?.(group)}
                   className={`min-h-[48px] flex-row items-center gap-2 px-4 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
                 >
                   <Text className="min-w-0 flex-1 text-title text-fg">{group.label}</Text>
@@ -152,7 +194,7 @@ function Account({
                     <Text className="text-body text-danger">
                       {`${botName} cannot use this model in groups.`}
                     </Text>
-                    <Button variant="ghost" disabled={flow.offline} onPress={onOpenModel}>
+                    <Button variant="ghost" disabled={page.offline} onPress={onOpenModel}>
                       Change model
                     </Button>
                   </View>
@@ -162,17 +204,16 @@ function Account({
           })}
         </SettingsGroup>
       )}
-      {flow.remove && (
-        <SettingsGroup onSheet>
-          <SettingsRow
-            accessibilityRole="button"
-            accessibilityState={{ disabled: flow.offline || busy }}
-            label="Remove..."
-            destructive
-            onPress={() => !flow.offline && !busy && flow.remove?.()}
-          />
-        </SettingsGroup>
-      )}
+      <SettingsGroup onSheet>
+        <SettingsRow
+          testID={`chat-apps-remove-${account.app}`}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !remove.start }}
+          label={remove.label}
+          destructive
+          onPress={() => remove.start?.()}
+        />
+      </SettingsGroup>
     </View>
   );
 }
@@ -181,8 +222,8 @@ function SetupDialog({
   flow,
   dialog,
 }: {
-  readonly flow: TelegramSetup;
-  readonly dialog: NonNullable<TelegramSetup["dialog"]>;
+  readonly flow: ChatAppsPageState;
+  readonly dialog: NonNullable<ChatAppsPageState["dialog"]>;
 }) {
   const { field, url } = dialog;
   const colors = useThemeColors();
