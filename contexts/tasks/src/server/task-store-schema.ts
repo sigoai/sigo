@@ -6,11 +6,13 @@ import {
   taskDescriptionSourceSchema,
   taskAssigneeSchema,
   taskEventKindSchema,
+  taskWorkSchema,
   taskEventPayloadSchema,
   taskLabelIdsSchema,
   taskPrioritySchema,
   type TaskEvent,
   type TaskRow,
+  type TaskWork,
 } from "../contract.ts";
 import { taskLabelIdsSql } from "./task-label-records.ts";
 
@@ -32,6 +34,7 @@ const storedTaskRowSchema = z.object({
   status_id: z.string(),
   priority: taskPrioritySchema,
   assignee: z.string().nullable(),
+  work_json: z.string().nullable(),
   due_date: z.string().nullable(),
   description_markdown: z.string(),
   description_source: taskDescriptionSourceSchema,
@@ -56,6 +59,7 @@ export interface StoredTaskRow {
   readonly status_id: string;
   readonly priority: TaskRow["priority"];
   readonly assignee: string | null;
+  readonly work_json: string | null;
   readonly due_date: string | null;
   readonly description_markdown: string;
   readonly description_source: TaskRow["descriptionSource"];
@@ -92,7 +96,7 @@ const storedEventRowSchema = z.object({
 });
 
 export const TASK_SELECT_COLUMNS: string = `
-  id, number, title, status_id, priority, assignee, due_date,
+  id, number, title, status_id, priority, assignee, work_json, due_date,
   description_markdown, description_source, project_id, parent_task_id,
   sub_task_order_key, manual_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
@@ -115,6 +119,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const statusId = raw["status_id"];
   const priority = raw["priority"];
   const assignee = raw["assignee"];
+  const work = raw["work_json"];
   const dueDate = raw["due_date"];
   const descriptionMarkdown = raw["description_markdown"];
   const descriptionSource = raw["description_source"];
@@ -140,6 +145,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     typeof title === "string" &&
     typeof statusId === "string" &&
     isTaskPriorityValue(priority) &&
+    (work === null || typeof work === "string") &&
     (assignee === null || typeof assignee === "string") &&
     (dueDate === null || typeof dueDate === "string") &&
     typeof descriptionMarkdown === "string" &&
@@ -165,6 +171,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       status_id: statusId,
       priority,
       assignee,
+      work_json: work,
       due_date: dueDate,
       description_markdown: descriptionMarkdown,
       description_source: descriptionSource,
@@ -198,6 +205,10 @@ export function storeAssignee(value: TaskRow["assignee"]): string | null {
   return value === null ? null : JSON.stringify(value);
 }
 
+export function parseWork(work: string | null): TaskWork | undefined {
+  return work === null ? undefined : taskWorkSchema.parse(JSON.parse(work));
+}
+
 export function toTaskRow(
   row: StoredTaskRow,
   workspaceKey: string,
@@ -211,6 +222,7 @@ export function toTaskRow(
     statusId: row.status_id,
     priority: row.priority,
     assignee: parseAssignee(row.assignee),
+    ...(row.work_json !== null && { work: parseWork(row.work_json) }),
     dueDate: row.due_date,
     descriptionMarkdown: row.description_markdown,
     descriptionSource: row.description_source,

@@ -5,6 +5,7 @@ import { taskAssigneeSchema } from "../domain/assignee.ts";
 import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskActivityEntrySchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
+import { taskWorkSchema } from "../domain/task-work.ts";
 import {
   skippedTaskLabelsSchema,
   taskLabelChangesSchema,
@@ -55,6 +56,7 @@ export const taskRowSchema: z.ZodObject<{
   statusId: z.ZodString;
   priority: typeof taskPrioritySchema;
   assignee: typeof taskAssigneeSchema;
+  work: z.ZodOptional<typeof taskWorkSchema>;
   dueDate: z.ZodNullable<z.ZodString>;
   descriptionMarkdown: z.ZodString;
   descriptionSource: typeof taskDescriptionSourceSchema;
@@ -76,6 +78,7 @@ export const taskRowSchema: z.ZodObject<{
   statusId: taskStatusIdSchema,
   priority: taskPrioritySchema,
   assignee: taskAssigneeSchema,
+  work: taskWorkSchema.optional(),
   dueDate: taskDueDateSchema.nullable(),
   descriptionMarkdown: z.string(),
   descriptionSource: taskDescriptionSourceSchema,

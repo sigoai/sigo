@@ -161,6 +161,8 @@ Description conversion reserves selected source identities in `task_description_
 
 `sigo:task-description-conversion:v1:<encoded serviceOrigin>:<encoded workspaceId>:<encoded accountId>:<operationId>` stores the source, Task IDs, and retry phase before enqueueing the batch. It keeps the confirmed mapping through replacement or Undo. Workspace revocation and Account sign-out clear these entries with the other Task drafts.
 
+Task migration 32 adds nullable `tasks.work_json`. Active work holds the start mutation ID, Environment ID and name, agent name and start time. The Task row carries it as `work` in snapshots and deltas. A start or end records the work in `task_events.payload_json`, with the outcome on an end. The unique index on start IDs prevents a replay after the mutation receipt expires. Ending work clears the Task field, including on assignment changes, closure and deletion. Permanent deletion purges the events with the Task.
+
 Task migration 31 stores `tasks.assignee` as SQL NULL or a tagged JSON object indexed for live Tasks. It migrates saved View definitions, assignment events, undo receipts and retained mutation results. Workspace sync v3 drops the earlier change history so clients rebuild from a snapshot.
 
 `task_field_writes` stores the latest effective status, priority, assignee, and Project writes for each Task. It holds the mutation ID, actor, and previous value for each field. Migration 15 carries existing status ownership forward from `task_status_writes`. Direct field changes invalidate the former ownership before the mutation records the new write. Deletion and restoration clear field ownership, and permanent purge removes it through the Task foreign key.

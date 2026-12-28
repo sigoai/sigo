@@ -1,3 +1,5 @@
+import type { SqliteExecutor } from "@sigo/sqlite-store";
+
 import type { WorkspaceMutateOutput } from "../sync-contract.ts";
 import { readWorkspaceAccess } from "./workspace-store-kernel-reads.ts";
 import {
@@ -12,7 +14,7 @@ import {
   type WorkspaceStoreKernelRuntime,
 } from "./workspace-store-kernel-types.ts";
 
-export function executeWorkspaceMutation(
+export async function executeWorkspaceMutation(
   runtime: WorkspaceStoreKernelRuntime,
   input: {
     readonly accountId: string;
@@ -24,24 +26,30 @@ export function executeWorkspaceMutation(
   },
 ): Promise<WorkspaceMutateOutput> {
   const lifecycleEvents: WorkspaceEntityLifecycleEvent[] = [];
+  const authorize = (tx: SqliteExecutor) => {
+    const access = readWorkspaceAccess(tx, input.accountId);
+    if (access.role === "guest") {
+      throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
+    }
+    if (!input.internal && input.mutationId.startsWith("room:")) {
+      throw new WorkspaceStoreError("INVALID_MUTATION", "This mutation ID is reserved for rooms.");
+    }
+    return access;
+  };
+  const prepare = runtime.modules.find((module) => module.mutations?.[input.type])
+    ?.prepareMutations?.[input.type];
+  let payload = input.payload;
+  if (prepare) {
+    runtime.ensureMigrated();
+    authorize(runtime.store);
+    payload = await prepare(input.accountId, payload);
+  }
   return runtime.sync.mutate({
     actorAccountId: input.accountId,
     mutationId: input.mutationId,
     type: input.type,
     excludeSocketId: input.excludeSocketId,
-    authorize: (tx) => {
-      const access = readWorkspaceAccess(tx, input.accountId);
-      if (access.role === "guest") {
-        throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
-      }
-      if (!input.internal && input.mutationId.startsWith("room:")) {
-        throw new WorkspaceStoreError(
-          "INVALID_MUTATION",
-          "This mutation ID is reserved for rooms.",
-        );
-      }
-      return access;
-    },
+    authorize,
     apply: (context, access) => {
       const { tx, now } = context;
       const handler = runtime.mutationHandlers.get(input.type);
@@ -81,7 +89,7 @@ export function executeWorkspaceMutation(
             }
           },
         },
-        input.payload,
+        payload,
       );
     },
     afterCommit: (now) => runtime.dispatchEntityLifecycleEvents(lifecycleEvents, now),

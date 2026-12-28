@@ -1,13 +1,16 @@
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
-  type WorkspaceSystemTxContext,
   type WorkspaceMutationContext,
 } from "@sigo/workspaces/server";
 
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  START_TASK_WORK_MUTATION,
+  END_TASK_WORK_MUTATION,
+  startTaskWorkInputSchema,
+  endTaskWorkInputSchema,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
@@ -39,8 +42,6 @@ import {
   UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
-  formatUnassignedNote,
-  memberAssignee,
   taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
@@ -121,19 +122,12 @@ import {
   taskCompletionEventJoin,
   taskCompletionEventPredicate,
 } from "./task-store-queries.ts";
-import {
-  emitTask,
-  emitTaskDescendants,
-  projectForTask,
-  recordTaskEvent,
-} from "./task-store-records.ts";
+import { emitTask, clearAssignments, emitTaskDescendants } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
-  parseStoredTaskRow,
   parseStoredTaskRowFast,
   readStoredTask,
   toTaskRow,
-  storeAssignee,
 } from "./task-store-schema.ts";
 import {
   deletePrivateTaskViews,
@@ -143,6 +137,12 @@ import {
   handleUpdateTaskView,
   readTaskViews,
 } from "./task-view-store.ts";
+import {
+  handleStartWork,
+  handleEndWork,
+  prepareWork,
+  type ResolveEnvironment,
+} from "./task-work.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
@@ -177,50 +177,60 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 // never calls `CollabRoom` directly, and handles member departure & 30-day permanent purge alarms.
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
-export function createTasksWorkspaceModule(): WorkspaceContentModule {
+export function createTasksWorkspaceModule(
+  resolveEnvironment?: ResolveEnvironment,
+): WorkspaceContentModule {
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
     migrations: TASKS_DO_MIGRATIONS,
-    mutations: Object.fromEntries(
-      Object.entries({
-        [CREATE_TASK_MUTATION]: handleCreateTask,
-        [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
-        [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
-        [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
-        [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
-        [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
-        [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
-        [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
-        [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
-        [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
-        [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
-        [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
-        [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
-        [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
-        [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
-        [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
-        [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
-        [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
-        [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
-        [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
-        [UPDATE_TASK_MUTATION]: handleUpdateTask,
-        [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
-        [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
-        [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
-        [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
-        [MOVE_TASK_MUTATION]: handleMoveTask,
-        [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
-        [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
-        [DELETE_TASK_MUTATION]: handleDeleteTask,
-        [RESTORE_TASK_MUTATION]: handleRestoreTask,
-        [COMMENT_TASK_MUTATION]: handleCommentTask,
-        [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
-        [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
-        [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
-        [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
-      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
-    ),
+    prepareMutations: {
+      [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
+      [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
+    },
+    mutations: {
+      [START_TASK_WORK_MUTATION]: handleStartWork,
+      [END_TASK_WORK_MUTATION]: handleEndWork,
+      ...Object.fromEntries(
+        Object.entries({
+          [CREATE_TASK_MUTATION]: handleCreateTask,
+          [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
+          [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
+          [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
+          [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
+          [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
+          [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+          [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
+          [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
+          [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
+          [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
+          [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
+          [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
+          [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
+          [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
+          [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
+          [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
+          [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
+          [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
+          [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
+          [UPDATE_TASK_MUTATION]: handleUpdateTask,
+          [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
+          [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
+          [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
+          [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
+          [MOVE_TASK_MUTATION]: handleMoveTask,
+          [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
+          [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
+          [DELETE_TASK_MUTATION]: handleDeleteTask,
+          [RESTORE_TASK_MUTATION]: handleRestoreTask,
+          [COMMENT_TASK_MUTATION]: handleCommentTask,
+          [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
+          [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
+          [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
+          [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
+        }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
+      ),
+    },
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
@@ -277,7 +287,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
            UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
-         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.due_date,
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
@@ -357,48 +367,4 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       await purgeExpiredTaskBatches(ctx);
     },
   };
-}
-
-function clearAssignments(
-  txCtx: WorkspaceSystemTxContext,
-  event: { accountId: string; previousName: string | null },
-  demoted: boolean,
-): void {
-  const affected = txCtx.tx.all(
-    `SELECT ${TASK_SELECT_COLUMNS}
-           FROM tasks
-           WHERE assignee = ? AND deleted_at IS NULL`,
-    storeAssignee(memberAssignee(event.accountId)),
-  );
-  if (affected.length === 0) return;
-
-  const memberLabel = event.previousName ?? event.accountId;
-  const note = formatUnassignedNote(memberLabel, demoted);
-
-  for (const raw of affected) {
-    const row = parseStoredTaskRow(raw);
-    txCtx.tx.run(
-      "UPDATE tasks SET assignee = NULL, updated_at = ? WHERE id = ?",
-      txCtx.now,
-      row.id,
-    );
-    recordTaskEvent(txCtx, {
-      taskId: row.id,
-      kind: "unassigned",
-      actorAccountId: null,
-      actorName: null,
-      fromValue: event.accountId,
-      toValue: null,
-      previousAssigneeName: event.previousName,
-      nextAssigneeName: null,
-      note,
-      createdAt: txCtx.now,
-    });
-    const updatedTask = toTaskRow(
-      { ...row, assignee: null, updated_at: txCtx.now },
-      txCtx.workspaceKey,
-      projectForTask(txCtx.tx, row),
-    );
-    emitTask(txCtx, updatedTask);
-  }
 }
