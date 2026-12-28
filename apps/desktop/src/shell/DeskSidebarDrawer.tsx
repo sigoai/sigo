@@ -1,4 +1,13 @@
-import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  type JSX,
+  keymap,
+  LayoutAnimation,
+  reduceMotion,
+  View,
+} from "nsh";
 
 import { IconButton, Tooltip } from "../ui/index.ts";
 import { LIST_WIDTH, NAV_WIDTH } from "./narrow-window.ts";
@@ -46,6 +55,18 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
     }
   });
 
+  // The terminal under the list can still have the keyboard. A name that is edited in the list keeps
+  // the key, which ends the edit.
+  effect(() => {
+    if (!isOverlay()) return;
+    const unbind = keymap.bind("escape", () => props.onDismissOverlay?.(), {
+      when: "notEditing",
+      repeat: false,
+      overFocused: true,
+    });
+    cleanup(() => unbind());
+  });
+
   return (
     <View
       testID="workbench-sidebar-container"
@@ -62,11 +83,6 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
               pointerEvents: isCollapsed() ? "none" : "auto",
             }
       }
-      onKeyDown={(event) => {
-        if (isOverlay() && event.key === "Escape") {
-          props.onDismissOverlay?.();
-        }
-      }}
     >
       <View
         testID="workbench-sidebar"

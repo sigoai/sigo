@@ -305,6 +305,42 @@ test("the sidebar command in a narrow window shows the sidebar without changing 
   await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
 });
 
+test("the list over the page of a narrow window gives way to Escape and to what is chosen", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const list = "id:workbench-sidebar";
+  const gone = () => app.waitUntil(() => !app.shows(list));
+  const show = async () => {
+    await app.press("id:workbench-sidebar-toggle");
+    await app.waitFor("id:desk-sidebar-overlay-veil");
+  };
+  await app.press("id:btn-width-819");
+  await gone();
+
+  await show();
+  await app.keyboard.press("Escape");
+  await gone();
+  await show();
+  await app.press("id:desk-sidebar-overlay-veil");
+  await gone();
+  // A row and a Place lead to a page, also to the one that is there already.
+  await show();
+  await app.press("id:sidebar-row-space:local:core-fixture:space-1");
+  await gone();
+  await show();
+  await app.press("id:navigation-workspaces");
+  await gone();
+  await show();
+  await app.press("id:workbench-sidebar-search");
+  await gone();
+
+  // It opens by itself in no other narrow window.
+  await show();
+  await app.press("id:btn-width-1440");
+  await app.waitFor(list);
+  await app.press("id:btn-width-819");
+  await gone();
+});
+
 test("a Web surface stays available during Workbench recovery", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 

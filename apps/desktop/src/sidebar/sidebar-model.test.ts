@@ -273,6 +273,22 @@ test("sidebar places: only the computer in use is open, until the person opens o
   expect(expanded("local", [{ environmentId: "local", open: false }])).toBe(false);
 });
 
+test("sidebar places: what is in use stays open while it is away, so no row moves", () => {
+  const rows = (online: boolean) =>
+    places({ ...makeSpaces({}, { online }), activeEnvironmentId: "tokyo" }, inboxOf([])).map(
+      (row) => row.name,
+    );
+  expect(rows(false)).toEqual(rows(true));
+  expect(rows(false).at(-1)).toBe("api");
+
+  const onGpu = (online: boolean) =>
+    places({ ...onMachine({ online, hasSpace: true }), activeCoreId: "gpu" }, inboxOf([])).map(
+      (row) => row.name,
+    );
+  expect(onGpu(false)).toEqual(onGpu(true));
+  expect(onGpu(false).at(-1)).toBe("training");
+});
+
 function onMachine(machine: { online: boolean; hasSpace: boolean }): SidebarSpacesSliceVm {
   const slice = makeFixtureSidebarSpaces();
   const [self] = slice.computers;
