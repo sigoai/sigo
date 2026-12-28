@@ -59,7 +59,7 @@ body{margin:0}
   </sc-if>
   <!-- After it: the Task is in the list already, and one press opens it -->
   <sc-if value="{{created}}" hint-placeholder-val="{{ false }}">
-  <div role="status" aria-live="polite" style="position: absolute; z-index: 12; bottom: 28px; left: 264px; right: 0; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 4px; box-sizing: border-box; min-height: 36px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)"><span style="font-weight: 500">Show the card brand while typing was added to Planned</span><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Open</button><button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div role="status" aria-live="polite" style="position: absolute; z-index: 12; bottom: 28px; left: {{edge}}; right: 0; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 4px; box-sizing: border-box; min-height: 36px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)"><span style="font-weight: 500">Show the card brand while typing was added to Planned</span><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Open</button><button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   </sc-if>
   </div>
 </div>
@@ -96,7 +96,7 @@ class Component extends DCLogic {
       fact('Project', written || sub ? 'Payments v2' : 'Project', written || sub, { icon: 'M2.500 4.500h11v7h-11zM2.500 7h11' })
     ];
     const waits = empty, name = sub ? 'sub-task' : 'Task';
-    return {
+    return { edge: this.props.platform !== 'web' ? '304px' : '264px',
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', width, waits: String(waits),
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (width === 'narrow' ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
       behind: state === 'created' ? 'pending-number' : 'all', open: state !== 'created', created: state === 'created',

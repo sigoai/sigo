@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:aed80175d86dbbfa`
+- Source hash: `sha256:af16fe6c4d5a7258`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 2 |
+| — | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -37,7 +37,7 @@ State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -59,6 +59,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.letter}}` “{{r.letter}}”
           - “{{r.name}}”
           - “{{r.count}}”
+          - if `{{r.under}}` “{{r.under}}”
           - “{{r.extra}}”
           - if `{{r.ends}}`
             - component **StateMark**
@@ -142,6 +143,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 7a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6.200 19c1.200-2 3.300-3 5.800-3s4.600 1 5.800 3”
 - “M4 7h16M7 12h10M10 17h4”
 - “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
@@ -187,12 +189,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline”
 - “Color”
 - “Dots”
-- “sigo ·”
 - “Done”
 - “Audit terminal shortcuts”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
-- “SIGO-21 mobile display”
 - “Computer”
 - “This one is This computer; the others have their own names”
 - “This computer”
@@ -258,23 +258,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Bots label”
 - “The Spaces label has no menu, only its two buttons”
 - “Bots”
-- “Spaces”
+- “Iris”
+- “Add an index to orders?”
 - “New Bot”
-- “Hide from sidebar”
+- “Show hidden Bots”
 - “Bot”
 - “Delete… asks once. While its computer is offline it is off and says so”
-- “Iris”
 - “Sentry on-call”
-- “PR acceptance”
+- “Checking error 8F21”
+- “Hide”
 - “Delete Iris?”
 - “Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.”
 - “Delete Bot”
+- “Workspace”
+- “The same settings as in the menu of its name in the title row”
+- “Payments”
+- “P”
+- “Design Crit”
+- “D”
+- “Invite people…”
+- “Workspace settings”
 - “Account”
-- “Click. Signed out, the row is Sign in with Settings beside it”
+- “A click at the foot of the navigation. Signed out it is Sign in”
 - “Z”
 - “Settings”
 - “Add phone…”
-- “Explainers”
 - “Sign out”
 - “A computer that is too old”
 - “The footer says where to update; a click on the row tries again too”
@@ -303,6 +311,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “State”
 - “Filter by computer”
 - “The first button of Spaces. It says who waits elsewhere”
+- “Spaces”
 - “All computers”
 - “Mac mini (2 need you)”
 - “vps-tokyo (offline)”
@@ -311,7 +320,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Menu of several agents”
 - “On any of them. On another row it lets go of them first”
 - “Mark as read”
-- “Delete 3…”
+- “Delete 2…”
 - “Agents without a tab”
 - “Idle, or done for more than a day. A click shows one over the page”
 - “Without a tab”

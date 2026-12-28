@@ -121,12 +121,6 @@
           "state": {},
           "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
-        },
-        {
-          "state": {},
-          "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
-          "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
-          "ticket": "SIGO-1212"
         }
       ]
     },

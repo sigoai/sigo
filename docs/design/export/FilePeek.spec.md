@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:26ad8793fcb9bb1b`
+- Source hash: `sha256:77e8f968b68edb60`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900

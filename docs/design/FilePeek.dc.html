@@ -25,7 +25,7 @@ body{margin:0}
 
   <sc-if value="{{hasTarget}}" hint-placeholder-val="{{ false }}">
     <!-- Target: while the Add button is hovered or focused, the target pane shows the accent dashed frame of decision 0045, without text because the button already names it -->
-    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 279px; top: 55px; bottom: 11px; width: 777px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 319px; top: 55px; bottom: 11px; width: 737px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
   </sc-if>
 
   <sc-if value="{{hasPeek}}" hint-placeholder-val="{{ true }}">
@@ -362,8 +362,8 @@ class Component extends DCLogic {
       // The agent that writes the file is working, so its row says so too
       paneProps: state === 'file' ? { claude: { status: 'active' } } : null,
       hasPeek: !isPane, hasFilePane: isPane,
-      veilStyle: 'position: absolute; z-index: 1; left: 264px; top: 52px; bottom: 8px; right: ' + stageRight + 'px; border-radius: var(--radius-card); background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);',
-      peekStyle: 'position: absolute; z-index: 3; top: 84px; bottom: 40px; left: ' + (264 + side) + 'px; right: ' + (stageRight + side) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-overlay); overflow: hidden;',
+      veilStyle: 'position: absolute; z-index: 1; left: 304px; top: 52px; bottom: 8px; right: ' + stageRight + 'px; border-radius: var(--radius-card); background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);',
+      peekStyle: 'position: absolute; z-index: 3; top: 84px; bottom: 40px; left: ' + (304 + side) + 'px; right: ' + (stageRight + side) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-overlay); overflow: hidden;',
       hasTarget: wide && state === 'selection',
       file: { ...file, nameStyle: 'margin: 0; flex: none; font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (gone ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (gone ? ' text-decoration: line-through;' : '') },
       hasSeg: !['loading', 'gone', 'image', 'binary', 'failed', 'oversized', 'error'].includes(state),

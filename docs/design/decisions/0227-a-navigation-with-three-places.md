@@ -36,6 +36,12 @@ date: 2026-12-28
 - **An Explainer can be in two places.** Under a Workspace are those shared with it. `My Explainers`, at the end, has the person's own, shared or not, because a new one belongs to no Workspace ([ADR-0075](../../adr/0075-explainers.md)). It has no `Shared with me`: those are under their Workspace.
 - **The title row of a Workspace page is its place, `Payments / Tasks`.** `Payments` opens the menu of Workspaces, with `Recently deleted` and the settings, as before. While the list is folded `Tasks` is a menu of the pages too, so changing the page never needs the list. There are no tabs.
 
+### Menus
+
+- **The name of the list of Bots** has `New Bot` and `Show hidden Bots`; a Bot has `Hide` and `Delete…`. There is no sidebar to hide them from any more.
+- **A Workspace** has `Invite people…` and `Workspace settings` on its row, as in its title row.
+- **The account** has no `Explainers`: they are under Workspaces.
+
 ### Small windows, nothing yet, signed out
 
 - **Below 820px the list folds and the navigation stays.** The button shows the list over the page, beside the navigation.

@@ -67,7 +67,9 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 | --------------------------------------- | ------------------------------------------------------- | -------------------- | -------------------------- | ------------------------------- |
 | Web: the first page, the card           | On the card                                             | `Open`               | Not here; it is a Bot's    | Not here; it is a Bot's         |
 | Web: the sidebar                        | Opens it                                                | Opens it             | Opens the Bot chat         | On the card, over the page      |
-| Desktop: the sidebar, a tab             | Opens it                                                | Opens it             | Opens the Bot chat         | On the card, over the page      |
+| Desktop: Terminals, a tab               | Opens it                                                | Opens it             | Not here; it is a Bot's    | Not here; it is a Bot's         |
+| Desktop: Bots, the row                  | Opens the Bot chat                                      | Opens the Bot chat   | Opens the Bot chat         | Opens the Bot chat              |
+| Desktop: `Next that needs you`          | Opens it                                                | Opens it             | Opens the Bot chat         | On the card, over the page      |
 | Desktop and Web: Workspaces, Explainers | On the card, what a person asks                         | -                    | -                          | -                               |
 | Desktop: Chat                           | Above the message field                                 | Panel                | Not here; it is a Bot's    | Not here; it is a Bot's         |
 | Desktop and Web: Bot chat               | On the card                                             | Typed reply          | On the card (A8)           | On the card                     |
