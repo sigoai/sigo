@@ -11,7 +11,7 @@ use sigo_types::error::IntoDomainError;
 use sigo_types::id::{BotId, TaskId};
 
 use crate::attempt_machine::{
-    AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand, SystemEvent,
+    AttemptInput, AttemptTerminal, EventId, OwnerCommand, SupervisorCommand, SystemEvent,
 };
 use crate::attempts::{Attempts, AttemptsError};
 use crate::local_tasks::LocalTaskWork;
@@ -142,6 +142,12 @@ pub(super) fn write_moved_rows(
             if table == "task_tasks" {
                 row.insert("assignee_bot".to_owned(), Value::from(bot_id.as_str()));
             }
+            // Older bundles carried the role of a Bot in the Request row.
+            if table == "bot_attempt_requests"
+                && row.get("asked_of").and_then(Value::as_str) == Some("bot")
+            {
+                row.insert("asked_of".to_owned(), Value::from("supervisor"));
+            }
             if let Some(column) = row.keys().find(|column| !known.contains(column)) {
                 return Err(unknown(column));
             }
@@ -175,6 +181,18 @@ pub(super) fn write_moved_rows(
                 .is_some_and(|owner| owner != bot_id.as_str())
             {
                 return Err(unknown("Bot"));
+            }
+            if table == "bot_attempt_asked"
+                && row.contains_key("answer")
+                && !row.contains_key("answered_by_bot")
+            {
+                let delegated: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_attempt_requests WHERE task_id = ?1 AND id = ?2 AND asked_of = 'supervisor')",
+                    [row.get("task_id").and_then(Value::as_str), row.get("request_id").and_then(Value::as_str)],
+                    |row| row.get(0))?;
+                if delegated {
+                    row.insert("answered_by_bot".to_owned(), Value::from(bot_id.as_str()));
+                }
             }
             if table == "task_delivery_evidence" {
                 let attempt = row
@@ -251,7 +269,7 @@ impl LocalTaskWork {
                 let event = EventId::new(format!("bot-moves:{}", attempt.id.as_str()));
                 let stop = match attempt.terminal.clone() {
                     AttemptTerminal::Bot(terminal) => {
-                        AttemptInput::Bot(BotCommand::Stop { terminal })
+                        AttemptInput::Supervisor(SupervisorCommand::Stop { terminal })
                     }
                     AttemptTerminal::Lent(terminal) => {
                         AttemptInput::Owner(OwnerCommand::TakeBack { terminal })
@@ -259,7 +277,7 @@ impl LocalTaskWork {
                 };
                 attempts.apply_in(tx, &task, event, stop, now_ms)?;
                 // The Bot has no turn of its own before it is copied, so the owner is asked now.
-                let left = AttemptInput::System(SystemEvent::BotTurnOver {
+                let left = AttemptInput::System(SystemEvent::SupervisorTurnOver {
                     attempt: attempt.id.clone(),
                 });
                 let event = EventId::new(format!("bot-moves:{}:left", attempt.id.as_str()));

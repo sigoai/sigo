@@ -129,8 +129,8 @@ impl TerminalWatcher {
     async fn keep_watching(&self, it: &RunningAttempt) {
         let mut delay = FIRST_RETRY;
         loop {
-            let bot = match self.attempts.supervisor_for(&it.task).await {
-                Ok(bot) => bot,
+            let assignee = match self.attempts.supervisor_for(&it.task).await {
+                Ok(assignee) => assignee,
                 Err(AttemptsError::NotFound) => return,
                 Err(error) => {
                     tracing::warn!(%error, "Cannot read the Task assignee yet");
@@ -139,10 +139,11 @@ impl TerminalWatcher {
                     continue;
                 }
             };
-            let terminal = BotsTerminal::new(&bot, "", &it.terminal, it.conversation.clone());
+            let terminal =
+                BotsTerminal::for_assignee(&assignee, "", &it.terminal, it.conversation.clone());
             match self.terminals.watch(terminal).await {
                 Ok(statuses) => {
-                    if self.follow(it, statuses).await {
+                    if self.follow(it, statuses, &assignee).await {
                         delay = FIRST_RETRY;
                     }
                 }
@@ -188,7 +189,13 @@ impl TerminalWatcher {
     }
 
     /// Follows one stream until it ends. Says whether it showed anything.
-    async fn follow(&self, it: &RunningAttempt, mut statuses: mpsc::Receiver<AgentStatus>) -> bool {
+    async fn follow(
+        &self,
+        it: &RunningAttempt,
+        mut statuses: mpsc::Receiver<AgentStatus>,
+        assignee: &sigo_tasks::LocalAssignee,
+    ) -> bool {
+        let personal = *assignee == sigo_tasks::LocalAssignee::Person;
         let Patience {
             quiet_after,
             still_after,
@@ -212,13 +219,19 @@ impl TerminalWatcher {
                 biased;
                 status = statuses.recv() => {
                     let Some(status) = status else { return seen.is_some() };
-                    sight.see(&status);
+                    if !personal {
+                        sight.see(&status);
+                    }
                     let agent = agent_is(&status);
-                    if is_lent(it) && noted != Some(agent) && self.note_agent(it, agent).await {
+                    if !personal && is_lent(it) && noted != Some(agent) && self.note_agent(it, agent).await {
                         noted = Some(agent);
                     }
                     away_at = (is_lent(it) && has_no_agent(&status))
                         .then(|| away_at.unwrap_or_else(|| Instant::now() + away_after));
+                    if personal {
+                        seen = Some(status);
+                        continue;
+                    }
                     quiet_at = rests(&status).then(|| Instant::now() + quiet_after);
                     let began = works(&status) && !seen.as_ref().is_some_and(works);
                     if seen.as_ref().is_none_or(|seen| progressed(seen, &status)) {
@@ -233,6 +246,12 @@ impl TerminalWatcher {
                     clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
                 Ok(()) = stored.changed() => {
+                    if self.attempts.supervisor_for(&it.task).await.as_ref().ok() != Some(assignee) {
+                        return seen.is_some();
+                    }
+                    if personal {
+                        continue;
+                    }
                     sight.compare_again();
                     // Somebody may have answered, and the agent still rests.
                     if quiet_at.is_none() && seen.as_ref().is_some_and(rests) {
@@ -328,7 +347,7 @@ impl TerminalWatcher {
     /// What the agent said last. `None` when that cannot be read.
     async fn last_words(&self, it: &RunningAttempt) -> Option<String> {
         let bot = self.attempts.supervisor_for(&it.task).await.ok()?;
-        let terminal = BotsTerminal::new(&bot, "", &it.terminal, it.conversation.clone());
+        let terminal = BotsTerminal::for_assignee(&bot, "", &it.terminal, it.conversation.clone());
         let (task, attempt) = (it.task.clone(), it.attempt.clone());
         let since = self.attempts.snapshot(move |attempts, conn| {
             let (work, records) = attempts.read_in(conn, &task)?;

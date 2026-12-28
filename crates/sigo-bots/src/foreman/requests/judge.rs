@@ -7,8 +7,8 @@ use sigo_types::id::TaskId;
 
 use super::record::{Asked, AskedKind, Records};
 use crate::attempt_machine::{
-    AgentReply, AskedOf, AttemptInput, AttemptTerminal, BotAnswer, BotCommand, EventId, RequestId,
-    RequestStatus,
+    AgentReply, AskedOf, AttemptInput, AttemptTerminal, EventId, RequestId, RequestStatus,
+    SupervisorAnswer, SupervisorCommand,
 };
 use crate::attempts::{Attempts, AttemptsError};
 use crate::foreman::state::{describe_task, fence};
@@ -58,7 +58,7 @@ pub(in crate::foreman) fn prompt(
     let (state, _) = work.attempts.read_in(conn, task)?;
     let waits = state
         .request(request)
-        .filter(|it| it.asked_of == AskedOf::Bot && it.status == RequestStatus::Open);
+        .filter(|it| it.asked_of == AskedOf::Supervisor && it.status == RequestStatus::Open);
     let record = Records { conn, task }.find(request)?;
     let (Some(waits), Some(record)) = (waits, record) else {
         return Ok(None);
@@ -179,13 +179,17 @@ pub(in crate::foreman) enum BadAnswer {
 /// Applies what the Bot decided. Code has the last word on what it may take.
 pub(in crate::foreman) async fn answer_of_bot(
     attempts: &Attempts,
+    bot: &sigo_types::id::BotId,
     task: &TaskId,
     event: EventId,
     request: RequestId,
     wants: ToBot,
 ) -> Result<Result<Took, BadAnswer>, AttemptsError> {
-    let task = task.clone();
+    let (task, bot) = (task.clone(), bot.clone());
     let decide = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
+        if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot.clone()) {
+            return Err(crate::AttemptRefused::NotAskedOfYou.into());
+        }
         let records = Records {
             conn: tx,
             task: &task,
@@ -198,11 +202,11 @@ pub(in crate::foreman) async fn answer_of_bot(
             if asked.kind != AskedKind::Stopped {
                 return Ok(Err(BadAnswer::CannotWait));
             }
-            let command = BotCommand::Answer {
+            let command = SupervisorCommand::Answer {
                 request,
-                answer: BotAnswer::Wait,
+                answer: SupervisorAnswer::Wait,
             };
-            attempts.apply_in(tx, &task, event, AttemptInput::Bot(command), now_ms)?;
+            attempts.apply_in(tx, &task, event, AttemptInput::Supervisor(command), now_ms)?;
             return Ok(Ok(Took::LeftAlone));
         }
         let (reply, may) = match wants {
@@ -226,15 +230,15 @@ pub(in crate::foreman) async fn answer_of_bot(
             }
         };
         let (answer, took) = match (reply, may) {
-            (None, _) => (BotAnswer::PassToOwner, Took::Passed),
-            (Some(_), Err(_)) => (BotAnswer::PassToOwner, Took::Refused),
+            (None, _) => (SupervisorAnswer::PassToOwner, Took::Passed),
+            (Some(_), Err(_)) => (SupervisorAnswer::PassToOwner, Took::Refused),
             (Some(reply), Ok(())) => {
-                records.answer(&request, &asked.words(&reply), now_ms)?;
-                (BotAnswer::Reply(reply), Took::Sending)
+                records.answer(&request, &asked.words(&reply), now_ms, Some(&bot))?;
+                (SupervisorAnswer::Reply(reply), Took::Sending)
             }
         };
-        let command = BotCommand::Answer { request, answer };
-        attempts.apply_in(tx, &task, event, AttemptInput::Bot(command), now_ms)?;
+        let command = SupervisorCommand::Answer { request, answer };
+        attempts.apply_in(tx, &task, event, AttemptInput::Supervisor(command), now_ms)?;
         Ok(Ok(took))
     };
     attempts.transaction(decide).await

@@ -218,12 +218,13 @@ impl AnswerSender {
         attempt: &AttemptId,
         request: &RequestId,
     ) -> Result<Option<(BotsTerminal, Option<Record>)>, AttemptsError> {
+        let bot = effect.bot()?;
         let bot_name = self
             .bots
-            .get_bot(&effect.bot)
+            .get_bot(bot)
             .await?
             .map_or_else(String::new, |it| it.name);
-        let (task, bot) = (effect.task.clone(), effect.bot.clone());
+        let (task, bot) = (effect.task.clone(), bot.clone());
         let (attempt, request) = (attempt.clone(), request.clone());
         self.work
             .attempts

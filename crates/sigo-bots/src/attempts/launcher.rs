@@ -218,7 +218,10 @@ impl AttemptLauncher {
             .map_err(wait_for)?;
 
         let mut labels = BTreeMap::from([
-            (SIGO_BOT_LABEL.to_owned(), effect.bot.to_string()),
+            (
+                SIGO_BOT_LABEL.to_owned(),
+                effect.bot().map_err(wait_for)?.to_string(),
+            ),
             (
                 SIGO_BOT_ATTEMPT_LABEL.to_owned(),
                 attempt.as_str().to_owned(),
@@ -343,7 +346,7 @@ impl AttemptLauncher {
         let requirements = self.attempts.requirements_of(&effect.task, attempt).await?;
         let bot = self
             .bots
-            .get_bot(&effect.bot)
+            .get_bot(effect.bot()?)
             .await?
             .ok_or(AttemptsError::NotFound)?;
         let task = effect.task.clone();

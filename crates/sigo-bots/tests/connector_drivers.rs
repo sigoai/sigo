@@ -1647,7 +1647,7 @@ async fn outside_proposals_need_a_trusted_choice_and_create_one_task_on_start() 
     let task = tasks[0].id.parse().unwrap();
     let attempt = sigo_bots::AttemptId::from_static("first");
     let work = &bench.state.local_tasks().unwrap().attempts;
-    let dispatch = sigo_bots::AttemptInput::Bot(sigo_bots::BotCommand::Dispatch {
+    let dispatch = sigo_bots::AttemptInput::Supervisor(sigo_bots::SupervisorCommand::Dispatch {
         attempt: attempt.clone(),
         directory: sigo_bots::WorkDirectory::Named(root.0.clone()),
     });

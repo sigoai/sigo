@@ -15,8 +15,8 @@ use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use super::terminals::TerminalCallError;
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptTerminal, BotCommand, CannotLend, EventId, Feedback,
-    MAX_SEND_BACKS, RequestId, TaskWork, WorkDirectory,
+    AttemptId, AttemptInput, AttemptTerminal, CannotLend, EventId, Feedback, MAX_SEND_BACKS,
+    RequestId, SupervisorCommand, TaskWork, WorkDirectory,
 };
 use crate::attempts::{
     Attempts, AttemptsError, MAX_PLACES, check_directory, is_sigos, new_attempt_id,
@@ -393,7 +393,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     Some(directory),
-                    |attempt, directory| BotCommand::Dispatch { attempt, directory },
+                    |attempt, directory| SupervisorCommand::Dispatch { attempt, directory },
                 )
                 .await
         }
@@ -405,7 +405,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     directory,
-                    |attempt, directory| BotCommand::Restart { attempt, directory },
+                    |attempt, directory| SupervisorCommand::Restart { attempt, directory },
                 )
                 .await
         }
@@ -600,7 +600,7 @@ impl Foreman<'_> {
             .transaction(move |attempts, tx, now_ms| {
                 create_task_in(tx, tasks, &bot, &new, now_ms)?;
                 if let Some(directory) = place {
-                    let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+                    let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
                         attempt: dispatched,
                         directory,
                     });
@@ -670,7 +670,7 @@ impl Foreman<'_> {
         state_dir: &Path,
         task: &TaskId,
         directory: Option<WorkDirectory>,
-        command: fn(AttemptId, WorkDirectory) -> BotCommand,
+        command: fn(AttemptId, WorkDirectory) -> SupervisorCommand,
     ) -> Result<ForemanAnswer, ForemanError> {
         let task = self.own(task).await?;
         let directory = if let Some(directory) = directory {
@@ -713,7 +713,7 @@ impl Foreman<'_> {
             &task,
             &result,
             checks,
-            BotCommand::Present {
+            SupervisorCommand::Present {
                 result: result.clone(),
             },
         );
@@ -738,7 +738,7 @@ impl Foreman<'_> {
             &task,
             &result,
             checks,
-            BotCommand::SendBack {
+            SupervisorCommand::SendBack {
                 result: result.clone(),
                 attempt: attempt.clone(),
                 feedback,
@@ -790,14 +790,18 @@ impl Foreman<'_> {
         task: &TaskId,
         result: &AttemptId,
         checks: Vec<ItemCheck>,
-        command: BotCommand,
+        command: SupervisorCommand,
     ) -> Result<TaskWork, ForemanError> {
         let (task, result, event) = (task.clone(), result.clone(), self.event());
-        let input = AttemptInput::Bot(command);
+        let bot = self.bot.clone();
+        let input = AttemptInput::Supervisor(command);
         let decided = self
             .work
             .attempts
             .transaction(move |attempts, tx, now_ms| {
+                if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
+                    return Err(crate::AttemptRefused::NotAskedOfYou.into());
+                }
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
                 sigo_tasks::LocalTasks::set_checks(tx, &result, &checks)?;
                 Ok(work)
@@ -813,7 +817,8 @@ impl Foreman<'_> {
         let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
             return Err(ForemanError::NothingToStop);
         };
-        self.apply(&task, BotCommand::Stop { terminal }).await?;
+        self.apply(&task, SupervisorCommand::Stop { terminal })
+            .await?;
         Ok(ForemanAnswer::plain(
             format!("Stopped the agent on Task {task}. The Task is still open."),
             json!({ "taskId": task.as_str() }),
@@ -835,7 +840,7 @@ impl Foreman<'_> {
         };
         let task = self.own(&answer.task_id).await?;
         let (attempts, request) = (&self.work.attempts, answer.request_id.clone());
-        let took = answer_of_bot(attempts, &task, self.event(), request, wants).await?;
+        let took = answer_of_bot(attempts, self.bot, &task, self.event(), request, wants).await?;
         let text = match took {
             Ok(Took::Sending) => "Sigo gives the agent this answer now.",
             Ok(Took::Passed) => "The owner decides this now.",
@@ -861,8 +866,22 @@ impl Foreman<'_> {
         ))
     }
 
-    async fn apply(&self, task: &TaskId, command: BotCommand) -> Result<TaskWork, ForemanError> {
-        let input = AttemptInput::Bot(command);
-        Ok(self.work.attempts.apply(task, self.event(), input).await?)
+    async fn apply(
+        &self,
+        task: &TaskId,
+        command: SupervisorCommand,
+    ) -> Result<TaskWork, ForemanError> {
+        let input = AttemptInput::Supervisor(command);
+        let (bot, task, event) = (self.bot.clone(), task.clone(), self.event());
+        Ok(self
+            .work
+            .attempts
+            .transaction(move |attempts, tx, now_ms| {
+                if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
+                    return Err(crate::AttemptRefused::NotAskedOfYou.into());
+                }
+                attempts.apply_in(tx, &task, event, input, now_ms)
+            })
+            .await?)
     }
 }

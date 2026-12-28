@@ -400,7 +400,7 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
                     let attempt: String = db
                         .query_row("SELECT id FROM bot_attempts", [], |row| row.get(0))
                         .unwrap();
-                    let effect = json!({ "wake_bot": { "attempt_ended": attempt } });
+                    let effect = json!({ "wake_supervisor": { "attempt_ended": attempt } });
                     // It is still there when the store closed before the turn was noted as over.
                     db.execute(
                         "INSERT OR IGNORE INTO bot_attempt_effects (id, task_id, effect, created_at)

@@ -252,7 +252,10 @@ impl LocalTaskWork {
                     })
                 })
                 .transpose()?,
-            bot_id: Attempts::bot_of(conn, id)?.to_string(),
+            bot_id: match task.assignee {
+                sigo_tasks::LocalAssignee::Person => String::new(),
+                sigo_tasks::LocalAssignee::Bot(bot) => bot.to_string(),
+            },
             title: requirements.title.as_str().to_owned(),
             checklist: requirements
                 .description
@@ -467,7 +470,7 @@ fn show_attempt(
         failure: failure.map(Into::into),
         origin: match attempt.origin {
             AttemptOrigin::Dispatched => TaskAttemptOrigin::Dispatched,
-            AttemptOrigin::Lent => TaskAttemptOrigin::Lent,
+            AttemptOrigin::Lent | AttemptOrigin::Started => TaskAttemptOrigin::Lent,
             AttemptOrigin::SentBack(_) => TaskAttemptOrigin::SentBack,
             AttemptOrigin::ChangesRequested(_) => TaskAttemptOrigin::ChangesRequested,
             AttemptOrigin::Restarted => TaskAttemptOrigin::Restarted,

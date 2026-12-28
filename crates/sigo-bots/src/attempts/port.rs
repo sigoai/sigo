@@ -4,8 +4,68 @@ use sigo_tasks::{
     DeliveryRevision, LocalAssignee, LocalTaskError, LocalTasks, RequirementsVersion,
     RevisionNumber, TaskOutcome, TaskRequirements,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::{AttemptId, TaskId};
+use sigo_types::id::{AttemptId, BotId, TaskId};
+
+use super::{Attempts, EffectOutcome, PendingEffect};
+use crate::attempt_machine::{AttemptEffect, AttemptEnd, AttemptStatus, RequestId, SupervisorWake};
+
+/// A supervisor makes decisions through Attempt commands. The effect ID identifies the
+/// operation across retries. Only the current Bot assignee ever receives these calls.
+pub trait Supervisor: Send + Sync {
+    fn judge_request<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        request: &'a RequestId,
+    ) -> BoxFuture<'a, EffectOutcome>;
+    fn check_result<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        attempt: &'a AttemptId,
+    ) -> BoxFuture<'a, EffectOutcome>;
+    fn after_failure<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        attempt: &'a AttemptId,
+    ) -> BoxFuture<'a, EffectOutcome>;
+}
+
+impl Attempts {
+    /// Route the three decisions only after the machine has classified the request or ending.
+    pub(crate) async fn supervise(
+        &self,
+        supervisor: &dyn Supervisor,
+        effect: &PendingEffect,
+    ) -> EffectOutcome {
+        let Ok(bot) = effect.bot() else {
+            return EffectOutcome::Done;
+        };
+        match &effect.effect {
+            AttemptEffect::WakeSupervisor(SupervisorWake::Asked(request)) => {
+                supervisor.judge_request(bot, effect, request).await
+            }
+            AttemptEffect::WakeSupervisor(SupervisorWake::AttemptEnded(attempt)) => {
+                let Ok((work, _)) = self.read(&effect.task).await else {
+                    return EffectOutcome::NotYet;
+                };
+                match work.attempt(attempt).map(|it| &it.status) {
+                    Some(AttemptStatus::Ended(AttemptEnd::Delivered(_))) => {
+                        supervisor.check_result(bot, effect, attempt).await
+                    }
+                    Some(AttemptStatus::Ended(AttemptEnd::Lost(_) | AttemptEnd::GaveUp { .. })) => {
+                        supervisor.after_failure(bot, effect, attempt).await
+                    }
+                    _ => EffectOutcome::Done,
+                }
+            }
+            _ => EffectOutcome::NotYet,
+        }
+    }
+}
 
 /// How Attempts reach a **Task**, wherever it is kept (ADR-0103 and ADR-0114).
 ///
@@ -14,7 +74,7 @@ use sigo_types::id::{AttemptId, TaskId};
 /// transaction. A place elsewhere queues what it has to send in the same transaction and sends it
 /// afterwards, and answers reads from what this computer last learned.
 pub trait TaskPort: Send + Sync + 'static {
-    /// Who supervises the Task at the time of dispatch.
+    /// Who supervises the Task when this decision commits.
     fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError>;
 
     /// What the Task asks for now.

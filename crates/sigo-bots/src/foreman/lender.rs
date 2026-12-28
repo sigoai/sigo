@@ -89,10 +89,10 @@ async fn terms(
     attempt: &AttemptId,
 ) -> Result<(Terms, AgentIs), AttemptsError> {
     let bot_name = bots
-        .get_bot(&effect.bot)
+        .get_bot(effect.bot()?)
         .await?
         .map_or_else(String::new, |bot| bot.name);
-    let (task_id, bot, attempt) = (effect.task.clone(), effect.bot.clone(), attempt.clone());
+    let (task_id, bot, attempt) = (effect.task.clone(), effect.bot()?.clone(), attempt.clone());
     let read = move |attempts: &Attempts, conn: &Connection| {
         let (work, records) = attempts.read_in(conn, &task_id)?;
         let (state, record) = work

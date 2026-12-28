@@ -1,29 +1,39 @@
 use super::types::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
-    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BotAnswer,
-    BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, FailureQuestion, Feedback,
-    Judge, LossReason, MAX_SEND_BACKS, OwnerCommand, OwnerDecision, RequestClass, RequestId,
-    RequestStatus, ReviewStatus, RevisionNumber, SystemEvent, TaskOutcome, TaskWork, TerminalHold,
-    WorkDirectory,
+    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BotTerminal,
+    CannotLend, DeliveryRevision, FailureQuestion, Feedback, Judge, LossReason, MAX_SEND_BACKS,
+    OwnerCommand, OwnerDecision, RequestClass, RequestId, RequestStatus, ReviewStatus,
+    RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake, SystemEvent,
+    TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
 };
 
 type Decided = Result<Vec<AttemptEffect>, AttemptRefused>;
 
 /// Changes `work` in place. The caller drops `work` when the input is refused.
-pub(super) fn decide(work: &mut TaskWork, input: AttemptInput) -> Decided {
+pub(super) fn decide(
+    work: &mut TaskWork,
+    input: AttemptInput,
+    supervision: Supervision,
+) -> Decided {
     if work.outcome != TaskOutcome::Open {
         return Err(AttemptRefused::TaskClosed);
     }
     match input {
-        AttemptInput::Bot(command) => decide_bot(work, command),
+        AttemptInput::Supervisor(_) if supervision == Supervision::Person => {
+            Err(AttemptRefused::NotAskedOfYou)
+        }
+        AttemptInput::Supervisor(command) => decide_supervisor(work, command),
+        AttemptInput::Owner(OwnerCommand::Lend { .. }) if supervision == Supervision::Person => {
+            Err(AttemptRefused::NotAskedOfYou)
+        }
         AttemptInput::Owner(command) => decide_owner(work, command),
-        AttemptInput::System(event) => decide_system(work, event),
+        AttemptInput::System(event) => decide_system(work, event, supervision),
     }
 }
 
-fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
+fn decide_supervisor(work: &mut TaskWork, command: SupervisorCommand) -> Decided {
     match command {
-        BotCommand::Dispatch { attempt, directory } => {
+        SupervisorCommand::Dispatch { attempt, directory } => {
             no_unfinished(work)?;
             // Work that leaves something to follow up has its own command, with its own limit.
             if work.has_waiting_result() {
@@ -34,21 +44,21 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
             }
             start_terminal(work, attempt, AttemptOrigin::Dispatched, directory)
         }
-        BotCommand::Answer { request, answer } => {
-            let request = open_request(work, &request, AskedOf::Bot)?;
+        SupervisorCommand::Answer { request, answer } => {
+            let request = open_request(work, &request, AskedOf::Supervisor)?;
             Ok(match answer {
-                BotAnswer::Reply(reply) => {
+                SupervisorAnswer::Reply(reply) => {
                     request.status = RequestStatus::Sending;
                     vec![send_reply(request, reply)]
                 }
-                BotAnswer::PassToOwner => vec![pass_to_owner(request)],
-                BotAnswer::Wait => {
+                SupervisorAnswer::PassToOwner => vec![pass_to_owner(request)],
+                SupervisorAnswer::Wait => {
                     request.status = RequestStatus::Gone;
                     Vec::new()
                 }
             })
         }
-        BotCommand::SendBack {
+        SupervisorCommand::SendBack {
             result,
             attempt,
             feedback,
@@ -65,11 +75,11 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
                 feedback,
             )
         }
-        BotCommand::Present { result } => {
+        SupervisorCommand::Present { result } => {
             undecided_result(work, &result)?;
             Ok(vec![present(work, result)])
         }
-        BotCommand::Restart { attempt, directory } => {
+        SupervisorCommand::Restart { attempt, directory } => {
             no_unfinished(work)?;
             let failed = work
                 .last_failed()
@@ -81,11 +91,11 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
             }
             start_over(work, failed, attempt, directory)
         }
-        BotCommand::Stop { terminal } => {
+        SupervisorCommand::Stop { terminal } => {
             let terminal = AttemptTerminal::Bot(terminal);
             let stopped = cancel_attempt_in(work, &terminal).ok_or(AttemptRefused::TerminalIdle)?;
             let mut effects: Vec<_> = let_go(work, terminal).into_iter().collect();
-            effects.push(leave_to_bot(work, stopped));
+            effects.push(leave_to_supervisor(work, stopped));
             Ok(effects)
         }
     }
@@ -93,6 +103,20 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
 
 fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
     match command {
+        OwnerCommand::Start {
+            attempt, terminal, ..
+        } => {
+            begin(
+                work,
+                Attempt {
+                    id: attempt,
+                    terminal: AttemptTerminal::Lent(terminal),
+                    origin: AttemptOrigin::Started,
+                    status: AttemptStatus::Running,
+                },
+            )?;
+            Ok(Vec::new())
+        }
         OwnerCommand::Lend {
             attempt,
             terminal,
@@ -115,7 +139,9 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             )?;
             let mut effects = Vec::new();
             if needs_draft {
-                effects.push(AttemptEffect::WakeBot(BotWake::Lent(attempt.clone())));
+                effects.push(AttemptEffect::WakeSupervisor(SupervisorWake::Lent(
+                    attempt.clone(),
+                )));
             }
             effects.push(AttemptEffect::GiveRequirements { attempt });
             Ok(effects)
@@ -136,7 +162,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
         }
         OwnerCommand::CorrectAnswer { request, text } => {
             let found = find_request(work, &request)?;
-            if found.asked_of != AskedOf::Bot || found.status != RequestStatus::Answered {
+            if found.asked_of != AskedOf::Supervisor || found.status != RequestStatus::Answered {
                 return Err(AttemptRefused::NothingToCorrect);
             }
             found.status = RequestStatus::Corrected;
@@ -165,8 +191,8 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
         }
         OwnerCommand::AnswerFailure { attempt, text } => {
             answer_failure(work, &attempt)?;
-            Ok(vec![AttemptEffect::WakeBot(
-                BotWake::OwnerAnsweredFailure { attempt, text },
+            Ok(vec![AttemptEffect::WakeSupervisor(
+                SupervisorWake::OwnerAnsweredFailure { attempt, text },
             )])
         }
         OwnerCommand::RestartFailed {
@@ -210,7 +236,8 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
     }
 }
 
-fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
+fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervision) -> Decided {
+    let personal = supervision == Supervision::Person;
     match event {
         SystemEvent::Started { attempt } => {
             queued(work, &attempt)?.status = AttemptStatus::Running;
@@ -218,7 +245,8 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::StartFailed { attempt, reason } => {
             queued(work, &attempt)?;
-            Ok(end_and_wake(
+            Ok(finish(
+                supervision,
                 work,
                 &attempt,
                 AttemptEnd::Lost(LossReason::StartFailed(reason)),
@@ -226,7 +254,8 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::NoDirectory { attempt, reason } => {
             queued(work, &attempt)?;
-            Ok(end_and_wake(
+            Ok(finish(
+                supervision,
                 work,
                 &attempt,
                 AttemptEnd::Lost(LossReason::NoDirectory(reason)),
@@ -234,6 +263,9 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::WentQuiet { attempt } => {
             running(work, &attempt)?;
+            if personal {
+                return Ok(Vec::new());
+            }
             let is_first = work.nudged.insert(attempt.clone());
             Ok(is_first
                 .then_some(AttemptEffect::Nudge { attempt })
@@ -242,13 +274,26 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::StoodStill { attempt } => {
             running(work, &attempt)?;
-            Ok(vec![AttemptEffect::WakeBot(BotWake::StoodStill(attempt))])
+            if personal {
+                return Ok(Vec::new());
+            }
+            Ok(vec![AttemptEffect::WakeSupervisor(
+                SupervisorWake::StoodStill(attempt),
+            )])
         }
         SystemEvent::RanLong { attempt } => {
             running(work, &attempt)?;
-            Ok(vec![AttemptEffect::WakeBot(BotWake::RanLong(attempt))])
+            if personal {
+                return Ok(Vec::new());
+            }
+            Ok(vec![AttemptEffect::WakeSupervisor(
+                SupervisorWake::RanLong(attempt),
+            )])
         }
-        SystemEvent::BotTurnOver { attempt } => {
+        SystemEvent::SupervisorTurnOver { attempt } => {
+            if personal {
+                return Ok(Vec::new());
+            }
             Ok(ask_when_left(work, attempt).into_iter().collect())
         }
         // Neither the owner nor the Bot can do anything about a limit, so nobody is told.
@@ -261,6 +306,9 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::LimitReset { attempt } => {
             let since_ms = end_wait(work, &attempt)?;
+            if personal {
+                return Ok(Vec::new());
+            }
             Ok(vec![AttemptEffect::Continue { attempt, since_ms }])
         }
         SystemEvent::WentOn { attempt } => {
@@ -269,7 +317,8 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::ReportedDone { attempt, evidence } => {
             with_agent(work, &attempt)?;
-            Ok(end_and_wake(
+            Ok(finish(
+                supervision,
                 work,
                 &attempt,
                 AttemptEnd::Delivered(evidence),
@@ -277,7 +326,12 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::ReportedGaveUp { attempt, summary } => {
             with_agent(work, &attempt)?;
-            Ok(end_and_wake(work, &attempt, AttemptEnd::GaveUp { summary }))
+            Ok(finish(
+                supervision,
+                work,
+                &attempt,
+                AttemptEnd::GaveUp { summary },
+            ))
         }
         SystemEvent::TerminalLost { attempt } => {
             let lost = find(work, &attempt)?;
@@ -288,7 +342,8 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
             }
             let terminal = lost.terminal.clone();
             work.terminals.insert(terminal, TerminalHold::LetGo);
-            Ok(end_and_wake(
+            Ok(finish(
+                supervision,
                 work,
                 &attempt,
                 AttemptEnd::Lost(LossReason::TerminalGone),
@@ -301,13 +356,16 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
             judge,
         } => {
             with_agent(work, &attempt)?;
+            if personal {
+                return Ok(Vec::new());
+            }
             let asked = decide_asked(work, attempt.clone(), request, class, judge)?;
             // It asks, so it works again.
             with_agent(work, &attempt)?.status = AttemptStatus::Running;
             Ok(asked)
         }
         SystemEvent::NotJudged { request } => {
-            let request = open_request(work, &request, AskedOf::Bot)?;
+            let request = open_request(work, &request, AskedOf::Supervisor)?;
             Ok(vec![pass_to_owner(request)])
         }
         SystemEvent::ReplySent { request } => {
@@ -332,7 +390,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
                 AskedOf::OwnerGuardrail => {
                     AttemptEffect::AskOwner(OwnerDecision::Guardrail(request.id.clone()))
                 }
-                AskedOf::Bot | AskedOf::OwnerQuestion => pass_to_owner(request),
+                AskedOf::Supervisor | AskedOf::OwnerQuestion => pass_to_owner(request),
             }])
         }
         SystemEvent::RequestGone { request } => {
@@ -378,9 +436,9 @@ fn decide_asked(
             AskedOf::OwnerGuardrail,
             AttemptEffect::AskOwner(OwnerDecision::Guardrail(id.clone())),
         ),
-        (RequestClass::Judgeable, Judge::Bot) => (
-            AskedOf::Bot,
-            AttemptEffect::WakeBot(BotWake::Asked(id.clone())),
+        (RequestClass::Judgeable, Judge::Supervisor) => (
+            AskedOf::Supervisor,
+            AttemptEffect::WakeSupervisor(SupervisorWake::Asked(id.clone())),
         ),
         (RequestClass::Unreadable | RequestClass::SeveralQuestions, _)
         | (RequestClass::Judgeable, Judge::Owner) => (
@@ -625,21 +683,34 @@ fn begin(work: &mut TaskWork, attempt: Attempt) -> Result<(), AttemptRefused> {
     Ok(())
 }
 
-fn end_and_wake(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) -> Vec<AttemptEffect> {
+fn finish(
+    supervision: Supervision,
+    work: &mut TaskWork,
+    id: &AttemptId,
+    how: AttemptEnd,
+) -> Vec<AttemptEffect> {
+    let delivered = matches!(how, AttemptEnd::Delivered(_));
     end(work, id, how);
+    if supervision == Supervision::Person {
+        return if delivered {
+            vec![present(work, id.clone())]
+        } else {
+            Vec::new()
+        };
+    }
     vec![
-        AttemptEffect::WakeBot(BotWake::AttemptEnded(id.clone())),
-        leave_to_bot(work, id.clone()),
+        AttemptEffect::WakeSupervisor(SupervisorWake::AttemptEnded(id.clone())),
+        leave_to_supervisor(work, id.clone()),
     ]
 }
 
 /// Gives the Bot its turn to go on after `ended`. When it may not start over again the owner is asked
 /// at once: nobody else could move the Task on.
-fn leave_to_bot(work: &mut TaskWork, ended: AttemptId) -> AttemptEffect {
+fn leave_to_supervisor(work: &mut TaskWork, ended: AttemptId) -> AttemptEffect {
     if work.last_failed().is_some() && work.restart_used() {
         ask_about_failure(work, ended)
     } else {
-        AttemptEffect::AfterBotTurn { attempt: ended }
+        AttemptEffect::AfterSupervisorTurn { attempt: ended }
     }
 }
 

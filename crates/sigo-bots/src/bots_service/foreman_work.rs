@@ -11,7 +11,9 @@ use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, TerminalGu
 use crate::config::Config;
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
-use crate::foreman::{AnswerSender, BotWaker, Lender, Messenger, RequestIntake, TerminalWatcher};
+use crate::foreman::{
+    AnswerSender, Lender, Messenger, RequestIntake, SupervisorWaker, TerminalWatcher,
+};
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::TurnEngine;
 
@@ -46,7 +48,7 @@ pub(super) fn start(
             terminals: config.attempt_terminals.clone(),
             state_dir: config.state_dir.clone(),
             sigo_program: sigo_program.clone(),
-            next: Arc::new(BotWaker {
+            next: Arc::new(SupervisorWaker {
                 work: work.clone(),
                 turns: turns.clone(),
                 terminals: config.attempt_terminals.clone(),

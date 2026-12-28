@@ -33,8 +33,14 @@ impl EvidenceCapture {
         summary: String,
     ) -> Result<(), AttemptsError> {
         let reporting = self.attempts.reporting(&token).await?;
-        let bot = self.bots.get_bot(&reporting.bot).await?;
-        let bot_name = bot.map_or_else(String::new, |bot| bot.name);
+        let bot_name = match &reporting.assignee {
+            sigo_tasks::LocalAssignee::Person => String::new(),
+            sigo_tasks::LocalAssignee::Bot(bot) => self
+                .bots
+                .get_bot(bot)
+                .await?
+                .map_or_else(String::new, |bot| bot.name),
+        };
         let _held = self.attempts.hold_for_report(&reporting.attempt);
         let evidence = match outcome {
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
@@ -73,8 +79,8 @@ impl EvidenceCapture {
         let Some(terminals) = &self.terminals else {
             return not_read("Sigo cannot read this agent's conversation.".to_owned());
         };
-        let terminal = BotsTerminal::new(
-            &reporting.bot,
+        let terminal = BotsTerminal::for_assignee(
+            &reporting.assignee,
             &bot_name,
             &reporting.terminal,
             reporting.conversation.clone(),

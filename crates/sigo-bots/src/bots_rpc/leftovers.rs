@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::local_tasks::{attempt_id, operation_event, task_id, unusable_text};
 use super::{invalid_request, trailer};
-use crate::attempt_machine::{AttemptId, AttemptInput, BotCommand, WorkDirectory};
+use crate::attempt_machine::{AttemptId, AttemptInput, SupervisorCommand, WorkDirectory};
 use crate::attempts::{
     Attempts, AttemptsError, Discarded, KeptWorktree, discard, new_attempt_id, others_work_in,
     was_made_by_sigo,
@@ -74,7 +74,7 @@ impl LocalTaskWork {
                 work.tasks.create(tx, &new, now_ms).map_err(of_task)?;
                 Attempts::take_on_in(tx, &bot, &new.id, now_ms)?;
                 let attempt = new_attempt_id();
-                let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+                let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
                     attempt: attempt.clone(),
                     directory: WorkDirectory::Named(kept.directory),
                 });

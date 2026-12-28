@@ -15,10 +15,10 @@ use crate::attempt_machine::{
     Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus, SystemEvent,
     TaskOutcome,
 };
+use crate::attempts::guardrails::GuardrailRule;
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
 use crate::foreman::{AgentPhase, AgentStatus, ShownRequestKind};
 use crate::presets::AutonomyLevel;
-use crate::records::BotGuardrailRule;
 use crate::store::BotStore;
 use crate::turns::TurnEngine;
 
@@ -185,7 +185,9 @@ impl RequestIntake {
         let Some(directory) = directory else {
             return Ok(());
         };
-        let (judge, rules) = self.judge_of(it).await?;
+        let Some((supervisor, judge, rules)) = self.judge_of(it).await? else {
+            return Ok(());
+        };
         let sorted = match shown {
             Shown::Request { asked, .. } => {
                 let asked = asked.clone();
@@ -205,6 +207,10 @@ impl RequestIntake {
         let (it, shown) = (it.clone(), shown.clone());
         self.attempts
             .transaction(move |attempts, tx, now_ms| {
+                if attempts.supervisor(tx, &it.task)? != sigo_tasks::LocalAssignee::Bot(supervisor)
+                {
+                    return Ok(());
+                }
                 while let Some(step) = Step::next(attempts, tx, &it, &shown)? {
                     sorter.take(attempts, tx, &it, step, now_ms)?;
                 }
@@ -217,8 +223,12 @@ impl RequestIntake {
     pub(super) async fn judge_of(
         &self,
         it: &RunningAttempt,
-    ) -> Result<(Judge, Vec<BotGuardrailRule>), AttemptsError> {
-        let supervisor = self.attempts.supervisor_for(&it.task).await?;
+    ) -> Result<Option<(sigo_types::id::BotId, Judge, Vec<GuardrailRule>)>, AttemptsError> {
+        let sigo_tasks::LocalAssignee::Bot(supervisor) =
+            self.attempts.supervisor_for(&it.task).await?
+        else {
+            return Ok(None);
+        };
         let bot = self.bots.get_bot(&supervisor).await?;
         let (level, rules) = bot.map_or_else(Default::default, |bot| {
             (
@@ -230,9 +240,9 @@ impl RequestIntake {
             if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&supervisor).await {
                 Judge::Owner
             } else {
-                Judge::Bot
+                Judge::Supervisor
             };
-        Ok((judge, rules))
+        Ok(Some((supervisor, judge, rules)))
     }
 }
 

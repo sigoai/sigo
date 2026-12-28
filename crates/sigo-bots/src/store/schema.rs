@@ -457,6 +457,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "local_task_assignees",
         sql: include_str!("assignees.sql"),
     },
+    Migration {
+        version: 24,
+        name: "attempt_supervision",
+        sql: include_str!("attempt_supervision.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

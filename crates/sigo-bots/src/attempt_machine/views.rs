@@ -40,8 +40,8 @@ impl AttemptEffect {
             Self::KeepResult { .. }
             | Self::StopTerminal(_)
             | Self::ReturnTerminal(_)
-            | Self::AfterBotTurn { .. }
-            | Self::WakeBot(_)
+            | Self::AfterSupervisorTurn { .. }
+            | Self::WakeSupervisor(_)
             | Self::AskOwner(_) => None,
         }
     }
@@ -147,7 +147,7 @@ impl TaskWork {
             .iter()
             .filter(|request| request.status == RequestStatus::Open)
             .filter_map(|request| match request.asked_of {
-                AskedOf::Bot => None,
+                AskedOf::Supervisor => None,
                 AskedOf::OwnerQuestion => Some(OwnerDecision::Question(request.id.clone())),
                 AskedOf::OwnerGuardrail => Some(OwnerDecision::Guardrail(request.id.clone())),
             });

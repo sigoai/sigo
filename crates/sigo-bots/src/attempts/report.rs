@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_types::id::{BotId, CliSessionId, TaskId};
+use sigo_types::id::{CliSessionId, TaskId};
 use uuid::Uuid;
 
 use super::{Attempts, AttemptsError};
@@ -91,7 +91,7 @@ pub(super) fn hash(token: &str) -> String {
 /// An Attempt whose agent reports now, with what its evidence is captured from.
 pub(crate) struct Reporting {
     pub attempt: AttemptId,
-    pub bot: BotId,
+    pub assignee: sigo_tasks::LocalAssignee,
     pub created_at_ms: i64,
     pub terminal: AttemptTerminal,
     /// The conversation that was lent with a Lent terminal.
@@ -127,7 +127,7 @@ impl Attempts {
             let terminal = state.terminal.clone();
             Ok(Reporting {
                 attempt,
-                bot: this.supervisor(conn, &task)?,
+                assignee: this.supervisor(conn, &task)?,
                 created_at_ms: record.created_at_ms,
                 conversation: Self::lent_conversation(conn, &task, &terminal)?,
                 terminal,

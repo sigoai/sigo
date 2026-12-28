@@ -123,7 +123,21 @@ pub(crate) fn import(
         SELECT task_id, created_at, updated_at FROM temp.bot_task_work;
     ",
     )?;
+    // The published migration materializes the original role names. Snapshot imports
+    // write directly into the current schema, including the author of delegated answers.
+    let attempts = attempts
+        .replace("attempt_id, 'bot',", "attempt_id, 'supervisor',")
+        .replace(
+            "request.asked_of != 'bot'",
+            "request.asked_of != 'supervisor'",
+        )
+        .replace("json_object('wake_bot',", "json_object('wake_supervisor',");
     conn.execute_batch(&format!("INSERT INTO bot_attempts{attempts}"))?;
+    conn.execute(
+        "UPDATE bot_attempt_asked SET answered_by_bot = ?1
+         WHERE task_id IN (SELECT task_id FROM temp.bot_task_work)",
+        [bot.as_str()],
+    )?;
     conn.execute_batch("DROP TABLE temp.bot_task_work;")?;
     conn.execute_batch(include_str!("store/move_deliveries.sql"))?;
     conn.execute_batch(DROP_SNAPSHOT_TABLES)

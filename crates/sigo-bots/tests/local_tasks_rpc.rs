@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use common::{FakeActivity, clock, open_state, start_rpc};
 use sigo_bots::{
-    AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, EvidenceId,
-    LentTerminal, OwnerCommand, SystemEvent as System, WorkDirectory,
+    AttemptId, AttemptInput as Input, BotsServiceState, EventId, EvidenceId, LentTerminal,
+    OwnerCommand, SupervisorCommand as Bot, SystemEvent as System, WorkDirectory,
 };
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, BotAvatar, BotsServiceClient,
@@ -87,7 +87,7 @@ impl Bench {
             _revocation: revocation,
         };
         bench
-            .apply(Input::Bot(Bot::Dispatch {
+            .apply(Input::Supervisor(Bot::Dispatch {
                 attempt: AttemptId::from_static("a1"),
                 directory: WorkDirectory::Named("/repo".into()),
             }))
@@ -122,7 +122,7 @@ impl Bench {
             evidence: EvidenceId::new(attempt),
         }))
         .await;
-        self.apply(Input::Bot(Bot::Present {
+        self.apply(Input::Supervisor(Bot::Present {
             result: AttemptId::try_from(attempt).unwrap(),
         }))
         .await;

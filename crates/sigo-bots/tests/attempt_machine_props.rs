@@ -9,10 +9,11 @@ use proptest::test_runner::TestRunner;
 use sigo_bots::{
     AgentReply, AnswerStatus, AskedOf, Attempt, AttemptEffect as Effect, AttemptEnd as End,
     AttemptId, AttemptInput as Input, AttemptRefused as Refused, AttemptStatus as Status,
-    AttemptTerminal, BotAnswer, BotCommand as Bot, CannotLend, DeliveryRevision, EventId,
-    EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner,
-    OwnerDecision, RequestClass, RequestId, RequestStatus, ReviewStatus, RevisionNumber,
-    SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory, step_attempt,
+    AttemptTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, Feedback,
+    GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner, OwnerDecision, RequestClass,
+    RequestId, RequestStatus, ReviewStatus, RevisionNumber, SupervisorAnswer,
+    SupervisorCommand as Bot, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork,
+    WorkDirectory, step_attempt,
 };
 use sigo_types::id::TerminalRef;
 use sigo_types::test_support::PropTier;
@@ -47,7 +48,7 @@ enum Op {
     ReplyFailed,
     RequestGone,
     WentQuiet,
-    BotTurnOver,
+    SupervisorTurnOver,
     RanLong,
     StoodStill,
     LimitReached,
@@ -88,7 +89,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         1 => prop::strategy::Union::new_weighted(vec![
             (1, Just(Op::CancelTask)),
             (4, Just(Op::WentQuiet)),
-            (4, Just(Op::BotTurnOver)),
+            (4, Just(Op::SupervisorTurnOver)),
             (4, Just(Op::RestartFailed)),
         ]),
         6 => Just(Op::Started),
@@ -186,30 +187,30 @@ impl Walk {
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
         let judge = if detail < 192 {
-            Judge::Bot
+            Judge::Supervisor
         } else {
             Judge::Owner
         };
         Some(match op {
-            Op::Dispatch => Input::Bot(Bot::Dispatch {
+            Op::Dispatch => Input::Supervisor(Bot::Dispatch {
                 attempt: new(self),
                 directory: worktree(),
             }),
-            Op::Answer => Input::Bot(Bot::Answer {
+            Op::Answer => Input::Supervisor(Bot::Answer {
                 request: request(),
                 answer: match detail % 5 {
-                    0 | 1 => BotAnswer::PassToOwner,
-                    2 => BotAnswer::Wait,
-                    _ => BotAnswer::Reply(reply),
+                    0 | 1 => SupervisorAnswer::PassToOwner,
+                    2 => SupervisorAnswer::Wait,
+                    _ => SupervisorAnswer::Reply(reply),
                 },
             }),
-            Op::SendBack => Input::Bot(Bot::SendBack {
+            Op::SendBack => Input::Supervisor(Bot::SendBack {
                 result: old.clone(),
                 attempt: new(self),
                 feedback: feedback(),
             }),
-            Op::Present => Input::Bot(Bot::Present { result: old }),
-            Op::Restart => Input::Bot(Bot::Restart {
+            Op::Present => Input::Supervisor(Bot::Present { result: old }),
+            Op::Restart => Input::Supervisor(Bot::Restart {
                 attempt: new(self),
                 directory: worktree(),
             }),
@@ -219,7 +220,7 @@ impl Walk {
                 else {
                     return None;
                 };
-                Input::Bot(Bot::Stop {
+                Input::Supervisor(Bot::Stop {
                     terminal: terminal.clone(),
                 })
             }
@@ -302,7 +303,7 @@ impl Walk {
                 judge,
             }),
             Op::WentQuiet => Input::System(System::WentQuiet { attempt: old }),
-            Op::BotTurnOver => Input::System(System::BotTurnOver { attempt: old }),
+            Op::SupervisorTurnOver => Input::System(System::SupervisorTurnOver { attempt: old }),
             Op::RanLong => Input::System(System::RanLong { attempt: old }),
             Op::StoodStill => Input::System(System::StoodStill { attempt: old }),
             Op::LimitReached => Input::System(System::LimitReached {
@@ -337,7 +338,12 @@ impl Walk {
         if matches!(step.0, Op::Repeat) {
             if let Some((id, input)) = pick(&self.sent, step.1) {
                 assert_eq!(
-                    step_attempt(&self.work, id.clone(), input.clone()),
+                    step_attempt(
+                        &self.work,
+                        id.clone(),
+                        input.clone(),
+                        sigo_bots::Supervision::Automated
+                    ),
                     Ok((self.work.clone(), vec![])),
                     "a repeated event did something"
                 );
@@ -350,7 +356,12 @@ impl Walk {
             return;
         };
         let id = EventId::new(self.fresh("e"));
-        match step_attempt(&self.work, id.clone(), input.clone()) {
+        match step_attempt(
+            &self.work,
+            id.clone(),
+            input.clone(),
+            sigo_bots::Supervision::Automated,
+        ) {
             Ok((next, effects)) => {
                 assert_eq!(
                     self.work.outcome,
@@ -402,18 +413,18 @@ impl Ledger {
             Some(End::Delivered(_)) | None => false,
         };
         match input {
-            Input::Bot(Bot::Dispatch { .. }) => {
+            Input::Supervisor(Bot::Dispatch { .. }) => {
                 assert!(!last_failed, "a dispatch went around the restart limit");
                 assert!(
                     !matches!(last_end, Some(End::Delivered(_))),
                     "a dispatch went around a waiting result"
                 );
             }
-            Input::Bot(Bot::SendBack { .. }) => {
+            Input::Supervisor(Bot::SendBack { .. }) => {
                 self.send_backs += 1;
                 assert!(self.send_backs <= 2, "sent back more than twice");
             }
-            Input::Bot(Bot::Restart { .. }) => {
+            Input::Supervisor(Bot::Restart { .. }) => {
                 assert!(last_failed, "restarted without a failure");
                 self.restarts += 1;
                 assert!(self.restarts <= 1, "restarted more than once");
@@ -499,11 +510,11 @@ impl Ledger {
                         "touched the owner's own directory"
                     );
                 }
-                Effect::AfterBotTurn { attempt } => {
+                Effect::AfterSupervisorTurn { attempt } => {
                     let attempt = after.attempt(attempt).expect("an unknown Attempt ended");
                     assert!(!attempt.is_unfinished(), "it is still worked on");
                 }
-                Effect::StartTerminal { .. } | Effect::WakeBot(_) | Effect::AskOwner(_) => {}
+                Effect::StartTerminal { .. } | Effect::WakeSupervisor(_) | Effect::AskOwner(_) => {}
             }
         }
         // No end of an Attempt is left to nobody.
@@ -515,7 +526,7 @@ impl Ledger {
             )
             && before.attempt(&last.id).is_some_and(Attempt::is_unfinished)
         {
-            let after_turn = Effect::AfterBotTurn {
+            let after_turn = Effect::AfterSupervisorTurn {
                 attempt: last.id.clone(),
             };
             assert!(
@@ -580,13 +591,14 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
                 unfinished.iter().any(|a| a.id == request.attempt),
                 "an ended Attempt still asks"
             );
-            asks_owner |= request.status == RequestStatus::Open && request.asked_of != AskedOf::Bot;
+            asks_owner |=
+                request.status == RequestStatus::Open && request.asked_of != AskedOf::Supervisor;
         }
         let was = before.requests.iter().find(|r| r.id == request.id);
-        if was.is_some_and(|was| was.asked_of != AskedOf::Bot) {
+        if was.is_some_and(|was| was.asked_of != AskedOf::Supervisor) {
             assert_ne!(
                 request.asked_of,
-                AskedOf::Bot,
+                AskedOf::Supervisor,
                 "the owner's decision went to the Bot"
             );
         }
@@ -599,7 +611,7 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
                 Input::System(System::Asked { .. } | System::ReplyFailed { .. })
             ),
             RequestStatus::Sending => match request.asked_of {
-                AskedOf::Bot => matches!(input, Input::Bot(Bot::Answer { .. })),
+                AskedOf::Supervisor => matches!(input, Input::Supervisor(Bot::Answer { .. })),
                 AskedOf::OwnerQuestion => {
                     matches!(input, Input::Owner(Owner::AnswerQuestion { .. }))
                 }
@@ -609,14 +621,14 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
             },
             RequestStatus::Answered => matches!(input, Input::System(System::ReplySent { .. })),
             RequestStatus::Corrected => {
-                request.asked_of == AskedOf::Bot
+                request.asked_of == AskedOf::Supervisor
                     && matches!(input, Input::Owner(Owner::CorrectAnswer { .. }))
             }
             RequestStatus::Gone => matches!(
                 input,
                 Input::System(System::RequestGone { .. })
-                    | Input::Bot(Bot::Answer {
-                        answer: BotAnswer::Wait,
+                    | Input::Supervisor(Bot::Answer {
+                        answer: SupervisorAnswer::Wait,
                         ..
                     })
             ),
@@ -672,6 +684,30 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
 proptest! {
     #![proptest_config(sigo_types::proptest_config!(PropTier::Unit))]
     #[test]
+    fn prop_personal_work_never_delegates_or_restarts(trace in trace()) {
+        let mut walk = Walk::default();
+        let start = Input::Owner(Owner::Start {
+            attempt: AttemptId::from_static("a0"),
+            terminal: lent_terminal(1),
+            conversation: "session".parse().unwrap(),
+        });
+        walk.work = step_attempt(&walk.work, EventId::new("start"), start, sigo_bots::Supervision::Person).unwrap().0;
+        for step in trace {
+            let Some(input) = walk.input(step) else { continue; };
+            let id = EventId::new(walk.fresh("event"));
+            let Ok((next, effects)) = step_attempt(&walk.work, id.clone(), input.clone(), sigo_bots::Supervision::Person) else { continue; };
+            assert!(!matches!(input, Input::Supervisor(_)));
+            assert!(next.requests.is_empty());
+            assert!(next.failure_questions.is_empty());
+            assert!(next.attempts.iter().filter(|it| it.is_unfinished()).count() <= 1);
+            assert_eq!(next.revisions.len(), next.attempts.iter().filter(|it| matches!(it.status, Status::Ended(End::Delivered(_)))).count());
+            assert!(effects.iter().all(|effect| matches!(effect, Effect::ReturnTerminal(_) | Effect::AskOwner(OwnerDecision::Review(_)) | Effect::SendFeedback { .. })));
+            assert_eq!(step_attempt(&next, id, input, sigo_bots::Supervision::Person), Ok((next.clone(), vec![])));
+            walk.work = next;
+        }
+    }
+
+    #[test]
     fn prop_every_step_keeps_every_rule(trace in trace()) {
         let mut walk = Walk::default();
         for step in trace {
@@ -719,7 +755,7 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "StartFailed",
         "Asked",
         "WentQuiet",
-        "BotTurnOver",
+        "SupervisorTurnOver",
         "RanLong",
         "StoodStill",
         "LimitReached",
