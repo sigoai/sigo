@@ -39,6 +39,8 @@ export type {
  * readable and new changes wait in the outbox until a later sync succeeds.
  * `upgrade-required`: the Service only syncs another contract version. The replica and queued
  * changes stay on this device, new changes are refused, and only an updated client syncs again.
+ * `service-behind`: the Service still syncs an older contract version than this client. New changes
+ * wait in the outbox, and sync goes on by itself once the Service is updated.
  */
 export type SyncStatus =
   | "connecting"
@@ -46,6 +48,7 @@ export type SyncStatus =
   | "disconnected"
   | "error"
   | "upgrade-required"
+  | "service-behind"
   | "revoked"
   | "closed";
 

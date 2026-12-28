@@ -168,7 +168,7 @@ export async function handleRevoked(
   runtime.rejectReady(revokeError);
 }
 
-/** Probes access after a failed connection, leaving transient failures eligible for reconnect. */
+/** Probes access after a failed connection. False leaves the failure eligible for reconnect. */
 export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promise<boolean> {
   if (runtime.closed || runtime.revoked) return false;
   try {
@@ -179,7 +179,7 @@ export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promis
   } catch (error) {
     if (error instanceof SyncUpgradeRequiredError) {
       runtime.requireUpgrade(error);
-      return true;
+      return runtime.halt !== null;
     }
     // Offline and other transient probe failures are retried by reconnect.
     return false;

@@ -2739,6 +2739,12 @@ export interface UpdaterSnapshot {
   autoCheck: boolean;
   /** `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off. */
   disabled: boolean;
+  /** How many changes are not synced yet, while an update is ready. */
+  unsyncedChanges: number;
+  /** They cannot sync with this version, so the update does not wait for them. */
+  syncStopped: boolean;
+  /** The restart was asked for, and comes once the changes are synced. */
+  restartWaits: boolean;
   /** The item in the Sigo menu. */
   menuLabel: string;
   menuEnabled: boolean;
@@ -3471,8 +3477,10 @@ export interface SigoUpdaterModule {
   checkForUpdates(): Promise<void>;
   /** Downloads the newest version, after a check when none is known, or opens its page when Sigo cannot replace itself. */
   updateNow(): Promise<void>;
-  /** Installs the ready update and restarts Sigo. */
+  /** Installs the ready update and restarts Sigo, once every change is synced. */
   installAndRestart(): Promise<void>;
+  /** Installs the ready update and restarts Sigo, whatever is not synced yet. */
+  installAnyway(): Promise<void>;
   /** Remembers that the user was told about the version in the current state. */
   markAnnounced(): Promise<void>;
   /** Updates and persists the automatic update check/download preference (`0600` preferences). */

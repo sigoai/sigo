@@ -112,6 +112,9 @@ mod tests {
             announce: false,
             auto_check: true,
             disabled: false,
+            unsynced_changes: 0,
+            sync_stopped: false,
+            restart_waits: false,
             menu_label: String::new(),
             menu_enabled: true,
         }

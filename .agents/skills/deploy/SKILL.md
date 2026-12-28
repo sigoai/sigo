@@ -11,7 +11,7 @@ Authoritative sources: [ADR-0040](../../../docs/adr/0040-separate-api-and-relay-
 
 - **Never execute remote actions by default.** Only deploy or roll back remote resources when the operator explicitly asks in the current session; otherwise run local checks and report gaps.
 - **Secrets belong to the operator.** Never generate-and-commit, read into logs/chat, or bundle secrets into build outputs. Keep secret files outside the repository with `chmod 600`.
-- **Official Service release and rollback go through [the Release workflow](https://github.com/sigoai/sigo/actions/workflows/release.yml)**. `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes or when `RELEASE_PAUSED` is `true`). A manual forward release dispatches the same workflow on `main` with `action=release` and the full candidate SHA.
+- **Official Service release and rollback go through [the Release workflow](https://github.com/sigoai/sigo/actions/workflows/release.yml)**. `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes). A manual forward release dispatches the same workflow on `main` with `action=release` and the full candidate SHA.
 - **External services cannot be proven locally.** Report unexecuted remote checks explicitly as unverified with missing prerequisites and next steps per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
 ## Architecture & Config Map
@@ -46,7 +46,6 @@ If `BETTER_AUTH_SECRET` or either origin is missing on the API, `readAccountServ
 These are set by hand once; nothing in the repository creates them.
 
 - **Release credentials and recovery**: follow [the Official Service release runbook](../../../tooling/release/README.md) for read-only planning credentials, baseline reconciliation, and retries.
-- **Release switch**: repository variable `RELEASE_PAUSED` (`gh variable set RELEASE_PAUSED --body true`, delete it to resume). CI still runs; only the `release` job is skipped.
 - **turbo remote cache**: Worker `sigo-turbo-cache` (`apps/turbo-cache`, `pnpm --filter @sigo/turbo-cache run deploy`) on `turbo-cache.sigo.sh`, R2 bucket `sigo-turbo-cache` with a 30-day object lifecycle rule (`wrangler r2 bucket lifecycle add sigo-turbo-cache expire-30d --expire-days 30`). Worker secrets `TURBO_WRITE_TOKENS` (CI) and optional `TURBO_READ_TOKENS` (local machines) are comma-separated lists; the GitHub Actions secret `TURBO_TOKEN` must be one of the write tokens.
 - **Rotating the cache token**: the operator generates the new token, appends it to `TURBO_WRITE_TOKENS` (`wrangler secret put TURBO_WRITE_TOKENS` in `apps/turbo-cache`), updates the `TURBO_TOKEN` Actions secret, waits for one green run, then removes the old token from the list. Never print token values into logs or chat. Without `TURBO_TOKEN` (for example on fork PRs) CI builds without the remote cache.
 
@@ -65,7 +64,7 @@ Full `pnpm build` is mandatory because `apps/web`, `apps/server`, and `apps/rela
 
 ## Official Service Release
 
-An automatic release is held, with a warning in the `plan` job, while the commit speaks an Environment protocol that no published Desktop speaks ([ADR-0108](../../../docs/adr/0108-one-answer-to-compatibility.md)). Publish Desktop, then dispatch as below; for an urgent fix, set `ahead-of-desktop`.
+An automatic release is held, with a warning in the `plan` job, while the commit has a higher Environment protocol ([ADR-0108](../../../docs/adr/0108-one-answer-to-compatibility.md)) or Workspace sync contract ([ADR-0090](../../../docs/adr/0090-versioned-workspace-sync-contract.md)) than the published Desktop. Publish Desktop, then dispatch as below; for an urgent fix, set `ahead-of-desktop`.
 
 Dispatch **Release** from `main` with `action=release` and the exact commit SHA. The workflow checks the push's `ci-ok` job, verifies the whole active production-to-candidate range, and compiles one artifact for both environments. After staging passes, the workflow rechecks the production baseline and promotes the same archive. When the baseline or verified staging changes, start a new dispatch or rerun all jobs to obtain a new plan and artifact.
 

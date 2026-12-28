@@ -203,7 +203,7 @@ fn to_remove(
     Ok(worktrees)
 }
 
-/// Whether `directory`, by its real path, is one that `worktree` makes. It may be gone.
+/// Whether `directory`, by its real path, is one that `super::worktree` makes. It may be gone.
 /// Only for a thread of the store: an async task asks [`is_sigos`].
 pub fn was_made_by_sigo(state_dir: &Path, directory: &Path) -> bool {
     let real = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_owned());

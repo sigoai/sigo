@@ -36,6 +36,7 @@ use crate::runtime::{RuntimeSpawner, ShellRuntime};
 #[cfg(test)]
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore};
+use crate::updater::UpdaterStore;
 use sigo_command_client::Controller as Commands;
 use sigo_environment_client::WindowWorkGate;
 use sigo_shell_client::WorkbenchProjection;
@@ -129,6 +130,7 @@ pub struct WebSurfaceController {
     layout: LayoutController,
     account: AccountController,
     shortcuts: Commands,
+    updater: UpdaterStore,
     carrier: CarrierBridge,
     bridge: sigo_web_surface_client::BridgeRouter,
 }
@@ -149,13 +151,14 @@ impl WebSurfaceController {
         account: AccountController,
         computers: ComputersManager,
         shortcuts: &ShortcutsController,
+        updater: UpdaterStore,
     ) -> Self {
         Self::new(
             store,
             layout,
             account,
             computers,
-            shortcuts.client().clone(),
+            (shortcuts.client().clone(), updater),
             None,
             WorkbenchProjection::new(),
         )
@@ -166,7 +169,7 @@ impl WebSurfaceController {
         layout: LayoutController,
         account: AccountController,
         computers: ComputersManager,
-        shortcuts: Commands,
+        (shortcuts, updater): (Commands, UpdaterStore),
         previews: Option<(LivePreviewController, RuntimeSpawner)>,
         projection: WorkbenchProjection,
     ) -> Self {
@@ -213,6 +216,7 @@ impl WebSurfaceController {
             layout,
             account,
             shortcuts,
+            updater,
             carrier,
         }
     }
@@ -224,8 +228,8 @@ impl WebSurfaceController {
     }
 
     /// Starts background watchers synchronizing persisted theme into `LayoutController`,
-    /// account sign-in/sign-out into `WKWebsiteDataStore` & Account JWT pushes, and shortcut
-    /// updates into `SyncShortcuts`.
+    /// account sign-in/sign-out into `WKWebsiteDataStore` & Account JWT pushes, shortcut updates
+    /// into `SyncShortcuts`, and the steps of an update into `SyncDesktopUpdate`.
     pub fn start_watchers(&self, runtime: &ShellRuntime) {
         // Apply persisted theme to native layout shell on startup (`DP-118`).
         let initial_resolved = self.snapshot().resolved_theme;
@@ -293,42 +297,26 @@ impl WebSurfaceController {
             }
         });
 
+        // The page that needs a newer version shows the steps of the native updater.
+        let (surface, updater) = (self.surface.clone(), self.updater.clone());
+        runtime.spawn_tracked(
+            updater.follow_for_page(runtime.shutdown_token(), move |update| {
+                surface.post(Command::DesktopUpdate(update));
+            }),
+        );
+
         // Watch shortcut preference updates and push `SyncShortcuts` into `WKWebView` while a
         // window is present; reopen pushes the current binding snapshot.
-        let controller_sc = self.clone();
-        let demand = self.layout.workbench().window_demand();
-        let shutdown_shortcuts = runtime.shutdown_token();
-        let mut shortcuts_rx = self.shortcuts.subscribe();
-        let mut window_gate =
-            WindowWorkGate::new(&demand, &shutdown_shortcuts, "web-surface.shortcut-sync");
-        runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
-                loop {
-                    let snap: crate::ShortcutsSnapshot =
-                        shortcuts_rx.borrow_and_update().clone().into();
-                    controller_sc
-                        .surface
-                        .post(Command::Outgoing(bridge::shortcut_payload(&snap)));
-                    tokio::select! {
-                        () = shutdown_shortcuts.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                            break;
-                        }
-                        changed = shortcuts_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                }
-            }
-        });
+        let surface = self.surface.clone();
+        let gate = WindowWorkGate::new(
+            &self.layout.workbench().window_demand(),
+            &runtime.shutdown_token(),
+            "web-surface.shortcut-sync",
+        );
+        runtime.spawn_tracked(gate.follow(self.shortcuts.subscribe(), move |shortcuts| {
+            let payload = bridge::shortcut_payload(&shortcuts.into());
+            surface.post(Command::Outgoing(payload));
+        }));
     }
 
     #[must_use]
@@ -895,11 +883,12 @@ mod tests {
             .expect("account");
         let computers = ComputersManager::new(runtime, account.clone(), workbench);
         WebSurfaceController::from_env(
-            store,
+            store.clone(),
             layout,
             account,
             computers,
             &ShortcutsController::from_env(runtime),
+            UpdaterStore::disabled(store, runtime),
         )
     }
 

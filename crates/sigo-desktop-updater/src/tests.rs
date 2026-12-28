@@ -670,6 +670,150 @@ async fn a_restart_the_user_asked_for_comes_back_in_front() {
     assert!(scene.quits());
 }
 
+fn unsynced(changes: u32) -> UnsyncedChanges {
+    UnsyncedChanges {
+        changes,
+        sync_stopped: false,
+    }
+}
+
+#[tokio::test]
+async fn a_restart_waits_for_unsynced_changes_and_then_happens_by_itself() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.report_unsynced(unsynced(3)).await.unwrap();
+    // Nothing waits yet, so nothing says so.
+    assert_eq!(scene.store.snapshot().unsynced_changes, 0);
+    let ready_now = scene.check(false).await;
+    assert_eq!(
+        (ready_now.unsynced_changes, ready_now.restart_waits),
+        (3, false)
+    );
+
+    scene.store.install_and_restart(false).await.unwrap();
+    assert_eq!(scene.store.snapshot().state, ready());
+    assert!(scene.store.snapshot().restart_waits);
+    scene.store.report_unsynced(unsynced(1)).await.unwrap();
+    assert_eq!(scene.store.snapshot().unsynced_changes, 1);
+    assert_eq!(scene.installs(), "");
+
+    scene.store.report_unsynced(unsynced(0)).await.unwrap();
+    quit(&scene).await;
+    assert_eq!(scene.installs(), "Front\n");
+}
+
+#[tokio::test]
+async fn install_anyway_does_not_wait_for_unsynced_changes() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.report_unsynced(unsynced(3)).await.unwrap();
+    scene.check(false).await;
+    scene.store.install_and_restart(false).await.unwrap();
+    scene.store.install_anyway().await.unwrap();
+    assert_eq!(scene.installs(), "Front\n");
+    assert!(scene.quits());
+}
+
+#[tokio::test]
+async fn nothing_installs_unasked_while_changes_are_unsynced() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.report_unsynced(unsynced(3)).await.unwrap();
+    scene.check(false).await;
+    let work = UpdateWork::ready(&scene.store);
+    let waited = tokio::time::timeout(Duration::from_millis(50), work).await;
+    assert!(waited.is_err());
+    scene.store.apply_on_quit().await;
+    UpdateWork::install(&scene.store, Unattended::NoWindow).await;
+    assert_eq!(scene.installs(), "");
+    // Quitting is no wish to restart.
+    assert!(!scene.store.snapshot().restart_waits);
+
+    scene.store.report_unsynced(unsynced(0)).await.unwrap();
+    UpdateWork::ready(&scene.store).await;
+    scene.store.apply_on_quit().await;
+    assert_eq!(scene.installs(), "Never\n");
+}
+
+#[tokio::test]
+async fn changes_that_this_version_cannot_sync_hold_nothing_back() {
+    let keypair = keypair();
+    let stopped = UnsyncedChanges {
+        changes: 3,
+        sync_stopped: true,
+    };
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.report_unsynced(unsynced(3)).await.unwrap();
+    scene.check(false).await;
+    scene.store.install_and_restart(false).await.unwrap();
+    // Sync stops for good while the restart waits.
+    scene.store.report_unsynced(stopped).await.unwrap();
+    quit(&scene).await;
+    assert_eq!(scene.installs(), "Front\n");
+
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.report_unsynced(stopped).await.unwrap();
+    let snapshot = scene.check(false).await;
+    assert_eq!(
+        (snapshot.unsynced_changes, snapshot.sync_stopped),
+        (3, true)
+    );
+    UpdateWork::ready(&scene.store).await;
+    scene.store.apply_on_quit().await;
+    assert_eq!(scene.installs(), "Never\n");
+}
+
+#[tokio::test]
+async fn a_request_of_the_page_takes_the_step_that_is_next() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    // Asking counts, also where updates do not download by themselves.
+    scene.store.set_auto_check_preference(false).await.unwrap();
+    scene.store.take_next_step().await.unwrap();
+    assert_eq!(settled(&scene.store).await.state, ready());
+    assert!(!scene.quits());
+    scene.store.take_next_step().await.unwrap();
+    assert!(scene.quits());
+}
+
+#[tokio::test]
+async fn a_page_follows_the_steps_of_the_updater() {
+    use sigo_account_client::{BridgeOutgoing, BridgeUpdatePhase as Phase};
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    let (posted, mut steps) = mpsc::unbounded_channel();
+    let shutdown = CancellationToken::new();
+    let follower = tokio::spawn(scene.store.clone().follow_for_page(
+        shutdown.clone(),
+        move |step| {
+            let BridgeOutgoing::SyncDesktopUpdate { phase, version, .. } = step else {
+                panic!("a page gets only steps of the updater");
+            };
+            posted.send((phase, version)).expect("the test listens");
+        },
+    ));
+    assert_eq!(steps.recv().await, Some((Phase::Idle, String::new())));
+    scene.store.page_requests_update().await;
+    let ready = async { while steps.recv().await != Some((Phase::Ready, "0.2.0".to_owned())) {} };
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .expect("the page hears that the version is ready");
+    shutdown.cancel();
+    follower.await.unwrap();
+}
+
+/// Waits until the updater asked the app to quit.
+async fn quit(scene: &Scene) {
+    let restarted = async {
+        while !scene.quits() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), restarted)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn a_stalled_download_keeps_the_rest_responsive_and_runs_once() {
     let keypair = keypair();

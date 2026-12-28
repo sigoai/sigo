@@ -134,7 +134,7 @@ export function FailedQuestionCard({
               </CardQuietButton>
             </View>
           )}
-          <CardWaysOut place={place} offline={state.state === "offline"} />
+          <CardWaysOut place={place} />
         </>
       )}
       {!line && step.step === "telling" && (

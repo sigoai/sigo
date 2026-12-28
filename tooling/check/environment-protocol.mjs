@@ -51,7 +51,7 @@ export function latestDesktopTag(cwd) {
 }
 
 /**
- * The Desktop release that the update feed offers now, and the protocol it speaks. A tag alone does
+ * The Desktop release that the update feed offers now, its tag, and the protocol it speaks. A tag alone does
  * not count: its release can have failed.
  */
 export async function publishedDesktop(cwd, request = fetch) {
@@ -65,7 +65,7 @@ export async function publishedDesktop(cwd, request = fetch) {
   if (!git(cwd, ["tag", "--list", `desktop-v${version}`])) {
     git(cwd, ["fetch", "--quiet", "--no-tags", "origin", `${tag}:${tag}`]);
   }
-  return { version, protocol: environmentProtocolAt(cwd, tag) };
+  return { version, tag, protocol: environmentProtocolAt(cwd, tag) };
 }
 
 /**

@@ -306,8 +306,10 @@ function setStatus(runtime: SyncSessionRuntime, next: SyncStatus): void {
   if (runtime.status === next) return;
   if (runtime.revoked && next !== "revoked" && next !== "closed") return;
   if (runtime.status === "upgrade-required" && next !== "revoked" && next !== "closed") return;
-  // Losing or retrying the connection does not resolve a protocol error; only a completed sync does.
-  if (runtime.status === "error" && (next === "connecting" || next === "disconnected")) return;
+  // Losing or retrying the connection resolves neither a protocol error nor a Service that is behind;
+  // only a completed sync does.
+  const isUnresolved = runtime.status === "error" || runtime.status === "service-behind";
+  if (isUnresolved && (next === "connecting" || next === "disconnected")) return;
   runtime.status = next;
   runtime.options.onStatusChange?.(next);
   runtime.notifySession();

@@ -7,7 +7,7 @@ use crate::daemon_supervisor::ComputerController;
 use crate::layout::LayoutController;
 use crate::menu_bar::TrayCommand;
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::updater::{UpdateState, UpdaterStore};
+use crate::updater::UpdaterStore;
 use crate::web_surface::WebSurfaceController;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -240,11 +240,7 @@ async fn handle_tray_click(
         );
     };
     if item_id == "desktop-update-action" {
-        let _ = if matches!(updater.snapshot().state, UpdateState::Ready { .. }) {
-            updater.install_and_restart(false).await
-        } else {
-            updater.update_now().await
-        };
+        let _ = updater.take_next_step().await;
     }
     if TrayCommand::parse(item.as_ref()).is_some() {
         return match computer.click_tray_item(&item).await {

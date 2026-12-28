@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import {
@@ -61,7 +61,7 @@ async function syncedReplica() {
   await session.ready;
   await session.waitForOutboxIdle();
   session.close();
-  harness.close();
+  onTestFinished(() => harness.close());
   await new Promise((resolve) => setTimeout(resolve, 10));
   return options;
 }
@@ -145,5 +145,84 @@ it("recognizes a refused RPC call", async () => {
     expect(session.getStatus()).toBe("upgrade-required");
   } finally {
     session.close();
+  }
+});
+
+/** A Service of the version before this client's, until it is updated. */
+function olderServiceConnector(updated: WorkspaceSyncConnectWebSocket) {
+  const state = { attempts: 0, isUpdated: false, sendFrame: true };
+  const connect: WorkspaceSyncConnectWebSocket = async (url, protocols, headers) => {
+    state.attempts += 1;
+    if (state.isUpdated) return updated(url, protocols, headers);
+    const { client, server } = createInMemorySocketPair();
+    const requiredVersion = WORKSPACE_SYNC_CONTRACT_VERSION - 1;
+    setTimeout(() => {
+      if (state.sendFrame)
+        server.send(JSON.stringify({ type: "upgrade_required", requiredVersion }));
+      setTimeout(() => server.close(4426, "sync_contract_mismatch"), 1);
+    }, 0);
+    return client;
+  };
+  return { state, connect };
+}
+
+it("waits for a Service that is older than this client, and then syncs what was written", async () => {
+  const options = await syncedReplica();
+  const { state, connect } = olderServiceConnector(options.connectWebSocket);
+  const session = openWorkspaceSyncSession({
+    ...options,
+    broadcastChannel: null,
+    connectWebSocket: connect,
+  });
+  const seen = new Set<string>();
+  session.subscribe(() => seen.add(session.getStatus()));
+  try {
+    await expect(session.ready).rejects.toMatchObject({
+      requiredVersion: WORKSPACE_SYNC_CONTRACT_VERSION - 1,
+    });
+    await expect.poll(() => state.attempts).toBeGreaterThan(2);
+    // The frame can get lost with the socket. What the Service said before still holds.
+    state.sendFrame = false;
+    const before = state.attempts;
+    await expect.poll(() => state.attempts).toBeGreaterThan(before + 1);
+    expect(session.getStatus()).toBe("service-behind");
+
+    const written = session.mutate({
+      mutationId: "while-behind",
+      type: "items.update",
+      payload: { id: "item-1", title: "Written while waiting" },
+      optimistic: [
+        {
+          op: "patch",
+          collection: "items",
+          id: "item-1",
+          patch: { title: "Written while waiting" },
+        },
+      ],
+    });
+    await expect.poll(() => session.getPendingCount()).toBe(1);
+
+    state.isUpdated = true;
+    await written;
+    expect(session.getStatus()).toBe("synced");
+    expect(session.getPendingCount()).toBe(0);
+    expect(seen).not.toContain("upgrade-required");
+  } finally {
+    session.close();
+  }
+});
+
+it("tells every tab that the Service is older", async () => {
+  const options = await syncedReplica();
+  const { connect } = olderServiceConnector(options.connectWebSocket);
+  const leader = openWorkspaceSyncSession({ ...options, connectWebSocket: connect });
+  await expect.poll(() => leader.getStatus()).toBe("service-behind");
+  const follower = openWorkspaceSyncSession({ ...options, connectWebSocket: connect });
+  try {
+    await expect.poll(() => follower.getStatus()).toBe("service-behind");
+    expect(follower.isLeader()).toBe(false);
+  } finally {
+    follower.close();
+    leader.close();
   }
 });

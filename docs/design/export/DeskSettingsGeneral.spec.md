@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:2c68c3c4e8eb3f47`
+- Source hash: `sha256:8d01c746465e0849`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | default / advanced / updateReady / updateCurrent / updateChecking / updateDownloading / updateFailed / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
+| `view` | enum | default / advanced / updateReady / updateUnsynced / updateCurrent / updateChecking / updateDownloading / updateFailed / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=default / updateReady / updateCurrent / updateChecking / updateDownloading / updateFailed / attention / degraded / removeConfirm | desktop | partial | 1 |
+| view=default / updateReady / updateUnsynced / updateCurrent / updateChecking / updateDownloading / updateFailed / attention / degraded / removeConfirm | desktop | partial | 1 |
 | view=advanced / notificationsOff / neverAsks | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
@@ -33,6 +33,8 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | view=default | light | `DeskSettingsGeneral/view-default.light.png` |
 | view=updateReady | dark | `DeskSettingsGeneral/view-updateReady.dark.png` |
 | view=updateReady | light | `DeskSettingsGeneral/view-updateReady.light.png` |
+| view=updateUnsynced | dark | `DeskSettingsGeneral/view-updateUnsynced.dark.png` |
+| view=updateUnsynced | light | `DeskSettingsGeneral/view-updateUnsynced.light.png` |
 | view=updateCurrent | dark | `DeskSettingsGeneral/view-updateCurrent.dark.png` |
 | view=updateCurrent | light | `DeskSettingsGeneral/view-updateCurrent.light.png` |
 | view=updateChecking | dark | `DeskSettingsGeneral/view-updateChecking.dark.png` |
@@ -116,6 +118,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Your terminals keep running”
         - button type=“button” “Release notes”
         - button type=“button” “Restart”
+      - if `{{updateUnsynced}}`
+        - “Sigo 0.3.0 is ready”
+        - “Waits until 3 changes are synced”
+        - button type=“button” “Release notes”
+        - button type=“button” “Install anyway”
       - button aria-expanded=“{{advancedOpen}}” type=“button”
         - “Advanced”
         - svg
@@ -171,6 +178,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your terminals keep running”
 - “Release notes”
 - “Restart”
+- “Waits until 3 changes are synced”
+- “Install anyway”
 - “Advanced”
 - “Download updates automatically”
 - “What runs your terminals”

@@ -29,6 +29,7 @@ import { subTaskEntries } from "./entries/sub-tasks.tsx";
 import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
+import { workspaceSyncStoppedEntries } from "./entries/workspace-sync-stopped.tsx";
 import type { GalleryEntry } from "./entry.ts";
 
 // Merge all groups into the full registry: every id in catalog must have exactly one page; missing pages fail tsc here.
@@ -62,5 +63,6 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...subTaskEntries,
   ...taskActivityEntries,
   ...taskListViewEntries,
+  ...workspaceSyncStoppedEntries,
   ...workspaceShareEntries,
 };

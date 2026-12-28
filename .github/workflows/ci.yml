@@ -862,20 +862,20 @@ jobs:
     # belongs to an earlier run attempt.
     if: >-
       ${{ github.repository == 'sigoai/sigo' && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
+      needs.plan.outputs.docs-only != 'true' }}
     needs: plan
     uses: ./.github/workflows/build-official-service.yml
     with:
       sha: ${{ github.sha }}
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
-    # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.
+    # Documentation-only pushes do not release. release.yml holds a commit that has to wait for a Desktop release.
     # The explicit `!cancelled()` replaces the implicit `success()`, which would also see the skipped full-tier jobs
     # behind ci-ok and skip every release; ci-ok's own result is what gates.
     if: >-
       ${{ !cancelled() && needs.ci-ok.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
+      needs.plan.outputs.docs-only != 'true' }}
     needs: [plan, ci-ok, release-build]
     permissions:
       contents: read

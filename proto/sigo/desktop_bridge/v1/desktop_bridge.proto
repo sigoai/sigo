@@ -31,6 +31,8 @@ message WebToNative {
     OpenLivePreviewIntent open_live_preview = 19;
     ReportRightPanel report_right_panel = 20;
     ReportWaitingMentions report_waiting_mentions = 21;
+    ReportUnsyncedChanges report_unsynced_changes = 22;
+    RequestDesktopUpdate request_desktop_update = 23;
   }
 }
 
@@ -59,6 +61,7 @@ message NativeToWeb {
     WebFocusState web_focus_state = 17;
     ToggleRightPanel toggle_right_panel = 18;
     ConnectorSignInReturned connector_sign_in_returned = 19;
+    SyncDesktopUpdate sync_desktop_update = 20;
   }
 }
 
@@ -444,6 +447,44 @@ message ReportExplainerSummary {
 // knows the open Workspace at once; native asks the Service for the others by itself.
 message ReportWaitingMentions {
   bool waiting = 1;
+}
+
+// Pushed by the Web SPA when the number of changes on this device that the Service does not have yet
+// changes. Native holds back an update that would leave them behind.
+message ReportUnsyncedChanges {
+  uint32 changes = 1;
+  // This version can no longer sync (ADR-0090), so waiting would never end.
+  bool sync_stopped = 2;
+}
+
+// The person wants the version this page needs. Native does the next step of its own updater: it
+// checks, downloads, or installs and restarts.
+message RequestDesktopUpdate {}
+
+enum DesktopUpdatePhase {
+  DESKTOP_UPDATE_PHASE_UNSPECIFIED = 0;
+  // Nothing is known or running. A request starts a check.
+  DESKTOP_UPDATE_PHASE_IDLE = 1;
+  DESKTOP_UPDATE_PHASE_CHECKING = 2;
+  DESKTOP_UPDATE_PHASE_DOWNLOADING = 3;
+  DESKTOP_UPDATE_PHASE_PREPARING = 4;
+  // A request installs it and restarts.
+  DESKTOP_UPDATE_PHASE_READY = 5;
+  DESKTOP_UPDATE_PHASE_RESTARTING = 6;
+  DESKTOP_UPDATE_PHASE_FAILED = 7;
+  // The update feed has no newer version.
+  DESKTOP_UPDATE_PHASE_UP_TO_DATE = 8;
+  // Updates are turned off on this computer.
+  DESKTOP_UPDATE_PHASE_OFF = 9;
+}
+
+// Pushed by native while the page is loaded, so that a page that needs a newer version shows how far it is.
+message SyncDesktopUpdate {
+  DesktopUpdatePhase phase = 1;
+  // The newer version, or empty while none is known.
+  string version = 2;
+  // Of the download.
+  uint32 percent = 3;
 }
 
 // Sent by native to query Web-owned entities (Tasks, Projects, Documents, Explainers) for Command palette.

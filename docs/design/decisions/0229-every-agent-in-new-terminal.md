@@ -1,11 +1,11 @@
 ---
-id: 0228
+id: 0229
 title: "New terminal shows every agent that has a Chat, three in a row"
 group: Main window (decided 2026-12-28)
 date: 2026-12-28
 ---
 
-# 0228 New terminal shows every agent that has a Chat, three in a row
+# 0229 New terminal shows every agent that has a Chat, three in a row
 
 > 2026-12-28, decided by the owner on a comparison of two layouts. Rule: [D7](../rules/dialogs.md). Boards: [DeskNewTerminal](../DeskNewTerminal.dc.html), [DeskSidebarMenus](../DeskSidebarMenus.dc.html), [MarkIcon](../MarkIcon.dc.html).
 

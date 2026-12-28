@@ -3,7 +3,7 @@
 # Desktop · Update complete (DeskUpdateComplete)
 
 - Source: [DeskUpdateComplete.dc.html](../DeskUpdateComplete.dc.html)
-- Source hash: `sha256:0a64464666630e8e`
+- Source hash: `sha256:903b9c28325551c6`
 - Page title: Desktop · After an update
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | updated / ready / available / required / requiredBusy | "updated" |
+| `state` | enum | updated / ready / available / required / requiredBusy / unsynced / unsyncedOld | "updated" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=updated / ready / available / required / requiredBusy | desktop | partial | 1 |
+| state=updated / ready / available / required / requiredBusy / unsynced / unsyncedOld | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design/export/DeskUpdateComplete/`, 2×, not committed):
 
@@ -38,6 +38,10 @@ State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design
 | state=required | light | `DeskUpdateComplete/state-required.light.png` |
 | state=requiredBusy | dark | `DeskUpdateComplete/state-requiredBusy.dark.png` |
 | state=requiredBusy | light | `DeskUpdateComplete/state-requiredBusy.light.png` |
+| state=unsynced | dark | `DeskUpdateComplete/state-unsynced.dark.png` |
+| state=unsynced | light | `DeskUpdateComplete/state-unsynced.light.png` |
+| state=unsyncedOld | dark | `DeskUpdateComplete/state-unsyncedOld.dark.png` |
+| state=unsyncedOld | light | `DeskUpdateComplete/state-unsyncedOld.light.png` |
 
 ## Shared components
 
@@ -72,3 +76,6 @@ The template has no copy.
 - “This version of Sigo is too old”
 - “Update”
 - “Updating Sigo”
+- “Sigo restarts when 3 changes are synced”
+- “Otherwise you may have to make them again”
+- “Install anyway”

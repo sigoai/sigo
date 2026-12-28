@@ -44,12 +44,16 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
     runtime.activeSocket = socket;
     runtime.activeRpcClient = client;
 
-    // A refusal is the first and only frame, sent outside the RPC stream.
+    // A refusal is the first and only frame, sent outside the RPC stream. The close code that follows
+    // it says less, and can arrive after the next connection took over.
+    let wasRefused = false;
     socket.addEventListener(
       "message",
       (rawEvent: Event) => {
         const refused = runtime.options.transport.readUpgradeRequired?.(rawEvent);
-        if (refused) runtime.requireUpgrade(refused);
+        if (!refused) return;
+        wasRefused = true;
+        runtime.requireUpgrade(refused);
       },
       { once: true },
     );
@@ -58,7 +62,7 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
         runtime.activeSocket = null;
         runtime.activeRpcClient = null;
       }
-      if (runtime.closed || runtime.revoked) return;
+      if (runtime.closed || runtime.revoked || wasRefused) return;
       const reason = runtime.options.transport.readRevokedCloseReason?.(rawEvent);
       if (reason !== undefined) {
         void runtime.handleRevoked(reason);

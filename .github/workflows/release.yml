@@ -45,7 +45,7 @@ on:
         required: false
         default: ""
       ahead-of-desktop:
-        description: Release although no published Desktop speaks this commit's Environment protocol (urgent fixes)
+        description: Release although no published Desktop has this commit's Environment protocol or Workspace sync contract (urgent fixes)
         type: boolean
         default: false
 permissions:
@@ -120,7 +120,7 @@ jobs:
           RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
         run: node tooling/check/plan-official-release.mjs
       - id: hold
-        name: Wait for a Desktop release that speaks the same Environment protocol
+        name: Wait for a Desktop release with the same Environment protocol and Workspace sync contract
         if: ${{ !inputs.ahead-of-desktop }}
         env:
           RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}

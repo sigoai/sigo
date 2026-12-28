@@ -1,4 +1,4 @@
-import type { DesktopBridgeAccountSnapshot } from "@sigo/desktop-bridge";
+import type { DesktopBridgeAccountSnapshot, DesktopBridgeUpdate } from "@sigo/desktop-bridge";
 import { useStore } from "@sigo/state/react";
 import { createContext, use } from "react";
 
@@ -47,5 +47,21 @@ export function useDesktopHostTabPool(desktopHost: DesktopHost): WebTabPoolState
       getInitialState: () => desktopHost.getTabPool(),
     },
     (pool) => pool,
+  );
+}
+
+/** How far Desktop is with its next version; undefined in a browser, which only has to reload. */
+export function useDesktopUpdate(
+  desktopHost: DesktopHost | undefined,
+): DesktopBridgeUpdate | undefined {
+  return useStore(
+    desktopHost
+      ? {
+          subscribe: desktopHost.update.subscribe,
+          getState: desktopHost.update.get,
+          getInitialState: desktopHost.update.get,
+        }
+      : EMPTY_STORE,
+    (update) => update,
   );
 }

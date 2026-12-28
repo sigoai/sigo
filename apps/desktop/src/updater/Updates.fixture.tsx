@@ -4,7 +4,7 @@ import type { UpdaterSnapshot, UpdateState } from "sigo-native";
 
 import { makeFixtureUpdaterSnapshot } from "../shell/computer-fixtures.ts";
 import { Button, ToastViewport } from "../ui/index.ts";
-import { UpdateNotices, UpdateRequiredNotice } from "./UpdateNotices.tsx";
+import { UpdateNotices, UpdateStandingNotice } from "./UpdateNotices.tsx";
 import { UpdateStatusRow } from "./UpdateStatusRow.tsx";
 
 const version = "0.2.0";
@@ -28,6 +28,10 @@ const STEPS: Readonly<Record<string, () => void>> = {
   Download60: enter({ kind: "downloading", version, percent: 60 }),
   Prepare: enter({ kind: "preparing", version }),
   Ready: enter({ kind: "ready", version }, true),
+  Unsynced: () => put({ unsyncedChanges: 3 }),
+  UnsyncedOne: () => put({ unsyncedChanges: 1 }),
+  Wait: () => put({ restartWaits: true }),
+  Stopped: () => put({ restartWaits: false, unsyncedChanges: 3, syncStopped: true }),
   Restarting: enter({ kind: "restarting", version }),
   FailCheck: enter({ kind: "failed", step: "check" }),
   FailInstall: enter({ kind: "failed", step: "install" }),
@@ -44,7 +48,7 @@ function Fixture() {
       </View>
       <UpdateStatusRow updater={updater} />
       <UpdateNotices updater={updater} mainWindowFocused={focused} />
-      <UpdateRequiredNotice updater={updater} />
+      <UpdateStandingNotice updater={updater} />
       <ToastViewport />
     </View>
   );

@@ -44,6 +44,8 @@ pub trait BridgePort: Send + Sync {
     fn sync_visibility(&self);
     fn explainer_summary(&self, available: bool, count: u32, unread: bool);
     fn waiting_mentions(&self, waiting: bool);
+    fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
+    fn request_update(&self) -> BoxFuture<'_, ()>;
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>);
     fn deliver(&self, frame: String);
 }
@@ -290,6 +292,11 @@ impl BridgeRouter {
                 ..
             } => port.explainer_summary(available, count, has_unread),
             BridgeIncoming::ReportWaitingMentions { waiting } => port.waiting_mentions(waiting),
+            BridgeIncoming::ReportUnsyncedChanges {
+                changes,
+                sync_stopped,
+            } => port.unsynced_changes(changes, sync_stopped).await,
+            BridgeIncoming::RequestDesktopUpdate => port.request_update().await,
             BridgeIncoming::PaletteSearchResponse { items, .. } => port.palette_results(items),
             BridgeIncoming::Empty { request_id } => {
                 let reply = BASE64_STD.encode(encode_bridge_outgoing(&BridgeOutgoing::Error {

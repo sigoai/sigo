@@ -15,9 +15,9 @@ use tokio_util::sync::CancellationToken;
 use crate::feed::{Feed, FeedAnswer, FeedError, Release};
 use crate::files::{UpdatePreferences, downloads_dir, write_preferences};
 use crate::install::{AppInstaller, InstallError, PreparedUpdate, install_with_receipt};
-use crate::machine::{Asked, Machine, Next, WindowContext};
+use crate::machine::{Asked, Machine, Next, WaitingInstall, WhileUnsynced, WindowContext};
 use crate::relaunch::Relaunch;
-use crate::snapshot::UpdaterSnapshot;
+use crate::snapshot::{UnsyncedChanges, UpdaterSnapshot};
 use crate::{UpdatePort, UpdaterConfig, UpdaterError};
 
 pub(crate) const CAPACITY: usize = 16;
@@ -32,11 +32,13 @@ pub(crate) enum Request {
     /// Answered once it started. The sender hears whether the check and the download it led to
     /// worked, and nothing when neither could start.
     Check(Asked, Option<oneshot::Sender<bool>>),
-    /// Answered once the update is in place, or not.
+    /// Answered once the update is in place, or not, or once it waits for changes to sync.
     Install {
         silent: bool,
         relaunch: Relaunch,
+        unsynced: WhileUnsynced,
     },
+    Unsynced(UnsyncedChanges),
     Window(WindowContext),
     MarkAnnounced,
     AutoCheck(bool),
@@ -196,9 +198,31 @@ impl Actor {
                 }
                 Ok(())
             }
-            Request::Install { silent, relaunch } => {
+            Request::Install {
+                silent,
+                relaunch,
+                unsynced,
+            } => {
+                if unsynced != WhileUnsynced::Install && self.machine.holds_install() {
+                    if unsynced == WhileUnsynced::Wait {
+                        let install = WaitingInstall { silent, relaunch };
+                        self.machine.wait_to_install(install);
+                        self.publish();
+                    }
+                    let _ = reply.send(Ok(()));
+                    return;
+                }
                 self.install(silent, relaunch, reply);
                 return;
+            }
+            Request::Unsynced(changes) => {
+                if let Some(WaitingInstall { silent, relaunch }) = self.machine.unsynced(changes) {
+                    // Whoever asked was answered when the wait began.
+                    let (started, _) = oneshot::channel();
+                    self.install(silent, relaunch, started);
+                }
+                self.publish();
+                Ok(())
             }
             Request::Window(window) => {
                 self.machine.window = window;

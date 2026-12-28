@@ -234,3 +234,46 @@ fn the_right_panel_follows_the_page_in_front() {
     web.settle();
     assert_eq!(front(&mut web), BridgeRightPanel::None);
 }
+
+#[test]
+fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
+    let step = |percent| {
+        Command::DesktopUpdate(BridgeOutgoing::SyncDesktopUpdate {
+            phase: sigo_account_client::BridgeUpdatePhase::Downloading,
+            version: "0.2.0".into(),
+            percent,
+        })
+    };
+    let delivered = |state: &mut State| {
+        let is_frame = |effect: &Effect| matches!(effect, Effect::Deliver(_));
+        state
+            .settle()
+            .1
+            .iter()
+            .filter(|effect| is_frame(effect))
+            .count()
+    };
+    let mut web = State::new(Snapshot::default());
+    for percent in 0..50 {
+        web.apply(step(percent));
+    }
+    // A long download takes no place from the frames that a page must not miss.
+    assert!(web.pending_outgoing.is_empty());
+
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    let generation = web.settle().0.host_generation;
+    let shortcuts = BridgeOutgoing::SyncShortcuts {
+        request_id: None,
+        preferences_json: String::new(),
+        global_keystrokes: Vec::new(),
+    };
+    assert!(web.apply(Command::Synchronize {
+        generation,
+        shortcuts,
+        jwt: None,
+    }));
+    assert_eq!(delivered(&mut web), 1);
+    web.apply(step(50));
+    assert_eq!(delivered(&mut web), 1);
+}

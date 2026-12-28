@@ -19,6 +19,7 @@ rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+sigo-account-client = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-platform = { workspace = true, features = ["private-file", "worker"] }
 sigo-release = { workspace = true }

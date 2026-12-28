@@ -166,6 +166,36 @@ impl WindowWorkGate {
         }
     }
 
+    /// Hands each value of `values` to `take` while the window is open, and the current one whenever
+    /// it opens again. Returns on shutdown, or when either side is gone.
+    pub async fn follow<T: Clone>(
+        mut self,
+        mut values: watch::Receiver<T>,
+        mut take: impl FnMut(T),
+    ) {
+        let shutdown = self.shutdown.clone();
+        while self.enter().await {
+            loop {
+                let value = values.borrow_and_update().clone();
+                take(value);
+                tokio::select! {
+                    () = shutdown.cancelled() => return,
+                    closed = self.closed() => {
+                        if !closed {
+                            return;
+                        }
+                        break;
+                    }
+                    changed = values.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Resolves when window demand becomes closed.
     ///
     /// Returns `true` when the window closed and `false` if the demand watch was dropped.
@@ -380,6 +410,34 @@ mod tests {
         );
         drop(third);
         assert_eq!(demand.snapshot().active_work, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_follower_gets_values_only_while_the_window_is_open() {
+        let demand = WindowDemand::new(true);
+        let shutdown = CancellationToken::new();
+        let gate = WindowWorkGate::new(&demand, &shutdown, "follow.test");
+        let (values, values_rx) = watch::channel(1);
+        let (taken_tx, mut taken) = tokio::sync::mpsc::channel(8);
+        let follower = tokio::spawn(gate.follow(values_rx, move |value| {
+            taken_tx.try_send(value).expect("room for each value");
+        }));
+        assert_eq!(taken.recv().await, Some(1));
+        values.send_replace(2);
+        assert_eq!(taken.recv().await, Some(2));
+
+        demand.set_open(false);
+        while !demand.snapshot().active_work.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        values.send_replace(3);
+        values.send_replace(4);
+        demand.set_open(true);
+        assert_eq!(taken.recv().await, Some(4), "the current value on reopen");
+
+        shutdown.cancel();
+        follower.await.expect("follower ends");
+        assert_eq!(taken.recv().await, None);
     }
 
     #[tokio::test]

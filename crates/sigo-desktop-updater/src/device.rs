@@ -4,13 +4,13 @@ use sigo_environment_client::UpdateStage;
 use tokio::sync::oneshot;
 
 use crate::actor::Request;
-use crate::machine::Asked;
+use crate::machine::{Asked, WhileUnsynced};
 use crate::{Relaunch, UpdateState, UpdaterError, UpdaterStore};
 
 impl UpdaterStore {
     /// Checks, downloads and installs without waiting for a moment when nobody uses Sigo, because
-    /// another device asked for it. `report` gets each stage. Terminals go on in `herdr-core` while
-    /// Sigo restarts.
+    /// another device asked for it. The install still waits for unsynced changes. `report` gets each
+    /// stage. Terminals go on in `herdr-core` while Sigo restarts.
     pub(crate) async fn update_for_device(
         &self,
         has_window: bool,
@@ -44,6 +44,7 @@ impl UpdaterStore {
             } else {
                 Relaunch::Hidden
             },
+            unsynced: WhileUnsynced::Wait,
         };
         match self.request(install).await {
             // `NotReady` means that another install of the same update came first.

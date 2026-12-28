@@ -9,7 +9,7 @@ import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/works
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
+import { WorkspaceOfflineStatus } from "./workspace-sync-status.tsx";
 import {
   WorkspaceTasksSyncProvider,
   useWorkspaceTasksSession,

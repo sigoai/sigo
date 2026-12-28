@@ -24,6 +24,7 @@ const syncStatusSchema: z.ZodEnum<{
   disconnected: "disconnected";
   error: "error";
   "upgrade-required": "upgrade-required";
+  "service-behind": "service-behind";
   revoked: "revoked";
   closed: "closed";
 }> = z.enum([
@@ -32,6 +33,7 @@ const syncStatusSchema: z.ZodEnum<{
   "disconnected",
   "error",
   "upgrade-required",
+  "service-behind",
   "revoked",
   "closed",
 ]);
