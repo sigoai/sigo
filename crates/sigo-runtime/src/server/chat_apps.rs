@@ -179,18 +179,14 @@ impl GroupHost for Ports {
         })
     }
 
-    fn set_access<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
+    fn set_access(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        thread: &ConversationId,
         level: GroupAccess,
-    ) -> BoxFuture<'a, Result<(), Error>> {
-        Box::pin(async move {
-            self.messages()?
-                .set_outside_access(bot, thread, access(level))
-                .await
-                .map_err(|e| Error::Bot(e.kind))
-        })
+    ) -> Result<(), Error> {
+        OwnerMessages::set_outside_access(tx, bot, thread, access(level)).map_err(Error::from)
     }
 
     fn end_thread<'a>(
@@ -437,6 +433,10 @@ pub(super) async fn open(
 pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
+    fn bundle_version(&self, data: &serde_json::Value) -> u32 {
+        if data.get("groups").is_some() { 9 } else { 8 }
+    }
+
     fn export(
         &self,
         conn: &rusqlite::Connection,

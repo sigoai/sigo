@@ -1,6 +1,7 @@
 import { useBotChatAccounts, useTelegramSetup, type TelegramSetup } from "@sigo/chat-apps/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import * as Clipboard from "expo-clipboard";
+import { useState, type ReactNode } from "react";
 import { Alert, Pressable, Text, TextInput, View } from "react-native";
 
 import { openLink } from "../platform/open-link.ts";
@@ -9,6 +10,7 @@ import { Button, Icon, QrCard, SheetScrollView } from "../ui/index.ts";
 
 interface Props {
   readonly rpc: DaemonRpcClient;
+  readonly modelSettings?: ReactNode;
   readonly environmentKey: string;
   readonly bot: { readonly id: string; readonly name: string };
   readonly computerName: string;
@@ -25,13 +27,25 @@ export function ChatAppsPage({
   offline,
   onTryAgain,
   onClose,
+  modelSettings,
 }: Props) {
   const api = useBotChatAccounts(environmentKey, rpc, bot.id, !offline);
   const flow = useTelegramSetup(api, { botName: bot.name, computerName, offline, onTryAgain });
   const { dialog } = flow;
+  const [showModel, setShowModel] = useState(false);
   const colors = useThemeColors();
+  if (showModel && modelSettings) {
+    return (
+      <SheetScrollView key="model" contentContainerClassName="px-5 pb-6 pt-4">
+        <Button variant="ghost" onPress={() => setShowModel(false)}>
+          Back to Chat apps
+        </Button>
+        {modelSettings}
+      </SheetScrollView>
+    );
+  }
   return (
-    <SheetScrollView contentContainerClassName="px-5 pb-6 pt-4">
+    <SheetScrollView key="chat-apps" contentContainerClassName="px-5 pb-6 pt-4">
       <View className="min-h-[44px] flex-row items-center gap-3">
         <Text accessibilityRole="header" className="flex-1 text-headline font-bold text-fg">
           {dialog?.title ?? "Chat apps"}
@@ -53,7 +67,11 @@ export function ChatAppsPage({
       {dialog ? (
         <SetupDialog flow={flow} dialog={dialog} />
       ) : (
-        <AccountRow flow={flow} botName={bot.name} onClose={onClose} />
+        <AccountRow
+          flow={flow}
+          botName={bot.name}
+          onClose={modelSettings ? () => setShowModel(true) : onClose}
+        />
       )}
     </SheetScrollView>
   );

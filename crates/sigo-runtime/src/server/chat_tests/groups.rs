@@ -22,7 +22,8 @@ async fn owner_adds_group_and_only_addressed_text_creates_an_outside_reply() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let (model, task) = brain(None).await;
+    let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let (model, task, _) = observing_brain_with_capture(None, Duration::ZERO, Some(tx)).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     let (bot, _, _) = pair(&runtime, &telegram).await;
     telegram.push(added(9)).await;
@@ -43,6 +44,14 @@ async fn owner_adds_group_and_only_addressed_text_creates_an_outside_reply() {
     assert_eq!(replies[0]["chat_id"], -100);
     assert_eq!(replies[0]["reply_parameters"]["message_id"], 703);
     assert_eq!(replies[0]["text"], "Hello from Ada.");
+    let prompt = requests.recv().await.unwrap();
+    assert!(!prompt.to_string().contains("private history"));
+    assert!(
+        !std::fs::read(dir.join("bots.sqlite"))
+            .unwrap()
+            .windows(15)
+            .any(|bytes| bytes == b"private history")
+    );
     runtime.stop().await;
     task.abort();
     std::fs::remove_dir_all(dir).unwrap();
@@ -355,5 +364,98 @@ async fn removing_the_account_invalidates_a_pending_group_question() {
     let card: Value = serde_json::from_str(&cards[0]).unwrap();
     assert_eq!(card["status"], "superseded");
     runtime.stop().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_group_waits_for_an_isolated_model_and_recovers_without_rejoining() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock.clone(), None);
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    telegram.push(addressed(702, "@ada_bot one")).await;
+    telegram.push(addressed(703, "@ada_bot two")).await;
+    telegram.wait_for_ack().await;
+    assert!(runtime.account(&bot).await.groups[0].change_model);
+    assert_eq!(telegram.sent().await.len(), 1);
+    assert_eq!(
+        telegram.sent().await[0]["text"],
+        "I cannot answer here with my current model."
+    );
+    runtime.stop().await;
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    assert!(!runtime.account(&bot).await.groups[0].change_model);
+    telegram.push(addressed(704, "@ada_bot new")).await;
+    wait_for_replies(&telegram, 2).await;
+    assert_eq!(telegram.sent().await[1]["text"], "Hello from Ada.");
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_second_mention_in_the_same_working_topic_steers_one_reply() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = scripted_brain(None, Duration::from_millis(600)).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    for id in 702..=703 {
+        let mut message = addressed(id, "@ada_bot mention");
+        message["message"]["chat"]["is_forum"] = json!(true);
+        message["message"]["message_thread_id"] = json!(9);
+        telegram.push(message).await;
+    }
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 1).await;
+    assert_eq!(telegram.sent().await.len(), 1);
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 1);
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn access_changes_apply_to_an_existing_thread_before_the_next_model_call() {
+    use sigo_protocol::chat_apps::v1::update_allowed_group_request::Change;
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let (model, task, _) = observing_brain_with_capture(None, Duration::ZERO, Some(tx)).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    for (id, level) in [(702, 1), (703, 2), (704, 1)] {
+        if id > 702 {
+            update(&runtime, &bot, Change::Access(level)).await;
+        }
+        let mut message = addressed(id, "@ada_bot mention");
+        message["message"]["chat"]["is_forum"] = json!(true);
+        message["message"]["message_thread_id"] = json!(9);
+        telegram.push(message).await;
+        wait_for_replies(&telegram, (id - 701) as usize).await;
+        let request = requests.recv().await.unwrap();
+        let tools = request["tools"].as_array().unwrap();
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["function"]["name"] == "bot_propose_task")
+        );
+        assert_eq!(
+            tools
+                .iter()
+                .any(|tool| tool["function"]["name"] == "bot_read_tasks"),
+            level == 2
+        );
+    }
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 1);
+    runtime.stop().await;
+    task.abort();
     std::fs::remove_dir_all(dir).unwrap();
 }

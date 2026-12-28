@@ -352,6 +352,7 @@ export function BotChatScreen({
                 modelSettings,
                 connectors: (
                   <BotServices
+                    modelSettings={modelSettings}
                     {...target}
                     bot={bot}
                     computerName={environmentName}

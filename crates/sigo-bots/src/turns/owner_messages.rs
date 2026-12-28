@@ -184,19 +184,22 @@ impl OwnerMessages {
         Ok(id)
     }
 
-    pub async fn set_outside_access(
-        &self,
+    pub fn set_outside_access(
+        tx: &rusqlite::Transaction<'_>,
         bot: &BotId,
         conversation: &ConversationId,
         access: OutsideAccess,
-    ) -> Result<(), DomainError> {
-        let (bot, conversation) = (bot.clone(), conversation.clone());
-        self.0.turn_store().sqlite().write_async(move |db| {
-            let level=match access {OutsideAccess::AnswerOnly=>"answer_only", OutsideAccess::Read=>"read"};
-            db.execute("UPDATE bot_conversations SET access_level=?1 WHERE bot_id=?2 AND id=?3 AND kind='outside' AND ended=0",
-                rusqlite::params![level,bot.as_str(),conversation.as_str()])?;
-            Ok(())
-        }).await.map_err(TurnCommandError::from).map_err(IntoDomainError::into_domain_error)
+    ) -> Result<(), sigo_store::StoreError> {
+        let level = match access {
+            OutsideAccess::AnswerOnly => "answer_only",
+            OutsideAccess::Read => "read",
+        };
+        let changed=tx.execute("UPDATE bot_conversations SET access_level=?1 WHERE bot_id=?2 AND id=?3 AND kind='outside' AND ended=0",
+            rusqlite::params![level,bot.as_str(),conversation.as_str()])?;
+        if changed != 1 {
+            return Err(rusqlite::Error::InvalidQuery.into());
+        }
+        Ok(())
     }
 
     /// Close admission and keep the transcript available. An active reply is stopped.

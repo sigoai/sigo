@@ -82,7 +82,7 @@ export function ChatAppsSection({
               return (
                 <div key={group.id}>
                   <div className="flex items-center gap-2 py-1 text-body text-fg">
-                    <span className="min-w-0 flex-1 break-words">{group.name}</span>
+                    <bdi className="min-w-0 flex-1 break-words">{group.name}</bdi>
                     <button
                       type="button"
                       className={BOT_SETTINGS_TEXT_ACTION_CLASS}
