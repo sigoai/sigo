@@ -11,7 +11,7 @@ date: 2026-12-28
 
 ## Background
 
-OpenCode and Pi have a Chat ([ADR-0119](../../adr/0119-opencode-and-pi-in-chat.md)), but the New terminal dialog offered neither. The `+` menu had OpenCode and not Pi. With both, the dialog has six choices, and one row has room for four.
+OpenCode and Pi have a Chat ([ADR-0120](../../adr/0120-opencode-and-pi-in-chat.md)), but the New terminal dialog offered neither. The `+` menu had OpenCode and not Pi. With both, the dialog has six choices, and one row has room for four.
 
 ## Decision
 
