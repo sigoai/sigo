@@ -19,6 +19,7 @@ import {
   storedDeferredSchema,
   storedRowRecordSchema,
 } from "./sync-idb-schema.ts";
+import type { SyncReplicaWriter } from "./sync-idb-writer.ts";
 import type { SyncPartitionRows, SyncPartitionStorage } from "./sync-partition-storage.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
@@ -66,11 +67,19 @@ function parseChunk(raw: unknown): SyncPartitionRows {
   return chunk.data;
 }
 
-export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncPartitionStorage & {
+export function createDeferredStorage(
+  getDb: () => Promise<IDBPDatabase>,
+  writer: SyncReplicaWriter,
+): SyncPartitionStorage & {
   /** Drops the records of the previous snapshot in the transaction that replaces it. */
   readonly clear: <Key>(metaStore: MetaStoreWriter<Key>) => Promise<void>;
 } {
   let chunks = 0;
+
+  /** Chunks must not mix with those of a snapshot that is still there, because this one failed. */
+  function requireWhole(): void {
+    if (writer.isBehind()) throw new Error("A part of this snapshot was not stored.");
+  }
 
   return {
     async readPartition(partition, collections) {
@@ -116,24 +125,26 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncP
     },
 
     async saveChunk({ collection, items, partitions }) {
-      const db = await getDb();
       const key = chunkKey(chunks);
       chunks += 1;
-      await db.put(META_STORE, {
-        key,
-        ...rowsOfRecord(collection, items),
-        partitions: partitions.map((partition) => partitionKey(collection, partition)),
+      await writer.write(async (tx) => {
+        requireWhole();
+        await tx.objectStore(META_STORE).put({
+          key,
+          ...rowsOfRecord(collection, items),
+          partitions: partitions.map((partition) => partitionKey(collection, partition)),
+        });
       });
     },
 
     async finish(collections) {
-      const db = await getDb();
-      const tx = db.transaction(META_STORE, "readwrite");
-      const state: unknown = await tx.store.get(META_STATE_KEY);
-      if (isPlainRecord(state)) {
-        await tx.store.put({ ...state, deferred: { collections: [...collections] } });
-      }
-      await tx.done;
+      await writer.write(async (tx) => {
+        requireWhole();
+        const meta = tx.objectStore(META_STORE);
+        const state: unknown = await meta.get(META_STATE_KEY);
+        if (isPlainRecord(state))
+          await meta.put({ ...state, deferred: { collections: [...collections] } });
+      });
     },
 
     async clear(metaStore) {

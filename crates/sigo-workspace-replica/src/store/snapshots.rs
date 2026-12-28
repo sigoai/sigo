@@ -8,7 +8,8 @@ use super::helpers::{
     apply_replica_change_tx, read_task_checkpoint, read_whole_checkpoint, read_workspace_tx,
     update_workspace_metadata, write_task_checkpoint,
 };
-use super::outbox::is_receipt_revoked;
+use super::outbox::{clear_journal_if, forget_replaced_comments_tx, is_receipt_revoked};
+use crate::comments::TASK_COMMENTS_COLLECTION;
 use crate::model::SyncResult;
 use crate::mutations::{ReplicaChange, ReplicaEntity, WorkspaceSyncMetadata};
 use crate::store::WorkspaceReplicaStore;
@@ -212,7 +213,9 @@ impl WorkspaceReplicaStore {
                 params![scope_id, workspace_id.as_str()],
             )?;
                 update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
+                let forgotten = forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;
+                clear_journal_if(conn, forgotten);
                 let _ = conn.execute_batch("PRAGMA shrink_memory;");
                 Ok(SyncResult::Ok)
             })
@@ -295,11 +298,16 @@ impl WorkspaceReplicaStore {
                 if seq <= prev_seq {
                     return Ok(SyncResult::Ok);
                 }
-                if let Some(ch) = change {
-                    apply_replica_change_tx(&tx, &scope_id, &workspace_id, &ch)?;
+                if let Some(ch) = &change {
+                    apply_replica_change_tx(&tx, &scope_id, &workspace_id, ch)?;
                 }
                 write_task_checkpoint(&tx, &scope_id, &workspace_id, seq, now_ms)?;
+                let is_comment =
+                    change.is_some_and(|change| change.collection() == TASK_COMMENTS_COLLECTION);
+                let forgotten = is_comment
+                    && forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;
+                clear_journal_if(conn, forgotten);
                 Ok(SyncResult::Ok)
             })
             .await

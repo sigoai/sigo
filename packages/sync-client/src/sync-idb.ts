@@ -28,6 +28,7 @@ import {
 } from "./sync-idb-schema.ts";
 import { joinSnapshot, readSnapshotRecords, writeSnapshot } from "./sync-idb-snapshot.ts";
 import { removeSupersededRows } from "./sync-idb-superseded.ts";
+import { createReplicaWriter, type SyncReplicaTransaction } from "./sync-idb-writer.ts";
 import type { SyncPartitionStorage } from "./sync-partition-storage.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
@@ -174,7 +175,8 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const { clear: clearSnapshot, ...partitions } = createDeferredStorage(getDb);
+  const writer = createReplicaWriter(getDb);
+  const { clear: clearSnapshot, ...partitions } = createDeferredStorage(getDb, writer);
 
   return {
     partitions,
@@ -261,70 +263,67 @@ export function createIndexedDbSyncStorage(
     },
 
     async saveSnapshot(input): Promise<void> {
-      const db = await getDb();
-      const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
-      const metaStore = tx.objectStore(META_STORE);
-      const rowsStore = tx.objectStore(ROWS_STORE);
-      const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
-      const existing = parseMetaState(existingRaw);
-      const nextRole =
-        input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
+      const save = async (tx: SyncReplicaTransaction) => {
+        const metaStore = tx.objectStore(META_STORE);
+        const rowsStore = tx.objectStore(ROWS_STORE);
+        const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
+        const existing = parseMetaState(existingRaw);
+        const nextRole =
+          input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
 
-      await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
-      const { snapshot, written } = writeSnapshot(metaStore, input.collections);
-      await Promise.all([
-        written,
-        metaStore.put({
+        await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
+        const { snapshot, written } = writeSnapshot(metaStore, input.collections);
+        await written;
+        await metaStore.put({
           key: META_STATE_KEY,
           ...writeScopeFields(input.scopeKey),
           seq: input.seq,
           snapshot,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
-        }),
-      ]);
-      await tx.done;
+        });
+      };
+      await writer.write(save, { startsOver: true });
     },
 
     removeSuperseded: async () => removeSupersededRows(await getDb()),
 
-    async saveDelta(input): Promise<void> {
-      const payload =
-        input.change.op === "delete" ? null : recordSchema.safeParse(input.change.payload);
-      if (payload && !payload.success) {
-        throw new SyncRowError(input.change.collection, input.change.entityId, payload.error);
-      }
-      const db = await getDb();
-      const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
-      const metaStore = tx.objectStore(META_STORE);
-      const rowsStore = tx.objectStore(ROWS_STORE);
-      const { change } = input;
-      const pk = rowPrimaryKey(change.collection, change.entityId);
+    saveDelta: (input) =>
+      writer.write(async (tx) => {
+        const payload =
+          input.change.op === "delete" ? null : recordSchema.safeParse(input.change.payload);
+        if (payload && !payload.success) {
+          throw new SyncRowError(input.change.collection, input.change.entityId, payload.error);
+        }
+        const metaStore = tx.objectStore(META_STORE);
+        const rowsStore = tx.objectStore(ROWS_STORE);
+        const { change } = input;
+        const pk = rowPrimaryKey(change.collection, change.entityId);
 
-      // An explicit delete tombstone lets a deletion override the item in the bulk snapshot.
-      await rowsStore.put({
-        pk,
-        collection: change.collection,
-        id: change.entityId,
-        op: payload === null ? "delete" : "upsert",
-        item: payload === null ? null : payload.data,
-        partitions:
-          input.partition === null ? [] : [partitionKey(change.collection, input.partition)],
-        waiting: 1,
-      });
+        // An explicit delete tombstone lets a deletion override the item in the bulk snapshot.
+        await rowsStore.put({
+          pk,
+          collection: change.collection,
+          id: change.entityId,
+          op: payload === null ? "delete" : "upsert",
+          item: payload === null ? null : payload.data,
+          partitions:
+            input.partition === null ? [] : [partitionKey(change.collection, input.partition)],
+          waiting: 1,
+        });
 
-      const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
-      const existing = parseMetaState(existingRaw);
-      await metaStore.put({
-        key: META_STATE_KEY,
-        ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
-        seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
-        ...(existing.data?.role !== undefined && { role: existing.data.role }),
-        ...storedParts(existing.data),
-        updatedAt: now(),
-      });
-      await tx.done;
-    },
+        const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
+        const existing = parseMetaState(existingRaw);
+        const storedSeq = existing.data?.seq ?? 0;
+        await metaStore.put({
+          key: META_STATE_KEY,
+          ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
+          seq: writer.isBehind() ? storedSeq : Math.max(storedSeq, input.seq),
+          ...(existing.data?.role !== undefined && { role: existing.data.role }),
+          ...storedParts(existing.data),
+          updatedAt: now(),
+        });
+      }),
 
     async saveMetadata(input): Promise<void> {
       const db = await getDb();

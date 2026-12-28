@@ -1,3 +1,4 @@
+use crate::comments::{POST_TASK_COMMENT_MUTATION, TASK_COMMENTS_COLLECTION};
 use crate::types::WorkspaceScopeKey;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -50,7 +51,7 @@ impl WorkspaceReplicaStore {
                     )
                     .optional()?;
                 if let Some(existing_json) = existing {
-                    if existing_json != serialized {
+                    if existing_json != serialized && !is_without_text(&existing_json, &mutation)? {
                         return Ok(EnqueueResult::Conflict);
                     }
                     tx.commit()?;
@@ -190,7 +191,10 @@ impl WorkspaceReplicaStore {
                     &outcome,
                     now_ms,
                 )?;
+                // The comment may have changed before this answer to its post.
+                let forgotten = forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;
+                clear_journal_if(conn, forgotten);
                 Ok(())
             })
             .await
@@ -380,6 +384,74 @@ pub(super) fn finish_mutation_tx(
     Ok(())
 }
 
+/// Whether `existing` is this write after `forget_replaced_comments_tx` took its text.
+fn is_without_text(existing: &str, mutation: &ReplicaMutation) -> Result<bool, StoreError> {
+    let existing: ReplicaMutation = serde_json::from_str(existing)
+        .map_err(|err| invalid_data(format!("invalid outbox mutation: {err}")))?;
+    let mut asked = mutation.clone();
+    let taken = asked
+        .payload
+        .as_object_mut()
+        .and_then(|payload| payload.remove("body"));
+    Ok(
+        taken.is_some()
+            && mutation.mutation_type == POST_TASK_COMMENT_MUTATION
+            && existing == asked,
+    )
+}
+
+/// Takes the text out of finished comment posts whose comment was edited or deleted since, wherever
+/// that happened. A person who deletes a comment expects its text to leave every computer (ADR-0112).
+/// Who asks for the outcome gets the comment as it is now. Posts that wait to be sent keep their text,
+/// and so do those that the replica does not reach yet. Returns whether there was any.
+pub(super) fn forget_replaced_comments_tx(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let forgotten = conn.execute(
+        "UPDATE replica_outbox AS item
+         SET mutation = json_remove(mutation, '$.payload.body'),
+             result = coalesce(
+               (SELECT json_set(item.result, '$.comment', json(comment.data))
+                FROM replica_entities AS comment
+                WHERE comment.scope_id = item.scope_id AND comment.workspace_id = item.workspace_id
+                  AND comment.collection = ?3 AND comment.id = json_extract(item.mutation, '$.payload.id')),
+               json_set(result, '$.comment.body', NULL, '$.comment.deletedAt', ?5))
+         WHERE scope_id = ?1 AND workspace_id = ?2
+           AND error_code IS NULL
+           AND ack_seq <= (
+             SELECT seq FROM replica_sync
+             WHERE scope_id = item.scope_id AND workspace_id = item.workspace_id
+               AND needs_content_snapshot = 0)
+           AND json_extract(mutation, '$.type') = ?4
+           AND json_extract(result, '$.comment.body') IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM replica_entities AS comment
+             WHERE comment.scope_id = item.scope_id AND comment.workspace_id = item.workspace_id
+               AND comment.collection = ?3 AND comment.id = json_extract(item.mutation, '$.payload.id')
+               AND json_extract(comment.data, '$.body') = json_extract(item.result, '$.comment.body'))",
+        params![
+            scope_id,
+            workspace_id.as_str(),
+            TASK_COMMENTS_COLLECTION,
+            POST_TASK_COMMENT_MUTATION,
+            now_ms
+        ],
+    )?;
+    Ok(forgotten > 0)
+}
+
+/// Text that left the tables is still in the write-ahead log until it is written back.
+pub(super) fn clear_journal_if(conn: &Connection, forgotten: bool) {
+    if forgotten {
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+}
+
+/// Removes finished writes after a day. It runs with every read of the catalog, so it does not wait
+/// for another write.
 pub(super) fn prune_mutations_tx(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
