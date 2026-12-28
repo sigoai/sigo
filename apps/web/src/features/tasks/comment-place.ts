@@ -18,7 +18,10 @@ export function findComment(root: Element, id: string, threadId?: string): HTMLE
   return root.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(threadId)}"]`);
 }
 
-/** Undefined when the comment is not drawn, or the page is not on the screen. */
+/**
+ * Where a comment stands in the window of its page, or undefined when it is not drawn. A page that nobody
+ * sees has such places too: `usePageOnScreen` tells.
+ */
 export function commentPosition(root: Element, id: string): CommentPosition | undefined {
   const view = scrollerOf(root)?.getBoundingClientRect();
   const box = findComment(root, id)?.getBoundingClientRect();
@@ -33,7 +36,8 @@ export function focusComment(element: HTMLElement): void {
   element.focus({ preventScroll: true });
 }
 
-const TAKES_OVER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+/** What a person does with a page that then no longer moves by itself. */
+export const TAKES_OVER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 /**
  * Brings a comment into the middle of the page and keeps it there while the lines around it still

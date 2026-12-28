@@ -500,7 +500,12 @@ function failingIndexedDb(real: IDBFactory, fails: (call: string, value: unknown
     for (const [name, method] of Object.entries(methods)) {
       if (typeof method !== "function") continue;
       Reflect.set(prototype, name, function call(this: object, ...args: unknown[]) {
-        if (fails(name, args[0])) throw new DOMException("Full", "QuotaExceededError");
+        if (fails(name, args[0])) {
+          // A full disk ends the whole transaction, so a change or a snapshot is stored in no part.
+          if (this instanceof IDBObjectStore && this.transaction.objectStoreNames.contains("rows"))
+            this.transaction.abort();
+          throw new DOMException("Full", "QuotaExceededError");
+        }
         return Reflect.apply(method, this, args);
       });
     }
@@ -596,4 +601,41 @@ it("refuses a collection with partitions that the Service sends with the first v
   });
   await expect.poll(() => view.session.getStatus()).toBe("error");
   expect(problems).toEqual([{ source: "service", collection: "items" }]);
+});
+
+it("asks again after a restart for what it could not store, also when later changes were stored", async () => {
+  const f = await openWorkspace();
+  let isFull = false;
+  const refused: unknown[] = [];
+  const indexedDB = failingIndexedDb(f.indexedDB, (call, value) => {
+    if (isFull && call === "put") refused.push(Reflect.get(Object(value), "key"));
+    return isFull && call === "put";
+  });
+  const first = f.open({ indexedDB });
+  await expect.poll(() => first.session.getStatus()).toBe("synced");
+  await first.session.waitForOutboxIdle();
+  const stored = first.session.getSeq();
+
+  // A deletion and a new item are lost, and so is the snapshot that is asked for in their place.
+  isFull = true;
+  await f.write("notes.delete", { id: "n2" });
+  await f.write("items.create", { id: "lost", title: "Lost" });
+  await expect.poll(() => first.session.getSeq()).toBe(stored + 2);
+  await expect.poll(() => refused).toContain("snapshot:0");
+  await expect.poll(() => first.session.getStatus()).toBe("synced");
+  await first.session.waitForOutboxIdle();
+  isFull = false;
+  await f.write("notes.write", { id: "n3", text: "two more" });
+  await f.write("items.create", { id: "kept", title: "Kept" });
+  await expect.poll(first.items).toBe(3);
+  await first.session.waitForOutboxIdle();
+  first.session.close();
+
+  const next = f.open();
+  await expect.poll(() => next.session.getStatus()).toBe("synced");
+  expect(next.items()).toBe(3);
+  const two = next.session.getPartition("two");
+  two.open();
+  await expect.poll(two.isLoaded).toBe(true);
+  expect(next.notes("two")).toEqual(["two more"]);
 });

@@ -8,7 +8,7 @@ use sigo_types::time::UnixMs;
 
 use super::helpers::read_whole_checkpoint;
 use super::helpers::remove_workspace_tx;
-use super::outbox::is_receipt_revoked;
+use super::outbox::{is_receipt_revoked, prune_mutations_tx};
 use crate::model::CatalogSnapshot;
 use crate::mutations::CacheInfo;
 use crate::store::{WorkspaceReplicaStore, invalid_data};
@@ -112,6 +112,7 @@ impl WorkspaceReplicaStore {
                             upsert_stmt.execute(params![scope_id, row.id.as_str(), data])?;
                         }
                         drop(upsert_stmt);
+                        prune_mutations_tx(&tx, &scope_id, now_ms)?;
                         tx.commit()?;
                         true
                     }

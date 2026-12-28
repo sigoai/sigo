@@ -32,6 +32,7 @@ export function usePointedComment({
   root,
   linked,
   firstNewId,
+  mayLeadToNew,
   threads,
   known,
   isSynced,
@@ -41,8 +42,10 @@ export function usePointedComment({
   readonly root: RefObject<HTMLElement | null>;
   /** The address of a comment, from a link. */
   readonly linked: string | undefined;
-  /** The first comment that is new to the person when the page opens. A link goes before it. */
+  /** The first comment that is new to the person. A link goes before it. */
   readonly firstNewId: string | undefined;
+  /** Nobody reads or writes on the page yet, so it may still move there. */
+  readonly mayLeadToNew: boolean;
   readonly threads: readonly TaskDiscussionThread[];
   readonly known: boolean;
   readonly isSynced: boolean;
@@ -64,9 +67,9 @@ export function usePointedComment({
   }
 
   // During render, so that the first frame with the comment already shows it.
-  if (!isStarted && (linked !== undefined || firstNewId === undefined || known)) {
+  if (!isStarted && (linked !== undefined || (firstNewId !== undefined && known))) {
     setIsStarted(true);
-    if (linked === undefined && firstNewId !== undefined && threadIdOf(firstNewId) !== undefined)
+    if (linked === undefined && firstNewId !== undefined && mayLeadToNew && threadIdOf(firstNewId))
       lead(firstNewId, false, true);
   }
   if (followed?.link !== linked) {

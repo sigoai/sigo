@@ -213,11 +213,14 @@ fn posted_comment(
     })
 }
 
+/// The longest agent name of a comment, as `TASK_WRITE_VIA_LIMIT` of `@sigo/tasks` counts it.
+const MAX_AGENT_NAME_LENGTH: usize = 100;
+
 /// Whether the Service accepts `name` as the agent of a comment. One that it does not is left out,
 /// because the name must never keep a comment from being posted.
 pub(crate) fn is_agent_name(name: &str) -> bool {
     !name.trim().is_empty()
-        && name.encode_utf16().count() <= 100
+        && name.encode_utf16().count() <= MAX_AGENT_NAME_LENGTH
         && !name
             .chars()
             .any(|char| char.is_control() || matches!(char, '\u{2028}' | '\u{2029}'))

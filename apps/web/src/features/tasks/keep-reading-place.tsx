@@ -1,7 +1,7 @@
 import { PureComponent, createRef, type ReactNode } from "react";
 
 /** Before this, nobody has started to read: the page may still settle. */
-const READING_STARTS_MS = 500;
+export const READING_STARTS_MS = 500;
 
 interface Place {
   readonly scroller: Element;

@@ -7,6 +7,7 @@ import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
 import { CommentReferencesContext } from "../comments/comment-references.ts";
+import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import { NewCommentsButton } from "./new-comments-button.tsx";
 import { sendTaskComment } from "./send-task-comment.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
@@ -58,11 +59,13 @@ export function TaskActivityTimeline({
   } = useWorkspaceTasksSession();
   const root = useRef<HTMLElement>(null);
   const { threads, known } = useTaskDiscussion(session, task.id);
-  const firstNewId = useTaskReading(task.id, known);
+  const onScreen = usePageOnScreen();
+  const { firstNewId, mayLeadToNew } = useTaskReading(task.id, known, onScreen);
   const { pointed, point } = usePointedComment({
     root,
     linked: linkedCommentId,
     firstNewId,
+    mayLeadToNew,
     threads,
     known,
     isSynced: syncStatus === "synced",
@@ -70,7 +73,7 @@ export function TaskActivityTimeline({
     notify: showInfoToast,
   });
   const followers = useTaskFollowers(session, task.id);
-  const news = useNewComments({ root, threads, known, accountId: currentAccountId });
+  const news = useNewComments({ root, threads, known, onScreen, accountId: currentAccountId });
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
   // Guests write here too, so this is not `canMutate`.

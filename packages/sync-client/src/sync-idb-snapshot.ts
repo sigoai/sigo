@@ -35,18 +35,16 @@ export function writeSnapshot(
   store: RecordWriter,
   collections: Rows,
 ): { readonly snapshot: StoredSnapshot; readonly written: Promise<unknown> } {
-  const writes: Promise<unknown>[] = [];
+  const records: unknown[] = [];
   for (const [collection, rows] of Object.entries(collections)) {
     for (let start = 0; start < rows.length; start += ROWS_PER_RECORD) {
       const items = rows.slice(start, start + ROWS_PER_RECORD);
-      writes.push(
-        store.put({ key: snapshotKey(writes.length), ...rowsOfRecord(collection, items) }),
-      );
+      records.push({ key: snapshotKey(records.length), ...rowsOfRecord(collection, items) });
     }
   }
   return {
-    snapshot: { collections: Object.keys(collections), chunks: writes.length },
-    written: Promise.all(writes),
+    snapshot: { collections: Object.keys(collections), chunks: records.length },
+    written: Promise.all(records.map(async (record) => store.put(record))),
   };
 }
 
