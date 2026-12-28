@@ -408,13 +408,11 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     wait_idle(&runtime).await;
     let expired = runtime.pair_link(&account.id).await;
     clock.advance(Duration::from_secs(600));
-    telegram.push(message(1, 7, &expired)).await;
-    telegram.wait_for_ack().await;
+    wait_idle(&runtime).await;
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::NotPaired
     );
-    wait_idle(&runtime).await;
     sigo_protocol::routines::v1::RoutinesServiceClient::new(runtime.rpc.clone())
         .set_bot_routine_mute(
             &sigo_protocol::routines::v1::SetBotRoutineMuteRequest {
@@ -426,6 +424,13 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
         .await
         .unwrap();
     let start = runtime.pair_link(&account.id).await;
+    // The expired worker may stop before polling. Deliver the stale command to the new worker.
+    telegram.push(message(1, 7, &expired)).await;
+    telegram.wait_for_ack().await;
+    assert_eq!(
+        runtime.account(&bot).await.status(),
+        ChatAccountStatus::NotPaired
+    );
     let mut forwarded = message(2, 7, &start);
     forwarded["message"]["forward_origin"] = json!({"type": "user"});
     let mut group = message(3, 7, &start);
