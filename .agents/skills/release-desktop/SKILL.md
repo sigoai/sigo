@@ -29,7 +29,7 @@ Without a version, inspect the highest reserved tag first. Advance its patch aft
 - `missing-public-release`: inspect the verified original run and publication state. Restoring an installer from an existing workflow artifact requires approval if the workflow did not provide that public publication route.
 - `published`: verify the existing release and return its links. A historical release may be older than the stable feed.
 
-When the candidate raises the Workspace sync contract, the Service, Web, Desktop and CLI go out together. Follow [the joint release](../../../docs/agents/desktop-release-operations.md#releases-that-raise-the-workspace-sync-contract).
+When the candidate raises the Workspace sync contract, publish Desktop first, then dispatch the Service and Web release of the same commit. Follow [the joint release](../../../docs/agents/desktop-release-operations.md#releases-that-raise-the-workspace-sync-contract).
 
 ## Push and monitor
 

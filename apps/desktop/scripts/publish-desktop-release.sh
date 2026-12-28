@@ -50,7 +50,7 @@ Sigo Desktop for Apple Silicon Macs running macOS 14 or later.
 
 Download the signed and notarized DMG below. Install herdr-core separately if it is not already installed.
 
-Sigo Desktop, the `sigo` command line, the Web app and the Sigo Service go out together. When a release changes how Workspaces sync, as Task comments do (sync contract 3), an older version stops syncing and asks for an update. What it had synced can still be read in the app. Update every computer, and run `sigo update` for the command line. A self-hosted Service has to be updated too.
+Sigo Desktop, the `sigo` command line, the Web app and the Sigo Service go out together. When a release changes how Workspaces sync, an older version stops syncing and asks for an update. What it had synced can still be read in the app. Update every computer, and run `sigo update` for the command line. A self-hosted Service has to be updated too.
 
 Changes that an older version never sent are not sent later. Nothing is lost: the app offers to copy them, and `sigo workspace unsent` shows them in the command line. Go online once before you update to have them sent.
 NOTES
