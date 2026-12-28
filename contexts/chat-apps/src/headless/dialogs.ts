@@ -1,6 +1,14 @@
-import type { AllowedGroup, ChatAccount, PairingLink, TelegramAccount } from "../contract.ts";
+import type {
+  AllowedGroup,
+  ChatAccount,
+  ChatApp,
+  LarkAccount,
+  PairingLink,
+  TelegramAccount,
+} from "../contract.ts";
 import { accountHandle, CHAT_APPS } from "./apps.ts";
 import type { GroupRow } from "./group-rows.ts";
+import type { LarkStep } from "./lark-setup.ts";
 import { retry } from "./telegram-token.ts";
 
 export type Step =
@@ -10,21 +18,31 @@ export type Step =
   | { name: "token"; account?: TelegramAccount | undefined }
   | { name: "pair"; account: TelegramAccount; link: PairingLink }
   | { name: "remove"; account: ChatAccount }
-  | { name: "useHere"; account: TelegramAccount };
+  | { name: "useHere"; account: TelegramAccount }
+  | { name: "larkSecret"; account: LarkAccount };
+
+/** Every step that this module draws. The setup of Lark has a dialog of its own. */
+export type AnyStep = Step | LarkStep;
 
 export interface Dialog {
   title: string;
   lead: string;
-  label: string;
+  /** Without one the dialog has choices that lead on by themselves. */
+  label?: string;
   disabled?: boolean;
   destructive?: boolean;
   confirm?: () => void;
   url?: string;
   choices?: { name: string; detail: string; checked: boolean; choose: () => void }[];
+  apps?: { app: ChatApp; name: string; detail: string; choose: () => void }[];
   removeGroup?: () => void;
   field?: {
-    token: string;
+    label: string;
+    placeholder: string;
+    guide?: { label: string; url: string };
+    value: string;
     edit: (value: string) => void;
+    bad: boolean;
     help: string;
     disclosure: string[];
   };
@@ -39,6 +57,7 @@ export interface DialogState {
   readonly unread: boolean;
   readonly problem: string | undefined;
   readonly token: string;
+  readonly secret: { readonly value: string; readonly problem: string | undefined };
   readonly expired: boolean;
   readonly waiting: boolean;
 }
@@ -46,9 +65,11 @@ export interface DialogState {
 export interface DialogActions {
   readonly tryAgain: () => void;
   readonly readAgain: () => void;
-  readonly go: (step: Step) => void;
+  readonly go: (step: AnyStep) => void;
   readonly editToken: (value: string) => void;
   readonly checkToken: () => void;
+  readonly editSecret: (value: string) => void;
+  readonly checkSecret: (account: LarkAccount) => void;
   readonly pair: (account: TelegramAccount) => void;
   readonly waitForStart: () => void;
   readonly activateHere: (account: TelegramAccount) => void;
@@ -60,7 +81,11 @@ export interface DialogActions {
   readonly remove: (account: ChatAccount) => void;
 }
 
-export function dialogFor(step: Step, state: DialogState, actions: DialogActions): Dialog {
+export function dialogFor(
+  step: AnyStep,
+  state: DialogState,
+  actions: DialogActions,
+): Dialog | undefined {
   const { botName, computerName, offline, busy } = state;
   const reconnect = {
     title: "Computer offline",
@@ -68,7 +93,7 @@ export function dialogFor(step: Step, state: DialogState, actions: DialogActions
     label: "Try again",
     confirm: actions.tryAgain,
   };
-  if (offline && step.name !== "token") return reconnect;
+  if (offline && step.name !== "token" && step.name !== "larkSecret") return reconnect;
   if ((step.name === "group" || step.name === "removeGroup") && state.unread)
     return {
       title: "Could not read Chat apps",
@@ -91,11 +116,25 @@ export function dialogFor(step: Step, state: DialogState, actions: DialogActions
       return {
         title: "Add chat app",
         lead: `Where do you want to talk to ${botName}?`,
-        label: "Telegram",
-        confirm: () => actions.go({ name: "token" }),
+        apps: [
+          {
+            app: "telegram",
+            name: CHAT_APPS.telegram.label,
+            detail: CHAT_APPS.telegram.asks,
+            choose: () => actions.go({ name: "token" }),
+          },
+          {
+            app: "lark",
+            name: CHAT_APPS.lark.label,
+            detail: CHAT_APPS.lark.asks,
+            choose: () => actions.go({ name: "larkConnect" }),
+          },
+        ],
       };
     case "token":
       return { ...tokenDialog(step.account, state, actions), ...(offline && reconnect) };
+    case "larkSecret":
+      return { ...secretDialog(step.account, state, actions), ...(offline && reconnect) };
     case "remove": {
       const app = CHAT_APPS[step.account.app];
       const as = step.account.app === "lark" ? "as " : "";
@@ -118,6 +157,10 @@ export function dialogFor(step: Step, state: DialogState, actions: DialogActions
       };
     case "pair":
       return pairDialog(step, state, actions);
+    case "larkConnect":
+    case "larkFinish":
+    case "larkPair":
+      return undefined;
   }
 }
 
@@ -166,8 +209,12 @@ function tokenDialog(
     disabled: busy || (!offline && !token.trim()),
     confirm: actions.checkToken,
     field: {
-      token,
+      label: "Bot token",
+      placeholder: "Paste the token",
+      guide: { label: "Open BotFather", url: "https://t.me/BotFather" },
+      value: token,
       edit: actions.editToken,
+      bad: problem !== undefined,
       help: problem ?? "Paste the token for your Telegram bot.",
       disclosure: [
         `The token stays on ${computerName}.`,
@@ -175,6 +222,31 @@ function tokenDialog(
         "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
         `Anyone with your Telegram account can speak to ${botName} as you, read what ${botName} can read and start work in a new Worktree.`,
       ],
+    },
+  };
+}
+
+function secretDialog(
+  account: LarkAccount,
+  { computerName, busy, secret }: DialogState,
+  actions: DialogActions,
+): Dialog {
+  return {
+    title: "Enter App Secret",
+    lead: `It is in Credentials & Basic Info of the app ${account.name} in Lark.`,
+    label: busy ? "Connecting..." : "Connect",
+    disabled: busy || !secret.value.trim(),
+    confirm: () => actions.checkSecret(account),
+    field: {
+      label: "App Secret",
+      placeholder: "Paste the App Secret",
+      value: secret.value,
+      edit: actions.editSecret,
+      bad: secret.problem !== undefined,
+      help:
+        secret.problem ??
+        `It stays on ${computerName}.${account.status === "credential_needed" ? " You stay paired." : ""}`,
+      disclosure: [],
     },
   };
 }

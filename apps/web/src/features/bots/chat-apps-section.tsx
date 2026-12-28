@@ -1,5 +1,4 @@
 import {
-  CHAT_APP_GLYPHS,
   useBotChatAccounts,
   useChatAppsPage,
   type AccountBlock,
@@ -19,6 +18,7 @@ import {
   BotSettingsRowText,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
+import { ChatAppMark } from "./chat-app-mark.tsx";
 import { ChatAppsDialog } from "./chat-apps-dialog.tsx";
 
 interface Props {
@@ -62,8 +62,12 @@ export function ChatAppsPage({
             {page.add ? (
               <>
                 <BotSettingsRowText title={page.empty.status} soft />
-                <button type="button" className={BOT_SETTINGS_PILL_ACTION_CLASS} onClick={page.add}>
-                  Add chat app
+                <button
+                  type="button"
+                  className={BOT_SETTINGS_PILL_ACTION_CLASS}
+                  onClick={page.add.start}
+                >
+                  {page.add.label}
                 </button>
               </>
             ) : (
@@ -73,7 +77,19 @@ export function ChatAppsPage({
           <NextStep row={page.empty} busy={page.busy} />
         </BotSettingsSection>
       )}
-      {!page.dialog && page.problem && (
+      {page.accounts.length > 0 && page.add && (
+        <button
+          type="button"
+          className={cn(
+            BOT_SETTINGS_ROW_BUTTON_CLASS,
+            "mt-2 rounded-none border-t border-solid border-line-hair pt-3 font-medium",
+          )}
+          onClick={page.add.start}
+        >
+          {page.add.label}
+        </button>
+      )}
+      {!page.dialog && !page.setup && page.problem && (
         <p role="alert" className="m-0 px-2 text-label text-danger">
           {page.problem}
         </p>
@@ -97,6 +113,16 @@ function NextStep({ row, busy }: { readonly row: AccountBlock["row"]; readonly b
   return (
     <div className="flex flex-col items-start gap-2 px-2 pb-2 text-label text-fg-muted">
       <p className="m-0">{row.help}</p>
+      {row.url && (
+        <a
+          href={row.url}
+          target="_blank"
+          rel="noreferrer"
+          className={BOT_SETTINGS_PILL_ACTION_CLASS}
+        >
+          {row.label}
+        </a>
+      )}
       {row.action && (
         <button
           type="button"
@@ -108,16 +134,6 @@ function NextStep({ row, busy }: { readonly row: AccountBlock["row"]; readonly b
         </button>
       )}
     </div>
-  );
-}
-
-function AppMark({ app }: { readonly app: AccountBlock["app"] }) {
-  const glyph = CHAT_APP_GLYPHS[app];
-  if (!glyph) return null;
-  return (
-    <svg viewBox={glyph.viewBox} fill="currentColor" aria-hidden="true" className="size-4 shrink-0">
-      <path fillRule="evenodd" d={glyph.path} />
-    </svg>
   );
 }
 
@@ -141,9 +157,15 @@ function Account({
     >
       <div>
         <div className={BOT_SETTINGS_ROW_CLASS}>
-          <AppMark app={account.app} />
+          <ChatAppMark app={account.app} />
           <BotSettingsRowText title={account.label} sub={account.handle} />
-          <span role="status" className="flex items-center gap-1.25 text-body text-fg-muted">
+          <span
+            role="status"
+            className={cn(
+              "flex items-center gap-1.25 text-body",
+              row.bad ? "text-danger" : "text-fg-muted",
+            )}
+          >
             {row.connected && (
               <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-done" />
             )}

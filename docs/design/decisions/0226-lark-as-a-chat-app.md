@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0226 Lark as a chat app: four steps in one dialog that never locks, and cards that say little
 
-> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). Not built.
+> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413).
 
 ## Background
 
@@ -18,6 +18,7 @@ Telegram needs one token. Lark needs an app made in its console, two values, set
 ### Choosing
 
 - **`Add chat app` shows Telegram and Lark as two rows**, each with what it asks of the owner. A press goes on; there is no button to confirm it. The row of Lark says before the start that an administrator may have to approve, and that Feishu is not supported yet.
+- **The mark of Lark is the file of its Developer Console**, its three shapes in one color as decision 0134 has it for every mark.
 - **With one account the page offers the other by name**, `Add Lark` or `Add Telegram`. With both it offers nothing.
 
 ### Setup
@@ -25,6 +26,7 @@ Telegram needs one token. Lark needs an app made in its console, two values, set
 - **One dialog with four steps that are always in sight**: `Create the app`, `Connect`, `Finish in Lark`, `Pair`. A finished step is one line, a later one is its name.
 - **The first two steps are open together.** The owner goes to the console once, copies the permissions there and comes back with both values. The fields have only what helps to fill them. What the owner accepts stands under the steps, before the first press of `Connect`: one app for one Bot, what Lark keeps, and who can speak as the owner. That Lark sends all messages of a group stands at the permissions that cause it.
 - **`Finish in Lark` is a list with three marks.** A green tick is what Sigo has read. An empty ring is what it can read and has not found. A dashed ring is what it cannot read, and the words say so, with what shows it instead or what fails without it. Each row opens its page, and names to search for are copied with a press.
+- **`Import the permissions` is the first row**, because it is the one thing Sigo can always read, once a version is published. With the imported permissions alone Sigo can read neither the version nor its events, so this is the usual view (`larkPermissions`): one row can be ticked, the others have a dashed ring, and one sentence says that this is fine. The other ticks appear where an organization lets the app read its own versions.
 - **`Continue` is never locked.** Reading the app needs a permission that counts only after publishing and may be refused, so a check that fails must not hold the owner. The ticks help; the code is the proof. When Sigo cannot read the app at all, one sentence says that this is fine.
 - **A step that was passed and not wholly checked has a dashed ring around its tick**, `not all checked` and `Show`, which goes back to it. That is where to look when the code gets no answer.
 - **A missing event is named alone**, with one line: publish a new version.
@@ -76,8 +78,8 @@ P1: the owner sees how long the way is, can leave it at any point, and nothing S
 
 ## Not covered
 
-- The mark of Lark is a drawing in one color. The official file replaces it before the boards are built.
-- The links open the console's first page. The address of each page of an app is to be tried with a real app.
+- The addresses of the pages of one app are documented nowhere and have not been tried with a real app: `/auth`, `/event`, `/version` and `/baseinfo` under `/app/<App ID>`. Only the console's first page is documented.
+- A version that an administrator refused has words in the product, and no view on the boards.
 
 ## Corresponding check rules
 

@@ -4,15 +4,18 @@ import type {
   AllowedGroup,
   ChatAccount,
   ChatApp,
+  LarkAccount,
   PairingLink,
   TelegramAccount,
 } from "../contract.ts";
 import { larkRow, telegramRow, withoutHelp, type AccountRow } from "./account-row.ts";
 import { accountHandle, CHAT_APPS } from "./apps.ts";
-import { dialogFor, type Dialog, type Step } from "./dialogs.ts";
+import { dialogFor, type AnyStep, type Dialog } from "./dialogs.ts";
 import { groupRows, type GroupRow } from "./group-rows.ts";
 import type { BotChatAccounts } from "./index.ts";
+import { larkSetupView, type LarkSetupView } from "./lark-setup.ts";
 import { retry, tokenProblem } from "./telegram-token.ts";
+import { isInLarkSetup, useLarkCredential, useLarkSetupCheck } from "./use-lark-setup.ts";
 
 const SLOW_MS = 30_000;
 
@@ -40,9 +43,12 @@ export interface ChatAppsPageState {
   readonly accounts: readonly AccountBlock[];
   /** Said in place of the accounts while there are none to show. */
   readonly empty: AccountRow | undefined;
-  readonly add: (() => void) | undefined;
+  /** What can still be added: any app, or the one that is missing by its name. */
+  readonly add: { readonly label: string; readonly start: () => void } | undefined;
   readonly notice: string | undefined;
   readonly dialog: Dialog | undefined;
+  /** The setup of Lark, in place of a dialog. */
+  readonly setup: LarkSetupView | undefined;
   readonly close: () => void;
   readonly busy: boolean;
   readonly problem: string | undefined;
@@ -87,7 +93,7 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
   const { botName, computerName, offline, onTryAgain } = place;
   const { data, isError } = api.accounts;
   const accounts = data ?? [];
-  const [step, setStep] = useState<Step>();
+  const [step, setStep] = useState<AnyStep>();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -95,14 +101,18 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
   const [waiting, setWaiting] = useState(false);
   const [expired, setExpired] = useExpiry(step?.name === "pair" ? step.link : undefined);
   const slow = useSlow(accounts);
+  const lark = useLarkCredential(api, place);
+  const inSetup = accounts.find(isInLarkSetup);
+  useLarkSetupCheck(api, offline ? undefined : inSetup?.id, step?.name === "larkFinish");
 
   function close() {
     setStep(undefined);
     setToken("");
+    lark.clear();
     setProblem(undefined);
   }
 
-  function start(next: Step) {
+  function start(next: AnyStep) {
     setProblem(undefined);
     setNotice(undefined);
     setStep(next);
@@ -151,6 +161,17 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
         )
       : undefined;
 
+  const connectLark = (known?: LarkAccount) =>
+    attempt(
+      async () => {
+        const saved = await lark.submit(known);
+        if (!saved) return;
+        close();
+        if (!known && isInLarkSetup(saved)) setStep({ name: "larkFinish", account: saved });
+      },
+      () => undefined,
+    );
+
   const activateHere = (target: TelegramAccount) =>
     attempt(
       async () => {
@@ -194,7 +215,8 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
         ),
     );
 
-  const current = step && "account" in step && accounts.find(({ id }) => id === step.account?.id);
+  const current =
+    step && "account" in step ? accounts.find(({ id }) => id === step.account?.id) : undefined;
   if (step?.name === "pair" && current && current.status !== "not_paired") {
     close();
     if (current.status === "connected")
@@ -202,6 +224,15 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
         account: current.id,
         text: `Paired. Send ${botName} a message in Telegram.`,
       });
+  }
+  if (step?.name === "larkFinish" || step?.name === "larkPair") {
+    if (current?.status === "connected") {
+      close();
+      setNotice({
+        account: current.id,
+        text: `Paired. Send ${botName} a message in Lark. To use it in a group, add it there.`,
+      });
+    } else if (data && !current) close();
   }
   if ((step?.name === "group" || step?.name === "removeGroup") && !busy && !offline && !isError) {
     const group = groupRows(current ? current.groups : []).find(({ id }) => id === step.group.id);
@@ -237,7 +268,15 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
 
   const rowOf = (account: ChatAccount): AccountRow =>
     account.app === "lark"
-      ? larkRow(account)
+      ? larkRow(
+          account,
+          { botName, computerName, slow: slow.includes(account.id) },
+          {
+            enterSecret: () => start({ name: "larkSecret", account }),
+            finish: () => start({ name: "larkFinish", account }),
+            pair: () => start({ name: "larkPair", account }),
+          },
+        )
       : telegramRow(
           account,
           { botName, computerName, slow: slow.includes(account.id) },
@@ -249,6 +288,35 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
         );
 
   const settled = !offline && !isError;
+  const has = (app: ChatApp) => accounts.some((account) => account.app === app);
+  function whatToAdd(): ChatAppsPageState["add"] {
+    if (!settled || !data || (has("telegram") && has("lark"))) return undefined;
+    if (has("telegram")) return { label: "Add Lark", start: () => start({ name: "larkConnect" }) };
+    if (has("lark")) return { label: "Add Telegram", start: () => start({ name: "token" }) };
+    return { label: "Add chat app", start: () => start({ name: "choose" }) };
+  }
+
+  const setup = ((): LarkSetupView | undefined => {
+    if (step?.name !== "larkConnect" && step?.name !== "larkFinish" && step?.name !== "larkPair")
+      return undefined;
+    // Without the computer the later steps have nothing to show, and the first keeps its values.
+    if (offline && step.name !== "larkConnect") return undefined;
+    const latest =
+      step.name !== "larkConnect" && current?.app === "lark" ? { ...step, account: current } : step;
+    return larkSetupView(
+      latest,
+      { ...lark, botName, computerName, offline, busy },
+      {
+        editAppId: lark.editAppId,
+        editAppSecret: lark.editAppSecret,
+        connect: () => void connectLark(),
+        tryAgain: onTryAgain,
+        go: start,
+        close,
+      },
+    );
+  })();
+
   return {
     accounts: accounts.map((account, index) => ({
       id: account.id,
@@ -271,33 +339,51 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
       accounts.length > 0
         ? undefined
         : (trouble ?? { status: data ? "No chat apps yet" : "Checking..." }),
-    add:
-      settled && data && !accounts.some(({ app }) => app === "telegram")
-        ? () => start({ name: "choose" })
-        : undefined,
+    add: whatToAdd(),
     // The account that a notice was about can be gone.
     notice: accounts.some(({ id }) => id === notice?.account) ? undefined : notice?.text,
     dialog:
-      step &&
-      dialogFor(
-        step,
-        { botName, computerName, offline, busy, unread: isError, problem, token, expired, waiting },
-        {
-          tryAgain: onTryAgain,
-          readAgain: () => void api.accounts.refetch(),
-          go: start,
-          editToken: (value) => {
-            setProblem(undefined);
-            setToken(value);
-          },
-          checkToken: () => void checkToken(),
-          pair: (account) => void pair(account),
-          waitForStart: () => setWaiting(true),
-          activateHere: (account) => void activateHere(account),
-          changeGroup: (account, group, access) => void changeGroup(account, group, access),
-          remove: (account) => void remove(account),
-        },
-      ),
+      step && !setup
+        ? dialogFor(
+            step,
+            {
+              botName,
+              computerName,
+              offline,
+              busy,
+              unread: isError,
+              problem,
+              token,
+              secret: {
+                value: lark.appSecret,
+                problem:
+                  lark.problem?.kind === "refused"
+                    ? "Lark refused this App Secret. Copy it again from Credentials & Basic Info."
+                    : lark.problem?.text,
+              },
+              expired,
+              waiting,
+            },
+            {
+              tryAgain: onTryAgain,
+              readAgain: () => void api.accounts.refetch(),
+              go: start,
+              editToken: (value) => {
+                setProblem(undefined);
+                setToken(value);
+              },
+              checkToken: () => void checkToken(),
+              editSecret: lark.editAppSecret,
+              checkSecret: (account) => void connectLark(account),
+              pair: (account) => void pair(account),
+              waitForStart: () => setWaiting(true),
+              activateHere: (account) => void activateHere(account),
+              changeGroup: (account, group, access) => void changeGroup(account, group, access),
+              remove: (account) => void remove(account),
+            },
+          )
+        : undefined,
+    setup,
     close,
     busy,
     problem,

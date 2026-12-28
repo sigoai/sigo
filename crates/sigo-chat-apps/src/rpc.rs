@@ -1,7 +1,8 @@
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsService, ConnectChatAccountRequest,
-    ConnectChatAccountResponse, GetPairingLinkRequest, GetPairingLinkResponse,
-    GroupAccess as WireAccess, LarkAccount, LarkRegion, ListChatAccountsRequest,
+    ChatAccount, ChatAccountStatus, ChatAppsService, CheckLarkSetupRequest, CheckLarkSetupResponse,
+    ConnectChatAccountRequest, ConnectChatAccountResponse, GetPairingLinkRequest,
+    GetPairingLinkResponse, GroupAccess as WireAccess, LarkAccount, LarkCredential,
+    LarkPermissions, LarkRegion, LarkSetup, LarkVersion, LarkVersionState, ListChatAccountsRequest,
     ListChatAccountsResponse, RemoveChatAccountRequest, RemoveChatAccountResponse, TelegramAccount,
     TelegramCredential, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse, UseHereRequest,
     UseHereResponse, chat_account::App, connect_chat_account_request::Credential as WireCredential,
@@ -13,6 +14,7 @@ use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 use crate::{
     ChatApps, Error,
     account::{Account, Problem, Profile, Region, Status},
+    lark::{self, AppCredential, Setup, Stage, Version},
     platform::Credential,
     telegram::Conflict,
 };
@@ -20,7 +22,21 @@ use crate::{
 impl crate::Context {
     async fn account(&self, account: Account) -> crate::Result<ChatAccount> {
         let groups = self.allowed_groups(&account).await?;
+        let setup = match (account.identity.app(), account.paired) {
+            (crate::App::Lark, false) => self.setup(&account.id),
+            _ => None,
+        };
+        let mut account = account;
+        if account.identity.app() == crate::App::Lark && matches!(account.status, Status::NotPaired)
+        {
+            // Before the first check nobody knows, and there is usually something left.
+            let stage = setup.as_ref().map_or(Some(Stage::Unfinished), Setup::stage);
+            account.status = stage.map_or(Status::NotPaired, Status::LarkSetup);
+        }
         let mut wire = ChatAccount::from(account);
+        if let Some(App::Lark(lark)) = &mut wire.app {
+            lark.setup = setup.map(LarkSetup::from);
+        }
         wire.groups = groups
             .into_iter()
             .map(|group| sigo_protocol::chat_apps::v1::AllowedGroup {
@@ -48,12 +64,43 @@ impl From<Status> for ChatAccountStatus {
             Status::CredentialRejected => Self::CredentialRejected,
             Status::Problem(Problem::Telegram(Conflict::Webhook)) => Self::UsedElsewhereWebhook,
             Status::Problem(Problem::Telegram(Conflict::Polling)) => Self::UsedElsewherePolling,
+            Status::Problem(Problem::Lark(lark::Problem::TurnedOff)) => Self::TurnedOff,
+            Status::LarkSetup(Stage::Unfinished) => Self::SetupUnfinished,
+            Status::LarkSetup(Stage::WaitingForApproval) => Self::WaitingForApproval,
+        }
+    }
+}
+
+impl From<Setup> for LarkSetup {
+    fn from(setup: Setup) -> Self {
+        let named = |state, name| LarkVersion {
+            state: LarkVersionState::into(state),
+            name,
+            missing_events: Vec::new(),
+        };
+        Self {
+            permissions: setup.missing_permissions.map(|missing| LarkPermissions {
+                missing: missing.into_iter().map(str::to_owned).collect(),
+            }),
+            version: setup.version.map(|version| match version {
+                Version::None => named(LarkVersionState::None, String::new()),
+                Version::Waiting { name } => named(LarkVersionState::Waiting, name),
+                Version::Refused { name } => named(LarkVersionState::Refused, name),
+                Version::Published {
+                    name,
+                    missing_events,
+                } => LarkVersion {
+                    missing_events: missing_events.into_iter().map(str::to_owned).collect(),
+                    ..named(LarkVersionState::Published, name)
+                },
+            }),
         }
     }
 }
 
 impl From<Account> for ChatAccount {
     fn from(account: Account) -> Self {
+        let app_id = account.identity.id.as_ref().to_owned();
         Self {
             id: account.id,
             bot_id: account.bot.to_string(),
@@ -68,6 +115,8 @@ impl From<Account> for ChatAccount {
                         Region::Feishu => LarkRegion::Feishu,
                     }
                     .into(),
+                    app_id,
+                    setup: None,
                 }),
             }),
         }
@@ -82,6 +131,19 @@ fn bot_id(raw: &str) -> Result<BotId, Trailer> {
 fn account_id(raw: &str) -> Result<uuid::Uuid, Trailer> {
     raw.parse()
         .map_err(|_| DomainError::from(Error::Missing).into())
+}
+
+fn lark_credential(wire: LarkCredential) -> Result<AppCredential, Trailer> {
+    let region = match wire.region() {
+        LarkRegion::Lark => Region::Lark,
+        LarkRegion::Feishu => Region::Feishu,
+        LarkRegion::Unspecified => return Err(DomainError::from(Error::Missing).into()),
+    };
+    Ok(AppCredential {
+        region,
+        app: wire.app_id,
+        secret: SecretString::new(wire.app_secret),
+    })
 }
 
 impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
@@ -119,6 +181,9 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             Some(WireCredential::Telegram(TelegramCredential { token })) => Credential::Telegram {
                 token: SecretString::new(token),
             },
+            Some(WireCredential::Lark(credential)) => {
+                Credential::Lark(lark_credential(credential)?)
+            }
             None => return Err(DomainError::from(Error::Missing).into()),
         };
         let account = self
@@ -148,6 +213,26 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
         Ok(GetPairingLinkResponse {
             url: link.url,
             expires_at_ms: link.expires_at_ms,
+        })
+    }
+
+    async fn check_lark_setup(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CheckLarkSetupRequest,
+    ) -> Result<CheckLarkSetupResponse, Trailer> {
+        let _lease = self.context.host.acquire_lease();
+        let account = self
+            .check_lark_setup(account_id(&request.account_id)?)
+            .await
+            .map_err(DomainError::from)?;
+        Ok(CheckLarkSetupResponse {
+            account: Some(
+                self.context
+                    .account(account)
+                    .await
+                    .map_err(DomainError::from)?,
+            ),
         })
     }
 

@@ -68,6 +68,7 @@ export function ChatAppsPage({
     offline,
     onTryAgain,
   });
+  if (page.setup) return <LarkSetupElsewhere flow={page} />;
   if (page.dialog) return <SetupDialog flow={page} dialog={page.dialog} />;
   return (
     <View className="gap-5">
@@ -84,8 +85,8 @@ export function ChatAppsPage({
               <SettingsRow
                 testID="chat-apps-add"
                 accessibilityRole="button"
-                label="Add chat app"
-                onPress={page.add}
+                label={page.add.label}
+                onPress={page.add.start}
               />
             )}
             {nextStep(page.empty, page.busy)}
@@ -109,13 +110,18 @@ function NoticeLine({ children }: { readonly children: string }) {
 
 /** Not a component: the group draws its dividers between the rows it can see. */
 function nextStep(row: AccountBlock["row"], busy: boolean) {
-  if (!row.action || !row.label) return null;
+  const { action, url } = row;
+  if (!row.label || (!action && !url)) return null;
   return (
     <SettingsRow
       accessibilityRole="button"
       accessibilityState={{ disabled: busy }}
       label={row.label}
-      onPress={() => !busy && row.action?.()}
+      onPress={() => {
+        if (busy) return;
+        if (url) void openLink(url);
+        else action?.();
+      }}
     />
   );
 }
@@ -123,10 +129,11 @@ function nextStep(row: AccountBlock["row"], busy: boolean) {
 function AppMark({ app }: { readonly app: AccountBlock["app"] }) {
   const colors = useThemeColors();
   const glyph = CHAT_APP_GLYPHS[app];
-  if (!glyph) return null;
   return (
     <Svg width={24} height={24} viewBox={glyph.viewBox}>
-      <Path fillRule="evenodd" d={glyph.path} fill={colors.fg} />
+      {glyph.paths.map((path) => (
+        <Path key={path} fillRule="evenodd" d={path} fill={colors.fg} />
+      ))}
     </Svg>
   );
 }
@@ -218,6 +225,26 @@ function Account({
   );
 }
 
+/** The phone draws the setup of Lark with SIGO-1419. */
+function LarkSetupElsewhere({ flow }: { readonly flow: ChatAppsPageState }) {
+  if (!flow.setup) return null;
+  return (
+    <View className="px-1">
+      <Text accessibilityRole="header" className="text-headline font-bold text-fg">
+        {flow.setup.title}
+      </Text>
+      <Text className="mt-1 text-title text-fg-muted">
+        Lark's console is easier on a computer. You can do this in Sigo there.
+      </Text>
+      <View className="mt-5">
+        <Button full variant="ghost" onPress={flow.close}>
+          Close
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 function SetupDialog({
   flow,
   dialog,
@@ -225,14 +252,14 @@ function SetupDialog({
   readonly flow: ChatAppsPageState;
   readonly dialog: NonNullable<ChatAppsPageState["dialog"]>;
 }) {
-  const { field, url } = dialog;
+  const { apps, field, url } = dialog;
   const colors = useThemeColors();
   async function paste() {
     if (!field) return;
     try {
       const value = await Clipboard.getStringAsync();
       if (value.trim()) field.edit(value);
-      else Alert.alert("Nothing to paste", "Copy the token first.");
+      else Alert.alert("Nothing to paste", `Copy the ${field.label} first.`);
     } catch {
       Alert.alert("Could not read the clipboard", "Paste into the field instead.");
     }
@@ -274,17 +301,33 @@ function SetupDialog({
           ))}
         </View>
       )}
+      {apps && (
+        <View className="mt-4">
+          <SettingsGroup onSheet>
+            {apps.map((choice) => (
+              <SettingsRow
+                key={choice.app}
+                testID={`chat-apps-choose-${choice.app}`}
+                accessibilityRole="button"
+                leading={<AppMark app={choice.app} />}
+                label={choice.name}
+                sub={<Text className="text-body text-fg-muted">{choice.detail}</Text>}
+                chevron
+                onPress={choice.choose}
+              />
+            ))}
+          </SettingsGroup>
+        </View>
+      )}
       {field && (
         <>
-          <Button variant="link" onPress={() => void openLink("https://t.me/BotFather")}>
-            Open BotFather
-          </Button>
-          <Text className="mt-5 text-label text-fg-muted">Bot token</Text>
+          {field.guide && <GuideLink {...field.guide} />}
+          <Text className="mt-5 text-label text-fg-muted">{field.label}</Text>
           <View className="mt-1 min-h-[56px] flex-row items-center gap-2 rounded-card bg-fill-faint px-3.5">
             <TextInput
               testID="chat-apps-token"
-              accessibilityLabel="Bot token"
-              placeholder="Paste the token"
+              accessibilityLabel={field.label}
+              placeholder={field.placeholder}
               placeholderTextColor={colors.fgMuted}
               secureTextEntry
               autoCapitalize="none"
@@ -292,7 +335,7 @@ function SetupDialog({
               spellCheck={false}
               autoComplete="off"
               editable={!flow.busy}
-              value={field.token}
+              value={field.value}
               onChangeText={field.edit}
               className="min-w-0 flex-1 text-body text-fg"
             />
@@ -307,9 +350,7 @@ function SetupDialog({
           </View>
           <Text
             accessibilityLiveRegion="polite"
-            className={
-              flow.problem ? "mt-1 text-label text-danger" : "mt-1 text-label text-fg-muted"
-            }
+            className={field.bad ? "mt-1 text-label text-danger" : "mt-1 text-label text-fg-muted"}
           >
             {field.help}
           </Text>
@@ -334,19 +375,21 @@ function SetupDialog({
         </Text>
       )}
       <View className="mt-5 gap-1">
-        <Button
-          full
-          testID="chat-apps-confirm"
-          variant={dialog.destructive ? "destructive" : "primary"}
-          loading={flow.busy}
-          disabled={dialog.disabled ?? false}
-          onPress={() => {
-            dialog.confirm?.();
-            if (url) void openLink(url);
-          }}
-        >
-          {dialog.label}
-        </Button>
+        {dialog.label && (
+          <Button
+            full
+            testID="chat-apps-confirm"
+            variant={dialog.destructive ? "destructive" : "primary"}
+            loading={flow.busy}
+            disabled={dialog.disabled ?? false}
+            onPress={() => {
+              dialog.confirm?.();
+              if (url) void openLink(url);
+            }}
+          >
+            {dialog.label}
+          </Button>
+        )}
         {dialog.removeGroup && (
           <Button full variant="ghost" disabled={flow.busy} onPress={dialog.removeGroup}>
             Remove group...
@@ -357,5 +400,13 @@ function SetupDialog({
         </Button>
       </View>
     </View>
+  );
+}
+
+function GuideLink({ label, url }: { readonly label: string; readonly url: string }) {
+  return (
+    <Button variant="link" onPress={() => void openLink(url)}>
+      {label}
+    </Button>
   );
 }

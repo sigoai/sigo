@@ -2,6 +2,7 @@ mod carried;
 mod follow_ups;
 mod groups;
 mod inbox;
+mod lark;
 mod notices;
 
 use super::{

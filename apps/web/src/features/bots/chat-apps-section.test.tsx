@@ -21,7 +21,7 @@ const lark = {
   id: "lark-account",
   botId: "bot",
   name: "Iris for Lark",
-  app: { case: "lark", value: { region: 1 } },
+  app: { case: "lark", value: { region: 1, appId: "cli_sample" } },
   status: ChatAccountStatus.CONNECTED,
   groups: [{ id: "lark-group", name: "Release", access: 2, changeModel: false }],
 };
@@ -114,12 +114,12 @@ function open(
   };
 }
 
-const button = (name: string) => screen.findByRole("button", { name });
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
 
 test("the owner sees the disclosure, checks a masked token and pairs with the same link they can scan", async () => {
   const { user, pair } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   expect(screen.getByText(/Telegram keeps your messages/)).toBeVisible();
   expect(screen.getByText(/Anyone with your Telegram account/)).toBeVisible();
   const token = screen.getByLabelText("Bot token");
@@ -142,7 +142,7 @@ test("the owner sees the disclosure, checks a masked token and pairs with the sa
 test("a rejected token stays masked for correction and an offline computer preserves it", async () => {
   const { user, calls, setOffline } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   const token = screen.getByLabelText("Bot token");
   await user.type(token, "fixture");
   calls.mockImplementationOnce(() => {
@@ -275,7 +275,7 @@ test("an expired link cannot be opened and asking for another replaces it", asyn
 test("the owner can retry a failed link request without submitting another token", async () => {
   const { user, calls, setLinkFailure } = open();
   await user.click(await button("Add chat app"));
-  await user.click(await button("Telegram"));
+  await user.click(await button(/^Telegram/u));
   await user.type(screen.getByLabelText("Bot token"), "fixture");
   setLinkFailure(true);
   await user.click(await button("Check token"));

@@ -4,7 +4,7 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412) and [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415); Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
@@ -119,6 +119,14 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 4. Lark groups, thread follow-ups on both chat apps, and the Claude Code probe.
 5. Images and files, as work of its own: the Bot conversation has to accept them first, and then Sigo, Telegram and Lark all do. Until then the Bot answers that it can only read text.
 6. Feishu with scan-to-create.
+
+### The long connection in practice (SIGO-1413)
+
+- **`Connect` asks for an access token first**, because the endpoint of the long connection answers an unknown App ID with its code for a busy server. Code 10014 has three meanings, so a credential is called refused only when Lark's words say so.
+- **The connection that `Connect` opened is the one that is used**, so the account exists only once a client is online.
+- **An unpaired Lark account keeps its connection, and with it the Runtime,** until it is removed.
+- **The waits between attempts are Sigo's own**, from a second to a minute with a random share. The server's times are meant for a fleet, and are taken as the longest ones and after it said it is busy.
+- **What the setup check found is held in memory** and read again with each connection, so it needs no table.
 
 ## What this gives up
 

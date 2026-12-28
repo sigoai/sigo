@@ -355,7 +355,9 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
     assert_eq!(
         accounts[1].app,
         Some(App::Lark(LarkAccount {
-            region: LarkRegion::Feishu.into()
+            region: LarkRegion::Feishu.into(),
+            app_id: "cli_sample".into(),
+            setup: None,
         }))
     );
     assert_eq!(accounts[1].groups[0].name, "Release");

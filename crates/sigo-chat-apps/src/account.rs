@@ -5,7 +5,7 @@ use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::BotId;
 
-use crate::{ids::AppAccountId, telegram};
+use crate::{ids::AppAccountId, lark, telegram};
 
 /// A **Chat app**. Lark and Feishu are one, told apart by [`Region`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +27,15 @@ impl App {
         match self {
             Self::Telegram => "Telegram",
             Self::Lark => "Lark",
+        }
+    }
+
+    /// Whether an account is connected from its credential on. Lark's console saves its settings
+    /// only while a client is connected, which is before anybody can pair.
+    pub(crate) fn connects_unpaired(self) -> bool {
+        match self {
+            Self::Telegram => false,
+            Self::Lark => true,
         }
     }
 
@@ -128,7 +137,7 @@ impl Identity {
         !self.name.trim().is_empty()
             && match &self.profile {
                 Profile::Telegram { username } => telegram::is_identity(&self.id, username),
-                Profile::Lark { .. } => !self.id.as_ref().is_empty(),
+                Profile::Lark { .. } => lark::is_app_id(self.id.as_ref()),
             }
     }
 }
@@ -137,12 +146,14 @@ impl Identity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Problem {
     Telegram(telegram::Conflict),
+    Lark(lark::Problem),
 }
 
 impl Problem {
     fn key(self) -> &'static str {
         match self {
             Self::Telegram(conflict) => conflict.key(),
+            Self::Lark(problem) => problem.key(),
         }
     }
 }
@@ -175,7 +186,7 @@ impl ConnectionState {
             .map(|key| {
                 match app {
                     App::Telegram => telegram::Conflict::from_key(&key).map(Problem::Telegram),
-                    App::Lark => None,
+                    App::Lark => lark::Problem::from_key(&key).map(Problem::Lark),
                 }
                 .ok_or(rusqlite::Error::InvalidQuery)
             })
@@ -199,10 +210,12 @@ pub(crate) enum Status {
     CredentialNeeded,
     CredentialRejected,
     Problem(Problem),
+    /// Connected and not paired, with this left to do in Lark.
+    LarkSetup(lark::Stage),
 }
 
 impl Status {
-    pub(crate) fn of(has_credential: bool, state: ConnectionState, paired: bool) -> Self {
+    pub(crate) fn of(app: App, has_credential: bool, state: ConnectionState, paired: bool) -> Self {
         if !has_credential {
             return Self::CredentialNeeded;
         }
@@ -211,6 +224,7 @@ impl Status {
             ConnectionState::Stopped(problem) | ConnectionState::Connecting(Some(problem)) => {
                 Self::Problem(problem)
             }
+            ConnectionState::Connecting(None) if app.connects_unpaired() => Self::Connecting,
             _ if !paired => Self::NotPaired,
             ConnectionState::Connected => Self::Connected,
             ConnectionState::Connecting(None) => Self::Connecting,
