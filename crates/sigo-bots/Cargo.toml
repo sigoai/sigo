@@ -18,7 +18,6 @@ serde_json.workspace = true
 sha2.workspace = true
 sigo-attempts.workspace = true
 sigo-connectors.workspace = true
-sigo-git.workspace = true
 sigo-host-state.workspace = true
 sigo-model-access.workspace = true
 sigo-platform = { workspace = true, features = ["digest"] }
