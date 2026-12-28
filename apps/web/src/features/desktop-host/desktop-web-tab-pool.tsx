@@ -22,6 +22,7 @@ import {
 } from "./desktop-web-tab-pool-state.ts";
 import { TabInFrontContext } from "./page-on-screen.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
+import { WaitingMentionsReport } from "./waiting-mentions-report.tsx";
 
 interface DesktopHostSurfaceProps {
   readonly desktopHost: DesktopHost;
@@ -261,6 +262,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
+      <WaitingMentionsReport desktopHost={desktopHost} />
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"
