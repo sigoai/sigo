@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   findTaskStatusByRole,
   indexLiveTaskChildren,
@@ -169,14 +170,14 @@ export function TaskDetailView({
     updateTask(task, { priority }, `${refLabel} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
   }
 
-  function handleChangeOwner(ownerId: string | null) {
+  function handleChangeOwner(accountId: string | null) {
     setActivePicker(null);
-    if (!canMutate || ownerId === task.ownerId) return;
+    if (!canMutate || accountId === assigneeAccountId(task.assignee)) return;
     const message =
-      ownerId === null
+      accountId === null
         ? `${refLabel} unassigned`
-        : `${refLabel} assigned to ${memberNameById.get(ownerId) ?? "member"}`;
-    updateTask(task, { ownerId }, message);
+        : `${refLabel} assigned to ${memberNameById.get(accountId) ?? "member"}`;
+    updateTask(task, { assignee: memberAssignee(accountId) }, message);
   }
 
   function handleChangeDueDate(dueDate: string | null) {

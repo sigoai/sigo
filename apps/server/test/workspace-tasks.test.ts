@@ -369,16 +369,16 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       await expect(
         createTaskOptimistically(sessionMei, {
           title: "Cannot assign guest",
-          ownerId: viewer.accountId,
+          assignee: { kind: "member", accountId: viewer.accountId },
         }).confirmed,
       ).rejects.toThrow(/Owner or Member/i);
 
       // Assign Leen as Task owner.
       const created = await createTaskOptimistically(sessionMei, {
         title: "Owned by Leen",
-        ownerId: leen.accountId,
+        assignee: { kind: "member", accountId: leen.accountId },
       }).confirmed;
-      expect(created.ownerId).toBe(leen.accountId);
+      expect(created.assignee).toEqual({ kind: "member", accountId: leen.accountId });
 
       // Guest cannot update or delete the Task.
       await expect(
@@ -419,15 +419,17 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       await expect.poll(() => revokedReason).toBe("revoked");
       expect(sessionLeen.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
       await expect
-        .poll(() => sessionMei.getCollection(tasksCollectionDescriptor).get(created.id)?.ownerId)
+        .poll(() => sessionMei.getCollection(tasksCollectionDescriptor).get(created.id)?.assignee)
         .toBeNull();
       await expect
-        .poll(() => sessionViewer.getCollection(tasksCollectionDescriptor).get(created.id)?.ownerId)
+        .poll(
+          () => sessionViewer.getCollection(tasksCollectionDescriptor).get(created.id)?.assignee,
+        )
         .toBeNull();
 
       const events = await listTaskEvents(sessionMei, created.id);
       expect(events.at(-1)).toMatchObject({
-        kind: "owner_cleared",
+        kind: "unassigned",
         actorAccountId: null,
         fromValue: leen.accountId,
         toValue: null,

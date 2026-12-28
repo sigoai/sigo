@@ -275,7 +275,7 @@ describe("TaskListView", () => {
         title: "In progress task",
         statusId: "status_in_progress",
         priority: "high",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
         dueDate: "2026-12-15", // within 7 days
       }),
       makeTask({
@@ -395,7 +395,7 @@ describe("TaskListView", () => {
         title: "My urgent task",
         statusId: "status_in_progress",
         priority: "urgent",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
         dueDate: "2026-12-08",
       }),
       makeTask({
@@ -405,7 +405,7 @@ describe("TaskListView", () => {
         title: "Mei planned task",
         statusId: "status_planned",
         priority: "low",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     ];
     const { session } = await createSeededSession({ tasks });
@@ -680,7 +680,7 @@ describe("TaskListView", () => {
         title: "Update pricing copy",
         statusId: "status_planned",
         priority: "medium",
-        ownerId: "acc-zio",
+        assignee: { kind: "member", accountId: "acc-zio" },
       }),
     ];
     const { session } = await createSeededSession({ tasks });
@@ -733,7 +733,7 @@ describe("TaskListView", () => {
         title: "Fix Safari pay click",
         statusId: "status_in_review",
         priority: "urgent",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     ];
     const { session } = await createSeededSession({ tasks, role: "guest" });

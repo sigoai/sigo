@@ -9,7 +9,7 @@ import {
   TASK_RESTORE_WINDOW_DAYS,
   TASK_RESTORE_WINDOW_MS,
   TASK_STATUS_CATEGORIES,
-  canBeTaskOwner,
+  canBeTaskAssignee,
   canMutateTasks,
   canRestoreTask,
   classifyTaskDueDate,
@@ -271,10 +271,10 @@ describe("Task pure domain rules", () => {
     expect(canMutateTasks("member")).toBe(true);
     expect(canMutateTasks("guest")).toBe(false);
 
-    expect(canBeTaskOwner("owner")).toBe(true);
-    expect(canBeTaskOwner("member")).toBe(true);
-    expect(canBeTaskOwner("guest")).toBe(false);
-    expect(canBeTaskOwner(null)).toBe(false);
+    expect(canBeTaskAssignee("owner")).toBe(true);
+    expect(canBeTaskAssignee("member")).toBe(true);
+    expect(canBeTaskAssignee("guest")).toBe(false);
+    expect(canBeTaskAssignee(null)).toBe(false);
 
     expect(TASK_RESTORE_WINDOW_DAYS).toBe(30);
     const deletedAt = 1_700_000_000_000;
@@ -363,7 +363,7 @@ describe("Task pure domain rules", () => {
     expect(
       formatTaskEventSummary(
         baseEvent({
-          kind: "owner_cleared",
+          kind: "unassigned",
           actorAccountId: null,
           actorName: null,
           fromValue: "acc-2",

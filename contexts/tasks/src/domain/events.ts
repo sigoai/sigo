@@ -11,8 +11,8 @@ export const taskEventKindSchema: z.ZodEnum<{
   title_changed: "title_changed";
   status_changed: "status_changed";
   priority_changed: "priority_changed";
-  owner_changed: "owner_changed";
-  owner_cleared: "owner_cleared";
+  assigned: "assigned";
+  unassigned: "unassigned";
   due_date_changed: "due_date_changed";
   project_changed: "project_changed";
   labels_changed: "labels_changed";
@@ -25,8 +25,8 @@ export const taskEventKindSchema: z.ZodEnum<{
   "title_changed",
   "status_changed",
   "priority_changed",
-  "owner_changed",
-  "owner_cleared",
+  "assigned",
+  "unassigned",
   "due_date_changed",
   "project_changed",
   "labels_changed",
@@ -106,8 +106,8 @@ export const taskEventSchema: z.ZodObject<{
   reason: z.ZodOptional<typeof taskWriteReasonSchema>;
   fromValue: z.ZodNullable<z.ZodString>;
   toValue: z.ZodNullable<z.ZodString>;
-  previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-  nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  previousAssigneeName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  nextAssigneeName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   payload: z.ZodOptional<typeof taskEventPayloadSchema>;
   note: z.ZodNullable<z.ZodString>;
   createdAt: z.ZodNumber;
@@ -121,17 +121,17 @@ export const taskEventSchema: z.ZodObject<{
   reason: taskWriteReasonSchema.optional(),
   fromValue: z.string().nullable(),
   toValue: z.string().nullable(),
-  previousOwnerName: z.string().nullable().optional(),
-  nextOwnerName: z.string().nullable().optional(),
+  previousAssigneeName: z.string().nullable().optional(),
+  nextAssigneeName: z.string().nullable().optional(),
   payload: taskEventPayloadSchema.optional(),
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
-/** Canonical system note when a Task owner leaves or is removed from the Workspace (Decision 0124). */
-export function formatOwnerClearedNote(memberName: string): string {
-  return `Owner cleared: ${memberName} left the Workspace`;
+/** Canonical system note when a Task assignee leaves or is removed from the Workspace (Decision 0124). */
+export function formatUnassignedNote(memberName: string, demoted = false): string {
+  return `Owner cleared: ${memberName} ${demoted ? "was demoted to Guest" : "left the Workspace"}`;
 }
 
 /** Human-readable single-line summary for an Activity system event. */
@@ -160,19 +160,10 @@ export function formatTaskEventSummary(
       return `${actor} moved from ${statusLabel(event.fromValue)} to ${statusLabel(event.toValue)}`;
     case "priority_changed":
       return `${actor} set priority to ${event.toValue ?? "none"}`;
-    case "owner_changed":
-      return event.toValue === null
-        ? `${actor} cleared the Task owner`
-        : `${actor} assigned to ${options?.memberNames?.get(event.toValue) ?? event.nextOwnerName ?? event.toValue}`;
-    case "owner_cleared":
-      return (
-        event.note ??
-        formatOwnerClearedNote(
-          (event.fromValue ? options?.memberNames?.get(event.fromValue) : undefined) ??
-            event.previousOwnerName ??
-            memberLabel(event.fromValue),
-        )
-      );
+    case "assigned":
+      return `${actor} assigned to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
+    case "unassigned":
+      return event.note ?? `${actor} cleared the Task owner`;
     case "due_date_changed":
       return event.toValue === null
         ? `${actor} cleared due date`

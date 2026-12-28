@@ -1,3 +1,4 @@
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
@@ -14,6 +15,7 @@ import type { KeyboardEventHandler, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
+import { assigneeName } from "./task-detail-helpers.ts";
 import {
   formatShortDueDate,
   formatTaskUpdatedTime,
@@ -68,7 +70,7 @@ export interface TaskListRowProps {
   readonly onOpenTask: () => void;
   readonly onChangeStatus: (statusId: string) => void;
   readonly onChangePriority: (priority: TaskPriority) => void;
-  readonly onChangeOwner: (ownerId: string | null) => void;
+  readonly onChangeOwner: (accountId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly onDeleteTask: () => void;
   readonly onMoveToEdge?: ((edge: ManualOrderEdge) => void) | undefined;
@@ -135,7 +137,7 @@ export function TaskListRow({
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
 
-  const ownerName = task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null;
+  const ownerName = assigneeName(task.assignee, memberNameById);
   const updatedText = formatTaskUpdatedTime(task.updatedAt, now);
 
   return (
@@ -372,7 +374,7 @@ export function TaskListRow({
       {/* Owner avatar */}
       {canMutate ? (
         <TaskOwnerPicker
-          value={task.ownerId}
+          value={assigneeAccountId(task.assignee)}
           members={members}
           align="end"
           open={activePicker === "owner"}

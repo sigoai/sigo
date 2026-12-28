@@ -23,7 +23,7 @@ const task: TaskRow = {
   title: "Sub-task",
   statusId: "status_old_review",
   priority: "none",
-  ownerId: null,
+  assignee: null,
   dueDate: null,
   descriptionMarkdown: "",
   descriptionSource: "client",

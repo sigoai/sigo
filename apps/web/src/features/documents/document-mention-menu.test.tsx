@@ -41,7 +41,7 @@ const sampleTasks: readonly TaskRow[] = [
     title: "Safari pay button",
     statusId: "status_in_progress",
     priority: "high",
-    ownerId: "acc-mei",
+    assignee: { kind: "member", accountId: "acc-mei" },
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

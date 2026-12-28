@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
@@ -55,13 +56,15 @@ export function SubTaskRow({
   readonly onOpenTask: (task: TaskRow) => void;
   readonly onUpdate: (
     task: TaskRow,
-    patch: Partial<Pick<TaskRow, "statusId" | "priority" | "ownerId">>,
+    patch: Partial<Pick<TaskRow, "statusId" | "priority" | "assignee">>,
     message: string,
   ) => void;
 }) {
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const status = resolveTaskStatus(task.statusId, statusById);
-  const name = members.find(({ accountId }) => accountId === task.ownerId)?.name;
+  const name = members.find(
+    ({ accountId }) => accountId === assigneeAccountId(task.assignee),
+  )?.name;
   const identifier = task.identifier ?? "New";
   const taskRef = task.identifier ?? task.title;
   const statusLabel = status?.name ?? "Planned";
@@ -221,15 +224,15 @@ export function SubTaskRow({
             }
           />
           <TaskOwnerPicker
-            value={task.ownerId}
+            value={assigneeAccountId(task.assignee)}
             align="end"
             members={members}
-            onChange={(ownerId) => {
-              if (ownerId === task.ownerId) return;
-              const label = members.find(({ accountId }) => accountId === ownerId)?.name;
+            onChange={(accountId) => {
+              if (accountId === assigneeAccountId(task.assignee)) return;
+              const label = members.find((member) => member.accountId === accountId)?.name;
               onUpdate(
                 task,
-                { ownerId },
+                { assignee: memberAssignee(accountId) },
                 label ? `${taskRef} assigned to ${label}` : `${taskRef} unassigned`,
               );
             }}

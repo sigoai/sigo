@@ -31,7 +31,7 @@ describe("task-draft-storage", () => {
       description: "- [ ] Opens within 300 ms",
       statusId: "status_in_progress",
       priority: "high",
-      ownerId: "acc-mei",
+      assignee: { kind: "member", accountId: "acc-mei" },
       dueDate: "2026-12-12",
     });
 
@@ -40,7 +40,7 @@ describe("task-draft-storage", () => {
       description: "- [ ] Opens within 300 ms",
       statusId: "status_in_progress",
       priority: "high",
-      ownerId: "acc-mei",
+      assignee: { kind: "member", accountId: "acc-mei" },
       dueDate: "2026-12-12",
     });
     expect(readNewTaskDraft(originA, "ws-2")).toBeNull();
@@ -53,7 +53,7 @@ describe("task-draft-storage", () => {
       description: "",
       statusId: defaultStatusId,
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
     writeNewTaskDraft(originA, "ws-2", {
@@ -61,7 +61,7 @@ describe("task-draft-storage", () => {
       description: "",
       statusId: defaultStatusId,
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
 
@@ -76,7 +76,7 @@ describe("task-draft-storage", () => {
       description: "",
       statusId: defaultStatusId,
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
     writeNewTaskDraft(originA, "ws-2", {
@@ -84,7 +84,7 @@ describe("task-draft-storage", () => {
       description: "",
       statusId: defaultStatusId,
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
     writeNewTaskDraft(originB, "ws-1", {
@@ -92,7 +92,7 @@ describe("task-draft-storage", () => {
       description: "",
       statusId: defaultStatusId,
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
 
@@ -116,7 +116,7 @@ describe("task-draft-storage", () => {
         description: "",
         statusId: defaultStatusId,
         priority: "invalid",
-        ownerId: null,
+        assignee: null,
         dueDate: null,
       }),
     );
@@ -130,7 +130,7 @@ describe("task-draft-storage", () => {
         description: "  ",
         statusId: defaultStatusId,
         priority: "none",
-        ownerId: null,
+        assignee: null,
         dueDate: null,
       }),
     ).toBe(false);
@@ -141,7 +141,7 @@ describe("task-draft-storage", () => {
         description: "",
         statusId: defaultStatusId,
         priority: "none",
-        ownerId: null,
+        assignee: null,
         dueDate: null,
       }),
     ).toBe(true);
@@ -152,7 +152,7 @@ describe("task-draft-storage", () => {
         description: "",
         statusId: defaultStatusId,
         priority: "high",
-        ownerId: null,
+        assignee: null,
         dueDate: null,
       }),
     ).toBe(true);

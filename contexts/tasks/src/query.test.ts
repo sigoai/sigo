@@ -60,7 +60,7 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
     title: "Default title",
     statusId: "status_planned",
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     labelIds: [],
     descriptionMarkdown: "",
@@ -213,14 +213,14 @@ describe("Task local query engine", () => {
         subTaskOrderKey: "a1",
         statusId: "status_in_review",
         priority: "urgent",
-        ownerId: "me",
+        assignee: { kind: "member", accountId: "me" },
       }),
       makeTask({
         id: "first",
         parentTaskId: "root",
         subTaskOrderKey: "a0",
         statusId: "status_in_progress",
-        ownerId: "me",
+        assignee: { kind: "member", accountId: "me" },
       }),
       makeTask({
         id: "grandchild",
@@ -250,7 +250,7 @@ describe("Task local query engine", () => {
     const mine = queryTasks({
       tasks,
       list: { subTasks: "nested" },
-      filters: { ownerIds: ["me"] },
+      filters: { assignees: ["me"] },
       currentAccountId: "me",
     });
     expect(
@@ -590,7 +590,7 @@ describe("Task local query engine", () => {
         id: "t-1",
         number: 1,
         identifier: "PAY-1",
-        ownerId: "acc-me",
+        assignee: { kind: "member", accountId: "acc-me" },
         priority: "urgent",
         statusId: "status_in_progress",
         dueDate: "2026-12-10", // overdue
@@ -599,7 +599,7 @@ describe("Task local query engine", () => {
         id: "t-2",
         number: 2,
         identifier: "PAY-2",
-        ownerId: "acc-me",
+        assignee: { kind: "member", accountId: "acc-me" },
         priority: "medium",
         statusId: "status_planned",
         dueDate: "2026-12-15", // due within 7 days
@@ -608,7 +608,7 @@ describe("Task local query engine", () => {
         id: "t-3",
         number: 3,
         identifier: "PAY-3",
-        ownerId: "acc-other",
+        assignee: { kind: "member", accountId: "acc-other" },
         priority: "high",
         statusId: "status_planned",
         dueDate: "2027-01-20", // later
@@ -617,7 +617,7 @@ describe("Task local query engine", () => {
         id: "t-4",
         number: 4,
         identifier: "PAY-4",
-        ownerId: null,
+        assignee: null,
         priority: "none",
         statusId: "status_backlog",
         dueDate: null,
@@ -627,7 +627,7 @@ describe("Task local query engine", () => {
     const mine = queryTasks({
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
-      filters: { ownerIds: ["me"] },
+      filters: { assignees: ["me"] },
       currentAccountId: "acc-me",
       now,
     });
@@ -652,7 +652,7 @@ describe("Task local query engine", () => {
     const unassigned = queryTasks({
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
-      filters: { ownerIds: [null] },
+      filters: { assignees: [null] },
       now,
     });
     expect(unassigned.groups.flatMap((g) => g.tasks.map((t) => t.id))).toEqual(["t-4"]);
@@ -738,7 +738,8 @@ describe("Task local query engine", () => {
       const num = i + 1;
       const priority: TaskPriority = TASK_PRIORITIES[i % TASK_PRIORITIES.length] ?? "none";
       const statusId = statusIds[i % statusIds.length] ?? "status_planned";
-      const ownerId = owners[i % owners.length] ?? null;
+      const accountId = owners[i % owners.length] ?? null;
+      const assignee = accountId === null ? null : { kind: "member" as const, accountId };
       const dueDate = dueDates[i % dueDates.length] ?? null;
       const hasKeyword = i % 10 === 0;
       return makeTask({
@@ -752,7 +753,7 @@ describe("Task local query engine", () => {
         parentTaskId: i % 48 < 8 ? null : `task-${String(num - 8)}`,
         subTaskOrderKey: i % 48 < 8 ? null : "a0",
         priority,
-        ownerId,
+        assignee,
         dueDate,
         descriptionMarkdown:
           i % 15 === 0
@@ -785,7 +786,7 @@ describe("Task local query engine", () => {
       list: { subTasks: "nested" as const },
       currentAccountId: "acc-1",
       filters: {
-        ownerIds: ["me"],
+        assignees: ["me"],
         priorities: ["urgent", "high", "medium", "low"] as const,
       },
       search: "webhook",

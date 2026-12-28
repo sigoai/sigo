@@ -187,7 +187,7 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
         title: "Verify offline compaction replay",
         statusId: "status_in_progress",
         priority: "high",
-        ownerId: leen.accountId,
+        assignee: { kind: "member", accountId: leen.accountId },
         descriptionSource: "markdown",
         descriptionMarkdown: "Alpha block\n\nBravo block\n\nShared block",
       });

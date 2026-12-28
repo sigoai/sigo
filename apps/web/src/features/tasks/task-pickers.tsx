@@ -1,5 +1,5 @@
 import {
-  canBeTaskOwner,
+  canBeTaskAssignee,
   classifyTaskDueDate,
   formatUtcIsoDate,
   TASK_PRIORITIES,
@@ -126,7 +126,7 @@ export interface TaskOwnerPickerProps {
   readonly labelKind?: "Owner" | "Lead";
   readonly value: string | null | undefined;
   readonly members: readonly WorkspaceMember[];
-  readonly onChange: (ownerId: string | null) => void;
+  readonly onChange: (accountId: string | null) => void;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly readOnly?: boolean | undefined;
@@ -150,7 +150,7 @@ export function TaskOwnerPicker({
   className,
 }: TaskOwnerPickerProps) {
   // Guests are never eligible Task owners (Decision 0124).
-  const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
+  const eligibleOwners = members.filter((member) => canBeTaskAssignee(member.role));
   const selectedMember = value ? members.find((member) => member.accountId === value) : undefined;
   const label = selectedMember?.name ?? "Unassigned";
 

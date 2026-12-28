@@ -11,7 +11,7 @@ import {
 import {
   TASK_COMPLETIONS_COLLECTION,
   TASKS_COLLECTION,
-  canBeTaskOwner,
+  canBeTaskAssignee,
   canRestoreTask,
   formatTaskIdentifier,
   taskRestoreDeadline,
@@ -41,8 +41,8 @@ export function recordTaskEvent(
     readonly actorName: string | null;
     readonly fromValue: string | null;
     readonly toValue: string | null;
-    readonly previousOwnerName?: string | null | undefined;
-    readonly nextOwnerName?: string | null | undefined;
+    readonly previousAssigneeName?: string | null | undefined;
+    readonly nextAssigneeName?: string | null | undefined;
     readonly payload?: TaskEventPayload;
     readonly note: string | null;
     readonly createdAt: number;
@@ -52,7 +52,7 @@ export function recordTaskEvent(
   tx.run(
     `INSERT INTO task_events (
        id, task_id, kind, actor_account_id, actor_name,
-       from_value, to_value, previous_owner_name, next_owner_name, note, created_at, payload_json,
+       from_value, to_value, previous_assignee_name, next_assignee_name, note, created_at, payload_json,
        via, reason
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
@@ -62,8 +62,8 @@ export function recordTaskEvent(
     event.actorName,
     event.fromValue,
     event.toValue,
-    event.previousOwnerName ?? null,
-    event.nextOwnerName ?? null,
+    event.previousAssigneeName ?? null,
+    event.nextAssigneeName ?? null,
     event.note,
     event.createdAt,
     event.payload ? JSON.stringify(event.payload) : null,
@@ -176,13 +176,19 @@ export function emitTaskDescendants(
   }
 }
 
-export function assertValidOwner(ctx: WorkspaceMutationContext, ownerId: string | null): void {
-  if (ownerId === null) return;
-  const member = ctx.getMember(ownerId);
-  if (!member || !canBeTaskOwner(member.role)) {
+export function assertValidAssignee(
+  ctx: WorkspaceMutationContext,
+  assignee: TaskRow["assignee"],
+): void {
+  if (assignee === null) return;
+  if (assignee.kind === "bot") {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Bot assignments are not supported yet.");
+  }
+  const member = ctx.getMember(assignee.accountId);
+  if (!member || !canBeTaskAssignee(member.role)) {
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
-      "Task owner must be a Workspace Owner or Member.",
+      "Task assignee must be a Workspace Owner or Member.",
     );
   }
 }

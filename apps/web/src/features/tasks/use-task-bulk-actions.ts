@@ -3,6 +3,7 @@ import {
   updateTaskBatchLabels,
   type TaskBulkMutationHandle,
 } from "@sigo/tasks/client";
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   TASK_UPDATE_MANY_LIMIT,
   planTaskBoardMove,
@@ -70,8 +71,8 @@ export function useTaskBulkActions(
         ? { dimension: "status", value: patch.statusId }
         : patch.priority !== undefined
           ? { dimension: "priority", value: patch.priority }
-          : patch.ownerId !== undefined
-            ? { dimension: "owner", value: patch.ownerId }
+          : patch.assignee !== undefined
+            ? { dimension: "assignee", value: assigneeAccountId(patch.assignee) }
             : undefined;
     if (!column) return;
     const plan = planTaskBoardMove({

@@ -32,7 +32,7 @@ function task(id: string, key: string, statusId = source.id): TaskRow {
     title: id,
     statusId,
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",
@@ -92,10 +92,10 @@ describe("Task board moves", () => {
 
   it("changes priority and clears an owner without changing Manual order in a sorted view", () => {
     const result = planTaskBoardMove({
-      tasks: [{ ...moving, priority: "high", ownerId: "ada" }],
+      tasks: [{ ...moving, priority: "high", assignee: { kind: "member", accountId: "ada" } }],
       destination: {
         column: { dimension: "priority", value: null },
-        lane: { dimension: "owner", value: null },
+        lane: { dimension: "assignee", value: null },
       },
       destinationTasks: [],
       statuses: DEFAULT_TASK_STATUSES,
@@ -104,7 +104,7 @@ describe("Task board moves", () => {
     });
     expect(result).toEqual({
       allowed: true,
-      positions: [{ id: moving.id, priority: "none", ownerId: null }],
+      positions: [{ id: moving.id, priority: "none", assignee: null }],
       lines: ["Priority \u2192 No priority", "Owner \u2192 No owner", "Placed by Priority"],
     });
   });
@@ -211,7 +211,7 @@ describe("Task board moves", () => {
   });
   const assigned = {
     ...moving,
-    ownerId: "ada",
+    assignee: { kind: "member", accountId: "ada" },
     projectId: "active",
     labelIds: [bug.id, existing.id],
   };
@@ -243,8 +243,8 @@ describe("Task board moves", () => {
 
   it.each([
     [{ dimension: "priority", value: "urgent" }, { priority: "urgent" }],
-    [{ dimension: "owner", value: "bea" }, { ownerId: "bea" }],
-    [{ dimension: "owner", value: null }, { ownerId: null }],
+    [{ dimension: "assignee", value: "bea" }, { assignee: { kind: "member", accountId: "bea" } }],
+    [{ dimension: "assignee", value: null }, { assignee: null }],
     [{ dimension: "project", value: "another" }, { projectId: "another" }],
     [{ dimension: "project", value: null }, { projectId: null }],
     [
@@ -261,7 +261,7 @@ describe("Task board moves", () => {
 
   it.each([
     [{ dimension: "status", value: null }, "Status is no longer available"],
-    [{ dimension: "owner", value: "guest" }, "Owner is no longer available"],
+    [{ dimension: "assignee", value: "guest" }, "Owner is no longer available"],
     [{ dimension: "project", value: "closed" }, "Project is Completed"],
     [{ dimension: "label", value: "unknown" }, "Label is no longer available"],
   ] as const)("denies an unavailable target %j", (column, reason) => {

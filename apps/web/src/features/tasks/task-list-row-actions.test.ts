@@ -13,7 +13,7 @@ function task(statusId: string): TaskRow {
     title: "Moved Task",
     statusId,
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

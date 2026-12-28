@@ -154,7 +154,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         title: "Fix Safari pay click",
         statusId: "status_in_review",
         priority: "high",
-        ownerId: mei.accountId,
+        assignee: { kind: "member", accountId: mei.accountId },
         dueDate: "2026-12-12",
       });
       expect(pay1.identifier).toBe("PAY-1");
@@ -483,7 +483,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         title: "Open prefetched task",
         statusId: "status_planned",
         priority: "medium",
-        ownerId: leen.accountId,
+        assignee: { kind: "member", accountId: leen.accountId },
         descriptionSource: "markdown",
         descriptionMarkdown: "Prefetched open task body.",
       });
@@ -491,7 +491,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         title: "Closed unprefetched task",
         statusId: "status_accepted",
         priority: "low",
-        ownerId: leen.accountId,
+        assignee: { kind: "member", accountId: leen.accountId },
         descriptionSource: "markdown",
         descriptionMarkdown: "Closed archived body from server.",
       });
