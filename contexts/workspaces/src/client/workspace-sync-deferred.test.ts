@@ -421,6 +421,11 @@ it("has the partition of the first page in its first frame", async () => {
 
   f.harness.setOnline(false);
   const linked = f.open({ startAt: ({ items }) => (items?.length === 1 ? "one" : undefined) });
+  // The page is drawn as soon as there are items.
+  const firstFrame = new Promise<string[]>((resolve) => {
+    linked.session.getCollection(itemsDescriptor).subscribe(() => resolve(linked.notes("one")));
+  });
+  expect(await firstFrame).toEqual(["one"]);
   await linked.session.localReady;
   expect(linked.session.getPartition("one").isLoaded()).toBe(true);
   expect(linked.notes("one")).toEqual(["one"]);

@@ -70,6 +70,15 @@ export async function hydrateFromStorage(
         const lostStorage = storage.partitions !== undefined && runtime.memoryPartitions !== null;
         runtime.needsCollectionSnapshot =
           lostStorage || options.collections.some(({ name }) => !cachedNames.has(name));
+        adoptPartitions(runtime, cached.collections);
+        reloadPartitions(runtime);
+        // Before the other rows, which show the page: it has all of them in its first frame.
+        const first = opening ? options.startAt?.(cached.collections) : undefined;
+        if (first !== undefined) await holdPartition(runtime, first);
+        if (runtime.closed || runtime.revoked) {
+          runtime.resolveLocalReady();
+          return;
+        }
         runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
         runtime.batchCollectionChanges(() => {
@@ -80,11 +89,6 @@ export async function hydrateFromStorage(
             if (invalid) invalidRows.push(invalid);
           }
         });
-        adoptPartitions(runtime, cached.collections);
-        reloadPartitions(runtime);
-        // The page is shown with `localReady`, so its rows are there in its first frame.
-        const first = opening ? options.startAt?.(cached.collections) : undefined;
-        if (first !== undefined) await holdPartition(runtime, first);
         scheduleRemoval(runtime);
         // The valid rows stay readable while a full snapshot replaces the damaged replica.
         if (invalidRows.length > 0) runtime.needsCollectionSnapshot = true;
