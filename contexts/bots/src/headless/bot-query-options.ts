@@ -28,6 +28,9 @@ export interface BotEnvironmentTarget extends BotEnvironmentClient {
   readonly avoidWake: boolean;
 }
 
+/** The pause before Bots that could not be read are asked for again. */
+const CATALOG_RETRY_MS = 10_000;
+
 export const botQueryKeys: {
   list(key: string): readonly ["environment", string, "bots", "list"];
   inbox(key: string): readonly ["environment", string, "bots", "inbox"];
@@ -80,7 +83,10 @@ export function botCatalogQueryOptions(
     retry: false,
     refetchOnWindowFocus: () => !online(),
     refetchOnReconnect: () => !online(),
-    async queryFn({ signal }) {
+    // A stream brings back the Bots of a computer that is asked itself; nothing else asks the Service again.
+    refetchInterval: ({ state: { status, error } }) =>
+      status === "error" && !(error instanceof BotCatalogLockedError) && CATALOG_RETRY_MS,
+    async queryFn({ client: queries, signal }) {
       let failure: unknown;
       if (!target.avoidWake) {
         try {
@@ -92,6 +98,14 @@ export function botCatalogQueryOptions(
           failure = error;
         }
       }
+      // A computer that goes offline keeps the Bots that this device has seen on it.
+      const seen = target.avoidWake
+        ? queries.getQueryData<BotCatalogRead>([
+            ...botQueryKeys.list(target.environmentKey),
+            "live",
+          ])
+        : undefined;
+      if (seen) return readBotCatalogSnapshot(target, seen);
       const presence = await target.snapshots.readPresence();
       const plaintext = ownPlaintext(target, presence);
       // Without a snapshot the computer has no Bots, unless it was asked and did not answer.

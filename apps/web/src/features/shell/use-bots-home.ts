@@ -95,6 +95,7 @@ export function useBotsHome({
     left,
     bots: bots.bots,
     firstBot: bots.firstBot,
+    unavailable: bots.unavailable,
     status: bots.status,
     isHidden,
   });

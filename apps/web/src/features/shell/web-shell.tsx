@@ -39,6 +39,7 @@ import {
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
 import { useRefusedComputers } from "./computer-in-front.ts";
+import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { ListFoldedContext } from "./list-folded.ts";
 import { Navigation } from "./navigation/navigation.tsx";
@@ -180,6 +181,7 @@ function ShellFrame({
     refetchInterval: ({ state }) =>
       state.data?.environments.length === 0 ? FIRST_COMPUTER_MS : false,
   });
+  const listFailed = useLastFailure(list) !== null;
   const listed = list.data?.environments;
   // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
   const computers = useMemo(() => {
@@ -224,7 +226,7 @@ function ShellFrame({
     session,
     opened,
     connected,
-    { computers, failed: list.isError, retry: () => void list.refetch() },
+    { computers, failed: listFailed, retry: () => void list.refetch() },
     trusted,
     inFront.kind === "computer" ? inFront.bot : undefined,
   );
@@ -250,7 +252,7 @@ function ShellFrame({
   );
   const botsHome = useBotsHome({
     computers,
-    computersFailed: list.isError,
+    computersFailed: listFailed,
     trusted: { ids: trusted, known: trust.known },
     refused: useRefusedComputers(),
     inboxes: inbox.inboxes,
@@ -314,7 +316,7 @@ function ShellFrame({
                   computers={{
                     service,
                     computers,
-                    onRetry: list.isError ? () => void list.refetch() : undefined,
+                    onRetry: listFailed ? () => void list.refetch() : undefined,
                     visited,
                     trusted,
                   }}

@@ -30,6 +30,8 @@ export interface BotsHomeSources {
   /** As they are listed. */
   readonly bots: readonly BotSummary[];
   readonly firstBot: { readonly environmentId: string } | undefined;
+  /** Computers that are there while their Bots are not. */
+  readonly unavailable: readonly { readonly environmentId: string }[];
   readonly status: BotListStatus;
   readonly isHidden: (bot: BotSummary) => boolean;
 }
@@ -80,7 +82,12 @@ export function chooseBotsHome(sources: BotsHomeSources): BotsHome {
   if (bot) return open(bot.environmentId, bot.id);
   if (readable.length === 0)
     return { kind: "locked", computer: computers.length === 1 ? computers[0] : undefined };
-  if (status === "loading" || status === "failed") return { kind: status };
-  if (firstBot && readable.includes(firstBot.environmentId)) return open(firstBot.environmentId);
+  if (status === "loading") return { kind: status };
+  // The page of such a computer says what is wrong with its Bots, and what to do.
+  const next = [firstBot, ...sources.unavailable].find(
+    (each) => each && readable.includes(each.environmentId),
+  );
+  if (next) return open(next.environmentId);
+  if (status === "failed") return { kind: status };
   return { kind: "away" };
 }

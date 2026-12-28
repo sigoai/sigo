@@ -17,6 +17,7 @@ import {
   ContextMenuTrigger,
   InitialTile,
   RailScrollArea,
+  Skeleton,
   StatusDot,
 } from "../../../ui/index.ts";
 import { useExplainerAccess } from "../../explainers/explainer-availability.ts";
@@ -38,6 +39,7 @@ import {
   workspacesLink,
   workspaceTabLink,
 } from "../../workspaces/workspaces-links.ts";
+import { useLastFailure } from "../last-failure.ts";
 import type { PageInFront } from "../navigation/page-in-front.ts";
 import { AddButton, ListHead, ListSays } from "./list-head.tsx";
 import { nestedRowClass, ownPageOnly, spaceRowClass } from "./sidebar-row.ts";
@@ -147,9 +149,10 @@ function AccountWorkspaces({
   const { waiting, now } = useAccountInbox();
   const query = useWorkspaces(api);
   const { list } = useKnownWorkspaces(api, query);
-  const failed = list.length === 0 && query.isError;
+  const failure = useLastFailure(query);
+  const failed = list.length === 0 && failure !== null;
   // A Service without Workspaces has nothing to add to, and nothing to try again.
-  const unavailable = failed && workspacesLoadProblem(query.error) === "unavailable";
+  const unavailable = failed && workspacesLoadProblem(failure) === "unavailable";
   const explainers = useExplainerAccess().enabled;
   const shown =
     inFront.kind === "workspaces" ? shownWorkspaceId(inFront.requested, list) : undefined;
@@ -190,6 +193,16 @@ function AccountWorkspaces({
             <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
               Try again
             </Button>
+          </div>
+        )}
+        {list.length === 0 && query.isPending && !failed && (
+          <div
+            role="status"
+            aria-label="Loading Workspaces"
+            className="flex h-7.5 items-center gap-2 pl-2.25"
+          >
+            <Skeleton className="size-5 flex-none rounded-inner" />
+            <Skeleton className="h-2.5 w-24 rounded-capsule" />
           </div>
         )}
         {list.length === 0 && query.isSuccess && <ListSays>Where a team keeps its work.</ListSays>}

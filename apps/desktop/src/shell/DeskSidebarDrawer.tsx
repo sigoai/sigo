@@ -1,4 +1,14 @@
-import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  type JSX,
+  keymap,
+  LayoutAnimation,
+  reduceMotion,
+  signal,
+  View,
+} from "nsh";
 
 import { IconButton, Tooltip } from "../ui/index.ts";
 import { LIST_WIDTH, NAV_WIDTH } from "./narrow-window.ts";
@@ -46,6 +56,19 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
     }
   });
 
+  // The terminal under the list can still have the keyboard, and counts as a text input. A name that
+  // is edited in the list keeps the key, which ends the edit.
+  const focusInList = signal(false);
+  effect(() => {
+    if (!isOverlay()) return;
+    const unbind = keymap.bind("escape", () => props.onDismissOverlay?.(), {
+      when: focusInList() ? "notEditing" : "always",
+      repeat: false,
+      overFocused: true,
+    });
+    cleanup(() => unbind());
+  });
+
   return (
     <View
       testID="workbench-sidebar-container"
@@ -62,15 +85,12 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
               pointerEvents: isCollapsed() ? "none" : "auto",
             }
       }
-      onKeyDown={(event) => {
-        if (isOverlay() && event.key === "Escape") {
-          props.onDismissOverlay?.();
-        }
-      }}
     >
       <View
         testID="workbench-sidebar"
         role="region"
+        onFocusIn={() => focusInList.set(true)}
+        onFocusOut={() => focusInList.set(false)}
         accessibilityLabel="Sidebar"
         class={`absolute flex-col bg-surface-ground select-none px-2.5 ${
           isOverlay()

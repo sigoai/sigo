@@ -4,8 +4,8 @@ import type * as React from "react";
 import { cn } from "../lib/utils.ts";
 
 interface EmptyPageProps extends Omit<React.ComponentProps<"section">, "title"> {
-  /** What the page is for. A page that could not load has no picture. */
-  art?: Extract<EmptyArtShape, "folder" | "tasks" | "page" | "computer">;
+  /** What the page is for. A page that could not load has no picture, except `power` for a feature that does not run. */
+  art?: Exclude<EmptyArtShape, "mark">;
   /** Invites to fill the page; also names the region. */
   title: string;
   /** One line that says what will be here. */

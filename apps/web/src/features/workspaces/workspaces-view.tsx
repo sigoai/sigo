@@ -23,6 +23,7 @@ import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { useLastFailure } from "../shell/last-failure.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import {
   WorkspaceNewTaskButton,
@@ -107,6 +108,7 @@ function SignedInWorkspacesView({
   const { service } = useAccountScope();
   const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
+  const failure = useLastFailure(workspaces);
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
@@ -229,12 +231,10 @@ function SignedInWorkspacesView({
       : showProjects
         ? "Projects"
         : "Tasks";
-  const paused = workspaces.fetchStatus === "paused";
   const status = resolveWorkspacesViewStatus({
     hasActiveWorkspace: Boolean(activeWorkspace),
-    paused,
-    isError: workspaces.isError,
-    error: workspaces.error,
+    paused: workspaces.fetchStatus === "paused",
+    failure,
     online: onlineManager.isOnline(),
     isSuccess: workspaces.isSuccess,
   });
@@ -317,7 +317,7 @@ function SignedInWorkspacesView({
         aria-label={activeWorkspace ? `${activeWorkspace.name} ${page}` : "Workspaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
-        {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
+        {workspaces.isPending && !status && !activeWorkspace && <WorkspacesLoading />}
         {status && (
           <WorkspacesStatus
             kind={status}

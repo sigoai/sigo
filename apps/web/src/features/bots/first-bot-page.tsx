@@ -4,12 +4,13 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { BotAvatar, MessageComposer, toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
-import { BotChatFailed, BotChatLoading, type BotChatFailure } from "./bot-chat-gate.tsx";
+import { BotChatFailed, BotChatLoading } from "./bot-chat-gate.tsx";
 import { useBotDraft } from "./bot-draft-storage.ts";
 import { BotFirstPage } from "./bot-first-message.tsx";
 import { BotModelFix } from "./bot-model-fix-card.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
 import { useAccountBots, useBotComputer, useFirstBotMessage } from "./bots-api.ts";
+import { BotsUnavailablePage } from "./bots-unavailable-page.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
@@ -62,11 +63,22 @@ export function FirstBotPage({ environmentId, onBot }: FirstBotPageProps) {
     const waiting = made !== undefined || (status === "loading" && !problem);
     return (
       <EmptyLayout label={waiting ? "Loading Bots" : "Bots unavailable"}>
-        {waiting ? (
-          <BotChatLoading />
-        ) : (
+        {waiting && <BotChatLoading />}
+        {!waiting && !problem && presence?.offline && (
           <BotChatFailed
-            failure={whyNoBot(computerName, problem?.problem, presence?.offline)}
+            failure={{
+              title: `${computerName} is offline`,
+              description: "Its Bots show once it is back.",
+            }}
+            onRetry={retry}
+          />
+        )}
+        {!waiting && (problem !== undefined || !presence?.offline) && (
+          <BotsUnavailablePage
+            environmentId={environmentId}
+            computerName={computerName}
+            // A computer that answers without announcing a Bot has a version from before there was one.
+            problem={problem?.problem ?? "needsUpdate"}
             onRetry={problem?.retry ?? retry}
           />
         )}
@@ -94,29 +106,6 @@ export function FirstBotPage({ environmentId, onBot }: FirstBotPageProps) {
       }
     />
   );
-}
-
-function whyNoBot(
-  computerName: string,
-  problem: ReturnType<typeof botsProblem>,
-  offline: boolean | undefined,
-): BotChatFailure {
-  if (problem === "needsFix")
-    return {
-      title: "Bots unavailable",
-      description: `Run sigo doctor on ${computerName} to fix it.`,
-      retryable: true,
-    };
-  if (offline)
-    return { title: `${computerName} is offline`, description: "Its Bots show once it is back." };
-  // A computer that answers without announcing a Bot has a version from before there was one.
-  if (problem === undefined || problem === "needsUpdate")
-    return {
-      title: "Bots unavailable",
-      description: `Update Sigo on ${computerName} to use them.`,
-      retryable: true,
-    };
-  return { title: "Bots unavailable", retryable: true };
 }
 
 function whyNotSent(error: unknown, computerName: string): string {

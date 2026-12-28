@@ -35,6 +35,7 @@ import {
   resolveWorkArea,
   TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
+import { createSidebarOverlay } from "./shell/sidebar-overlay.ts";
 import { spaceKeyInFront, spaceRefKey } from "./shell/space-ref.ts";
 import { terminalInFront } from "./shell/terminal-ref.ts";
 import {
@@ -42,6 +43,7 @@ import {
   rightPanelInFront,
   useRightPanelCommands,
 } from "./shortcuts/index.ts";
+import { choosingActions } from "./sidebar/choosing-actions.ts";
 import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import { pageInFront, stageKind } from "./web-surface/index.ts";
@@ -59,7 +61,7 @@ import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 export function DesktopShell(props: DesktopShellProps) {
   const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
   const chromeActions = props.chromeActions ?? nativeShellChromeActions;
-  const sidebarManualOverlayOpen = signal(false);
+  const overlay = createSidebarOverlay({ webSurface: () => props.webSurface?.() });
   const newTerminalOpen = signal(Boolean(props.shortcuts?.().dialogs.newTerminalDialogOpen));
   const shellSize = signal({ width: 0, height: 0 });
 
@@ -97,7 +99,7 @@ export function DesktopShell(props: DesktopShellProps) {
     resolveNarrowWindowLayout({
       windowWidth: windowWidth(),
       sidebarUserCollapsed: chrome().sidebarCollapsed,
-      sidebarManualOverlayOpen: sidebarManualOverlayOpen(),
+      sidebarManualOverlayOpen: overlay.isOpen(),
       rightRailOpen: chrome().filesRailOpen,
       filesWidth: filesWidth(),
     }),
@@ -166,12 +168,9 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   });
 
-  // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
-  effect(() => {
-    if (!narrowLayout().sidebarAutoCollapsed && sidebarManualOverlayOpen()) {
-      sidebarManualOverlayOpen.set(false);
-    }
-  });
+  /** What is chosen in the list, or in the navigation beside it, is under the list. */
+  const listActions = choosingActions(nativeSidebarActions, overlay.close);
+  overlay.closeWhen(() => !narrowLayout().sidebarAutoCollapsed);
 
   const resolvedTheme = computed<"dark" | "light">(() => {
     const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
@@ -180,7 +179,7 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const handleToggleSidebar = () => {
     if (narrowLayout().sidebarAutoCollapsed) {
-      sidebarManualOverlayOpen.set(!sidebarManualOverlayOpen());
+      overlay.toggle();
       return;
     }
     chromeActions.toggleSidebar();
@@ -206,6 +205,7 @@ export function DesktopShell(props: DesktopShellProps) {
   useRightPanelCommands(rightPanel, handleToggleFiles);
 
   const handleOpenSearch = () => {
+    overlay.close();
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
       // Non-fatal when shortcuts service is unavailable in standalone fixtures.
     });
@@ -320,15 +320,13 @@ export function DesktopShell(props: DesktopShellProps) {
           <Navigation
             computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
             deviceWaiting={deviceWaiting}
+            actions={listActions}
             {...(props.waiting ? { waiting: props.waiting } : {})}
             {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
             {...(props.webSurface ? { webSurface: props.webSurface } : {})}
             {...(props.account ? { account: props.account } : {})}
           />
-          <DeskSidebarDrawer
-            context={chromeContext}
-            onDismissOverlay={() => sidebarManualOverlayOpen.set(false)}
-          >
+          <DeskSidebarDrawer context={chromeContext} onDismissOverlay={overlay.dismiss}>
             {(ctx) =>
               props.slots?.sidebar ? (
                 props.slots.sidebar(ctx)
@@ -338,6 +336,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   computerFolds={() => chrome().computerFolds}
                   machineFolds={() => chrome().machineFolds}
                   stageMode={activeStageMode}
+                  actions={listActions}
                   onOpenNewTerminal={handleOpenNewTerminal}
                   onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   {...(props.waiting ? { waiting: props.waiting } : {})}

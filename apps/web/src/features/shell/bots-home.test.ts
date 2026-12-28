@@ -23,6 +23,7 @@ const settled: BotsHomeSources = {
   left: undefined,
   bots: [bot("iris"), bot("otto")],
   firstBot: undefined,
+  unavailable: [],
   status: "ready",
   isHidden: () => false,
 };
@@ -75,6 +76,27 @@ test("a computer that does not trust this browser is never opened by itself", ()
 
 test("the Bot that the first message makes is home while there is no other", () => {
   expect(choose({ bots: [], firstBot: { environmentId: "mac" } })).toEqual(page(undefined));
+});
+
+test("a computer that is there but cannot run its Bots says so on its own page", () => {
+  const unavailable = [{ environmentId: "mac" }];
+  expect(choose({ bots: [], status: "failed", unavailable })).toEqual(page(undefined));
+  expect(choose({ bots: [], unavailable })).toEqual(page(undefined));
+  // Bots of another computer, or one that has not said yet, come first.
+  expect(choose({ bots: [bot("otto")], unavailable })).toEqual(page("otto"));
+  expect(choose({ bots: [], status: "loading", unavailable })).toEqual({ kind: "loading" });
+  expect(
+    choose({
+      bots: [],
+      firstBot: { environmentId: "vps" },
+      readable: ["vps", "mac"],
+      computers: [
+        { id: "vps", name: "VPS" },
+        { id: "mac", name: "Studio" },
+      ],
+      unavailable,
+    }),
+  ).toEqual(page(undefined, "vps"));
 });
 
 test("says why there is no Bot to open", () => {

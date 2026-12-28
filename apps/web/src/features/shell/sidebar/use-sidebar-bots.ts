@@ -1,4 +1,5 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
+import { useState } from "react";
 
 import { useAccountBotsFrom } from "../../bots/bots-api.ts";
 import type { EnvironmentSession } from "../../environment/environment-context.ts";
@@ -32,7 +33,11 @@ export function useSidebarBots(
       isCloud: origin?.kind === "cloud",
     })),
   );
-  if (directory.computers) return list;
+  // A list that is read again keeps what it said, so nothing under it moves.
+  const [settled, setSettled] = useState<typeof list.status>();
+  const said = directory.computers && list.status !== "loading" ? list.status : settled;
+  if (said !== settled) setSettled(said);
+  if (directory.computers) return { ...list, status: said ?? list.status };
   return {
     ...list,
     status: directory.failed ? ("failed" as const) : ("loading" as const),

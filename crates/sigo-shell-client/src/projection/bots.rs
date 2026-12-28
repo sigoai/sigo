@@ -158,6 +158,7 @@ pub(super) fn project_sidebar_bots(
     let mut bots = Vec::new();
     let mut tasks = Vec::new();
     let mut first_bot = None;
+    let mut first_bot_online = false;
     let mut palette_bots = Vec::new();
 
     for env_id in all_env_ids {
@@ -168,14 +169,15 @@ pub(super) fn project_sidebar_bots(
             continue;
         }
         let asks = asks_of_bots(state, env_id, record);
-        if record.meta.online && !record.problems.contains_key(&Feature::Bots) {
-            tasks.extend(own_tasks(env_id, record));
-        }
+        // Rows stay while their computer is away or its Bots fail, so that nothing moves; only the
+        // counts leave them out.
+        tasks.extend(own_tasks(env_id, record));
         if let Some(first) = &record.first_bot
             && record.bots.is_empty()
-            && record.meta.online
+            && (first_bot.is_none() || (record.meta.online && !first_bot_online))
         {
-            first_bot.get_or_insert_with(|| FirstBotSlice {
+            first_bot_online = record.meta.online;
+            first_bot = Some(FirstBotSlice {
                 environment_id: env_id.clone(),
                 name: first.name.clone(),
                 avatar_seed: first.avatar.seed,
@@ -635,6 +637,42 @@ mod bots_projection_tests {
         let task = proj.sidebar_bots().own_tasks.remove(0);
         assert_eq!(task.line, "Ready to review");
         assert_eq!(task.route, "/?bot=&env=env-local&task=k1");
+        assert_eq!(proj.waiting().counts.bots, 1);
+    }
+
+    /// A row that goes and comes back moves every row under it. Nothing is counted there meanwhile.
+    #[test]
+    fn rows_stay_while_their_computer_is_offline() {
+        let env: EnvironmentId = "env-local".parse().unwrap();
+        let proj = WorkbenchProjection::new();
+        let computer = |online| ComputerMetadataInput {
+            is_self: true,
+            online,
+            ..ComputerMetadataInput::new(env.clone())
+        };
+        proj.upsert_computer(computer(true));
+        let nova = FirstBotInfo {
+            name: "Nova".into(),
+            avatar: BotAvatarInfo { seed: 4, tone: 1 },
+        };
+        proj.set_offered_bots(&env, Vec::new(), Some(nova));
+        proj.set_waiting_local_tasks(
+            &env,
+            vec![LocalTaskInboxEntryInfo {
+                task_id: "k1".parse().unwrap(),
+                bot_id: None,
+                title: "Update the docs".into(),
+                waits_for: LocalTaskWaitKind::Review,
+                since: 3,
+            }],
+        );
+        let before = proj.sidebar_bots();
+        proj.upsert_computer(computer(false));
+        let offline = proj.sidebar_bots();
+        assert_eq!(offline.own_tasks, before.own_tasks);
+        assert_eq!(offline.first_bot, before.first_bot);
+        assert_eq!(proj.waiting().counts.bots, 0);
+        proj.upsert_computer(computer(true));
         assert_eq!(proj.waiting().counts.bots, 1);
     }
 }

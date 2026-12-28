@@ -77,7 +77,7 @@ describe("service validation", () => {
       screen.getByRole("link", { name: "View my computers" }).getAttribute("href") ?? "",
       "http://web.test",
     );
-    expect(home.pathname).toBe("/");
+    expect(home.pathname).toBe("/computers");
     expect(home.searchParams.get("service")).toBe(SERVICE);
   });
 });
@@ -112,19 +112,23 @@ describe("auth guards", () => {
     expect(router.state.location.search).toEqual({ service: SERVICE, user_code: "ABCD2345" });
   });
 
-  test("external redirect is dropped and returns to My computers", async () => {
+  test("external redirect is dropped and leads home", async () => {
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: "//evil.example.com/" })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Your Bots work on your computer" }),
+    ).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
 
-  test("redirect to another service is dropped and stays on current My computers", async () => {
+  test("redirect to another service is dropped and leads home", async () => {
     const other = `/device?${new URLSearchParams({ service: "https://other.example.com", user_code: "ABCD2345" })}`;
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: other })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Your Bots work on your computer" }),
+    ).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
@@ -149,7 +153,9 @@ describe("auth guards", () => {
   test("preloading device confirmation does not fetch the device code", async () => {
     const queryClient = seededClient(ADA);
     const router = renderAt(`/?service=${encodeURIComponent(SERVICE)}`, queryClient);
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Your Bots work on your computer" }),
+    ).toBeVisible();
     await router.preloadRoute({
       to: "/device",
       search: { service: SERVICE, user_code: "ABCD2345" },

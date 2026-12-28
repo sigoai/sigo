@@ -43,10 +43,12 @@ export function useSidebarDrawer(
   const width = useViewportWidth();
   const folded = useStore(sidebarFoldedStore, (value) => value);
   const [drawer, setDrawer] = useState({ href, open: false });
-  if (drawer.href !== href) setDrawer({ href, open: false });
+  const narrow = resolveShellLayout({ width, folded: false, drawerOpen: false }).sidebar;
+  // A wide window has no drawer, so the next narrow one starts without it.
+  if (drawer.href !== href || (drawer.open && narrow === "inline"))
+    setDrawer({ href, open: false });
   const drawerOpen = drawer.open && drawer.href === href;
   const layout = resolveShellLayout({ width, folded, drawerOpen });
-  const narrow = resolveShellLayout({ width, folded: false, drawerOpen: false }).sidebar;
   const toggleRef = useRef<HTMLButtonElement | null>(null);
 
   function toggle() {
