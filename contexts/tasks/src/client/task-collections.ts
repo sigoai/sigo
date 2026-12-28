@@ -36,6 +36,11 @@ import {
   type TaskCommentThread,
 } from "../contract/task-comments.ts";
 import {
+  TASK_FOLLOWERS_COLLECTION,
+  taskFollowerSchema,
+  type TaskFollower,
+} from "../contract/task-followers.ts";
+import {
   TASK_LABEL_GROUPS_COLLECTION,
   taskLabelGroupRowSchema,
   type TaskLabelGroupRow,
@@ -231,6 +236,14 @@ export const taskCommentReactionsCollectionDescriptor: WorkspaceSyncPartitionedC
     partitionOf: (reaction) => reaction.taskId,
   });
 
+export const taskFollowersCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskFollower> =
+  definePartitionedWorkspaceCollection({
+    name: TASK_FOLLOWERS_COLLECTION,
+    schema: taskFollowerSchema,
+    getKey: (follower) => follower.id,
+    partitionOf: (follower) => follower.taskId,
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
@@ -242,4 +255,5 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
   taskCommentReactionsCollectionDescriptor,
+  taskFollowersCollectionDescriptor,
 ];

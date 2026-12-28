@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { formatTaskIdentifier, type TaskEvent } from "../contract.ts";
 import type { TaskComment } from "../contract/task-comments.ts";
+import { followTask } from "./task-followers.ts";
 import { emitTask, projectForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
 
@@ -76,7 +77,10 @@ function announceTask(ctx: WorkspaceMutationContext, taskId: string): void {
 
 const keyOf = (kind: MentionKind, id: string) => `${kind}:${id}`;
 
-/** Writes down whom and what a posted or edited comment names, and tells what it did not name before. */
+/**
+ * Writes down whom and what a posted or edited comment names, and tells what it did not name before.
+ * People who are named for the first time follow the Task.
+ */
 export function recordTaskCommentMentions(
   ctx: WorkspaceMutationContext,
   comment: TaskComment,
@@ -105,7 +109,10 @@ export function recordTaskCommentMentions(
       ctx.now,
     );
     if (kind === "task") announceTask(ctx, id);
-    else if (!known) memberIds.push(id);
+    else if (!known) {
+      memberIds.push(id);
+      followTask(ctx, comment.taskId, id);
+    }
   }
   for (const { kind, target_id: id, is_current: isCurrent } of before.values()) {
     if (!isCurrent) continue;

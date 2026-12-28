@@ -1,6 +1,9 @@
-import { setTaskCommentReactionOptimistically } from "@sigo/tasks/client";
+import {
+  setTaskCommentReactionOptimistically,
+  setTaskFollowingOptimistically,
+} from "@sigo/tasks/client";
 import type { TaskComment, TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
-import { useTaskDiscussion } from "@sigo/tasks/headless";
+import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
 import { CommentReferencesContext } from "../comments/comment-references.ts";
@@ -8,6 +11,7 @@ import { NewCommentsButton } from "./new-comments-button.tsx";
 import { sendTaskComment } from "./send-task-comment.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
+import { TaskFollowButton } from "./task-follow-button.tsx";
 import { FloatOverTaskPage } from "./task-page-scroll.tsx";
 import { useNewComments } from "./use-new-comments.ts";
 import { usePointedComment } from "./use-pointed-comment.ts";
@@ -62,6 +66,7 @@ export function TaskActivityTimeline({
     isOffline,
     notify: showInfoToast,
   });
+  const followers = useTaskFollowers(session, task.id);
   const news = useNewComments({ root, threads, known, accountId: currentAccountId });
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
@@ -94,6 +99,16 @@ export function TaskActivityTimeline({
     void sent.catch(() => undefined);
   }
 
+  function follow(following: boolean) {
+    if (currentAccountId === null) return;
+    // A refusal is reported through `onMutationRejected`.
+    void setTaskFollowingOptimistically(session, {
+      taskId: task.id,
+      accountId: currentAccountId,
+      following,
+    }).catch(() => undefined);
+  }
+
   return (
     <CommentReferencesContext value={references}>
       <TaskActivityView
@@ -117,6 +132,18 @@ export function TaskActivityTimeline({
           editing,
         }}
         loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
+        follow={
+          // `Follow` before the followers are known would tell a follower that they are none.
+          canPost &&
+          followers.known && (
+            <TaskFollowButton
+              followers={followers.accountIds}
+              accountId={currentAccountId}
+              roster={roster}
+              onChange={follow}
+            />
+          )
+        }
         onPost={post}
       />
       <FloatOverTaskPage>

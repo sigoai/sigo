@@ -12,6 +12,7 @@ import {
   RESTORE_TASK_COMMENT_MUTATION,
   SET_TASK_COMMENT_REACTION_MUTATION,
   SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
+  SET_TASK_FOLLOWING_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
@@ -221,6 +222,9 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
     for (const { name, page } of people) {
       await openTask(page);
       await comment(page, said(name));
+      // Whoever writes follows the Task, and may stop.
+      await button(page, "Following").click();
+      await expect(button(page, /^Follow$/)).toBeVisible();
     }
     for (const { name, page, others } of people) {
       for (const { name: author } of people) {
@@ -318,6 +322,9 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         deleteMine: await answer(send(DELETE_TASK_COMMENT_MUTATION, { id: mine })),
         restoreMine: await answer(send(RESTORE_TASK_COMMENT_MUTATION, { id: mine })),
         deleteTheirs: await answer(send(DELETE_TASK_COMMENT_MUTATION, { id: theirs })),
+        follow: await answer(
+          send(SET_TASK_FOLLOWING_MUTATION, { taskId: "pay-click", following: true }),
+        ),
         createTask: await answer(send(CREATE_TASK_MUTATION, { id: `t-${name}`, title: "A Task" })),
       };
       expect(results, name).toEqual({
@@ -332,6 +339,7 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         deleteMine: "done",
         restoreMine: "done",
         deleteTheirs: name === "owner" ? "done" : "FORBIDDEN",
+        follow: "done",
         createTask: name === "guest" ? "GUEST_READ_ONLY" : "done",
       });
     }
@@ -430,13 +438,13 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await openMenu(page, "Safari only.");
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /follow|attach|subscribe/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /attach|subscribe/i })).toHaveCount(0);
     await expect(activity(page).locator('input[type="file"]')).toHaveCount(0);
 
     // `/` offers no file and nobody.
     await field(page).click();
     await expect(
-      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More|React)/ }),
+      activity(page).getByRole("button", { name: /^(?!Comment|Following|Leave a|More|React)/ }),
     ).toHaveCount(0);
     await page.keyboard.type("/");
     const slash = page.locator(".sigo-doc-slash-menu");

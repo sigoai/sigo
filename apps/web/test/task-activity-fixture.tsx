@@ -32,6 +32,8 @@ export interface TaskPageProps {
   readonly members?: readonly WorkspaceMember[];
   readonly resolution?: TaskCommentThread["resolution"];
   readonly reactions?: readonly TaskCommentReaction[];
+  /** Account ids of who follows the Task. */
+  readonly followers?: readonly string[];
   readonly history?: readonly TaskEvent[];
   /** The comment that a link leads to. */
   readonly linked?: string;
@@ -53,6 +55,7 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
   const session = await createSeededSession({
     tasks: [TASK],
     comments,
+    ...(initial.followers && { followers: initial.followers }),
     ...(initial.role && { role: initial.role }),
     ...(initial.reactions && { reactions: initial.reactions }),
     // Of the thread that the first comment opens.

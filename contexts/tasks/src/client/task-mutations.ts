@@ -12,6 +12,7 @@ import {
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
@@ -22,6 +23,7 @@ import {
   leadingManualTaskKey,
   previewTaskMove,
   resolveTaskStatus,
+  taskFollowerId,
   taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
@@ -157,6 +159,18 @@ export function createTaskOptimistically(
           op: "upsert",
           item: optimisticTask,
         },
+        // Whoever creates or owns a Task follows it. Nobody can have stopped following a new one.
+        ...[...new Set([input.actorAccountId, ownerId])].flatMap((accountId) =>
+          accountId
+            ? [
+                {
+                  collection: TASK_FOLLOWERS_COLLECTION,
+                  op: "upsert" as const,
+                  item: { id: taskFollowerId(id, accountId), taskId: id, accountId },
+                },
+              ]
+            : [],
+        ),
         ...(resolveTaskStatus(statusId, new Map(statusRows.map((status) => [status.id, status])))
           ?.category === "started"
           ? optimisticProjectAutoStart(session, projectId, now)

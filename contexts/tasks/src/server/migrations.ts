@@ -9,6 +9,7 @@ import {
   migrateTaskCommentThreads,
 } from "./task-comment-thread-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { migrateTaskFollowers } from "./task-followers-migration.ts";
 import {
   taskLabelsSql,
   taskLabelUndoSql,
@@ -19,6 +20,7 @@ import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
+import { CREATE_TASK_VIEWS_SQL } from "./task-view-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
 
@@ -390,27 +392,11 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 29, name: "normalize_manual_order_keys", sql: normalizeManualOrderKeys },
-    {
-      version: 30,
-      name: "create_task_views",
-      sql: `
-        CREATE TABLE task_views (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          visibility TEXT NOT NULL CHECK (visibility IN ('private', 'workspace')),
-          definition TEXT NOT NULL,
-          sort_key TEXT NOT NULL,
-          created_by TEXT NOT NULL,
-          updated_by TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          deleted_at INTEGER
-        );
-      `,
-    },
+    { version: 30, name: "create_task_views", sql: CREATE_TASK_VIEWS_SQL },
     { version: 31, name: "thread_task_comments", sql: migrateTaskCommentThreads },
     { version: 32, name: "delete_task_comments", sql: DELETE_TASK_COMMENTS_SQL },
     { version: 33, name: "react_to_task_comments", sql: TASK_COMMENT_REACTIONS_SQL },
-    { version: 34, name: "record_task_comment_mentions", sql: TASK_COMMENT_MENTIONS_SQL },
+    { version: 34, name: "create_task_followers", sql: migrateTaskFollowers },
+    { version: 35, name: "record_task_comment_mentions", sql: TASK_COMMENT_MENTIONS_SQL },
   ],
 };

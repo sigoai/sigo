@@ -680,6 +680,30 @@
       ],
       "type": "object"
     },
+    "task_followers": {
+      "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "accountId"
+      ],
+      "type": "object"
+    },
     "task_label_groups": {
       "properties": {
         "id": {
@@ -11475,6 +11499,50 @@
         },
         "required": [
           "thread"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.setFollowing": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "following": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "following"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "following": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "following"
         ],
         "type": "object"
       }

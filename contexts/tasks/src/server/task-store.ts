@@ -36,7 +36,6 @@ import {
   UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
-  formatOwnerClearedNote,
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
@@ -85,6 +84,7 @@ import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-lab
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
+import { releaseTasksOfMember } from "./task-member-departure.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -118,21 +118,14 @@ import {
   taskCompletionEventJoin,
   taskCompletionEventPredicate,
 } from "./task-store-queries.ts";
-import {
-  emitTask,
-  emitTaskDescendants,
-  projectForTask,
-  recordTaskEvent,
-} from "./task-store-records.ts";
+import { emitTask, emitTaskDescendants } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
-  parseStoredTaskRow,
   parseStoredTaskRowFast,
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
 import {
-  deletePrivateTaskViews,
   handleCreateTaskView,
   handleDeleteTaskView,
   handleRestoreTaskView,
@@ -324,48 +317,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           seedDefaultStatuses(txCtx.tx, txCtx.now);
         });
       },
-      onMemberRemoved: async (ctx, event) => {
-        await ctx.runSystemTransaction((txCtx) => deletePrivateTaskViews(txCtx, event.accountId));
-        const affected = ctx.store.all(
-          `SELECT ${TASK_SELECT_COLUMNS}
-           FROM tasks
-           WHERE owner_id = ? AND deleted_at IS NULL`,
-          event.accountId,
-        );
-        if (affected.length === 0) return;
-
-        const memberLabel = event.previousName ?? event.accountId;
-        const note = formatOwnerClearedNote(memberLabel);
-
-        await ctx.runSystemTransaction((txCtx) => {
-          for (const raw of affected) {
-            const row = parseStoredTaskRow(raw);
-            txCtx.tx.run(
-              "UPDATE tasks SET owner_id = NULL, updated_at = ? WHERE id = ?",
-              txCtx.now,
-              row.id,
-            );
-            recordTaskEvent(txCtx, {
-              taskId: row.id,
-              kind: "owner_cleared",
-              actorAccountId: null,
-              actorName: null,
-              fromValue: event.accountId,
-              toValue: null,
-              previousOwnerName: event.previousName,
-              nextOwnerName: null,
-              note,
-              createdAt: txCtx.now,
-            });
-            const updatedTask = toTaskRow(
-              { ...row, owner_id: null, updated_at: txCtx.now },
-              txCtx.workspaceKey,
-              projectForTask(txCtx.tx, row),
-            );
-            emitTask(txCtx, updatedTask);
-          }
-        });
-      },
+      onMemberRemoved: releaseTasksOfMember,
     },
     onClearProjectReferences: (ctx, projectId) => {
       // Only roots project this reference. Clear old stored child references too.

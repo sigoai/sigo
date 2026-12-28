@@ -7819,8 +7819,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following` or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1381, SIGO-1382).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7869,8 +7869,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following` or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1381, SIGO-1382).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         },
         {
@@ -7928,8 +7928,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following` or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1381, SIGO-1382).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7978,8 +7978,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following` or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1381, SIGO-1382).",
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
           "ticket": "SIGO-1369"
         },
         {
@@ -10281,14 +10281,6 @@
       "exceptions": [
         {
           "state": {
-            "state": "open|empty|offline"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
             "state": "open"
           },
           "what": "The emoji of a reaction is in color.",
@@ -10309,14 +10301,6 @@
       "fixture": "gallery:task-activity-writing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "writing"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "writing"
@@ -10357,14 +10341,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
@@ -10394,14 +10370,6 @@
           "state": {
             "state": "refused"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
@@ -10426,16 +10394,7 @@
       },
       "fixture": "gallery:task-activity-resolved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "resolved|conclusion"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10448,16 +10407,7 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "hover"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10470,16 +10420,7 @@
       },
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10493,14 +10434,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "editing"
@@ -10534,14 +10467,6 @@
           "state": {
             "state": "deleted"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "deleted"
-          },
           "what": "The toast is not part of the component.",
           "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
         }
@@ -10559,14 +10484,6 @@
       "fixture": "gallery:task-activity-long",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "long"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "long"
@@ -10594,16 +10511,7 @@
       },
       "fixture": "gallery:task-activity-linked",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "linked"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10617,14 +10525,6 @@
       "fixture": "gallery:task-activity-reacting",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "reacting"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "reacting"
@@ -10647,14 +10547,6 @@
       "fixture": "gallery:task-activity-mentioning",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "mentioning"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "mentioning"
@@ -10697,14 +10589,6 @@
       "exceptions": [
         {
           "state": {
-            "state": "open|empty|offline"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
             "state": "open"
           },
           "what": "The emoji of a reaction is in color.",
@@ -10725,14 +10609,6 @@
       "fixture": "gallery:task-activity-writing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "writing"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "writing"
@@ -10773,14 +10649,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
@@ -10810,14 +10678,6 @@
           "state": {
             "state": "refused"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
@@ -10842,16 +10702,7 @@
       },
       "fixture": "gallery:task-activity-resolved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "resolved|conclusion"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10864,16 +10715,7 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "hover"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10886,16 +10728,7 @@
       },
       "fixture": "gallery:task-activity-menu",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -10909,14 +10742,6 @@
       "fixture": "gallery:task-activity-editing",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "editing"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "editing"
@@ -10950,14 +10775,6 @@
           "state": {
             "state": "deleted"
           },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "deleted"
-          },
           "what": "The toast is not part of the component.",
           "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
         }
@@ -10975,14 +10792,6 @@
       "fixture": "gallery:task-activity-long",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "long"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "long"
@@ -11010,16 +10819,7 @@
       },
       "fixture": "gallery:task-activity-linked",
       "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "linked"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        }
-      ]
+      "exceptions": []
     },
     {
       "board": "TaskActivity",
@@ -11033,14 +10833,6 @@
       "fixture": "gallery:task-activity-reacting",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "reacting"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "reacting"
@@ -11063,14 +10855,6 @@
       "fixture": "gallery:task-activity-mentioning",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "state": "mentioning"
-          },
-          "what": "The header has no `Following` button.",
-          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
-          "ticket": "SIGO-1382"
-        },
         {
           "state": {
             "state": "mentioning"

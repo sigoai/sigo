@@ -14,6 +14,10 @@ import {
   TASK_COMMENT_THREADS_COLLECTION,
 } from "../contract/task-comments.ts";
 import {
+  SET_TASK_FOLLOWING_MUTATION,
+  TASK_FOLLOWERS_COLLECTION,
+} from "../contract/task-followers.ts";
+import {
   handleDeleteTaskComment,
   handleEditTaskComment,
   handleRestoreTaskComment,
@@ -28,6 +32,8 @@ import {
   readTaskComments,
 } from "./task-comment-store.ts";
 import { handleSetTaskCommentThreadResolution } from "./task-comment-thread-resolution.ts";
+import { readTaskFollowers } from "./task-followers.ts";
+import { handleSetTaskFollowing } from "./task-following.ts";
 
 // What the discussion of Tasks adds to the Tasks module (ADR-0112).
 
@@ -38,6 +44,7 @@ export const TASK_COMMENT_MUTATIONS: Readonly<Record<string, WorkspaceMutationHa
   [RESTORE_TASK_COMMENT_MUTATION]: handleRestoreTaskComment,
   [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: handleSetTaskCommentThreadResolution,
   [SET_TASK_COMMENT_REACTION_MUTATION]: handleSetTaskCommentReaction,
+  [SET_TASK_FOLLOWING_MUTATION]: handleSetTaskFollowing,
 };
 
 /** The Task list is ready before these arrive. */
@@ -45,4 +52,5 @@ export const readTaskCommentCollections: WorkspaceSnapshotReader = (tx) => [
   { collection: TASK_COMMENT_THREADS_COLLECTION, items: readTaskCommentThreads(tx) },
   { collection: TASK_COMMENTS_COLLECTION, items: readTaskComments(tx) },
   { collection: TASK_COMMENT_REACTIONS_COLLECTION, items: readTaskCommentReactions(tx) },
+  { collection: TASK_FOLLOWERS_COLLECTION, items: readTaskFollowers(tx) },
 ];
