@@ -58,7 +58,7 @@ use crate::slices::{
 };
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
-const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex"];
+const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex", "opencode", "pi"];
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
 #[derive(Debug, Clone, PartialEq, Eq)]

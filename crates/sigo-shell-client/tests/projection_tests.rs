@@ -763,7 +763,9 @@ fn every_supported_agent_has_chat_however_it_was_started() {
         ("claude", true, "live", true),
         ("codex", true, "live", true),
         ("antigravity", true, "live", true),
-        ("opencode", true, "live", false),
+        ("opencode", true, "live", true),
+        ("pi", true, "live", true),
+        ("amp", true, "live", false),
         ("zsh", false, "live", false),
         ("claude", true, "finished", false),
     ] {

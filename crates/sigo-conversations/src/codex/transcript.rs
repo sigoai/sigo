@@ -251,23 +251,28 @@ fn codex_tool_status(status: &str) -> ToolResultStatus {
     }
 }
 
+/// The changes of one file in a unified diff.
+pub(crate) fn unified_hunks(diff: &str) -> Vec<ToolHunk> {
+    let mut hunks: Vec<ToolHunk> = Vec::new();
+    for line in diff.strip_suffix('\n').unwrap_or(diff).split('\n') {
+        if let Some((old_start, new_start)) = parse_unified_hunk_header(line) {
+            hunks.push(ToolHunk {
+                old_start,
+                new_start,
+                lines: Vec::new(),
+            });
+        } else if line.starts_with([' ', '+', '-'])
+            && let Some(last) = hunks.last_mut()
+        {
+            last.lines.push(line.to_owned());
+        }
+    }
+    hunks
+}
+
 fn change_hunks(change: &Map<String, Value>) -> Vec<ToolHunk> {
     if let Some(diff) = change.get("unified_diff").and_then(Value::as_str) {
-        let mut hunks: Vec<ToolHunk> = Vec::new();
-        for line in diff.strip_suffix('\n').unwrap_or(diff).split('\n') {
-            if let Some((old_start, new_start)) = parse_unified_hunk_header(line) {
-                hunks.push(ToolHunk {
-                    old_start,
-                    new_start,
-                    lines: Vec::new(),
-                });
-            } else if line.starts_with([' ', '+', '-'])
-                && let Some(last) = hunks.last_mut()
-            {
-                last.lines.push(line.to_owned());
-            }
-        }
-        return hunks;
+        return unified_hunks(diff);
     }
     let Some(content) = change
         .get("content")

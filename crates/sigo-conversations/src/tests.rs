@@ -148,6 +148,8 @@ impl Claude {
             claude_home: self.home.to_path_buf(),
             codex_home: self.home.join("codex"),
             agy_home: self.home.join("agy"),
+            opencode_data: self.home.join("opencode"),
+            opencode_config: self.home.join("opencode-config"),
             reports: self.home.join("reports"),
         }
     }

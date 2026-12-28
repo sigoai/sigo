@@ -337,6 +337,8 @@ mod tests {
                     claude_home: self.homes.join(home),
                     codex_home: self.homes.join("codex"),
                     agy_home: self.homes.join("agy"),
+                    opencode_data: self.homes.join("opencode"),
+                    opencode_config: self.homes.join("opencode-config"),
                     reports: self.homes.join("reports"),
                 },
             }

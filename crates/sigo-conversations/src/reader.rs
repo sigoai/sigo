@@ -244,7 +244,7 @@ impl Reader {
     pub(crate) fn report(&self, terminal: &TerminalFacts, look: &Look) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
-        let entry = (report.read)(&report.path, &open.id)?;
+        let entry = (report.read)(&report.path, &open.id, look)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
         let waits = terminal.blocked() && (near || entry.question == terminal.blocked_msg);
         let shows = match (look, &entry.command) {
@@ -258,7 +258,8 @@ impl Reader {
 
     pub(crate) fn before(&self) -> Option<Before> {
         let log = &self.open.as_ref()?.log;
-        (log.start() > 0).then(|| Before {
+        // A database has no lines to go through.
+        (log.start() > 0 && !log.is_table()).then(|| Before {
             path: log.path().to_path_buf(),
             parser: log.new_parser(),
             until: log.start(),

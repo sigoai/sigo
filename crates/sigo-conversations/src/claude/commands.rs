@@ -212,6 +212,8 @@ mod tests {
                 claude_home: home.into(),
                 codex_home: home.into(),
                 agy_home: PathBuf::new(),
+                opencode_data: PathBuf::new(),
+                opencode_config: PathBuf::new(),
                 reports: PathBuf::new(),
             };
             let mut command = Command::new("claude");

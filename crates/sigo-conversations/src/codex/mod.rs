@@ -22,10 +22,10 @@ use crate::adapter::{
 };
 use crate::hooks::codex_permission_path;
 use crate::hooks::read_permission_report;
-use crate::keys::{KeyFacts, OwnWords, Refusal};
+use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window, seconds};
 use crate::log::Source;
-use crate::look::ScreenFacts;
+use crate::look::{Field, ScreenFacts};
 use crate::paint::Screen;
 use crate::proc_files::open_files_for_pid;
 use crate::words;
@@ -39,6 +39,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         below: [1, 0, 0],
     },
     screen: ScreenFacts {
+        field: Field::Marked,
         // It marks its field with the second one at Ultra effort.
         marks: &['\u{203a}', '\u{bb}'],
         examples: &[],
@@ -51,7 +52,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Message,
         stop: None,
         hands_back: false,
-        completes: true,
+        completes: Completes::Anything,
     },
     find,
     commands: commands::list,
@@ -123,10 +124,11 @@ fn find(
             }),
             first_line_counts: true,
             before: Some(|path| codex_base_history(path, 0)),
+            table: None,
         },
         permission: permission.map(|path| PermissionReport {
             path,
-            read: |path, session| {
+            read: |path, session, _| {
                 read_permission_report(path, |json, at| codex_permission_entry(json, session, at))
             },
         }),
@@ -547,6 +549,8 @@ mod tests {
             claude_home: home.join("claude"),
             codex_home: home.to_path_buf(),
             agy_home: home.join("agy"),
+            opencode_data: home.join("opencode"),
+            opencode_config: home.join("opencode-config"),
             reports: home.join("reports"),
         };
         let read = || {

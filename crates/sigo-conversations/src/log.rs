@@ -39,6 +39,22 @@ pub(crate) struct Source {
     pub first_line_counts: bool,
     /// Entries of another file that come before this one.
     pub before: Option<fn(&Path) -> Vec<Entry>>,
+    /// Reads the path as a database, and not line by line.
+    pub table: Option<Box<dyn Table>>,
+}
+
+/// The conversation of an agent that keeps it in a database, where a record changes until it is complete.
+pub(crate) trait Table: Send {
+    /// The newest records, about `window` bytes of them, and all that came since. `None` when nothing is new.
+    fn read(&mut self, window: u64) -> io::Result<Option<Page>>;
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Page {
+    pub entries: Vec<Entry>,
+    pub bytes: u64,
+    /// There are older records.
+    pub more: bool,
 }
 
 /// What a read changed.
@@ -96,6 +112,10 @@ impl Log {
         (self.source.parser)()
     }
 
+    pub(crate) fn is_table(&self) -> bool {
+        self.source.table.is_some()
+    }
+
     /// How many bytes of the file are read.
     pub(crate) fn span(&self) -> u64 {
         self.end - self.start
@@ -122,6 +142,9 @@ impl Log {
 
     /// Reads what the agent wrote since the last read.
     pub(crate) fn read_new(&mut self) -> io::Result<Change> {
+        if self.is_table() {
+            return self.read_table();
+        }
         let mut file = match File::open(&self.source.path) {
             Ok(file) => file,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Change::Nothing),
@@ -145,7 +168,32 @@ impl Log {
         Ok(self.take_lines(&bytes))
     }
 
+    fn read_table(&mut self) -> io::Result<Change> {
+        let Some(table) = &mut self.source.table else {
+            return Ok(Change::Nothing);
+        };
+        let Some(page) = table.read(self.window)? else {
+            return Ok(Change::Nothing);
+        };
+        self.start = u64::from(page.more);
+        self.end = self.start + page.bytes;
+        if page.entries == self.entries {
+            return Ok(Change::Nothing);
+        }
+        let kept: HashSet<&str> = page.entries.iter().map(Entry::id).collect();
+        let change = if self.entries.iter().all(|entry| kept.contains(entry.id())) {
+            Change::Grew
+        } else {
+            Change::StartedOver
+        };
+        self.entries = page.entries;
+        Ok(change)
+    }
+
     fn start_over(&mut self) -> io::Result<()> {
+        if self.is_table() {
+            return self.read_table().map(|_| ());
+        }
         self.parser = (self.source.parser)();
         self.entries.clear();
         self.seen.clear();
@@ -330,6 +378,7 @@ pub(crate) mod tests {
             }),
             first_line_counts: false,
             before: None,
+            table: None,
         }
     }
 

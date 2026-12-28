@@ -330,6 +330,8 @@ impl Service {
             claude_home: home.join("claude"),
             codex_home: home.join(".codex"),
             agy_home: home.join(".gemini/antigravity-cli"),
+            opencode_data: home.join("opencode"),
+            opencode_config: home.join("opencode-config"),
             reports: home.join("reports"),
         };
         let terminal = Arc::new(OneTerminal {

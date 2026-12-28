@@ -6,10 +6,16 @@ pub const CLAUDE_CODE_APP: &str = "claude-code";
 pub const CODEX_APP: &str = "codex";
 /// `status.app` reported by Antigravity TUI.
 pub const ANTIGRAVITY_APP: &str = "antigravity";
+/// `status.app` reported by `OpenCode` over OSC 7501.
+pub const OPENCODE_APP: &str = "opencode";
+/// `status.app` reported by Pi over OSC 7501.
+pub const PI_APP: &str = "pi";
 /// Label attached to Codex terminals launched by Sigo with its hooks.
 pub const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
 /// Label attached to Claude Code terminals launched by Sigo with its hooks.
 pub const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";
+/// Label attached to Pi terminals launched by Sigo with its report extension.
+pub const PI_CHAT_LABEL: &str = "sigo.pi-chat";
 
 /// Longest message accepted from the Chat composer.
 const MAX_MESSAGE_CHARS: usize = 32_000;
