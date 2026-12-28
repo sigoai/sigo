@@ -223,7 +223,7 @@ impl TaskCommand {
                 workspace,
                 status,
                 priority,
-                owner,
+                assignee,
                 search,
             } => {
                 task::run_list(
@@ -231,7 +231,7 @@ impl TaskCommand {
                         workspace,
                         status,
                         priority,
-                        owner,
+                        assignee,
                         search,
                     },
                     output,
@@ -249,7 +249,7 @@ impl TaskCommand {
                 no_wait,
                 status,
                 priority,
-                owner,
+                assignee,
                 due_date,
             } => {
                 task::run_create(
@@ -259,7 +259,7 @@ impl TaskCommand {
                         no_wait,
                         status,
                         priority,
-                        owner,
+                        assignee,
                         due_date,
                     },
                     output,
@@ -273,7 +273,7 @@ impl TaskCommand {
                 title,
                 status,
                 priority,
-                owner,
+                assignee,
                 due_date,
             } => {
                 task::run_edit(
@@ -284,7 +284,7 @@ impl TaskCommand {
                         title,
                         status,
                         priority,
-                        owner,
+                        assignee,
                         due_date,
                     },
                     output,

@@ -6,8 +6,9 @@ use crate::projects::{
 use crate::types::{
     COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION,
     MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_COMMENTS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskPriority, TaskRow, TaskStatusRow,
-    UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection, is_valid_iso_date,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskComment, TaskPriority, TaskRow,
+    TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection,
+    is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,7 +20,7 @@ use sigo_types::time::UnixMs;
 pub struct TaskFilters {
     pub status: Option<String>,
     pub priority: Option<TaskPriority>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub search: Option<String>,
 }
 
@@ -163,6 +164,20 @@ pub fn parse_replica_entity(
                 })?;
             if task.id.as_str().len() > 64 {
                 return Err(ReplicaValidationError::Rule("invalid task id"));
+            }
+            if task
+                .assignee
+                .as_ref()
+                .is_some_and(|assignee| match assignee {
+                    TaskAssignee::Member { account_id } => {
+                        account_id.as_str().chars().count() > 128
+                    }
+                    TaskAssignee::Bot { bot_id } => {
+                        bot_id.is_empty() || bot_id.chars().count() > 128
+                    }
+                })
+            {
+                return Err(ReplicaValidationError::Rule("invalid assignee"));
             }
             let data_json = serde_json::to_string(&task).map_err(|source| {
                 ReplicaValidationError::Serialize {
@@ -543,14 +558,22 @@ fn validate_optional_task_fields(
             return Err(ReplicaValidationError::Rule("invalid priority"));
         }
     }
-    if let Some(val) = obj.get("ownerId")
-        && !val.is_null()
-    {
-        let s = val.as_str().ok_or(ReplicaValidationError::Rule(
-            "ownerId must be string or null",
-        ))?;
-        if s.is_empty() || s.len() > 128 {
-            return Err(ReplicaValidationError::Rule("invalid ownerId"));
+    if obj.contains_key("ownerId") {
+        return Err(ReplicaValidationError::UnexpectedField(
+            "ownerId".to_owned(),
+        ));
+    }
+    if let Some(value) = obj.get("assignee") {
+        match Option::<TaskAssignee>::deserialize(value) {
+            Ok(None) => {}
+            Ok(Some(TaskAssignee::Member { account_id }))
+                if account_id.as_str().chars().count() <= 128 => {}
+            Ok(Some(TaskAssignee::Bot { .. })) => {
+                return Err(ReplicaValidationError::Rule(
+                    "Bot assignments are not supported yet",
+                ));
+            }
+            _ => return Err(ReplicaValidationError::Rule("invalid assignee")),
         }
     }
     if let Some(val) = obj.get("dueDate")

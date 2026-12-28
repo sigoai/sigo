@@ -10,8 +10,8 @@ use crate::sort_key::{
     task_siblings,
 };
 use crate::types::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskComment, TaskPriority,
-    TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
+    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskAssignee, TaskComment,
+    TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
     default_task_statuses, find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
@@ -70,8 +70,9 @@ pub fn optimistic_task_rows(
                             task.priority = priority;
                             task.updated_at = entry.queued_at;
                         }
-                        if let Some(owner) = position.get("ownerId") {
-                            task.owner_id = owner.as_str().and_then(|id| id.parse().ok());
+                        if let Some(assignee) = position.get("assignee") {
+                            task.assignee =
+                                Option::<TaskAssignee>::deserialize(assignee).ok().flatten();
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(project) = position.get("projectId") {
@@ -200,10 +201,6 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .and_then(TaskPriority::parse)
                     .unwrap_or(TaskPriority::None);
-                let owner_id = obj
-                    .get("ownerId")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse().ok());
                 let due_date = obj
                     .get("dueDate")
                     .and_then(Value::as_str)
@@ -220,6 +217,13 @@ pub fn optimistic_task_rows(
                     .to_owned();
                 let (parent_task_id, sub_task_order_key, project_id) =
                     new_task_position(obj, &rows);
+                let assignee = match obj.get("assignee") {
+                    Some(value) => Option::<TaskAssignee>::deserialize(value).ok().flatten(),
+                    None => parent_task_id
+                        .as_ref()
+                        .and_then(|id| rows.get(id))
+                        .and_then(|parent| parent.assignee.clone()),
+                };
                 let first = rows
                     .values()
                     .filter(|task| task.deleted_at.is_none())
@@ -235,7 +239,7 @@ pub fn optimistic_task_rows(
                         title,
                         status_id,
                         priority,
-                        owner_id,
+                        assignee,
                         due_date,
                         description_markdown,
                         description_source,
@@ -321,8 +325,8 @@ fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>
     {
         current.priority = priority;
     }
-    if let Some(owner_val) = obj.get("ownerId") {
-        current.owner_id = owner_val.as_str().and_then(|id| id.parse().ok());
+    if let Some(assignee) = obj.get("assignee") {
+        current.assignee = Option::<TaskAssignee>::deserialize(assignee).ok().flatten();
     }
     if let Some(due_val) = obj.get("dueDate") {
         current.due_date = due_val.as_str().map(ToOwned::to_owned);
@@ -442,16 +446,6 @@ pub fn select_task_rows(
         None
     };
 
-    let owner_filter: Option<Option<&str>> = filters.owner.as_deref().map(|raw| {
-        if raw == "me" {
-            Some(account_id.as_str())
-        } else if raw == "unassigned" {
-            None
-        } else {
-            Some(raw)
-        }
-    });
-
     let normalized_search = filters
         .search
         .as_deref()
@@ -479,8 +473,14 @@ pub fn select_task_rows(
         {
             continue;
         }
-        if let Some(expected_owner) = owner_filter
-            && task.owner_id.as_ref().map(AccountId::as_str) != expected_owner
+        if let Some(filter) = filters.assignee.as_deref()
+            && !match (&task.assignee, filter) {
+                (None, "none") => true,
+                (Some(TaskAssignee::Member { account_id: id }), "me") => id == account_id,
+                (_, "none") => false,
+                (Some(TaskAssignee::Member { account_id: id }), raw) => id.as_str() == raw,
+                _ => false,
+            }
         {
             continue;
         }

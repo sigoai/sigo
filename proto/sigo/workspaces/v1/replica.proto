@@ -65,6 +65,13 @@ message TaskStatusEntry {
   int64 updated_at = 19 [jstype = JS_NUMBER];
 }
 
+message TaskAssignee {
+  oneof target {
+    string account_id = 1;
+    string bot_id = 2;
+  }
+}
+
 message TaskEntry {
   string id = 1;
   bool has_number = 2;
@@ -74,8 +81,9 @@ message TaskEntry {
   string title = 6;
   string status_id = 7;
   string priority = 8;
-  bool has_owner_id = 9;
-  string owner_id = 10;
+  // Retired with Workspace sync v3. Keep the field numbers for proto:breaking.
+  bool has_owner_id = 9 [deprecated = true];
+  string owner_id = 10 [deprecated = true];
   bool has_due_date = 11;
   string due_date = 12;
   string description_markdown = 13;
@@ -95,6 +103,7 @@ message TaskEntry {
   string sub_task_order_key = 27;
   string manual_order_key = 28;
   repeated string label_ids = 29;
+  TaskAssignee assignee = 30;
 }
 
 message TaskCommentEntry {
@@ -133,8 +142,9 @@ message SelectWorkspaceResponse {}
 message TaskListFilters {
   string status = 1;
   string priority = 2;
-  string owner = 3;
+  string owner = 3 [deprecated = true];
   string search = 4;
+  string assignee = 5;
 }
 
 message ListTasksRequest {
