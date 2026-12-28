@@ -1,10 +1,11 @@
-import type {
-  LarkMark,
-  LarkSetupButton,
-  LarkSetupStep,
-  LarkSetupView,
-  LarkStepBody,
-  LarkTask,
+import {
+  LARK_MARK_LABELS,
+  type LarkMark,
+  type LarkSetupButton,
+  type LarkSetupStep,
+  type LarkSetupView,
+  type LarkStepBody,
+  type LarkTask,
 } from "@sigo/chat-apps/headless";
 import { Check, Copy } from "lucide-react";
 import {
@@ -23,11 +24,10 @@ import {
   BOT_SETTINGS_FIELD_LABEL_CLASS,
   BOT_SETTINGS_INPUT_CLASS,
 } from "./bot-settings-section.tsx";
-import { CODE_NOT_COPIED, PairStep } from "./lark-pair-step.tsx";
+import { CODE_NOT_COPIED, HINT, PairStep } from "./lark-pair-step.tsx";
 
 const LINK =
   "text-body font-medium text-fg underline decoration-1 underline-offset-3 outline-none rounded-inner focus-visible:ring-2 focus-visible:ring-line-focus";
-const HINT = "m-0 text-label text-pretty text-fg-subtle";
 
 /** Lark: four steps in one dialog that never locks (decision 0226). */
 export function LarkSetup({
@@ -326,18 +326,12 @@ function Field({ label, children }: { readonly label: string; readonly children:
   );
 }
 
-const MARK_LABELS: Record<LarkMark, string> = {
-  checked: "Checked",
-  open: "Not done yet",
-  unseen: "Sigo cannot check this",
-};
-
 function TaskMark({ mark }: { readonly mark: LarkMark }) {
   if (mark === "checked")
     return (
       <Check
         role="img"
-        aria-label={MARK_LABELS.checked}
+        aria-label={LARK_MARK_LABELS.checked}
         strokeWidth={3}
         className="mt-0.5 size-4 flex-none text-status-done"
       />
@@ -345,7 +339,7 @@ function TaskMark({ mark }: { readonly mark: LarkMark }) {
   return (
     <svg
       role="img"
-      aria-label={MARK_LABELS[mark]}
+      aria-label={LARK_MARK_LABELS[mark]}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"

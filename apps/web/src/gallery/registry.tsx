@@ -22,6 +22,7 @@ import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
 import { modelsPageEntries } from "./entries/models-page.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
+import { qrCodeEntries } from "./entries/qr-code.tsx";
 import { reviewCardEntries } from "./entries/review-card.tsx";
 import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
@@ -53,6 +54,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...modelsPageEntries,
   ...overlayEntries,
   ...patternEntries,
+  ...qrCodeEntries,
   ...reviewCardEntries,
   ...agentRequestEntries,
   ...connectorCardEntries,
