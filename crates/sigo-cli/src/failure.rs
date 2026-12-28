@@ -10,7 +10,7 @@ use sigo_os_service::ServiceError as DaemonServiceError;
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_service_client::DETAIL_REQUIRED_VERSION;
-use sigo_service_client::ServiceError;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, ServiceError};
 use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::{DocumentId, EnvironmentId, WorkspaceMutationId};
 
@@ -891,7 +891,7 @@ fn workspace_write(
         return unconfirmed_service_write(mutation_id);
     }
     if service_code(error) == Some("GUEST_READ_ONLY") {
-        return usage("Guests can only view and comment in this Workspace.", next);
+        return usage(GUEST_REFUSAL_MESSAGE, next);
     }
     let reason = error
         .details

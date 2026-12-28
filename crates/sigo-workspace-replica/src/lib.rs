@@ -29,9 +29,10 @@ mod sync;
 mod types;
 
 pub use comments::{
-    MAX_TASK_COMMENT_LENGTH, POST_TASK_COMMENT_MUTATION, TASK_COMMENT_THREADS_COLLECTION,
-    TASK_COMMENTS_COLLECTION, TaskComment, TaskCommentThread, TaskCommentThreadResolution,
-    TaskCommentThreadView, group_task_comment_threads, optimistic_task_comment_threads,
+    MAX_TASK_COMMENT_LENGTH, POST_TASK_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE,
+    TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION, TaskComment, TaskCommentThread,
+    TaskCommentThreadResolution, TaskCommentThreadView, group_task_comment_threads,
+    optimistic_task_comment_threads,
 };
 pub use completion::{
     CompletionTaskCandidate, completion_receipt_revoked, completion_task_candidates,

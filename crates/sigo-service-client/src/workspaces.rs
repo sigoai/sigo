@@ -45,6 +45,9 @@ pub enum WorkspaceRole {
     Guest,
 }
 
+/// Tells a Guest why a change was refused. The Service only says so as `GUEST_READ_ONLY`.
+pub const GUEST_REFUSAL_MESSAGE: &str = "Guests can only view and comment in this Workspace.";
+
 impl WorkspaceRole {
     /// Whether this role may send `mutation_type`, as the sync contract declares it (ADR-0112).
     pub fn may_send(self, mutation_type: &str) -> bool {

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sigo_service_client::WorkspaceRole;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceRole};
 use sigo_workspace_replica::{
     CREATE_PROJECT_MUTATION, CacheInfo, DELETE_PROJECT_MUTATION, ProjectProgress,
     RESTORE_PROJECT_MUTATION, ReplicaMutation, UPDATE_PROJECT_MUTATION, WorkspaceProject,
@@ -265,7 +265,7 @@ fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view and comment in this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             "sigo project list",
         ));
     }

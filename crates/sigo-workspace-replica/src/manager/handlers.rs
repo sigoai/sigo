@@ -3,13 +3,13 @@
 use sigo_types::id::{DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use std::time::{Duration, Instant};
 
-use sigo_service_client::WorkspaceQueryInput;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceQueryInput};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
-use crate::comments::POST_TASK_COMMENT_MUTATION;
+use crate::comments::{POST_TASK_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
 use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
@@ -268,7 +268,7 @@ impl WorkspaceReplicaManager {
             } else if mutation.mutation_type.starts_with("projects.") {
                 ReplicaError::usage("Check the Project name and metadata.")
             } else if mutation.mutation_type == POST_TASK_COMMENT_MUTATION {
-                ReplicaError::usage("A comment must contain 1 to 65,536 characters.")
+                ReplicaError::usage(TASK_COMMENT_LENGTH_RULE)
             } else {
                 ReplicaError::usage("Invalid Task fields. Check the supported values.")
             }
@@ -294,9 +294,7 @@ impl WorkspaceReplicaManager {
                 {
                     EnqueueResult::Ok => {}
                     EnqueueResult::Guest => {
-                        return Err(ReplicaError::usage(
-                            "Guests can only view and comment in this Workspace.",
-                        ));
+                        return Err(ReplicaError::usage(GUEST_REFUSAL_MESSAGE));
                     }
                     EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
                     EnqueueResult::Conflict => {
