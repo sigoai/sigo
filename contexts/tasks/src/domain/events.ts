@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { taskWorkSchema, taskWorkOutcomeSchema } from "./task-work.ts";
 import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribution.ts";
 
 // Task Activity system events and timeline collapse rules (Decision 0071, Decision 0072, Decision 0124).
@@ -12,6 +13,8 @@ export const taskEventKindSchema: z.ZodEnum<{
   title_changed: "title_changed";
   status_changed: "status_changed";
   priority_changed: "priority_changed";
+  work_started: "work_started";
+  work_ended: "work_ended";
   assigned: "assigned";
   unassigned: "unassigned";
   due_date_changed: "due_date_changed";
@@ -26,6 +29,8 @@ export const taskEventKindSchema: z.ZodEnum<{
   "title_changed",
   "status_changed",
   "priority_changed",
+  "work_started",
+  "work_ended",
   "assigned",
   "unassigned",
   "due_date_changed",
@@ -83,16 +88,23 @@ const taskLabelEventPayloadSchema: z.ZodObject<{
   removedLabels: z.array(taskLabelEventEntrySchema),
 });
 
+const taskWorkEventPayloadSchema: z.ZodObject<{
+  work: typeof taskWorkSchema;
+  outcome: z.ZodOptional<typeof taskWorkOutcomeSchema>;
+}> = z.object({ work: taskWorkSchema, outcome: taskWorkOutcomeSchema.optional() });
+
 export const taskEventPayloadSchema: z.ZodUnion<
   [
     typeof taskParentEventPayloadSchema,
     typeof taskSubTasksAddedPayloadSchema,
     typeof taskLabelEventPayloadSchema,
+    typeof taskWorkEventPayloadSchema,
   ]
 > = z.union([
   taskParentEventPayloadSchema,
   taskSubTasksAddedPayloadSchema,
   taskLabelEventPayloadSchema,
+  taskWorkEventPayloadSchema,
 ]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
 export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
@@ -184,6 +196,21 @@ export function formatTaskEventSummary(
       return `${actor} moved from ${statusLabel(event.fromValue)} to ${statusLabel(event.toValue)}`;
     case "priority_changed":
       return `${actor} set priority to ${event.toValue ?? "none"}`;
+    case "work_started":
+    case "work_ended": {
+      const payload = event.payload;
+      if (!payload || !("work" in payload)) return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
+      const { agentName, environmentName } = payload.work;
+      if (event.kind === "work_started") return `${agentName} started on ${environmentName}`;
+      if (!payload.outcome) return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
+      const action = {
+        completed: "finished",
+        abandoned: "could not finish",
+        lost: "ended when its terminal was closed",
+        canceled: "stopped",
+      }[payload.outcome];
+      return `${agentName} ${action} on ${environmentName}`;
+    }
     case "assigned":
       return `${actor} assigned to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
     case "unassigned":

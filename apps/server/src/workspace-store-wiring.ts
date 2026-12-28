@@ -1,5 +1,6 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
 import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import { workspaceRoleSchema } from "@sigo/workspaces/contract";
@@ -14,6 +15,7 @@ import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
+import { openDatabase } from "./database.ts";
 import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
@@ -60,7 +62,10 @@ export function defaultWorkspaceContentModules(
   env: WorkspaceStoreBindings,
 ): readonly WorkspaceContentModule[] {
   return [
-    createTasksWorkspaceModule(),
+    createTasksWorkspaceModule(async (id) => {
+      const link = await findEnvironmentLinkState(openDatabase(env.DB), id);
+      return link?.unlinking ? undefined : link;
+    }),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
     createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),

@@ -14,6 +14,7 @@ import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
+import { taskWorkSql } from "./task-work-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
 
@@ -408,5 +409,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       name: "task_assignee",
       sql: migrateTaskAssignees,
     },
+    { version: 32, name: "task_work", sql: taskWorkSql },
   ],
 };

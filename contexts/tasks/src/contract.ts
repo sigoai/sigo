@@ -1,5 +1,7 @@
 export * from "./domain/assignee.ts";
 export * from "./contract/tasks.ts";
+export * from "./contract/task-work.ts";
+export * from "./domain/task-work.ts";
 export * from "./contract/task-status-settings.ts";
 export * from "./contract/task-labels.ts";
 export * from "./contract/task-label-merge.ts";

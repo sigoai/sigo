@@ -9,8 +9,10 @@ import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   formatTaskIdentifier,
   assigneeAccountId,
+  isStatusCategoryClosed,
   type TaskEventKind,
   type TaskRow,
+  type TaskWork,
   type TaskStatusMoveNotice,
   type TaskStatusRow,
   type UpdateTaskInput,
@@ -22,6 +24,7 @@ import {
   assertActiveProject,
   assertValidAssignee,
   buildDeletedTaskConflictError,
+  cancelTaskWork,
   emitTask,
   emitTaskCompletion,
   emitTaskDescendants,
@@ -41,16 +44,18 @@ import {
 // Task update mutation (SIGO-652, ADR-0059, ADR-0060).
 
 export interface TaskUpdateWriteOptions extends TaskLabelWriteOptions {
+  readonly work?: TaskWork | null;
   readonly statusMoves?: TaskStatusMoveNotice[] | undefined;
 }
 
 export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
-  labels?: TaskUpdateWriteOptions,
+  options?: TaskUpdateWriteOptions,
 ): TaskRow {
   const hasField =
-    labels?.batch !== undefined ||
+    options?.work !== undefined ||
+    options?.batch !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
@@ -172,24 +177,31 @@ export function applyTaskUpdate(
     });
   }
   const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
-  if (resolvedStatusWrite?.move && labels?.statusMoves) {
-    labels.statusMoves.push(taskStatusMoveNotice(ctx, taskBeforeUpdate, resolvedStatusWrite.move));
+  if (resolvedStatusWrite?.move && options?.statusMoves) {
+    options.statusMoves.push(taskStatusMoveNotice(ctx, taskBeforeUpdate, resolvedStatusWrite.move));
   }
   const changedLabelIds = applyTaskLabelDiff(
     ctx,
     { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },
     taskBeforeUpdate.labelIds,
     input,
-    labels,
+    options,
   );
-  if (events.length === 0 && changedLabelIds === null) {
+  if (events.length === 0 && changedLabelIds === null && options?.work === undefined) {
     return taskBeforeUpdate;
   }
 
+  const cancel =
+    nextAssignee !== existing.assignee ||
+    (nextStatusRow !== null && isStatusCategoryClosed(nextStatusRow.category));
+  if (cancel) cancelTaskWork(ctx, existing.id, existing.work_json);
+  let workJson = cancel ? null : existing.work_json;
+  if (options?.work !== undefined)
+    workJson = options.work === null ? null : JSON.stringify(options.work);
   ctx.tx.run(
     `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, assignee = ?, due_date = ?,
-         project_id = ?, updated_at = ?
+         project_id = ?, work_json = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
@@ -197,6 +209,7 @@ export function applyTaskUpdate(
     nextAssignee,
     nextDueDate,
     parentTaskId === null ? nextProjectId : null,
+    workJson,
     ctx.now,
     existing.id,
   );
@@ -239,6 +252,7 @@ export function applyTaskUpdate(
     status_id: nextStatusId,
     priority: nextPriority,
     assignee: nextAssignee,
+    work_json: workJson,
     due_date: nextDueDate,
     project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,
