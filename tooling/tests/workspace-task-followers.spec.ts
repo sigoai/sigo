@@ -11,6 +11,7 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // Who follows a Task (decision 0215, ADR-0112).
 
@@ -22,7 +23,7 @@ const control = (page: Page, name: "Follow" | "Following") =>
 const offlineStatus = (page: Page) => page.locator('[data-slot="workspace-offline-status"]');
 
 async function openTask(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: TITLE }).click();
 }
 
@@ -130,7 +131,7 @@ test("a Task made offline is followed at once, and stays unfollowed when it is s
   const fixture = await startProjectAcceptance(browser);
   try {
     const page = await fixture.openOwner();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await page.getByRole("button", { name: "New Task" }).first().click();
     await page.context().setOffline(true);
     const dialog = page.getByRole("dialog");

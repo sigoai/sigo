@@ -171,7 +171,7 @@ function DesktopWebTabContent({
   if (target.kind === "explainers") {
     return (
       <DesktopPageCard peek={tab.peek}>
-        <ExplainersView requested={target.requested} followUpId={target.followUpId} standalone />
+        <ExplainersView requested={target.requested} followUpId={target.followUpId} />
       </DesktopPageCard>
     );
   }

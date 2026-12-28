@@ -58,7 +58,7 @@ function AccountHome({
   if (search.explainers) {
     return (
       <div className="workbench-cover text-fg">
-        <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
+        <ExplainersView requested={search.explainers} followUpId={search.followUp} />
       </div>
     );
   }

@@ -7,6 +7,7 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -145,7 +146,7 @@ async function verifyStatusDelete(browser: Browser, platform: ProjectPlatform) {
 
     // Member deletes Staging into In review; a second page observes the result on the Tasks list and Kanban.
     const owner = await fixture.openOwner();
-    await owner.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(owner, "Tasks").click();
     const ownerList = owner.getByRole("region", { name: "Task groups" });
     await expect(ownerList.getByRole("link", { name: /Staging task 1/ })).toBeVisible();
 
@@ -272,7 +273,7 @@ test("shows the deleted status notice after an offline Task status write replays
     });
     const taskId = (created.result as { task: { id: string } }).task.id;
     const page = await fixture.openOwner();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const task = page.getByRole("link", { name: /Fix Safari pay click/ });
     const picker = page.getByRole("dialog", { name: "Change status" });
     const notice = page.locator('[data-slot="task-toast"]');

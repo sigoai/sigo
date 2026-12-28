@@ -6,6 +6,7 @@ import {
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // Emoji reactions between two people (TaskActivity board, decision 0215, ADR-0112).
 
@@ -19,7 +20,7 @@ const chip = (page: Page, emoji: string) =>
   chips(page).getByRole("button", { name: new RegExp(`^${emoji} `) });
 
 async function openTask(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: TITLE }).click();
   await expect(comment(page)).toBeVisible();
 }

@@ -13,6 +13,7 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // `@` and `#` in the comments of a Task (decision 0215, ADR-0112): people name each other and other Tasks, and a Task
 // says where it is mentioned.
@@ -28,7 +29,7 @@ const mentions = (page: Page) => activity(page).locator('[data-event-kind="menti
 const options = (page: Page) => page.getByRole("option");
 
 async function openTask(page: Page, title: string) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: title }).click();
   await expect(field(page)).toBeVisible();
 }

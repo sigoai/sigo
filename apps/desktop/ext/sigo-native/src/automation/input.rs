@@ -137,8 +137,9 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
         }
         "test.window.elementLabel" => {
             let test_id = required_id!(id, &params, "testId", TestSelector);
-            let label = crate::appkit::ui_automation::label(test_id).await;
-            RpcResponse::ok(id, json!({ "label": label }))
+            let label = crate::appkit::ui_automation::label(test_id.clone()).await;
+            let selected = crate::appkit::ui_automation::selected(test_id).await;
+            RpcResponse::ok(id, json!({ "label": label, "selected": selected }))
         }
         "test.window.paste" => {
             let text = |key: &str| params.get(key).and_then(Value::as_str);

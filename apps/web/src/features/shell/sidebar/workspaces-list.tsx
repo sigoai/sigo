@@ -29,7 +29,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouRows,
 } from "../../workspaces/workspace-inbox-items.tsx";
-import { WORKSPACE_PAGES, type WorkspacePage } from "../../workspaces/workspace-pages.ts";
+import { workspacePages, type WorkspacePage } from "../../workspaces/workspace-pages.ts";
 import { workspaceTone } from "../../workspaces/workspace-switcher.tsx";
 import {
   shownWorkspaceId,
@@ -55,18 +55,19 @@ function NeedsYouMark() {
 function WorkspaceRow({
   workspace,
   page,
-  open,
+  pages,
   waits,
 }: {
   workspace: Workspace;
   /** Its page in front. */
   page: WorkspacePage | undefined;
-  /** Its pages are listed. */
-  open: boolean;
+  /** Its pages, while they are listed. */
+  pages: readonly WorkspacePage[] | undefined;
   waits: boolean;
 }) {
   const navigate = useNavigate();
   const { id, name, color } = workspace;
+  const open = pages !== undefined;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div
@@ -106,19 +107,18 @@ function WorkspaceRow({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {open &&
-        WORKSPACE_PAGES.map((name) => (
-          <Link
-            key={name}
-            {...workspaceTabLink(id, name)}
-            data-slot="workspace-page-row"
-            activeOptions={ownPageOnly}
-            aria-current={name === page ? "page" : undefined}
-            className={cn(nestedRowClass, "h-7.5 pl-8.25 text-fg!")}
-          >
-            <span className="min-w-0 flex-1 truncate">{name}</span>
-          </Link>
-        ))}
+      {pages?.map((name) => (
+        <Link
+          key={name}
+          {...workspaceTabLink(id, name)}
+          data-slot="workspace-page-row"
+          activeOptions={ownPageOnly}
+          aria-current={name === page ? "page" : undefined}
+          className={cn(nestedRowClass, "h-7.5 pl-8.25 text-fg!")}
+        >
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+        </Link>
+      ))}
     </div>
   );
 }
@@ -200,7 +200,7 @@ function AccountWorkspaces({
             page={
               inFront.kind === "workspaces" && workspace.id === shown ? inFront.page : undefined
             }
-            open={workspace.id === open}
+            pages={workspace.id === open ? workspacePages(explainers) : undefined}
             waits={waitsIn.has(workspace.id)}
           />
         ))}

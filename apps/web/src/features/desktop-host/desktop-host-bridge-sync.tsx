@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 
+import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
+import type { DesktopHost } from "./desktop-host.ts";
 import {
   searchDesktopPaletteItems,
   type DesktopPaletteSearchSources,
@@ -29,6 +31,15 @@ interface SigoWindowCaretHelper {
  */
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
+  // It stands above the pages, which name the account service for themselves.
+  return (
+    <BrowserAccountServiceContext value={desktopHost?.serviceOrigin}>
+      <BridgeSync desktopHost={desktopHost} />
+    </BrowserAccountServiceContext>
+  );
+}
+
+function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undefined }) {
   useReturnedConnectorSignIn(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);

@@ -23,7 +23,7 @@ import { clickView, expectViewVisible, openPlace } from "./desktop-native-ui.ts"
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // The navigation at the left edge and its three native lists, beside the pages of the Web surface
-// (decision 0227, SIGO-1428), with a real isolated core, the Host daemon and a real Service.
+// (decision 0227), with a real isolated core, the Host daemon and a real Service.
 
 test.describe("native Desktop navigation @desktop-native", () => {
   test.skip(
@@ -59,7 +59,7 @@ test.describe("native Desktop navigation @desktop-native", () => {
     chmodSync(root, 0o700);
     core = await startCore(join(root, "core"), "navigation");
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
-    site = await startAccountSite({ github });
+    site = await startAccountSite({ github, bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
     const bearer = await signInOnWeb(site.service, github);
     const makeWorkspace = async (name: string, key: string) => {
       const response = await site!.service.fetch("/v1/workspaces", {
@@ -98,6 +98,11 @@ test.describe("native Desktop navigation @desktop-native", () => {
       z
         .object({ label: z.string().nullish() })
         .parse(await client().call("test.window.elementLabel", { testId })).label;
+    /** Whether the row is drawn, and read to screen readers, as the page in front. */
+    const selected = async (testId: string) =>
+      z
+        .object({ selected: z.boolean().nullable() })
+        .parse(await client().call("test.window.elementLabel", { testId })).selected;
     const front = async () => {
       const { presentation, activeRoute } = await client().webviewState();
       return presentation.kind === "page" ? activeRoute : null;
@@ -140,20 +145,44 @@ test.describe("native Desktop navigation @desktop-native", () => {
     });
 
     await test.step("a step inside the page moves the native list", async () => {
-      await expect
-        .poll(
-          () =>
-            client().webviewEval(`(() => {
-              const active = document.querySelector('[data-slot="desktop-web-tab"][data-active="true"]');
-              const tab = [...(active?.querySelectorAll('[role="tab"]') ?? [])]
-                .find((each) => each.textContent.trim() === "Projects");
-              tab?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-              return Boolean(tab);
+      expect(await selected(pageRow(crit, "Documents"))).toBe(true);
+      // While the list is folded, the name of the page opens the others.
+      await client().toggleSidebar();
+      const clickInPage = async (found: string) => {
+        const place = z.object({ x: z.number(), y: z.number() }).nullish().catch(undefined);
+        const at = async () =>
+          place.parse(
+            await client().webviewEval(`(() => {
+              const element = ${found};
+              if (!element) return null;
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return { x: x + width / 2, y: y + height / 2 };
             })()`),
-          { timeout: 25_000 },
-        )
-        .toBe(true);
+          );
+        await expect.poll(at, { timeout: 25_000 }).toBeTruthy();
+        expect(await client().call("test.window.clickWebPage", { ...(await at()) })).toEqual({
+          clicked: true,
+        });
+      };
+      const active = `document.querySelector('[data-slot="desktop-web-tab"][data-active="true"]')`;
+      await clickInPage(
+        `${active}?.querySelector('[aria-label="Documents, other pages of Design Crit"]')`,
+      );
+      const choices = `[...document.querySelectorAll('[role="menuitemradio"]')]`;
+      await expect
+        .poll(() => client().webviewEval(`${choices}.map((each) => each.textContent.trim())`))
+        .toEqual(["Tasks", "Projects", "Documents", "Explainers"]);
+      await picture("page-menu");
+      await clickInPage(`${choices}.find((each) => each.textContent.trim() === "Projects")`);
       await expect.poll(front).toBe(`/?workspaces=${crit}&tab=projects`);
+      await picture("folded");
+      await client().toggleSidebar();
+      await expectViewVisible(client(), pageRow(crit, "Projects"));
+      await expect.poll(() => selected(pageRow(crit, "Projects"))).toBe(true);
+      expect(await selected(pageRow(crit, "Documents"))).toBe(false);
+      await expect
+        .poll(() => client().webviewEval(`${active}?.querySelector("h1")?.textContent`))
+        .toBe("Projects");
       // Another Workspace opened by the page opens in the list, with its pages under it.
       await client().webviewOpenTab({
         tabId: "workspaces",
@@ -162,11 +191,12 @@ test.describe("native Desktop navigation @desktop-native", () => {
       });
       await expectViewVisible(client(), pageRow(payments, "Tasks"));
       expect(await visible()).not.toContain(pageRow(crit, "Projects"));
+      await expectViewVisible(client(), "sidebar-row-my-explainers");
     });
 
     await test.step("of several fast clicks the last one stays", async () => {
       const click = async (testId: string) =>
-        expect(await client().call("test.window.clickElement", { testId })).toEqual({
+        expect(await client().call("test.window.clickElement", { testId }), testId).toEqual({
           clicked: true,
         });
       for (const page of ["Documents", "Projects", "Explainers", "Tasks", "Documents"]) {

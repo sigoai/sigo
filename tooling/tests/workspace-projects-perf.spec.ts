@@ -18,6 +18,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const projectName = "Acceptance payments";
@@ -136,12 +137,11 @@ async function verifyProjectPerformance(
     await seed(fixture);
     const page = await fixture.openMember();
     const peer = await fixture.openOwner();
-    const workspaceTabs = page.getByRole("tablist", { name: "Payments tabs" });
-    const projectsTab = workspaceTabs.getByRole("tab", { name: "Projects", exact: true });
+    const projectsRow = workspacePageRow(page, "Projects");
     await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount, {
       timeout: 30_000,
     });
-    await workspaceTabs.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();
 
@@ -197,9 +197,9 @@ async function verifyProjectPerformance(
           },
         ],
       );
-      await armEventClock(projectsTab, "click");
+      await armEventClock(projectsRow, "click");
     }
-    await projectsTab.click();
+    await projectsRow.click();
     if (perf) await measure("projectStatusGrouping", page, page, samples);
     await expect(planned.getByRole("link", { name: new RegExp(projectName) })).toBeVisible();
     await expect(

@@ -8,6 +8,7 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // Images and files in comments (TaskActivity `attachments` and `writing`, decision 0215, ADR-0112). Who may upload, the
 // size, how a file is served, and the sweep are tested at the Service, in apps/server/test.
@@ -46,7 +47,7 @@ async function withTask(
 }
 
 async function openTask(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: TITLE }).click();
   await expect(field(page)).toBeVisible();
 }

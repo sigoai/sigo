@@ -81,6 +81,15 @@ async function chooseInAccountMenu(page: Page, item: string) {
 export const signOutFromSidebar = (page: Page) => chooseInAccountMenu(page, "Sign out");
 export const openSettings = (page: Page) => chooseInAccountMenu(page, "Settings");
 
+/** The row of one page of the open Workspace, in the list beside it. */
+export const workspacePageRow = (
+  page: Page,
+  name: "Tasks" | "Projects" | "Documents" | "Explainers",
+) =>
+  sidebarOf(page)
+    .locator('[data-slot="workspace-page-row"]')
+    .filter({ has: page.getByText(name, { exact: true }) });
+
 /** The person's own Explainers, last in the list of Workspaces. */
 export async function openMyExplainers(page: Page) {
   await openPlace(page, "Workspaces");

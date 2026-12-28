@@ -15,6 +15,7 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // Sigo can stop at any moment after `Comment` is pressed. The comment is then there once: posted, and not in its field.
 
@@ -29,7 +30,7 @@ const field = (page: Page, name = "Add a comment") =>
 const press = (page: Page) => page.keyboard.press(`${projectMod}+Enter`);
 
 async function openTask(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: TITLE }).click();
   await expect(field(page)).toBeVisible();
 }

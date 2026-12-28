@@ -67,7 +67,7 @@ export function ComputerRouteBody() {
   if (search.explainers) {
     return (
       <div className="workbench-cover">
-        <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
+        <ExplainersView requested={search.explainers} followUpId={search.followUp} />
       </div>
     );
   }

@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -15,7 +16,7 @@ async function verifyLabelGroups(browser: Browser, platform: ProjectPlatform) {
       mutationId: crypto.randomUUID(),
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const task = page.getByRole("link", { name: /Verify payments/ });
     const picker = page.getByRole("dialog", { name: "Labels", exact: true });
     const search = picker.getByRole("combobox");

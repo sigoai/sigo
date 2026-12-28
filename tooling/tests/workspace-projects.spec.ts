@@ -16,6 +16,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -117,7 +118,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       await page.goto(projectsUrl.href);
       await page.evaluate(() => Reflect.set(window, "projectTestWorkbenchMarker", true));
     }
-    await page.getByRole("tab", { name: "Projects", exact: true }).click();
+    await workspacePageRow(page, "Projects").click();
     await expect(page).toHaveURL(/tab=projects/);
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await shot(page, "DeskProjectList", { state: "empty" });

@@ -187,6 +187,13 @@ pub(crate) async fn label(test_id: TestSelector) -> Option<String> {
     .flatten()
 }
 
+/// Whether screen readers hear the view with `test_id` as selected.
+pub(crate) async fn selected(test_id: TestSelector) -> Option<bool> {
+    on_main(move || Some(view_with_test_id(&test_id)?.isAccessibilitySelected()))
+        .await
+        .flatten()
+}
+
 /// The center of the view with `test_id`, in window coordinates.
 fn center(view: &NSView) -> NSPoint {
     view.convertPoint_toView(center_of(view), None)
