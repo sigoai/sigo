@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:7760899bb4798beb`
+- Source hash: `sha256:90af94706a34db5b`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -231,7 +231,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - if `{{showTrafficLights}}`
 - if `{{onWeb}}`
-  - a aria-label=“Sigo, first page”
+  - a aria-label=“Sigo, Bots”
     - svg
 - button aria-label=“{{sidebarToggleLabel}}” aria-pressed=“{{sidebarOpen}}” type=“button” title=“{{sidebarToggleTooltip}}”
   - svg
@@ -467,7 +467,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Sigo, first page”
+- “Sigo, Bots”
 - “Main”
 - “Settings”
 - “Settings ⌘,”
@@ -665,7 +665,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Documents”
 - “Designs”
 - “New Bot”
-- “Sign in to create Bots”
 - “They work while you are away.”
 - “New Workspace”
 - “Sign in to create Workspaces”

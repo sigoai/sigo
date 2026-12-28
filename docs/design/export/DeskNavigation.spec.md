@@ -3,7 +3,7 @@
 # Desktop · Navigation (DeskNavigation)
 
 - Source: [DeskNavigation.dc.html](../DeskNavigation.dc.html)
-- Source hash: `sha256:5112ea424e0e6308`
+- Source hash: `sha256:437ec34e4eae44d7`
 - Page title: Desktop · Navigation
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `place` | enum | bots / terminals / workspaces | "terminals" |
-| `state` | enum | normal / folded / tooltip / narrow / narrowList / empty / signedOut | "normal" |
+| `state` | enum | normal / folded / tooltip / narrow / narrowList / empty / signedOut / noComputer | "normal" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +27,7 @@ Manifest records (`docs/design/manifest.json`):
 | place=terminals, state=folded / tooltip / narrowList | desktop | not-started | 0 |
 | place=bots / terminals / workspaces, state=normal / narrow / empty / signedOut | web | not-started | 0 |
 | place=terminals, state=folded / tooltip / narrowList | web | not-started | 0 |
+| place=bots, state=noComputer | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/export/DeskNavigation/`, 2×, not committed):
 
@@ -62,11 +63,14 @@ State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/exp
 | place=terminals, state=tooltip | light | `DeskNavigation/place-terminals__state-tooltip.light.png` |
 | place=terminals, state=narrowList | dark | `DeskNavigation/place-terminals__state-narrowList.dark.png` |
 | place=terminals, state=narrowList | light | `DeskNavigation/place-terminals__state-narrowList.light.png` |
+| place=bots, state=noComputer | dark | `DeskNavigation/place-bots__state-noComputer.dark.png` |
+| place=bots, state=noComputer | light | `DeskNavigation/place-bots__state-noComputer.light.png` |
 
 ## Shared components
 
 - **DeskBotChat** (theme={{theme}}, state=guardrail, width={{page.width}})
-- **DeskShell** (theme={{theme}}, nav={{place}}, nav-hover={{page.hover}}, bots={{page.bots}}, workspaces={{page.workspaces}}, width={{page.width}}, sidebar-collapsed={{page.folded}}, sidebar-over={{page.over}}, panes={{page.panes}}, work-empty={{page.empty}})
+- **DeskBotNew** (theme={{theme}}, state=first, others={{page.first}})
+- **DeskShell** (theme={{theme}}, nav={{place}}, platform={{page.platform}}, nav-hover={{page.hover}}, bots={{page.bots}}, workspaces={{page.workspaces}}, width={{page.width}}, sidebar-collapsed={{page.folded}}, sidebar-over={{page.over}}, panes={{page.panes}}, work-empty={{page.empty}})
 - **DeskTaskList** (theme={{theme}}, state={{page.tasks}}, width={{page.taskWidth}})
 
 ## Token
@@ -79,6 +83,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - if `{{page.bot}}`
   - component **DeskBotChat**
+- if `{{page.first}}`
+  - component **DeskBotNew**
 - if `{{page.shell}}`
   - component **DeskShell**
 - if `{{page.tasks}}`
@@ -92,13 +98,12 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Work that goes on without you”
-- “Sign in to create a Bot.”
-- “A Bot gives work to agents, and asks you when it needs you.”
-- “Sign in”
-- “New Bot”
+- “Your Bots work on your computer”
+- “Install Sigo on your Mac and sign in there as zio-314. It shows up here by itself.”
+- “Download for Mac”
 - “One place for your team’s work”
 - “Sign in to see your Workspaces.”
+- “Sign in”
 - “Put your agents to work”
 - “A Space is a folder where they keep working after you close Sigo.”
 - “New Space”

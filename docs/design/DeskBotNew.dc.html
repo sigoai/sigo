@@ -61,7 +61,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 <!-- Making a Bot is one thing to type: its name. Where it works and what it works with, a plan or an API key, are two rows that are already answered, and one sentence says what that means. Everything else is told to the Bot itself, in its first conversation (decision 0208) -->
 <div class="{{themeClass}} page {{platform}}">
   <div aria-hidden="{{dialog}}" class="behind">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="{{shellBots}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <sc-if value="{{dialog}}" hint-placeholder-val="{{ true }}">
@@ -132,7 +132,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","places","models","cloud","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"others":{"editor":null},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","places","models","cloud","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
@@ -173,7 +173,8 @@ class Component extends DCLogic {
       bars: stop ? null : [38, 92, 92].map((w) => 'width: ' + w + '%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular)'),
       first, needsModel: state === 'firstNoModel',
       dock: 'overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (none ? '-focus' : '') + ');',
-      botAdd: first ? [5, 5, 'Nova'] : null, botSelected: first ? 'Nova' : '', offlineMachine: gone ? 'MacBook Pro' : undefined,
+      // others: the Bots beside this one. empty = it is the first, signedOut = the first, without an account
+      shellBots: this.props.others ?? 'populated', botAdd: first ? [5, 5, 'Nova'] : null, botSelected: first ? 'Nova' : '', offlineMachine: gone ? 'MacBook Pro' : undefined,
       dots: botDots(5, 9), dotsLarge: botDots(5, 11),
       rows: [
         { what: 'Computer', name: cloud ? 'Cloud computer' : 'MacBook Pro', who: '', open: String(state === 'places' || free), style: 'font-weight: 500' },

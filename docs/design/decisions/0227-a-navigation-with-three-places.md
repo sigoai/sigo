@@ -21,10 +21,31 @@ date: 2026-12-28
 
 - **Three icons at the left edge, 72px wide: Bots, Terminals, Workspaces.** It is always there, also while the list beside it is folded. No other feature gets an icon here: it goes inside one of the three.
 - **Icons only.** The name is a tooltip at the right of the icon, and what a screen reader says.
-- **A red number says how many things wait for you in that place**, and there is none at zero. So a place that is not open never hides that somebody waits. `Next that needs you` goes through all three.
-- **Every place opens where it was left**, and Sigo opens in the place used last.
+- **A red number says how many things wait for you in that place**, and there is none at zero. So a place that is not open never hides that somebody waits. `Next that needs you` goes through all three, and stops once for each thing that is counted.
+  - Bots: every question and every Review of a Bot.
+  - Terminals: every agent that needs you, and every new device and operation that waits for approval.
+  - Workspaces: invitations, requests to join, Review requests that name you, requests to read an Explainer, and mentions you have not read. Other updates are not counted.
+- **Every place opens where it was left.**
 - **The account is at the foot**, with Settings in its menu. Signed out, Settings has its own icon there and the account is `Sign in`.
+- **Place** means these three and nothing else.
 - `Workspaces` is not called `Work`: Bots and terminals are work too, and the product has the word already.
+
+### Home is Bots
+
+- **Bots is the first page, on Desktop and in the browser alike.** `/` and the mark of Sigo lead there. The browser's own first page is gone, and there is no other home.
+- **Opening Sigo again goes back to where the person was.** Bots opens the first time, when that page is gone, and from the mark.
+- **Bots opens on the Bot that has waited longest**, else on the one that was open last.
+- **The first Bot is there from the start.** It is shown with its name and `What should Nova do?` before it exists, and is made with the first message, so a computer whose owner never writes to it keeps no Bot ([ADR-0118](../../adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md)). Nobody meets a form or an empty page.
+- **Bots need no account** ([ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md)). They run on the computer with the person's own model. An account adds what goes beyond it: other computers, the phone, the Cloud computer and Workspaces.
+- **A browser whose account has no computer** says how to add one, because a Bot has nowhere to be.
+
+What was on the browser's first page:
+
+| It was there                       | Now                                                                                |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
+| Cards that answer an agent         | Its row under `Needs you` in Terminals opens the terminal, where it is answered    |
+| A new device or an operation waits | A row under `Needs you` in Terminals. Its card opens over the page, as on Desktop  |
+| The computers                      | `Spaces` in Terminals lists them; `My computers` opens from the menu of a computer |
 
 ### The list beside it
 
@@ -40,7 +61,7 @@ date: 2026-12-28
 
 **It is the same frame, from the same boards.** Only what a browser has or lacks differs:
 
-- It has no window controls, so the mark of Sigo stands in their corner and leads to the first page.
+- It has no window controls, so the mark of Sigo stands in their corner and leads to Bots.
 - It runs on none of the computers: they have their names, none is `This computer`, and there is no filter ([0212](./0212-the-sidebar-lists-one-computer.md)).
 - Its shortcuts are those a page can have.
 
@@ -55,7 +76,7 @@ date: 2026-12-28
 - **Below 820px the list folds and the navigation stays.** The button shows the list over the page, beside the navigation.
 - **Bots that cannot be read** say so on the page of Bots, with the one step to take. Terminals is not affected and does not mention it.
 - **An empty place keeps its icon.** Its list has one line that says what it holds, and its page has the button that fills it.
-- **Signed out, all three stay**, so nothing moves on signing in. Terminals works; the other two say what they are for and have `Sign in`.
+- **Signed out, all three stay**, so nothing moves on signing in. Bots and Terminals work; Workspaces says what it is for and has `Sign in`.
 - **With Workspaces turned off in Labs**, its icon is not there.
 
 ### A Review away from its conversation
@@ -68,6 +89,9 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 ## Rejected alternatives
 
+- **Always opening on Bots.** It would take a person away from the terminal they left open.
+- **A first page of the browser alone**, with what waits and the computers. It says again what the numbers and the lists say.
+- **`Sign in` in place of Bots.** An earlier draw of this decision had it; nothing in a Bot needs an account.
 - **The old sidebar in the browser.** Workspaces are the same pages in both, so every page would be drawn and built for two frames.
 - **Words under the icons.** Drawn and turned down by the owner. They need 88px.
 - **56px.** The window controls of macOS then stand on the edge of the page while the list is folded.
@@ -78,7 +102,7 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 - The phone and iPad.
 - Shortcuts for the three places.
-- The code.
+- The code. Today Desktop hides Bots without an account and does not open their page.
 
 ## Superseded old decisions
 

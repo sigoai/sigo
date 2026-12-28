@@ -793,6 +793,16 @@
       "status": "not-started"
     },
     {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "bots",
+        "state": "noComputer"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",

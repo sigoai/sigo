@@ -38,8 +38,8 @@ body{margin:0}
     </div>
   </sc-if>
   <sc-if value="{{onWeb}}" hint-placeholder-val="{{ false }}">
-    <!-- A browser tab has no window controls. The mark stands in their place and leads to the first page -->
-    <a href="#" class="shell-ib" aria-label="Sigo, first page" style="position: absolute; z-index: 7; top: 8px; left: 14px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-card); color: var(--fg)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.500l1.500-4 2 7 1.500-3H15" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+    <!-- A browser tab has no window controls. The mark stands in their place and leads to Bots -->
+    <a href="#" class="shell-ib" aria-label="Sigo, Bots" style="position: absolute; z-index: 7; top: 8px; left: 14px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-card); color: var(--fg)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.500l1.500-4 2 7 1.500-3H15" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
   </sc-if>
   <button type="button" class="shell-ib" aria-label="{{sidebarToggleLabel}}" title="{{sidebarToggleTooltip}}" aria-pressed="{{sidebarOpen}}" style="{{sidebarToggleStyle}}">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.sidebar}}"></path></svg>
@@ -338,7 +338,7 @@ class Component extends DCLogic {
     // tries: 'running' | 'asking' | 'done' | 'kept' = several agents on one task, one row with their number, or the one that was kept; without: computers that are not added yet }
     // asks: [title, time], what Iris waits for instead of the index
     const inbox = this.props.inbox ?? {};
-    // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account at the foot of the navigation is Sign in; the other modes are signed in
+    // signedOut = no account: Bots are those of this computer (a board adds them with botAdd), only this computer is listed and the account at the foot of the navigation is Sign in; the other modes are signed in
     const botsMode = this.props.bots ?? 'populated';
     const hasAccount = botsMode !== 'signedOut';
     // unavailable = reading the Bots of this computer keeps failing; needsFix = its Bots data does not fit this version, which only that computer can fix. Desktop is on it, so it opens Settings; a browser says where to go
@@ -733,7 +733,7 @@ class Component extends DCLogic {
       return [navRow(name, { letter: name.charAt(0), tile: tile(tone), fold: open ? icons.chevronDown : icons.chevron, expanded: String(open), state: workspaceWaits && inbox.waitingOn !== 'Explainers' && name === (workspaceOpen === 'design-crit' ? 'Payments' : 'Design Crit') ? 'needs' : '' }),
         ...(open ? ['Tasks', 'Projects', 'Documents', 'Designs', 'Explainers'].map((page) => navRow(page, { under: true, on: page.toLowerCase() === workspacePage })) : [])];
     });
-    const navList = nav === 'bots' ? { title: 'Bots', add: hasAccount ? 'New Bot' : 'Sign in to create Bots', says: bots.length || botsProblem ? '' : 'They work while you are away.', rows: botNavRows }
+    const navList = nav === 'bots' ? { title: 'Bots', add: 'New Bot', says: bots.length || botsProblem ? '' : 'They work while you are away.', rows: botNavRows }
       : nav === 'workspaces' ? { title: 'Workspaces', add: hasAccount ? 'New Workspace' : 'Sign in to create Workspaces', says: noWorkspaces ? 'Where a team keeps its work.' : '', rows: [...workspaceRows,
         // An Explainer belongs to a person first (ADR-0075): a Workspace lists those shared with it, this row the person's own
         ...(hasAccount ? [navRow('My Explainers', { icon: icons.page, href: 'DeskExplainerList.dc.html', gap: true, on: mine, state: workspaceWaits && inbox.waitingOn === 'Explainers' ? 'needs' : '' })] : [])] } : null;
