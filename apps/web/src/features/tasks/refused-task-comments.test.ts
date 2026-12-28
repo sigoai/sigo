@@ -114,3 +114,13 @@ it("gives a refused edit back to the comment, and names the Task when the commen
     returned: { problem: "Not saved. The comment was deleted. Your text is still here." },
   });
 });
+
+it("leaves a text in the outbox when nobody can say which Task it belongs to", async () => {
+  const kept = keptIn(
+    refusal("m-1", { id: "a", threadId: "gone", body: "A reply" }, { code: "NOT_FOUND" }),
+  );
+  const told = await giveBackRefusedComments(await openTab(kept), drafts);
+  expect(told.map(({ mutationId }) => mutationId)).toEqual(["m-1"]);
+  expect(texts()).toEqual({});
+  expect([...kept.keys()]).toEqual(["m-1"]);
+});

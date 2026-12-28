@@ -20,11 +20,23 @@ const TASK_COMMENT_DRAFTS_PREFIX = "sigo:task-comment-drafts:v1:";
 /** The field a draft belongs to: a new comment on a Task, a reply to a thread, or the edit of a comment. */
 export type TaskCommentDraftTarget = `${"task" | "thread" | "comment"}:${string}`;
 
+/** What a field is about. Its target is the name of its draft. */
+export function readDraftTarget(target: string): {
+  readonly kind: "task" | "thread" | "comment";
+  readonly id: string;
+} {
+  const separator = target.indexOf(":");
+  const kind = target.slice(0, separator);
+  return {
+    kind: kind === "task" || kind === "thread" ? kind : "comment",
+    id: target.slice(separator + 1),
+  };
+}
+
 const draftSchema = z.object({
   /** Names the change that the text becomes, and the comment when it is a new one. */
   id: z.string().min(1),
-  /** Null while nobody on this device knows the Task of a thread. */
-  taskId: z.string().min(1).nullable(),
+  taskId: z.string().min(1),
   text: z.string().min(1),
   /** Text that came back because it was not posted. It stands before what was typed since. */
   returned: z
@@ -61,7 +73,7 @@ const NOTHING: StoredTaskComments = { drafts: {}, sending: [] };
 export interface ReturnedTaskComment {
   readonly mutationId: string;
   readonly target: TaskCommentDraftTarget;
-  readonly taskId: string | null;
+  readonly taskId: string;
   readonly text: string;
   readonly problem: string;
 }
@@ -152,7 +164,7 @@ function withReturned(
   const returned = [earlier, back.text].filter(Boolean).join("\n\n");
   return {
     id: before?.id ?? uuidv7(),
-    taskId: before?.taskId ?? taskId,
+    taskId,
     text: joinCommentAttachments([returned, typed].filter(Boolean).join("\n\n"), [
       ...held.attachments,
       ...back.attachments,
