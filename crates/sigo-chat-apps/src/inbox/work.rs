@@ -78,8 +78,12 @@ impl Context {
                 self.store.finish(&connection.id, event).await?;
                 self.tell(connection, chat, "This Bot is private.").await
             }
-            Work::Group { group, message } => {
-                self.answer_group(connection, event, group, message, now)
+            Work::Group {
+                group,
+                message,
+                mentioned,
+            } => {
+                self.answer_group(connection, event, group, (message, *mentioned), now)
                     .await
             }
             Work::NotAllowed {
@@ -96,8 +100,11 @@ impl Context {
             }
             Work::AskOwner { group } => self.ask_owner(connection, event, group, now).await,
             Work::Left {
-                threads, question, ..
+                group,
+                threads,
+                question,
             } => {
+                self.overheard.forget_group(group);
                 self.end_group(&connection.bot, threads, question.as_ref(), now)
                     .await?;
                 self.store.finish(&connection.id, event).await

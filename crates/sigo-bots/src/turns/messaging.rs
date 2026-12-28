@@ -1,9 +1,9 @@
 use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
 use super::{
-    BotConversationItem, BotSummary, Duration, InsertUserTurnInput, TurnCommandError, TurnEngine,
-    bot_item_to_json, bot_summary_to_json, scrub_webhook_tokens, short_hex_12, truncate_preview,
-    wrap_untrusted_content,
+    BotConversationItem, BotSummary, Duration, InsertUserTurnInput, OutsideMessage,
+    TurnCommandError, TurnEngine, TurnReply, bot_item_to_json, bot_summary_to_json,
+    scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
 };
 
 pub(super) struct SentMessage {
@@ -28,7 +28,7 @@ impl TurnEngine {
         text: &str,
         source: super::MessageSource,
         quote: Option<&str>,
-        outside: Option<(&ConversationId, &str)>,
+        outside: Option<(&ConversationId, &OutsideMessage<'_>)>,
     ) -> Result<SentMessage, TurnCommandError> {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
@@ -68,7 +68,7 @@ impl TurnEngine {
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
         let (raw_prompt_text, tainted, taint_source) =
             if let super::MessageSource::Untrusted { label } = &source {
-                let content = outside.map(|(_, speaker)| format!("{speaker}: {text}"));
+                let content = outside.map(|(_, said)| format!("{}: {text}", said.speaker));
                 let wrapped =
                     wrap_untrusted_content(content.as_deref().unwrap_or(text), Some(label));
                 (wrapped.wrapped, true, Some(wrapped.source))
@@ -108,7 +108,7 @@ impl TurnEngine {
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
             conversation_id: conversation,
-            speaker: outside.map(|(_, speaker)| speaker.to_owned()),
+            speaker: outside.map(|(_, said)| said.speaker.to_owned()),
             bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
@@ -120,6 +120,7 @@ impl TurnEngine {
             taint_source,
             reply_to_card_id: None,
             reply_to_title: None,
+            reply: TurnReply::after_message(outside.is_none_or(|(_, said)| said.mentioned)),
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;
@@ -137,6 +138,9 @@ impl TurnEngine {
             });
         }
 
+        if let Some((_, said)) = outside {
+            self.overheard.add(&outcome.turn.id, said.overheard);
+        }
         if let Some(marker) = &outcome.reset {
             self.emit_reset_marker(marker);
         }
@@ -276,6 +280,7 @@ impl TurnEngine {
                     }),
                 );
                 self.emit_bots_updated().await;
+                self.overheard.forget(&turn_id);
                 drop(admission);
                 self.release_slot(&bot_id, &turn.conversation_id).await;
             }

@@ -26,7 +26,12 @@ const GROUP_AGE_MS: i64 = 1_800_000;
 /// What a chat app's module makes of an event that concerns the Bot.
 pub(crate) enum Incoming {
     Direct(DirectMessage),
-    Group(GroupMessage),
+    /// Text from a person in a group, whoever it is for.
+    Group {
+        from: PersonId,
+        to: Addressee,
+        message: GroupMessage,
+    },
     /// The Bot is in a group now. Without `by`, no person put it there.
     Joined {
         chat: ChatId,
@@ -34,6 +39,16 @@ pub(crate) enum Incoming {
         by: Option<PersonId>,
     },
     Left(ChatId),
+}
+
+/// Whom a group message is for, as far as the message itself shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Addressee {
+    /// It mentions the Bot, or replies to it.
+    Bot,
+    /// It mentions somebody, and not the Bot.
+    SomebodyElse,
+    Nobody,
 }
 
 /// Text from a person, never from another bot.
@@ -63,7 +78,7 @@ pub(crate) struct Quote {
     pub text: Option<String>,
 }
 
-/// Text that a person addressed to the Bot in a group. It is stored only for an allowed group.
+/// What a person said in a group. It is stored only when the core admits it as said to the Bot.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct GroupMessage {
@@ -95,6 +110,8 @@ pub(crate) enum Work {
     Group {
         group: String,
         message: GroupMessage,
+        /// Whether it was surely for the Bot. If not, the Bot may stay silent.
+        mentioned: bool,
     },
     /// Somebody spoke to the Bot in a group that is not allowed, and is told so.
     #[serde(rename_all = "camelCase")]
@@ -191,7 +208,7 @@ impl Context {
         let now = self.clock.now().0;
         let fresh = match &incoming {
             Incoming::Direct(message) => direct_is_fresh(message.words.sent_at_ms, now),
-            Incoming::Group(message) => group_is_fresh(message.sent_at_ms, now),
+            Incoming::Group { message, .. } => group_is_fresh(message.sent_at_ms, now),
             Incoming::Joined { .. } | Incoming::Left(_) => true,
         };
         if !fresh {
@@ -211,7 +228,10 @@ impl Context {
             Incoming::Direct(message) => {
                 self.admit_direct(connection, message, &owner, now).await?
             }
-            Incoming::Group(message) => self.admit_group(connection, message, now).await?,
+            Incoming::Group { from, to, message } => {
+                self.admit_group(connection, &from, to, message, now)
+                    .await?
+            }
             Incoming::Joined { chat, name, by } => {
                 let by_owner = by.is_some_and(|person| person == owner.person);
                 self.join_group(connection, &chat, name.as_deref(), by_owner, now)

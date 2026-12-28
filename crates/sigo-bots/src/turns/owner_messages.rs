@@ -7,7 +7,7 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId}
 use tokio::sync::broadcast;
 
 use super::TurnCommandError;
-use super::TurnEngine;
+use super::{Overheard, TurnEngine};
 use crate::OutsideAccess;
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +44,44 @@ pub struct FinishedTurn {
     pub bot_id: BotId,
     pub turn_id: TurnId,
     pub reply: String,
+}
+
+/// Something said in an Outside conversation.
+#[derive(Clone, Copy)]
+pub struct OutsideMessage<'a> {
+    pub speaker: &'a str,
+    pub text: &'a str,
+    /// Whether it was surely for the Bot. The turn of any other message may end without a reply.
+    pub mentioned: bool,
+    /// What others wrote there since the last turn. The model reads it as untrusted content, and it is
+    /// never saved.
+    pub overheard: &'a [Overheard],
+}
+
+impl<'a> OutsideMessage<'a> {
+    /// Words that somebody addressed to the Bot.
+    pub fn to_bot(speaker: &'a str, text: &'a str) -> Self {
+        Self {
+            speaker,
+            text,
+            mentioned: true,
+            overheard: &[],
+        }
+    }
+}
+
+/// How far the reply of an Outside turn is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutsideReply {
+    /// At work, and may still end without a word. Nothing may show in the conversation.
+    Undecided,
+    /// At work, and known to reply.
+    Replying,
+    Replied(String),
+    /// Over, with nothing to say: the model chose so, somebody stopped it, or a notice said it all.
+    Silent,
+    /// Over without the reply that it owed.
+    Unfinished,
 }
 
 /// A new decision for the owner. Only its identity and scope cross the port.
@@ -258,11 +296,13 @@ impl OwnerMessages {
         bot_id: &BotId,
         conversation_id: &ConversationId,
         operation_id: OperationId,
-        speaker: &str,
-        text: &str,
+        message: OutsideMessage<'_>,
     ) -> Result<TurnId, OutsideError> {
-        let speaker = display_label(speaker)?;
-        let text = text.trim();
+        let text = message.text.trim();
+        let message = OutsideMessage {
+            speaker: display_label(message.speaker)?,
+            ..message
+        };
         validate_message(text, None, 32_000)?;
         let label = self
             .0
@@ -280,7 +320,7 @@ impl OwnerMessages {
                 text,
                 MessageSource::Untrusted { label },
                 None,
-                Some((conversation_id, speaker)),
+                Some((conversation_id, &message)),
             )
             .await
             .map(|sent| sent.turn_id)
@@ -322,8 +362,13 @@ impl OwnerMessages {
         bot: &BotId,
         conversation: &ConversationId,
         turn: &TurnId,
-    ) -> Result<Option<String>, DomainError> {
-        self.reply_in(bot, conversation, turn).await
+    ) -> Result<OutsideReply, DomainError> {
+        self.0
+            .turn_store()
+            .outside_reply(bot, conversation, turn)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
     }
 
     /// A settled turn with no assistant message has an empty reply. Only pending turns

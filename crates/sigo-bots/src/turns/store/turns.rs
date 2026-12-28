@@ -7,7 +7,7 @@ use super::{
     Value, append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use crate::turns::taint::sha256_hex;
+use crate::turns::{reply::TurnReply, taint::sha256_hex};
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{
@@ -197,6 +197,24 @@ impl TurnStore {
             .await
     }
 
+    /// `false` when the turn no longer has to say whether it answers.
+    pub(crate) async fn decide_reply(
+        &self,
+        turn: &TurnId,
+        reply: TurnReply,
+    ) -> Result<bool, StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE bot_turns SET reply = ?2
+                     WHERE id = ?1 AND status = 'running' AND reply = 'undecided'",
+                    params![turn.as_str(), reply],
+                )? == 1)
+            })
+            .await
+    }
+
     pub(crate) async fn has_unfinished_turns(&self, bot: &BotId) -> Result<bool, StoreError> {
         let bot = bot.clone();
         self.sqlite.read_async(move |conn| {
@@ -273,7 +291,7 @@ impl TurnStore {
                 conn.query_row(
                     "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                         started_at, finished_at, steering_count, parked_card_id,
-                        parked_call_id, prompt_text, updated_at, conversation_id
+                        parked_call_id, prompt_text, updated_at, conversation_id, reply
                  FROM bot_turns
                  WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
@@ -374,11 +392,14 @@ impl TurnStore {
                 let effective_tainted = outside || input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
 
                 if steered {
+                    let now: TurnReply = tx.query_row(
+                        "SELECT reply FROM bot_turns WHERE id = ?1", [turn_id.as_str()], |row| row.get(0),
+                    )?;
                     tx.execute(
                         "UPDATE bot_turns SET steering_count = steering_count + 1,
-                         tainted = MAX(tainted, ?1), taint_source = COALESCE(taint_source, ?2), updated_at = ?3
+                         tainted = MAX(tainted, ?1), taint_source = COALESCE(taint_source, ?2), updated_at = ?3, reply = ?6
                          WHERE id = ?4 AND conversation_id = ?5",
-                        params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str()],
+                        params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str(), now.joined_by(input.reply)],
                     )?;
                 } else {
                     let queued = outside && (outside_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
@@ -389,8 +410,8 @@ impl TurnStore {
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-                    prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+                    prompt_text, updated_at, reply
+                 ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
                     params![
                         turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -401,6 +422,7 @@ impl TurnStore {
                         input.prompt_text,
                         conversation.as_str(),
                         if queued { "queued" } else { "running" },
+                        input.reply,
                     ],
                 )?;
 

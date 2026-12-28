@@ -127,21 +127,25 @@ impl TurnEngine {
                 tool: call.name.clone(),
                 reason,
             })?;
-        if state.conversation_kind != crate::ConversationKind::Owner
-            && !self
-                .turn_tools(state.conversation_kind)
-                .iter()
-                .any(|spec| spec.name == call.name)
-        {
-            return self
-                .answer_model_call(
-                    bot_id,
-                    turn_id,
-                    &call,
-                    "This tool is unavailable in this conversation.".to_owned(),
-                    true,
-                )
-                .await;
+        if state.conversation_kind != crate::ConversationKind::Owner {
+            let reply = self
+                .turn_progress(turn_id)
+                .await
+                .map_err(|reason| ToolRunError::NotRun {
+                    tool: call.name.clone(),
+                    reason: reason.into(),
+                })?
+                .reply;
+            let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
+                let offered = self.turn_tools(state.conversation_kind, reply);
+                (!offered.iter().any(|spec| spec.name == call.name))
+                    .then_some("This tool is unavailable in this conversation.")
+            });
+            if let Some(refusal) = refusal {
+                return self
+                    .answer_model_call(bot_id, turn_id, &call, refusal.to_owned(), true)
+                    .await;
+            }
         }
         if call.name == REQUEST_CONNECTION
             && let Some(connectors) = self.ports.connectors.as_ref()

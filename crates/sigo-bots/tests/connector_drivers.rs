@@ -983,7 +983,12 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         ("op-2", "Jo", "Hi there", "Hello Jo"),
     ] {
         let id = port
-            .send_outside(&bot, &group, op.parse().unwrap(), speaker, text)
+            .send_outside(
+                &bot,
+                &group,
+                op.parse().unwrap(),
+                sigo_bots::OutsideMessage::to_bot(speaker, text),
+            )
             .await
             .unwrap();
         let reply = tokio::time::timeout(Duration::from_secs(5), finished.recv())
@@ -1092,8 +1097,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             &bot,
             &group,
             "op".parse().unwrap(),
-            "Mei",
-            "Read the memory",
+            sigo_bots::OutsideMessage::to_bot("Mei", "Read the memory"),
         )
         .await
         .unwrap();
@@ -1177,9 +1181,14 @@ async fn outside_connector_calls_use_the_read_policy_and_never_park() {
         .open_outside(&bot, "Group", "Source", OutsideAccess::Read)
         .await
         .unwrap();
-    port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Read and write")
-        .await
-        .unwrap();
+    port.send_outside(
+        &bot,
+        &group,
+        "op".parse().unwrap(),
+        sigo_bots::OutsideMessage::to_bot("Mei", "Read and write"),
+    )
+    .await
+    .unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(5), finished.recv())
         .await
         .unwrap()
@@ -1218,7 +1227,12 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
                 .await
                 .unwrap();
             let refusal = port
-                .send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Read a file")
+                .send_outside(
+                    &bot,
+                    &group,
+                    "op".parse().unwrap(),
+                    sigo_bots::OutsideMessage::to_bot("Mei", "Read a file"),
+                )
                 .await
                 .unwrap_err();
             assert!(matches!(refusal, OutsideError::ModelNotIsolated));
@@ -1263,7 +1277,12 @@ async fn outside_clean_and_end_preserve_history_but_never_clear_taint() {
         .await
         .unwrap();
     let send = |op: &str, text: &'static str| {
-        port.send_outside(&bot, &group, op.parse().unwrap(), "Mei", text)
+        port.send_outside(
+            &bot,
+            &group,
+            op.parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Mei", text),
+        )
     };
     let compact = |id: String| {
         bench.state.turns.compact_context(CompactBotContextRequest {
@@ -1337,7 +1356,12 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .await
         .unwrap();
     let turn = port
-        .send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Hello")
+        .send_outside(
+            &bot,
+            &group,
+            "op".parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Mei", "Hello"),
+        )
         .await
         .unwrap();
     let read = async || {
@@ -1365,7 +1389,12 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .await
         .unwrap();
     let other_turn = port
-        .send_outside(&bot, &other, "op".parse().unwrap(), "Jo", "Another turn")
+        .send_outside(
+            &bot,
+            &other,
+            "op".parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Jo", "Another turn"),
+        )
         .await
         .unwrap();
     let owner_turn = port
@@ -1486,7 +1515,12 @@ async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
             .await
             .unwrap();
         let turn = port
-            .send_outside(&bot, &group, "op".parse().unwrap(), speaker, "Fix login")
+            .send_outside(
+                &bot,
+                &group,
+                "op".parse().unwrap(),
+                sigo_bots::OutsideMessage::to_bot(speaker, "Fix login"),
+            )
             .await
             .unwrap();
         let opened = tokio::time::timeout(Duration::from_secs(5), decisions.recv())
@@ -1567,9 +1601,14 @@ async fn outside_proposals_need_a_trusted_choice_and_create_one_task_on_start() 
             .open_outside(&bot, title, "Telegram", OutsideAccess::AnswerOnly)
             .await
             .unwrap();
-        port.send_outside(&bot, &group, "op".parse().unwrap(), "Owner", "Fix login")
-            .await
-            .unwrap();
+        port.send_outside(
+            &bot,
+            &group,
+            "op".parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Owner", "Fix login"),
+        )
+        .await
+        .unwrap();
         finished.recv().await.unwrap();
         let card = bench
             .bot()
@@ -1740,9 +1779,14 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
                 .open_outside(&bot, "#eng", "Telegram", OutsideAccess::Read)
                 .await
                 .unwrap();
-            port.send_outside(&bot, &group, "ask".parse().unwrap(), "Mei", "Fix login")
-                .await
-                .unwrap();
+            port.send_outside(
+                &bot,
+                &group,
+                "ask".parse().unwrap(),
+                sigo_bots::OutsideMessage::to_bot("Mei", "Fix login"),
+            )
+            .await
+            .unwrap();
             updates.changed().await.unwrap();
             let asked = port.proposal_lines(&bot, &group).await.unwrap();
             assert_eq!(asked.len(), 1);
@@ -1834,8 +1878,7 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
                 &bot,
                 &group,
                 "follow".parse().unwrap(),
-                "Mei",
-                "What happened?",
+                sigo_bots::OutsideMessage::to_bot("Mei", "What happened?"),
             )
             .await
             .unwrap();
@@ -1880,9 +1923,14 @@ async fn a_proposal_title_must_fit_the_client_utf16_limit() {
             .open_outside(&bot, name, "Telegram", sigo_bots::OutsideAccess::AnswerOnly)
             .await
             .unwrap();
-        port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Fix login")
-            .await
-            .unwrap();
+        port.send_outside(
+            &bot,
+            &group,
+            "op".parse().unwrap(),
+            sigo_bots::OutsideMessage::to_bot("Mei", "Fix login"),
+        )
+        .await
+        .unwrap();
         finished.recv().await.unwrap();
         assert_eq!(
             port.proposal_lines(&bot, &group).await.unwrap().len(),
@@ -1911,9 +1959,14 @@ async fn a_long_proposal_requires_the_owner_to_see_the_whole_draft() {
         .open_outside(&bot, "#eng", "Telegram", OutsideAccess::AnswerOnly)
         .await
         .unwrap();
-    port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Fix login")
-        .await
-        .unwrap();
+    port.send_outside(
+        &bot,
+        &group,
+        "op".parse().unwrap(),
+        sigo_bots::OutsideMessage::to_bot("Mei", "Fix login"),
+    )
+    .await
+    .unwrap();
     finished.recv().await.unwrap();
     let card = bench
         .bot()

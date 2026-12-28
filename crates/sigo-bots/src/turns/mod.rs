@@ -21,13 +21,16 @@ mod lifecycle;
 mod messaging;
 mod owner_messages;
 pub use owner_messages::{
-    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OwnerMessages,
-    ProposalLine, QuestionAccess,
+    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OutsideMessage,
+    OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
 };
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
 mod quiet_turns;
+pub(crate) mod reply;
+pub use reply::Overheard;
+pub(crate) use reply::TurnReply;
 mod rpc;
 mod state_machine;
 pub(crate) mod store;
@@ -292,6 +295,7 @@ pub struct TurnEngine {
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
+    overheard: Arc<reply::OverheardLines>,
 }
 
 fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
@@ -323,6 +327,7 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),
+            overheard: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
         };

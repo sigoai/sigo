@@ -1,11 +1,15 @@
 use crate::{
     Connection, Context, Error, Result,
+    groups::GroupReply,
     ids::{ChatId, EventId, MessageId, ThreadId},
     platform::{Outbound, Part},
 };
 use rusqlite::params;
 use sigo_types::id::{ConversationId, TurnId};
 use tokio::time::Instant;
+
+/// The details stay in Sigo, because they can name files or tools.
+const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
 
 struct Destination {
     chat: ChatId,
@@ -135,21 +139,19 @@ impl Context {
         let parts: Vec<Part> = if let Some(parts) = &target.parts {
             serde_json::from_str(parts).map_err(|_| Error::Storage)?
         } else {
-            let text = match &target.reply {
-                Some(text) => Some(text.clone()),
+            let reply = match &target.reply {
+                Some(text) => GroupReply::Replied(text.clone()),
                 None => {
                     self.host
                         .group_reply(&connection.bot, &thread, &target.turn)
                         .await?
                 }
             };
-            let Some(text) = text else {
-                return Ok(false);
-            };
-            let parts = if text.is_empty() {
-                Vec::new()
-            } else {
-                connection.platform.render(&text)
+            let parts = match reply {
+                GroupReply::Undecided | GroupReply::Replying => return Ok(false),
+                GroupReply::Replied(text) if !text.is_empty() => connection.platform.render(&text),
+                GroupReply::Replied(_) | GroupReply::Silent => Vec::new(),
+                GroupReply::Unfinished => vec![connection.platform.plain(UNFINISHED)],
             };
             let encoded = serde_json::to_string(&parts).map_err(|_| Error::Storage)?;
             let empty = parts.is_empty();

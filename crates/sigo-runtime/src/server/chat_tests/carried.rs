@@ -64,6 +64,7 @@ fn with_earlier_tables(dir: &std::path::Path) -> Connection {
         "group_inflight",
         "group_replies",
         "group_turns",
+        "thread_people",
         "threads",
         "groups",
         "decision_notices",
@@ -222,6 +223,48 @@ async fn an_upgrade_keeps_the_pairing_groups_threads_and_unsent_parts() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_group_message_stored_before_follow_ups_existed_is_still_a_mention() {
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+        .create(&dir)
+        .unwrap();
+    let path = dir.join("bots.sqlite");
+    let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
+    let plan = sigo_chat_apps::schema_plan();
+    let earlier = SchemaPlan {
+        migrations: &plan.migrations[..8],
+        ..plan
+    };
+    rehearse_and_apply(&path, &mut db, &earlier).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO chatapp_accounts (id, bot_id, app, app_account, name, username)
+               VALUES ('account', 'bot', 'telegram', '1', 'Ada', 'ada_bot');
+           INSERT INTO chatapp_events (account_id, event, work) VALUES
+               ('account', '1', '{"kind":"group","group":"g","message":{}}'),
+               ('account', '2', '{"kind":"askOwner","group":"g"}'),
+               ('account', '3', NULL);"#,
+    )
+    .unwrap();
+    rehearse_and_apply(&path, &mut db, &plan).unwrap();
+    let work = |event: &str| -> Option<String> {
+        db.query_row(
+            "SELECT work FROM chatapp_events WHERE event = ?1",
+            [event],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&work("1").unwrap()).unwrap(),
+        json!({"kind":"group","group":"g","message":{},"mentioned":true})
+    );
+    assert_eq!(work("2").unwrap(), r#"{"kind":"askOwner","group":"g"}"#);
+    assert_eq!(work("3"), None);
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 async fn moved(telegram: &FakeTelegram, bundle: &ImportMigrationRequest) -> (Runtime, PathBuf) {
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -287,7 +330,7 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "notices": [],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,
-            "pausedAt":null, "limitedAt":null, "threads":[]}]
+            "pausedAt":null, "limitedAt":null, "threads":[], "people":[]}]
     });
     bundle["extensions"]["accounts"]
         .as_array_mut()

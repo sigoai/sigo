@@ -1,5 +1,5 @@
-//! Reads an update of the Bot API. What is not text for the Bot, in a private chat or addressed
-//! to it in a group, ends here.
+//! Reads an update of the Bot API. What is not text of a person ends here. Whether a group message is
+//! for the Bot is decided in the core, from what the message says about it.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::api;
 use crate::{
     ids::{ChatId, MessageId, PersonId, ThreadId},
-    inbox::{DirectMessage, GroupMessage, Incoming, Quote, Words},
+    inbox::{Addressee, DirectMessage, GroupMessage, Incoming, Quote, Words},
 };
 
 pub(super) enum Update {
@@ -85,6 +85,8 @@ struct Entity {
     kind: String,
     offset: usize,
     length: usize,
+    /// The person, when a mention has no username to show.
+    user: Option<User>,
 }
 
 #[derive(Deserialize)]
@@ -216,17 +218,14 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
     }))
 }
 
-fn names(entity: &Entity, text: &str, username: &str) -> bool {
+/// Whether an entity mentions this Bot or somebody else. `None` when it mentions nobody.
+fn names_bot(entity: &Entity, text: &str, bot: i64, username: &str) -> Option<bool> {
+    if entity.kind == "text_mention" {
+        return entity.user.as_ref().map(|user| user.id == bot);
+    }
     let units = text.encode_utf16().collect::<Vec<_>>();
-    let Some(end) = entity.offset.checked_add(entity.length) else {
-        return false;
-    };
-    let Some(slice) = units.get(entity.offset..end) else {
-        return false;
-    };
-    let Ok(value) = String::from_utf16(slice) else {
-        return false;
-    };
+    let end = entity.offset.checked_add(entity.length)?;
+    let value = String::from_utf16(units.get(entity.offset..end)?).ok()?;
     let handle = match entity.kind.as_str() {
         "mention" => value.strip_prefix('@'),
         "bot_command" => value
@@ -235,7 +234,19 @@ fn names(entity: &Entity, text: &str, username: &str) -> bool {
             .map(|(_, handle)| handle),
         _ => None,
     };
-    handle.is_some_and(|s| s.eq_ignore_ascii_case(username))
+    handle.map(|handle| handle.eq_ignore_ascii_case(username))
+}
+
+fn mentions(entities: &[Entity], text: &str, bot: i64, username: &str) -> Addressee {
+    let mut to = Addressee::Nobody;
+    for entity in entities {
+        match names_bot(entity, text, bot, username) {
+            Some(true) => return Addressee::Bot,
+            Some(false) => to = Addressee::SomebodyElse,
+            None => {}
+        }
+    }
+    to
 }
 
 fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<Incoming> {
@@ -249,10 +260,17 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
         .as_ref()
         .filter(|q| q.by(bot))
         .map(|q| message(q.message_id));
-    if reply.is_none() && !m.entities.iter().any(|e| names(e, &m.text, username)) {
+    let to = if reply.is_some() {
+        Addressee::Bot
+    } else {
+        mentions(&m.entities, &m.text, bot, username)
+    };
+    // Outside a topic Telegram has no thread. The General topic is the main chat of the group, where
+    // people go on talking about anything, so there the Bot follows nobody either.
+    if to != Addressee::Bot && !(m.chat.is_forum && m.message_thread_id.is_some_and(|id| id != 1)) {
         return None;
     }
-    Some(Incoming::Group(GroupMessage {
+    let message = GroupMessage {
         chat: chat(m.chat.id),
         name: m.chat.title,
         // Messages of the General topic do not say so.
@@ -271,7 +289,12 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
         forwarded,
         quoted: quoted.and_then(|q| q.text),
         sent_at_ms: m.date.saturating_mul(1000),
-    }))
+    };
+    Some(Incoming::Group {
+        from: person(m.from.id),
+        to,
+        message,
+    })
 }
 
 #[cfg(test)]
@@ -280,7 +303,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_person_who_addresses_the_bot_in_a_group_is_read() {
+    fn a_group_message_is_for_the_bot_when_a_person_names_it() {
         for (kind, sender_bot, forwarded, text, entity, expected) in [
             ("group", false, false, "@ada_bot", "mention", true),
             ("supergroup", false, true, "@ADA_BOT", "mention", true),
@@ -301,11 +324,55 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            assert_eq!(
-                read(update, 9, "ada_bot").is_some(),
-                expected,
-                "{text} {kind} {entity}"
+            let for_bot = matches!(
+                read(update, 9, "ada_bot"),
+                Some(Update::Incoming(Incoming::Group {
+                    to: Addressee::Bot,
+                    ..
+                }))
             );
+            assert_eq!(for_bot, expected, "{text} {kind} {entity}");
         }
+    }
+
+    #[test]
+    fn in_a_topic_a_message_says_whether_it_is_for_somebody_else() {
+        let mention = |text: &str, user: Option<i64>| {
+            let kind = if user.is_some() {
+                "text_mention"
+            } else {
+                "mention"
+            };
+            let mut entity = json!({"type":kind, "offset":0, "length":text.len()});
+            if let Some(id) = user {
+                entity["user"] = json!({"id":id,"is_bot":false});
+            }
+            json!([entity])
+        };
+        let read_in = |topic: Option<i64>, text: &str, entities: Value| {
+            let raw = json!({"chat":{"id":-8,"type":"supergroup","is_forum":true},"from":{"id":1,"is_bot":false},
+                "message_id":3, "message_thread_id":topic, "date":2000, "text":text, "entities":entities});
+            let update = api::Update {
+                id: 1,
+                message: Some(raw),
+                my_chat_member: None,
+            };
+            match read(update, 9, "ada_bot") {
+                Some(Update::Incoming(Incoming::Group { to, .. })) => Some(to),
+                _ => None,
+            }
+        };
+        let topic = Some(5);
+        for (text, entities, expected) in [
+            ("and then?", json!([]), Addressee::Nobody),
+            ("@bob", mention("@bob", None), Addressee::SomebodyElse),
+            ("Bob", mention("Bob", Some(2)), Addressee::SomebodyElse),
+            ("Ada", mention("Ada", Some(9)), Addressee::Bot),
+        ] {
+            assert_eq!(read_in(topic, text, entities), Some(expected), "{text}");
+        }
+        // The General topic is the main chat of the group.
+        assert_eq!(read_in(None, "and then?", json!([])), None);
+        assert_eq!(read_in(Some(1), "@bob", mention("@bob", None)), None);
     }
 }
