@@ -1,6 +1,7 @@
 import type { FocusEvent } from "react";
 
 import { CommentComposer } from "../comments/comment-composer.tsx";
+import { useAfterPress } from "../comments/use-after-press.ts";
 import {
   useTaskCommentDraft,
   type TaskCommentDraftStore,
@@ -33,6 +34,7 @@ export function TaskCommentField({
   /** The focus went elsewhere and there is nothing to keep. */
   readonly onLeaveEmpty?: (() => void) | undefined;
 }) {
+  const afterPress = useAfterPress();
   const draft = useTaskCommentDraft(drafts, target);
   const text = draft?.text ?? "";
   const attachments = useTaskCommentAttachments({ drafts, target, taskId, value: text });
@@ -41,7 +43,7 @@ export function TaskCommentField({
     // The field keeps the focus of the page while another window has the keyboard.
     if (text || attachments?.uploads.length || currentTarget.contains(relatedTarget)) return;
     if (currentTarget.contains(document.activeElement)) return;
-    onLeaveEmpty?.();
+    if (onLeaveEmpty) afterPress(onLeaveEmpty);
   }
 
   return (

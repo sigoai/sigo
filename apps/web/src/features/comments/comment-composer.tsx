@@ -32,6 +32,7 @@ import {
 } from "./comment-attachment-field.tsx";
 import { joinCommentAttachments, splitCommentAttachments } from "./comment-attachments.ts";
 import { commentMarkdown } from "./comment-text.ts";
+import { useAfterPress } from "./use-after-press.ts";
 
 export interface CommentComposerProps {
   /** Names the field, and stands in it while it is empty: `Add a comment`, `Leave a reply…`. */
@@ -96,6 +97,7 @@ export function CommentComposer({
   const problemId = useId();
   const [focused, setFocused] = useState(false);
   const [inTable, setInTable] = useState(false);
+  const afterPress = useAfterPress();
   const picker = useRef<HTMLInputElement>(null);
   const pick = () => picker.current?.click();
   const slash = useSlashMenu({
@@ -233,7 +235,9 @@ export function CommentComposer({
   const said = waitsFor ?? leftOut ?? problem;
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+    const field = event.currentTarget;
+    if (field.contains(event.relatedTarget)) return;
+    afterPress(() => setFocused(field.contains(document.activeElement) && document.hasFocus()));
   }
 
   return (

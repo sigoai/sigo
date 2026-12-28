@@ -2,6 +2,7 @@ import type { TaskComment } from "@sigo/tasks/contract";
 import { useState, type FocusEvent } from "react";
 
 import { CommentComposer } from "../comments/comment-composer.tsx";
+import { useAfterPress } from "../comments/use-after-press.ts";
 import { useTaskCommentDraft, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { useTaskCommentAttachments } from "./use-task-comment-attachments.ts";
 
@@ -25,6 +26,7 @@ export function TaskCommentEditField({
   /** Nothing is being edited any more. `done` when the person said so, and not just looked away. */
   readonly onClose: (done: boolean) => void;
 }) {
+  const afterPress = useAfterPress();
   const body = comment.body ?? "";
   const draft = useTaskCommentDraft(drafts, `comment:${comment.id}`);
   // Nothing is not a draft, but it is not the old text either.
@@ -47,7 +49,7 @@ export function TaskCommentEditField({
     // The field keeps the focus of the page while another window has the keyboard.
     if (changed || currentTarget.contains(relatedTarget)) return;
     if (currentTarget.contains(document.activeElement)) return;
-    onClose(false);
+    afterPress(() => onClose(false));
   }
 
   return (
