@@ -230,6 +230,15 @@ For native mobile `agent-device` runs, also record these fields without changing
 
 Copy logs, probe snapshots, and screenshots out of `$ROOT` before running `down`.
 
+### Workspace Task pickup by a real agent
+
+Use a disposable Workspace with a linked computer, an isolated core and the CLI from the checkout. Give the agent access to the [Task commands](../cli.md) and put the CLI on its shell's PATH. Create an unassigned Task with a result you can check, such as adding 17 and 25. Use the Task's actual number in place of PAY-41.
+
+1. Run `sigo task list` and `sigo task start PAY-41` inside the Codex sandbox. Record the message for each command. Retry outside the sandbox, using a live agent terminal for the start. A plain shell cannot claim the Task.
+2. In a fresh conversation, ask the agent to do PAY-41 without naming a command. Count a success only when it runs `sigo task start PAY-41` and Sigo accepts the report. Capture the agent and computer in the Web Task detail while work is active, then compare the start and finish in Activity. Reset the disposable Task between prompts. Record attempts and successes separately for each agent.
+3. For recovery, ask the agent to stop after claiming the Task. Run `/compact`, then ask it to repeat the start in the same terminal and conversation and report using the new command. Check for one start and one finish. If Sigo refuses the retry, capture the exact error, agent version, launch flags and terminal address. Redact report tokens before sharing any evidence.
+4. For the cross-computer check, leave the first agent working and try the same Task on a second computer linked to the same Account. Verify the refusal names the first computer. Record this separately from a conflict between terminals on one computer.
+
 ## Real Core vs. Protocol Fixtures
 
 Playwright runs against an in-process Unix-socket protocol fixture by default. Setting `SIGO_TEST_HC` launches a real isolated `herdr-core`. NSH Desktop specs (`tooling/tests/desktop-native-*.spec.ts`, tagged `@desktop-native`) run only in the `desktop-native` project on macOS; they launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP` or build it with `pnpm --filter @sigo/desktop package:automation`. CI's `e2e-real-core` job (full tier: nightly and `ci:full` PRs) runs the Web project with `SIGO_TEST_HC` and `tooling/check/real-core-skips.mjs` fails it when a skip reason only asks for the isolated core; keep such reasons phrased as `需要 ... hc/core/PTY` and name any extra gate (NSH Desktop, macOS, `SIGO_TEST_*`) in the same reason:
