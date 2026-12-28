@@ -217,7 +217,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 3,
+                        protocol_version: 5,
                     },
                     RpcCallOptions::default(),
                 )
@@ -294,6 +294,7 @@ n_file="$trace_dir/claude.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
@@ -313,6 +314,7 @@ n_file="$trace_dir/codex.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/codex_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/codex_$n.log"
 echo '{{"type":"thread.started","thread_id":"codex_thread_888"}}'
@@ -332,6 +334,7 @@ n_file="$trace_dir/agy.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/agy_$n.cwd"
 printf 'ARGS:%s\n' "$*" > "$trace_dir/agy_$n.log"
 echo '{{"event":"init","init":{{"conversation_id":"agy_conv_999"}}}}'
 echo '{{"event":"step_update","step_update":{{"step_type":"agent_response","text_delta":"Agy reply '"$n"'"}}}}'
@@ -451,6 +454,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_1", case.trace_prefix),
                     text: secret_turn1.clone(),
@@ -527,6 +531,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_2", case.trace_prefix),
                     text: turn2_text.clone(),
@@ -553,6 +558,28 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
 
         let log2 = fs::read_to_string(trace_dir.join(format!("{}_2.log", case.trace_prefix)))
             .expect("turn 2 trace log");
+        for (n, log) in [(1, &log1), (2, &log2)] {
+            let cwd = fs::read_to_string(trace_dir.join(format!("{}_{n}.cwd", case.trace_prefix)))
+                .unwrap();
+            let (dir, contents) = cwd.split_once('\n').unwrap();
+            assert!(contents.is_empty(), "the CLI started with files in {dir}");
+            assert!(
+                !Path::new(dir).exists(),
+                "the temporary directory survived the turn"
+            );
+            match case.trace_prefix {
+                "codex" => {
+                    assert!(log.contains("--ignore-user-config"));
+                    assert!(log.contains("--disable shell_tool"));
+                    assert!(log.contains("--web-search disabled"));
+                }
+                "claude" => {
+                    assert!(log.contains("--setting-sources  "));
+                    assert!(log.contains("--strict-mcp-config"));
+                }
+                _ => {}
+            }
+        }
         assert!(
             log2.contains(case.expected_resume_arg),
             "{} turn 2 MUST resume original session '{}', got:\n{log2}",
@@ -683,6 +710,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_1".to_owned(),
                 text: "MUST: Always keep latency below 5ms".to_owned(),
@@ -704,6 +732,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_2".to_owned(),
                 text: "After model switch".to_owned(),
@@ -744,6 +773,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_3".to_owned(),
                 text: "After soul edit".to_owned(),
@@ -767,6 +797,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::COMPACT_BOT_CONTEXT,
             &CompactBotContextRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 instructions: "Preserve latency rules".to_owned(),
             },
@@ -782,6 +813,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_4".to_owned(),
                 text: "After compaction".to_owned(),
@@ -807,6 +839,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_5".to_owned(),
                 text: "Trigger resume fallback".to_owned(),
@@ -1143,6 +1176,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_1".to_owned(),
                 text: "Check release notes and remember them".to_owned(),
@@ -1269,6 +1303,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_2".to_owned(),
                 text: "Look the notes up".to_owned(),
@@ -1299,6 +1334,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_3".to_owned(),
                 text: "Check release notes again".to_owned(),
@@ -1437,6 +1473,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_1".to_owned(),
                 text: "Hang please".to_owned(),
@@ -1474,6 +1511,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_2".to_owned(),
                 text: "Hit quota limit".to_owned(),
@@ -1522,7 +1560,7 @@ exit 1
                 bots_service::methods::GET_BOT,
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 3,
+                    protocol_version: 5,
                 },
                 RpcCallOptions::default(),
             )

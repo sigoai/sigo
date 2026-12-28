@@ -96,6 +96,7 @@ describe("Bot snapshot codecs", () => {
       bot: {
         $typeName: "sigo.bots.v1.BotSummary",
         id: "bot_abc123",
+        ownerConversationId: "bot_abc123",
         environmentId: "env-b",
         name: "Iris",
         preset: "blank",

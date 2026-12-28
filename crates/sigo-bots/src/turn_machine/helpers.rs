@@ -67,6 +67,14 @@ pub(crate) fn make_item(
     }
 }
 
+/// Keep the originating turn in the durable card, independent of any Outside speaker.
+pub(crate) fn card_payload_for_turn(mut payload: Value, turn_id: &TurnId) -> Value {
+    if let Some(fields) = payload.as_object_mut() {
+        fields.insert("turnId".to_owned(), serde_json::json!(turn_id));
+    }
+    payload
+}
+
 pub(crate) fn make_card(
     state: &BotDurableState,
     kind: &str,

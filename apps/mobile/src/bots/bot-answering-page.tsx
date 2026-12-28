@@ -1,76 +1,158 @@
-// `When an agent asks` in Bot settings (IOSBotChat `page=answers`, decision 0208): whom an agent's question goes to,
-// and under it what Sigo makes sure and what it cannot. The host gives the bar with the title.
+// `Asks you` in the settings of a Bot (IOSBotChat `asks|limits`, decisions 0208 and 0225): when the Bot comes to its
+// owner, what it asks in any case, and behind the last row what Sigo makes sure of and what it cannot.
 import {
   ANSWERING_TITLE,
   answeringLevels,
   answeringSentence,
+  guardrailName,
   sigoGuarantees,
   type BotAutonomyLevel,
+  type BotGuardrailRule,
 } from "@sigo/bots/contract";
-import { Pressable, Text, View } from "react-native";
+import { useState } from "react";
+import { Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Icon } from "../ui/index.ts";
+import { Icon, SettingsGroup, SettingsRow } from "../ui/index.ts";
+import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
+import { BOT_HOME_TITLES } from "./use-bot-home.ts";
 
 export function BotAnsweringPage({
   botName,
   level,
-  disabled = false,
-  onChange,
+  guardrails,
+  onChangeLevel,
+  onChangeGuardrails,
+  onOpenLimits,
 }: {
   readonly botName: string;
   readonly level: BotAutonomyLevel;
-  /** The level is being saved, or the computer cannot be reached. */
-  readonly disabled?: boolean | undefined;
-  readonly onChange: (level: BotAutonomyLevel) => void;
+  readonly guardrails: readonly BotGuardrailRule[];
+  readonly onChangeLevel: (level: BotAutonomyLevel) => Promise<void>;
+  readonly onChangeGuardrails: (guardrails: BotGuardrailRule[]) => Promise<void>;
+  readonly onOpenLimits: () => void;
 }) {
   const colors = useThemeColors();
+  const { strong } = useChatLook();
+  /** The level that is being saved. */
+  const [saving, setSaving] = useState<BotAutonomyLevel>();
+  const [failed, setFailed] = useState(false);
+  const shown = saving ?? level;
+  const always = guardrails.filter((rule) => rule.enabled);
+  // An older version of this app could turn one off.
+  const never = guardrails.filter((rule) => !rule.enabled);
+
+  async function change(save: () => Promise<void>) {
+    setFailed(false);
+    try {
+      await save();
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  async function choose(next: BotAutonomyLevel) {
+    setSaving(next);
+    await change(() => onChangeLevel(next));
+    setSaving(undefined);
+  }
+
   return (
-    <View className="gap-6 px-4 pb-8 pt-2">
-      <View className="gap-3">
-        <Text className="px-1 text-body text-fg-muted">{answeringSentence(botName, level)}</Text>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={ANSWERING_TITLE}
-          className="overflow-hidden rounded-[20px] bg-surface-card"
-        >
-          {answeringLevels(botName).map(({ id, label, about }, index) => {
-            const checked = id === level;
+    <View testID="bot-asks-page" className="gap-5">
+      <HomeText>{answeringSentence(botName, shown)}</HomeText>
+      <View accessibilityRole="radiogroup" accessibilityLabel={ANSWERING_TITLE} className="gap-2">
+        <SettingsGroup onSheet>
+          {answeringLevels(botName).map(({ id, label, about }) => {
+            const checked = id === shown;
             return (
-              <Pressable
+              <SettingsRow
                 key={id}
+                testID={`bot-answering-${id}`}
                 accessibilityRole="radio"
                 accessibilityLabel={`${label}. ${about}`}
-                accessibilityState={{ checked, disabled }}
-                disabled={disabled}
+                accessibilityState={{ checked, disabled: saving !== undefined }}
+                label={<Text className={`text-title text-fg ${strong}`}>{label}</Text>}
+                sub={<Text className="text-body text-fg-muted">{about}</Text>}
+                {...(checked && {
+                  control: (
+                    <Icon accessible={false} name="checkmark" size={20} color={colors.accent} />
+                  ),
+                })}
                 onPress={() => {
-                  if (!checked) onChange(id);
+                  if (!checked && saving === undefined) void choose(id);
                 }}
-                className={`min-h-[60px] flex-row items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-line-hair" : ""}`}
-              >
-                <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-callout font-medium text-fg">{label}</Text>
-                  <Text className="text-body text-fg-muted">{about}</Text>
-                </View>
-                <View className="size-5 items-center justify-center">
-                  {checked && (
-                    <Icon accessible={false} name="checkmark" size={18} color={colors.fg} />
-                  )}
-                </View>
-              </Pressable>
+              />
             );
           })}
-        </View>
+        </SettingsGroup>
+        {failed && (
+          <HomeProblem>Not changed. Check the connection to this Bot and try again.</HomeProblem>
+        )}
       </View>
+      {always.length > 0 && (
+        <HomeSection label="Always asks you about">
+          <SettingsGroup onSheet>
+            {always.map((rule) => (
+              <SettingsRow key={rule.id} label={guardrailName(rule.label)} />
+            ))}
+          </SettingsGroup>
+        </HomeSection>
+      )}
+      {never.length > 0 && (
+        <HomeSection label="Does not ask you about">
+          <SettingsGroup onSheet>
+            {never.map(({ id, label }) => (
+              <SettingsRow
+                key={id}
+                testID={`bot-guardrail-on-${id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Ask me about: ${guardrailName(label)}`}
+                label={guardrailName(label)}
+                value="Ask me"
+                onPress={() =>
+                  void change(() =>
+                    onChangeGuardrails(
+                      guardrails.map((rule) =>
+                        rule.id === id ? { ...rule, enabled: true } : rule,
+                      ),
+                    ),
+                  )
+                }
+              />
+            ))}
+          </SettingsGroup>
+        </HomeSection>
+      )}
+      <SettingsGroup onSheet>
+        <SettingsRow
+          testID="bot-guarantees-row"
+          accessibilityRole="button"
+          label={BOT_HOME_TITLES.limits}
+          chevron
+          onPress={onOpenLimits}
+        />
+      </SettingsGroup>
+    </View>
+  );
+}
+
+/** What holds at both levels, and what does not. */
+export function BotLimitsPage({ botName }: { readonly botName: string }) {
+  return (
+    <View testID="bot-limits-page" className="gap-5 px-1">
       {sigoGuarantees(botName).map(({ title, lines }) => (
-        <View key={title} className="gap-2 px-1">
-          <Text accessibilityRole="header" className="text-label font-medium text-fg-muted">
-            {title}
-          </Text>
-          {lines.map((line) => (
-            <Text key={line} className="text-callout text-fg">
-              {line}
+        <View key={title ?? "sure"} className="gap-2.5">
+          {title !== undefined && (
+            <Text accessibilityRole="header" className="text-body font-semibold text-fg-muted">
+              {title}
             </Text>
+          )}
+          {lines.map((line) => (
+            <View key={line} className="flex-row gap-3">
+              <View accessible={false} className="mt-[9px] size-[5px] rounded-full bg-fg-subtle" />
+              <Text className="min-w-0 flex-1 text-title text-fg">{line}</Text>
+            </View>
           ))}
         </View>
       ))}

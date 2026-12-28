@@ -28,23 +28,23 @@ export function DecisionCardNote({
   return (
     <DecisionCardSurface
       ref={ref}
-      over
+      place="needsYou"
       tabIndex={-1}
       aria-label={title ?? "Task"}
       data-slot="decision-card-note"
     >
       <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
       {title && <CardTitle>{title}</CardTitle>}
-      <div role="status" className="mt-2">
+      <div role="status">
         <CardText>{text}</CardText>
       </div>
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <CardWayOut place={place} />
         {onRetry && (
           <Button type="button" size="small" variant="secondary" onClick={onRetry}>
             Try again
           </Button>
         )}
-        <CardWayOut place={place} />
       </div>
     </DecisionCardSurface>
   );

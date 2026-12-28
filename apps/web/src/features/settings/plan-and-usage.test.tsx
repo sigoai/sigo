@@ -5,7 +5,6 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { BotOfflineStrip, BotQuotaLockCard } from "../bots/bot-chat-cards.tsx";
 import { meterWarns, PlanAndUsageView } from "./plan-and-usage.tsx";
 
 afterEach(() => cleanup());
@@ -214,43 +213,5 @@ describe("PlanAndUsageView", () => {
 
     expect(screen.getByText(/Local environments are free forever/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade/i })).not.toBeInTheDocument();
-  });
-});
-
-describe("BotOfflineStrip and BotQuotaLockCard", () => {
-  test("offline strip displays queued count and triggers migration to cloud", () => {
-    const onMove = vi.fn();
-    render(<BotOfflineStrip computerName="MacBook Pro" queuedCount={3} onMoveToCloud={onMove} />);
-
-    expect(
-      screen.getByText("MacBook Pro offline · 3 events queued; resumes when back online"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Move to cloud environment" }));
-    expect(onMove).toHaveBeenCalledTimes(1);
-  });
-
-  test("100% daily quota lock card offers Move back to local and View plans while clarifying viewing stays unlocked", () => {
-    const onPlans = vi.fn();
-    const onMoveLocal = vi.fn();
-    render(
-      <BotQuotaLockCard
-        botName="Iris"
-        resetTimeLabel="8:00"
-        onViewPlans={onPlans}
-        onMoveBackToLocal={onMoveLocal}
-      />,
-    );
-
-    expect(
-      screen.getByText("Today's cloud computer time is used up; Iris paused"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/resume at 8:00/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/History, tasks, delivery evidence and terminals stay viewable/),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View plans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Move back to local" }));
-    expect(onPlans).toHaveBeenCalledTimes(1);
-    expect(onMoveLocal).toHaveBeenCalledTimes(1);
   });
 });

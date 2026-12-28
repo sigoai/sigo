@@ -103,7 +103,7 @@ export function SkillImportForm({
 
   return (
     <div data-slot="import-skill-form" className="flex min-h-0 flex-1 flex-col">
-      <BotHomeCardBar onBack={onBack} discard={dirty ? "this skill" : undefined}>
+      <BotHomeCardBar to="Skills" onBack={onBack} discard={dirty ? "this skill" : undefined}>
         <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Add a skill</h2>
       </BotHomeCardBar>
 

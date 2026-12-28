@@ -76,6 +76,7 @@ pub struct BotsServiceState {
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
     pub(crate) migration_blocked: Option<DomainError>,
+    pub(crate) migration: Option<Arc<dyn crate::MigrationPort>>,
 }
 
 impl BotsServiceState {
@@ -138,6 +139,7 @@ impl BotsServiceState {
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
+            migration: config.migration,
         })
     }
 
@@ -443,6 +445,9 @@ impl BotsServiceState {
             work.attempts.look_again();
         }
         self.turns.go_on_later(bot_id).await;
+        if action == "resume" {
+            self.turns.start_waiting(bot_id).await;
+        }
         Ok(bot)
     }
 
@@ -459,11 +464,19 @@ impl BotsServiceState {
 
     pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
         let deleted = match &self.local_tasks {
-            Ok(work) => work.delete_bot(bot_id).await?,
-            Err(_) => self.core.bot_store.delete_bot(bot_id).await?,
+            Ok(work) => work.delete_bot(bot_id, self.migration.clone()).await?,
+            Err(_) => {
+                self.core
+                    .bot_store
+                    .delete_with_extensions(bot_id, self.migration.clone())
+                    .await?
+            }
         };
         if !deleted {
             return Err(AttemptsError::Task(BotError::NotFound.into_domain_error()));
+        }
+        if let Some(port) = &self.migration {
+            port.committed();
         }
         let _ = self.core.files.delete_bot_files(bot_id).await;
         if let Some(skills) = self.skills.as_ref() {

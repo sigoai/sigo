@@ -12,6 +12,7 @@ const STATE_DATABASES: readonly StateDatabase[] = [
     file: "bots.sqlite",
     namespaces: {
       bots: "Bots with their conversations and tasks",
+      "chat-apps": "chat accounts, pairings and pending deliveries",
       connectors: "connections to other services",
       "model-access": "model providers and their keys",
       routines: "Routines",

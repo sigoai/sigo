@@ -333,8 +333,8 @@ test("sigo/english-comments forbids CJK characters and full-width punctuation in
   );
 });
 
-test("ADR-0031 forbids horizontal sibling imports among the five Environment Bot contexts", () => {
-  const siblings = ["bots", "skills", "routines", "connectors", "model-access"];
+test("ADR-0031 forbids horizontal sibling imports among the six Environment Bot contexts", () => {
+  const siblings = ["bots", "skills", "routines", "connectors", "model-access", "chat-apps"];
   for (const from of siblings) {
     const contractFile = resolve(root, `contexts/${from}/src/contract.ts`);
     for (const to of siblings) {

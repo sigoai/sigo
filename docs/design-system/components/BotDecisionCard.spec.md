@@ -2,9 +2,11 @@
 board: BotDecisionCard
 ---
 
-# BotDecisionCard (Pending Implementation)
+# BotDecisionCard
 
-What a Bot asks for, in its conversation on the desk and on the phone: a question, a guardrail or a setting. A result to review is [ReviewCard](../../../apps/web/src/ui/review-card.spec.md). Only the owner sees that conversation. It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md) and [0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md).
+What a Bot asks for, in its conversation on the desk and on the phone: a question, a guardrail or a setting. A result to review is [ReviewCard](../../../apps/web/src/ui/review-card.spec.md). Only the owner sees that conversation. It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md), [0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md) and [0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
+
+In code the board is several components, on Web and on the phone: `BotDecisionCard` for what the Bot itself asks, `FailedQuestionCard` for a question with a cause, `AgentRequestCard` and `DelegatedAnswers` for the kinds `agent*`, and `ConnectorCard`. In a conversation all of them are `bare`; only over the page (`needsYou`) and on Home do they have a surface of their own.
 
 ## Structure
 
@@ -16,13 +18,14 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 - Computer offline: a quiet block above the buttons, and no button works.
 - Buttons at the left, the filled one first; `Open terminal` or `Later` as plain text at the right. iOS: full-width 50pt capsules in the same order.
 - `Decline with note…` opens a field in the card, and the buttons become `Decline` and `Cancel`.
+- In the card at the bottom of a conversation (`bare`): the mark of the agent and its Task, the question, one sentence, the command, then the buttons at the right end with the filled one last. No field, no time, no program output, and `Open terminal` only for `agentTerminal`. A failure has what the Bot can do about it as rows.
 - Settled: one line in the conversation with the answer, the question, and where and when. It opens the card again without buttons.
 
 ## Variants
 
 `platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
-- `reconnect`, `connect`, `turnOn` (decision 0218, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
+- `reconnect`, `connect`, `turnOn` (decision 0218): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
 
 ## States
 
@@ -32,8 +35,9 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `asked`: true / false
 - `focused`: true / false
+- `bare`: true / false
 
-A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)).
 
 `cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
 
@@ -41,17 +45,18 @@ A `proposal` is a Task that the Bot proposes because someone asked for it in an 
 
 ## Props mapping
 
-| Board      | Code                                                    | Notes                                                                                                                                                                                                                                                         |
-| ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | -                                                       | Separate Web and Mobile components                                                                                                                                                                                                                            |
-| `kind`     | `card.kind`                                             | A failure is a `question` with a cause. The code still has `error` and `delivery` until SIGO-1328                                                                                                                                                             |
-| `state`    | `card.status`                                           | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note`, `confirm`, `notSent` and `offline` have no code yet |
-| `cause`    | `payload.cause` or `OpenTaskDecision.failed_attempt_id` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are Local Task decisions. Nothing is sent again by itself. `FailedQuestionCard` (Web and Mobile) shows every cause, not wired yet                                         |
-| `asked`    | Pending                                                 | Who asked and where; other people's text, shown as it is                                                                                                                                                                                                      |
-| `focused`  | -                                                       | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                                         |
-| `place`    | -                                                       | `chat`, `needsYou` or `home`: where it is shown. Only the header and the plain text buttons differ                                                                                                                                                            |
-| `item`     | `card`                                                  | `setting` cards: `repo` or `connect`                                                                                                                                                                                                                          |
-| `when`     | `card.answeredAt`                                       | How long ago it was settled                                                                                                                                                                                                                                   |
+| Board      | Code                                     | Notes                                                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | -                                        | Separate Web and Mobile components                                                                                                                                                                                                                                  |
+| `kind`     | `card.kind`                              | A failure of an answer is `error` in code. `delivery` is only a settled line of the time before Local Tasks                                                                                                                                                         |
+| `state`    | `card.status`                            | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `note` is the message field in a conversation, and a field of the card elsewhere |
+| `cause`    | `payload.cause`, or `FailedQuestionView` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are questions of a Local Task (`FailedQuestionCard`). Nothing is sent again by itself                                                                                           |
+| `asked`    | `card.origin`                            | Who asked and where; other people's text, shown as it is                                                                                                                                                                                                            |
+| `focused`  | -                                        | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                                               |
+| `bare`     | `place` is `bottom`                      | The card without its own frame, in the one card at the bottom of the conversation, above the message field (decision 0225)                                                                                                                                          |
+| `place`    | -                                        | `chat`, `needsYou` or `home`: where it is shown. Only the header and the plain text buttons differ                                                                                                                                                                  |
+| `item`     | `card`                                   | `setting` cards: `repo` or `connect`                                                                                                                                                                                                                                |
+| `when`     | `card.answeredAt`                        | How long ago it was settled                                                                                                                                                                                                                                         |
 
 ## Tokens
 

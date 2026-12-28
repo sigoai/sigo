@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Bot settings · Chat apps</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./sigo-desk.css">
+<link rel="stylesheet" href="./sigo-ios.css">
+<link rel="stylesheet" href="./sigo-android.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.ca{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.ca *{box-sizing:border-box}
+.ca h1,.ca h2,.ca p,.ca ul{margin:0;padding:0;list-style:none}
+.ca button,.ca a{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:28px;padding:0 8px;border:0;border-radius:var(--radius-row);background:none;color:inherit;font:inherit;font-weight:500;text-decoration:none}
+.ca button:hover,.ca a:hover{background:var(--fill-hover)}
+.ca button:focus-visible,.ca a:focus-visible{outline:2px solid var(--line-focus)}
+.ca svg{flex:none}
+.ca .muted{color:var(--fg-muted)}
+.ca .hint{font-size:12px;line-height:16px;color:var(--fg-subtle);text-wrap:pretty}
+.ca .bad{color:var(--danger)}
+.ca .line{display:flex;align-items:center;gap:8px;min-height:44px}
+.ca .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.ca .settings{position:absolute;z-index:2;inset:8px 8px 8px auto;width:332px;padding:0 16px 20px;border-radius:var(--radius-card);background:var(--surface-card);overflow:auto}
+.ca .page{height:44px;margin:0 -8px 2px;display:flex;align-items:center;gap:2px}
+.ca .page h1{flex:1;padding-left:2px;font-size:13px;line-height:20px;font-weight:600}
+.ca .page button{width:28px;height:28px;padding:0;display:grid;place-items:center;color:var(--fg-muted)}
+.ca .group+.group{margin-top:22px}
+.ca .group li li+li{border-top:.5px solid var(--line-hair)}
+.ca .account{min-height:48px}
+.ca .account b{font-weight:500}
+.ca .account .hint{display:block}
+.ca .dot{display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:var(--radius-capsule);background:var(--status-done);vertical-align:2px}
+.ca .fix{padding-bottom:10px}
+.ca .fix button,.ca .level{margin-right:-8px}
+.ca .level{white-space:nowrap;color:var(--fg-muted)}
+.ca .level:disabled{color:var(--fg-disabled)}
+.ca .label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ca .group .question{padding:6px 0 12px}
+.ca .group .question button{margin:4px 0 0 -8px}
+.ca .aside{margin-top:8px}
+.ca .remove{margin-left:-8px;color:var(--danger)}
+.ca .remove:disabled{color:var(--fg-disabled)}
+.ca .veil{position:absolute;z-index:4;inset:0;background:var(--fill-scrim)}
+.ca.desktop .veil{background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.ca .dialog{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.ca .dialog.ask{width:400px}
+.ca .dialog h1{font-size:17px;line-height:24px;font-weight:600;text-wrap:balance}
+.ca .dialog p{margin-top:6px;text-wrap:pretty}
+.ca .dialog .field{display:block;margin-top:18px}
+.ca .dialog .well{display:flex;align-items:center;gap:6px;height:36px;margin-top:6px;padding:0 6px 0 12px;border:1px solid var(--line-well);border-radius:var(--radius-row);background:var(--fill-faint)}
+.ca .well.focus{box-shadow:0 0 0 1px var(--line-focus);border-color:var(--line-focus)}
+.ca .well input{border:0;background:none;color:inherit;font:inherit;padding:0;min-width:0;flex:1}
+.ca .well input::placeholder{color:var(--fg-muted)}
+.ca .dialog .link{margin:6px 0 0 -8px;color:var(--fg);text-decoration:underline;text-underline-offset:3px}
+.ca .dialog .choices{margin-top:16px}
+.ca .dialog .choice{display:flex;width:100%;gap:12px;text-align:left;padding:10px 12px;min-height:48px}
+.ca .choice[aria-checked=true]{background:var(--fill-selected)}
+.ca .choice .hint{display:block;font-weight:400;margin-top:2px}
+.ca .qr{display:flex;justify-content:center;margin-top:18px}
+.ca .qr svg{background:var(--surface-card);color:var(--fg)}
+.ca .qr+.hint{text-align:center}
+.ca .buttons{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.ca .buttons button{min-height:32px;padding:0 14px;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.ca .buttons .primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.ca .buttons .primary:disabled{background:var(--fill-regular);color:var(--fg-disabled)}
+.ca .buttons .danger{background:var(--danger);color:var(--fg-on-danger)}
+.ca .buttons kbd{font:inherit;opacity:.65}
+</style>
+</helmet>
+<!-- Decision 0220, as a page of Settings with a way back (decision 0225). The Web and phone boards import the same account, groups and setup flow.
+     DeskBotChat draws the workbench; this page covers its Settings. -->
+<div class="ca {{themeClass}} {{layout}}">
+  <sc-if value="{{desk}}" hint-placeholder-val="{{ true }}">
+    <dc-import name="DeskBotChat" theme="{{theme}}" platform="{{platform}}" state="{{chat}}" panel="settings" hint-size="100%,900px"></dc-import>
+  </sc-if>
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}">
+    <dc-import name="IOSBotChat" theme="{{theme}}" platform="{{platform}}" state="{{chat}}" bot="iris" hint-size="390px,844px"></dc-import>
+    <div class="veil" aria-hidden="true"></div>
+  </sc-if>
+
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ true }}">
+    <section class="{{panel}}" aria-label="Chat apps">
+      <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}">
+        <span class="grab" aria-hidden="true"></span>
+        <header class="line">
+          <button type="button" class="back" aria-label="Back to Settings"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button>
+          <h1>Chat apps</h1>
+          <button type="button" class="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+        </header>
+      </sc-if>
+      <sc-if value="{{desk}}" hint-placeholder-val="{{ true }}">
+        <header class="page">
+          <button type="button" aria-label="Back to Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+          <h1>Chat apps</h1>
+          <button type="button" aria-label="Close"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+        </header>
+      </sc-if>
+      <section aria-label="Apps for Iris">
+        <ul class="group">
+          <sc-if value="{{account}}" hint-placeholder-val="{{ true }}">
+            <li>
+              <div class="line account">
+                <svg width="{{mark}}" height="{{mark}}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24ZM5 11.6l12.6-5c.6-.2 1 .1.9.8l-2 9.8c-.1.7-.6.9-1.2.5l-3.4-2.5-1.7 1.6c-.2.2-.3.3-.6.3l.3-3.6 6.5-5.7-8 5-3.5-1.1c-.5-.2-.5-.5.1-.7Z"></path></svg>
+                <div class="grow"><b>Telegram</b> <span class="hint">@iris_example_bot</span></div>
+                <span role="status" class="{{tone}}"><sc-if value="{{online}}" hint-placeholder-val="{{ true }}"><span class="dot" aria-hidden="true"></span></sc-if>{{status}}</span>
+              </div>
+              <sc-if value="{{help}}" hint-placeholder-val="{{ false }}">
+                <div class="fix">
+                  <p class="hint">{{help}}</p>
+                  <sc-if value="{{action}}" hint-placeholder-val="{{ false }}"><button type="button">{{action}}</button></sc-if>
+                </div>
+              </sc-if>
+            </li>
+          </sc-if>
+          <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+            <li class="line">
+              <span class="grow muted">No chat apps yet</span>
+              <button type="button">Add chat app</button>
+            </li>
+          </sc-if>
+        </ul>
+        <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p class="hint aside" role="status">{{note}}</p></sc-if>
+        <sc-if value="{{account}}" hint-placeholder-val="{{ true }}">
+            <sc-if value="{{groups}}" hint-placeholder-val="{{ true }}">
+              <div class="group lists">
+                <h2 class="label">Allowed groups</h2>
+                <ul>
+                  <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+                    <li>
+                      <div class="line">
+                        <bdi class="grow">{{g.name}}</bdi>
+                        <button type="button" class="level" aria-label="{{g.name}} access, {{g.access}}" aria-haspopup="dialog" disabled="{{locked}}">{{g.access}}<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3 4 3 3 3-3"></path></svg></button>
+                      </div>
+                      <sc-if value="{{g.model}}" hint-placeholder-val="{{ false }}">
+                        <div class="question"><p class="hint bad">Iris cannot use this model in groups.</p><button type="button">Change model</button></div>
+                      </sc-if>
+                    </li>
+                  </sc-for>
+                </ul>
+              </div>
+            </sc-if>
+            <div class="group line"><button type="button" class="remove" disabled="{{locked}}">Remove...</button></div>
+        </sc-if>
+      </section>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ false }}">
+    <sc-if value="{{desk}}" hint-placeholder-val="{{ true }}"><div class="veil" aria-hidden="true"></div></sc-if>
+    <section class="dialog {{size}}" role="dialog" aria-modal="true" aria-labelledby="ca-title">
+      <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}">
+        <span class="grab" aria-hidden="true"></span>
+        <header class="line">
+          <button type="button" class="back" aria-label="Back to Settings"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button>
+          <span class="grow muted">Chat apps</span>
+          <button type="button" class="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+        </header>
+      </sc-if>
+      <h1 id="ca-title">{{title}}</h1>
+      <p class="muted">{{lead}}</p>
+      <sc-if value="{{token}}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{guide}}" hint-placeholder-val="{{ true }}"><a class="link" href="https://t.me/BotFather">Open BotFather</a></sc-if>
+        <label class="label field" for="ca-token">Bot token</label>
+        <div class="well {{focus}}">
+          <input id="ca-token" type="password" value="{{value}}" placeholder="Paste the token" aria-describedby="ca-help" aria-invalid="{{invalid}}">
+          <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}"><button type="button">Paste</button></sc-if>
+        </div>
+        <p id="ca-help" class="hint {{errorTone}}">{{tokenHelp}}</p>
+        <p class="hint">The token stays on MacBook Pro.</p>
+        <p class="hint">Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.</p>
+        <p class="hint">Anyone with your Telegram account can speak to Iris as you, read what Iris can read and start work in a new Worktree.</p>
+      </sc-if>
+      <sc-if value="{{pair}}" hint-placeholder-val="{{ false }}">
+        <div class="qr">
+          <svg class="sd-light" role="img" aria-label="Sample pairing code for @iris_example_bot" width="185" height="185" viewBox="-4 -4 37 37" shape-rendering="crispEdges"><path fill="currentColor" d="{{qr}}"></path></svg>
+        </div>
+        <p class="hint">Scan on another device or open Telegram here. The link works once, for 10 minutes.</p>
+      </sc-if>
+      <sc-if value="{{choices}}" hint-placeholder-val="{{ false }}">
+        <div class="choices" role="radiogroup" aria-label="Group access">
+          <sc-for list="{{choices}}" as="c" hint-placeholder-count="2">
+            <button type="button" class="choice" role="radio" aria-checked="{{c.checked}}">
+              <span class="grow">{{c.name}}<span class="hint">{{c.detail}}</span></span>
+              <sc-if value="{{c.selected}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m2 8 4 4 8-8"></path></svg></sc-if>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <div class="buttons">
+        <button type="button">Cancel</button>
+        <button type="button" class="{{primary}}" disabled="{{disabled}}">{{confirm}}<sc-if value="{{shortcut}}" hint-placeholder-val="{{ true }}"><kbd>⌘⏎</kbd></sc-if></button>
+      </div>
+    </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long"],"default":"connected"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'desktop';
+    const phone = platform === 'ios' || platform === 'android';
+    const view = this.props.view ?? 'connected';
+    const empty = ['empty', 'choose', 'token', 'checking', 'invalid', 'removed'].includes(view);
+    const online = ['connected', 'paired', 'access', 'canRead', 'answerOnly', 'model', 'long'].includes(view);
+    const locked = view === 'offline';
+    const [status, help, action] = {
+      connecting: ['Connecting', 'Iris will reconnect to Telegram automatically.'],
+      slow: ['Connecting', 'Still waiting for Telegram. Check the connection on MacBook Pro.'],
+      unpaired: ['Not paired yet', 'Press Start in your private chat with @iris_example_bot.', 'Open in Telegram'],
+      pair: ['Not paired yet'],
+      waiting: ['Not paired yet'],
+      replace: ['Token needed'],
+      offlineToken: ['Computer offline'],
+      expired: ['Not paired yet'],
+      needed: ['Token needed', 'Iris moved to MacBook Pro. Enter your token here to keep your groups and conversations.', 'Enter token'],
+      rejected: ['Token rejected', 'Telegram rejected the token. Get a new one from BotFather.', 'Enter token'],
+      webhook: ['Used elsewhere', 'A webhook receives these messages. Use here removes it and sends new messages to Iris.', 'Use here'],
+      useHere: ['Used elsewhere'],
+      polling: ['Used elsewhere', 'Another program is fetching messages. Stop it and Iris will reconnect. Or get a new token from BotFather.', 'Enter token'],
+      offline: ['Computer offline', 'Wake MacBook Pro or turn it on, then try again.', 'Try again']
+    }[view] ?? ['Connected'];
+    const groups = online || ['connecting', 'slow', 'needed', 'rejected', 'webhook', 'polling', 'offline', 'replace', 'offlineToken', 'remove', 'useHere'].includes(view)
+      ? [
+        { name: '#eng', access: view === 'canRead' ? 'Can read' : 'Answer only', model: view === 'model' },
+        { name: 'Payments', access: view === 'answerOnly' ? 'Answer only' : 'Can read', model: false }
+      ] : null;
+    if (view === 'long') {
+      groups[1].name = 'Payments and checkout support for the international release';
+      for (let i = 3; i <= 30; i++) groups.push({ name: 'Release ' + i, access: 'Answer only', model: false });
+    }
+    const note = {
+      paired: 'Paired. Send Iris a message in Telegram.',
+      removed: 'Iris no longer answers on Telegram. You can still read the conversations in Bot home.',
+      canRead: 'Iris can now look things up for #eng. Everyone there sees its answers.',
+      answerOnly: 'Iris can no longer look things up for Payments.',
+      long: '30 allowed groups'
+    }[view] ?? '';
+    const token = ['token', 'checking', 'invalid', 'replace', 'offlineToken'].includes(view);
+    const invalid = view === 'invalid';
+    const [title, lead, confirm] = {
+      choose: ['Add chat app', 'Where do you want to talk to Iris?', 'Telegram'],
+      token: ['Connect Telegram', 'Open BotFather in Telegram. Send /newbot and follow the steps to get a token.', 'Check token'],
+      checking: ['Connect Telegram', 'Telegram is checking the token for Iris.', 'Checking...'],
+      invalid: ['Connect Telegram', 'Open BotFather in Telegram. Send /newbot and follow the steps to get a token.', 'Check token'],
+      replace: ['Enter token', 'Get a new token for @iris_example_bot from BotFather.', 'Check token'],
+      offlineToken: ['Computer offline', 'Wake MacBook Pro or turn it on, then try again.', 'Try again'],
+      waiting: ['Waiting for Telegram', 'Press Start in your private chat with @iris_example_bot. Sigo will go on by itself.', 'Open in Telegram'],
+      pair: ['Pair with Iris for Payments', 'Press Start in your private chat with @iris_example_bot to pair Telegram with Iris.', 'Open in Telegram'],
+      expired: ['Pairing link expired', 'Get a new link and press Start in your private chat with @iris_example_bot.', 'Get a new link'],
+      useHere: ['Use Telegram here?', 'This removes the webhook for @iris_example_bot. The other app will stop receiving messages.', 'Use here'],
+      access: ['Access for #eng', 'Everyone in the group sees what Iris shares. Only you can start a proposed Task in Sigo.', 'Allow reads'],
+      remove: ['Remove Telegram?', 'Iris stops answering @iris_example_bot immediately. Outside conversations end. You can still read them in Bot home, and Telegram keeps your messages.', 'Remove']
+    }[view] ?? [];
+    const choices = view === 'access' ? [
+      { name: 'Answer only', detail: 'Iris answers from the messages addressed to it.', selected: false },
+      { name: 'Can read', detail: 'Iris can use all its read permissions for the group. Its memory stays private.', selected: true }
+    ].map(c => ({ ...c, checked: String(c.selected) })) : null;
+    // Sample QR only. The matrix encodes https://t.me/iris_example_bot?start=sample, never an actual pairing value.
+    const matrix = [
+      '11111110110110101001101111111', '10000010100011101100001000001', '10111010011111100001101011101',
+      '10111010111111101101001011101', '10111010010100110001001011101', '10000010001101001011101000001',
+      '11111110101010101010101111111', '00000000101010001100100000000', '10110111011110100111001001011',
+      '10001001111101001011111010001', '01111111101100000110111000110', '00110101010001111011010100001',
+      '11111011010111111001100001100', '10111000001010011011001000111', '01010111010011000111100100111',
+      '01111100111000010000100100010', '10010111010101000010110111010', '01111101001100010000110101110',
+      '10001010101100110110110000100', '00110101101100101101001010100', '01011011010010100110111111100',
+      '00000000100010001111100011111', '11111110111010001010101011010', '10000010100001111010100011000',
+      '10111010011100011100111110111', '10111010110010111111010111001', '10111010101010000011000000101',
+      '10000010011100101011111011010', '11111110101111111001110001010'
+    ];
+    const qr = matrix.map((row, y) => Array.from(row, (bit, x) => bit === '1' ? 'M' + x + ' ' + y + 'h1v1h-1Z' : '').join('')).join('');
+    return {
+      theme, platform, phone, desk: !phone, layout: phone ? 'mobile ' + platform : platform,
+      themeClass: (platform === 'ios' ? 'si-' : platform === 'android' ? 'sa-' : 'sd-') + theme,
+      chat: online && !phone ? 'viaTelegram' : 'working', mark: phone ? 24 : 16, panel: phone ? 'phone' : 'settings',
+      settings: !phone || !title, account: !empty, empty, online, locked,
+      status, help: help ?? '', action: action ?? '', groups, note, tone: view === 'rejected' ? 'bad' : 'muted',
+      dialog: !!title, title: title ?? '', lead: lead ?? '', confirm: confirm ?? '', token, choices,
+      size: phone ? 'phone' : view === 'remove' || view === 'useHere' ? 'ask' : '',
+      value: view === 'token' ? '' : 'sample-token', focus: view === 'checking' ? '' : 'focus',
+      guide: view !== 'offlineToken', invalid: String(invalid), errorTone: invalid ? 'bad' : '',
+      tokenHelp: invalid ? 'Telegram rejected this token. Paste a new one from BotFather.' : 'Paste the token for your Telegram bot.',
+      pair: view === 'pair' || view === 'waiting', qr,
+      primary: view === 'remove' || view === 'useHere' ? 'danger' : 'primary',
+      disabled: view === 'token' || view === 'checking',
+      shortcut: !phone && !['token', 'checking', 'remove', 'useHere', 'access'].includes(view)
+    };
+  }
+}
+</script>
+</body>
+</html>

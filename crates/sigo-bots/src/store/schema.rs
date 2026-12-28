@@ -389,6 +389,64 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "stopped_agents_are_requests",
         sql: crate::attempts::DROP_QUIET_WAKES,
     },
+    Migration {
+        version: 17,
+        name: "record_message_sources",
+        sql: r#"
+            -- Imported histories can retain raw items and turn IDs without the original prompts.
+            WITH items AS (
+                SELECT bot_id, seq, turn_id, json_extract(payload_json, '$.text') AS text,
+                    row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
+                FROM bot_conversation_items WHERE kind = 'user_message'
+            ), messages AS (
+                SELECT bot_id, turn_id, content,
+                    row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
+                FROM bot_turn_messages WHERE role = 'user'
+            ), trusted AS MATERIALIZED (
+                SELECT items.bot_id, items.seq
+                FROM items JOIN messages USING (bot_id, turn_id, ordinal)
+                WHERE items.text = messages.content
+                    AND instr(messages.content, '[UNTRUSTED EXTERNAL CONTENT:') = 0
+            )
+            UPDATE bot_conversation_items
+            SET payload_json = json_set(payload_json, '$.source', json(CASE
+                WHEN (bot_id, seq) IN (SELECT bot_id, seq FROM trusted)
+                    THEN '{"kind":"trusted_device"}'
+                ELSE '{"kind":"untrusted","label":"External content"}'
+            END))
+            WHERE kind = 'user_message';
+
+            UPDATE bot_decision_cards
+            SET payload_json = json_set(payload_json, '$.answerableOn', CASE
+                WHEN json_extract(payload_json, '$.taskId') IS NOT NULL THEN 'trusted_device'
+                ELSE 'typing'
+            END),
+            answer_json = CASE WHEN answer_json IS NOT NULL THEN
+                json_set(answer_json, '$.source', json('{"kind":"trusted_device"}'))
+            END
+            WHERE kind = 'question';
+        "#,
+    },
+    Migration {
+        version: 18,
+        name: "scope_turns_to_conversations",
+        sql: include_str!("conversations.sql"),
+    },
+    Migration {
+        version: 19,
+        name: "outside_conversation_display",
+        sql: include_str!("outside_conversations.sql"),
+    },
+    Migration {
+        version: 20,
+        name: "outside_task_proposals",
+        sql: include_str!("outside_task_proposals.sql"),
+    },
+    Migration {
+        version: 21,
+        name: "owner_model_retry",
+        sql: include_str!("model_retry.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

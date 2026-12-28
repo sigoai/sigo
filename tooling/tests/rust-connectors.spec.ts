@@ -16,6 +16,7 @@ import {
   refreshMcpServerResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
 import { DegradedCapabilityCode } from "../../packages/daemon-protocol/src/index.ts";
+import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import {
   connectorServerEnv,
@@ -327,17 +328,14 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       await page.goto(localEnv.botHref(botId), { waitUntil: "domcontentloaded" });
 
       // Open Settings -> Connectors.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await expect(homePanel).toBeVisible({ timeout: 15_000 });
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      const homePanel = await openBotSettings(page, "connectors");
 
       const connectors = homePanel.locator('[data-slot="bot-connectors"]');
       await expect(connectors).toBeVisible({ timeout: 15_000 });
 
       // Connect GitHub with a token, and change what the Bot may do.
       const dialog = page.getByRole("dialog");
-      const add = connectors.getByRole("button", { name: "Add a connector" });
+      const add = homePanel.getByRole("button", { name: "Add a connector" });
       await add.click({ timeout: 15_000 });
       await dialog.getByRole("button", { name: "Connect GitHub" }).click();
       await dialog.getByRole("button", { name: "Use a token instead" }).click();
@@ -363,7 +361,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       database.close();
       // The panel stays open over a reload.
       await page.reload({ waitUntil: "domcontentloaded" });
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await openBotSettings(page, "connectors");
       await expect(githubRow).toContainText("Sign-in expired", { timeout: 15_000 });
       await githubRow.getByRole("button", { name: "Reconnect GitHub" }).click();
       await dialog.getByRole("button", { name: "Use a token instead" }).click();
@@ -393,7 +391,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const server = (await listed()).connections.find((item) => item.kind === "owner_added");
       await owner("/api/connectors/mcp/refresh", { connectionId: server?.id });
       await page.reload({ waitUntil: "domcontentloaded" });
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await openBotSettings(page, "connectors");
       await expect(serverRow).toHaveAttribute("data-state", "changed", { timeout: 15_000 });
       await serverRow.getByRole("button", { name: /^Review/ }).click();
       const change = dialog.getByRole("region", { name: "Changed" });

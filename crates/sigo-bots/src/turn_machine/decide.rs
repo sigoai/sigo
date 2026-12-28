@@ -216,6 +216,7 @@ fn decide_send_message(
             taint_source,
             finished_at: None,
             steering_count: 0,
+            model_retry: None,
             parked_card_id: None,
             parked_call_id: None,
             updated_at: now,
@@ -224,6 +225,7 @@ fn decide_send_message(
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
         "kind": "user_message",
+        "source": crate::MessageSource::TrustedDevice,
         "turnId": turn_id,
         "text": display_text,
     });
@@ -300,6 +302,7 @@ fn decide_steer_message(
             taint_source,
             finished_at: None,
             steering_count: 0,
+            model_retry: None,
             parked_card_id: None,
             parked_call_id: None,
             updated_at: now,
@@ -308,6 +311,7 @@ fn decide_steer_message(
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
         "kind": "user_message",
+        "source": crate::MessageSource::TrustedDevice,
         "turnId": turn_id,
         "text": display_text,
         "steered": true,
@@ -494,6 +498,7 @@ fn decide_tool_call(
                 "detail": detail,
                 "signalKey": signal_key,
                 "toolName": tool_name,
+                "turnId": turn_id,
             });
             text.map_err(|ApprovalTextTooLong| TurnError::ApprovalTextTooLong)?
                 .add_to(&mut card_payload);
@@ -714,59 +719,8 @@ fn decide_answer_decision(
     updated_card.updated_at = now;
     updated_card.settled_at = Some(now);
 
-    let parked_turn = state.turns.iter().find(|turn| {
-        turn.progress.bot_id == state.bot_id
-            && turn.progress.status == TurnStatus::ParkedDecision
-            && turn.progress.parked_card_id.as_ref() == Some(card_id)
-    });
-    let mut turn_update = None;
-    let mut reject_tool_call = None;
-    let mut tool_message = None;
-    if let Some(turn) = parked_turn {
-        let mut next_turn = turn.progress.advance(TurnStatus::Running, now);
-        next_turn.parked_card_id = None;
-        if !approved {
-            next_turn.parked_call_id = None;
-
-            if let Some(call_id) = turn.progress.parked_call_id.as_ref()
-                && let Some(tool) = state.tool_call(&state.bot_id, call_id)
-            {
-                let note = answer
-                    .get("note")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|note| !note.is_empty())
-                    .map(|note| format!(" ({note})"))
-                    .unwrap_or_default();
-                let declined = ToolExecutionResultState {
-                    text: format!("{} was declined by the user{note}.", tool.tool_name),
-                    is_error: true,
-                    details: None,
-                };
-                let mut rejected = tool.clone();
-                rejected.status = ToolCallStatus::Committed;
-                rejected.result = Some(declined.clone());
-                rejected.updated_at = now;
-                reject_tool_call = Some(rejected);
-                tool_message = Some(make_turn_message(
-                    state,
-                    &turn.progress.id,
-                    "toolResult",
-                    Some(&tool.tool_name),
-                    Some(call_id),
-                    &declined.text,
-                    turn.progress.tainted,
-                    now,
-                ));
-            }
-        }
-        turn_update = Some(next_turn);
-    }
     Ok(vec![TurnEffect::AnswerDecisionCard {
         card: updated_card,
-        parked_turn: turn_update,
-        reject_tool_call,
-        tool_message,
         now,
     }])
 }

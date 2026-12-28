@@ -432,6 +432,7 @@ async fn the_inbox_follows_what_waits_for_the_owner() {
         .stream_bots(
             &StreamBotsRequest {
                 include_inbox: true,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                 ..StreamBotsRequest::default()
             },
             RpcCallOptions::default(),

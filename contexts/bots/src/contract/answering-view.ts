@@ -2,7 +2,7 @@
 // Bot settings on Web and mobile.
 import type { BotAutonomyLevel } from "./policy.ts";
 
-export const ANSWERING_TITLE: string = "When an agent asks";
+export const ANSWERING_TITLE: string = "Asks you";
 
 export function answeringLevels(
   botName: string,
@@ -10,12 +10,12 @@ export function answeringLevels(
   return [
     {
       id: "answer_for_me",
-      label: "Answer for me",
+      label: "When unsure",
       about: `${botName} answers what it can judge and brings you the rest.`,
     },
     {
       id: "ask_everything",
-      label: "Ask me everything",
+      label: "Every time",
       about: "Every question of an agent comes to you.",
     },
   ];
@@ -30,10 +30,11 @@ export function answeringSentence(botName: string, level: BotAutonomyLevel): str
   return `${who} The agent keeps your access; Sigo does not sandbox it.`;
 }
 
-export const GUARANTEES_TITLE: string = "What Sigo guarantees";
+export const GUARANTEES_TITLE: string = "What Sigo makes sure of";
 
 export interface GuaranteeGroup {
-  readonly title: string;
+  /** Unset for the first, which the title of the page names. */
+  readonly title?: string;
   readonly lines: readonly string[];
 }
 
@@ -41,7 +42,6 @@ export interface GuaranteeGroup {
 export function sigoGuarantees(botName: string): readonly GuaranteeGroup[] {
   return [
     {
-      title: "Sigo makes sure",
       lines: [
         `${botName} runs no command and writes no file itself.`,
         "Only you answer a guardrail, at either level.",
@@ -51,7 +51,7 @@ export function sigoGuarantees(botName: string): readonly GuaranteeGroup[] {
       ],
     },
     {
-      title: "Sigo cannot make sure",
+      title: "What Sigo cannot make sure of",
       lines: [
         "What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.",
       ],

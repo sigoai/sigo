@@ -6,9 +6,9 @@ import {
 } from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
-  describeBotModelCredentialStatus,
+  keyLine,
+  planLine,
   readinessAction,
-  readinessLabel,
   readinessTone,
   type ReadinessTone,
 } from "@sigo/model-access/headless";
@@ -72,25 +72,6 @@ function ReadinessLine({
   );
 }
 
-function planLine(plan: CodingPlanReadiness, computerLabel: string) {
-  const { readiness } = plan;
-  const text =
-    readiness.state === "ready"
-      ? "Coding plan · Ready"
-      : readiness.state === "not_found"
-        ? `Not found on ${computerLabel}`
-        : readinessLabel(readiness);
-  return { tone: readinessTone(readiness.state), text, state: readiness.state };
-}
-
-function keyLine(credential: ModelCredentialSummary) {
-  const status = describeBotModelCredentialStatus(credential);
-  const last4 = credential.keyLast4.trim();
-  const text =
-    status.kind === "ok" ? `${last4 ? `API key ••••${last4} · ` : ""}Ready` : status.text;
-  return { tone: status.tone, text, state: status.kind };
-}
-
 function ProviderMark({ provider }: { readonly provider: NonNullable<BotModelProvider> }) {
   return (
     <span className={MARK_BOX}>
@@ -110,12 +91,14 @@ function ProviderMark({ provider }: { readonly provider: NonNullable<BotModelPro
 }
 
 /** The one action that fixes the chosen provider (decision 0137), or nothing while it is ready. */
-function ProviderFix({
+export function ProviderFix({
+  className = BOT_SETTINGS_FIX_ACTION_CLASS,
   provider,
   signingIn,
   onSignIn,
   onReplace,
 }: {
+  readonly className?: string;
   readonly provider: NonNullable<BotModelProvider>;
   readonly signingIn: boolean;
   readonly onSignIn: () => void;
@@ -126,24 +109,14 @@ function ProviderFix({
     const action = readinessAction(fix);
     if (fix?.kind === "install" && action) {
       return (
-        <a
-          href={fix.guideUrl}
-          target="_blank"
-          rel="noreferrer"
-          className={BOT_SETTINGS_FIX_ACTION_CLASS}
-        >
+        <a href={fix.guideUrl} target="_blank" rel="noreferrer" className={className}>
           {action}
         </a>
       );
     }
     if (fix?.kind === "sign_in" && action) {
       return (
-        <button
-          type="button"
-          className={BOT_SETTINGS_FIX_ACTION_CLASS}
-          disabled={signingIn}
-          onClick={onSignIn}
-        >
+        <button type="button" className={className} disabled={signingIn} onClick={onSignIn}>
           {action}
         </button>
       );
@@ -154,14 +127,14 @@ function ProviderFix({
   const usageUrl = getModelProvider(credential.provider).usageUrl;
   if (credential.status === "invalid_key") {
     return (
-      <button type="button" className={BOT_SETTINGS_FIX_ACTION_CLASS} onClick={onReplace}>
+      <button type="button" className={className} onClick={onReplace}>
         Replace key
       </button>
     );
   }
   if (credential.status === "out_of_credit" && usageUrl) {
     return (
-      <a href={usageUrl} target="_blank" rel="noreferrer" className={BOT_SETTINGS_FIX_ACTION_CLASS}>
+      <a href={usageUrl} target="_blank" rel="noreferrer" className={className}>
         Add credit
       </a>
     );
@@ -173,7 +146,7 @@ function OptionText({ name, sub }: { readonly name: string; readonly sub?: React
   return (
     <span className="flex min-w-0 flex-col">
       <span className="font-medium">{name}</span>
-      {sub !== undefined && <span className="text-label text-fg-muted">{sub}</span>}
+      {sub !== undefined && <span className="text-caption text-fg-muted">{sub}</span>}
     </span>
   );
 }
@@ -233,7 +206,7 @@ export function ProviderRow({
 
   return (
     <div data-slot="bot-model-provider-row" className={BOT_SETTINGS_ROW_CLASS}>
-      <BotSettingsRowText title="Answers with" sub={<ReadinessLine {...line} />} />
+      <BotSettingsRowText title="Provider" sub={<ReadinessLine {...line} />} />
       {provider && (
         <ProviderFix
           provider={provider}
@@ -246,7 +219,7 @@ export function ProviderRow({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`Answers with: ${name}`}
+            aria-label={`Provider: ${name}`}
             data-slot="bot-model-provider"
             disabled={disabled}
             className={BOT_SETTINGS_VALUE_MENU_CLASS}

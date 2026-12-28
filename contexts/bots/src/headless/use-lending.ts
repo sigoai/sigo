@@ -15,6 +15,7 @@ import {
   type LendTaskView,
   type LentTerminal,
   type LocalTask,
+  type OpenProposalView,
   type ProposalView,
   type TerminalLendable,
   type TerminalOnScreen,
@@ -146,12 +147,14 @@ export function useTakeBack(
 }
 
 export type LendCard = { readonly key: string } & (
-  | { readonly kind: "proposal"; readonly proposal: LendProposal; readonly view: ProposalView }
+  | { readonly kind: "lent"; readonly view: Extract<ProposalView, { kind: "settled" }> }
   | { readonly kind: "task"; readonly task: LocalTask; readonly view: LendTaskView }
 );
 
 export interface LendCards extends Pick<TaskActions, "save" | "cancel"> {
-  /** The oldest first, as the conversation reads. */
+  /** What asks which terminal to lend, for the bottom of the conversation; the oldest first. */
+  readonly open: { readonly proposal: LendProposal; readonly view: OpenProposalView } | undefined;
+  /** What stands in the text. The oldest first, as the conversation reads. */
   readonly cards: readonly LendCard[];
   readonly lend: (proposal: LendProposal, terminal: LentTerminal) => void;
   readonly dismiss: (proposal: LendProposal, onError: () => void) => void;
@@ -225,6 +228,7 @@ export function useLendCards(
 
   const taskList = listed.data?.tasks ?? [];
   const cards: (LendCard & { readonly at: number })[] = [];
+  let open: LendCards["open"];
   for (const proposal of listed.data?.proposals ?? []) {
     const task = taskList.find(({ id }) => id === proposal.taskId);
     const view = proposalView(proposal, context, {
@@ -233,13 +237,9 @@ export function useLendCards(
       terminal: terminalOnScreen,
       lending: lend.isPending ? lend.variables.terminal : undefined,
     });
-    cards.push({
-      key: `lend:${proposal.id}`,
-      kind: "proposal",
-      proposal,
-      view,
-      at: proposal.createdAt,
-    });
+    if (view.kind === "settled")
+      cards.push({ key: `lend:${proposal.id}`, kind: "lent", view, at: proposal.createdAt });
+    else if (!open || proposal.createdAt < open.proposal.createdAt) open = { proposal, view };
   }
   for (const task of taskList) {
     const view = lendTaskView(task, context);
@@ -248,6 +248,7 @@ export function useLendCards(
   }
 
   return {
+    open,
     cards: cards.toSorted((a, b) => a.at - b.at),
     lend: (proposal, terminal) => lend.mutate({ proposal, terminal }),
     dismiss: (proposal, onError) => dismiss.mutate(proposal, { onError }),

@@ -221,6 +221,8 @@ define_ids! {
     DecisionCardId: 128, is_opaque;
     ToolCallId: 1024, is_opaque;
     TurnMessageId: 128, is_opaque;
+    /// A Bot conversation or an Outside conversation.
+    ConversationId: 128, is_opaque;
     ConversationItemId: 128, is_opaque;
     OperationId: 128, is_opaque;
     /// An **Attempt** of a Bot on a Local Task.
@@ -327,6 +329,13 @@ define_ids! {
     OsUserId: 32, is_decimal;
     /// A **Document**.
     DocumentId: 128, is_opaque;
+}
+
+impl ConversationId {
+    /// The owner conversation has the Bot's stable identity, also after a move.
+    pub fn owner(bot: &BotId) -> Self {
+        Self(Arc::clone(&bot.0))
+    }
 }
 
 impl From<u32> for OsUserId {

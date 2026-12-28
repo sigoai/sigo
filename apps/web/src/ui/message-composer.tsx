@@ -1,27 +1,33 @@
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
+import { ComposerSendButton, ComposerStopButton } from "./chat-composer-buttons.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import {
   COMPOSER_BOX_CLASS,
   COMPOSER_FIELD_CLASS,
   COMPOSER_PLUS_CLASS,
-  COMPOSER_SLOT_CLASS,
   COMPOSER_TEXT_CLASS,
 } from "./lib/composer-look.ts";
 import { isComposingKey } from "./lib/composing-key.ts";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
-import { Spinner } from "./spinner.tsx";
 
 type MessageComposerProps = {
-  /** Visually hidden label read by screen readers (e.g., "Message Iris"). */
-  label: string;
-  placeholder?: string;
+  /** Who reads the message; it names the field and the stop button. */
+  name: string;
+  /** What waits above the field in the same card (decision 0225). */
+  top?: ReactNode;
+  /** What the words are for when that is not above: one line, with a cross that gives the field back. */
+  about?: { text: string; clear: string; onClear: () => void } | undefined;
+  /** Answers ticked above; Send takes them along, also without a word. */
+  ticked?: number;
+  placeholder?: string | undefined;
   /** Optional controlled draft value (uncontrolled when omitted). */
   value?: string;
   /** Called on every draft change when used in controlled mode. */
   onValueChange?: (next: string) => void;
-  /** Sends the trimmed draft; blank drafts are ignored. */
+  /** Sends the trimmed draft; a blank one only together with ticked answers. */
   onSend: (text: string) => void;
   onStop?: (() => void) | undefined;
   stopping?: boolean;
@@ -38,12 +44,15 @@ type MessageComposerProps = {
 };
 
 /**
- * Bot chat composer (DeskBotChat board, ADR-0055): the session Chat composer's one-row box (decision 0119) with a ghost
- * "+", the textarea, and a solid circular Send.
- * Enter sends, Shift+Enter inserts a newline; Enter during IME composition only confirms the candidate and does not send.
+ * The bottom of a Bot's chat (DeskBotChat board, decision 0225): one card with what waits on top and the message field
+ * as its last row, as in the session Chat. Enter sends, Shift+Enter inserts a newline; Enter during IME composition only
+ * confirms the candidate and does not send.
  */
 function MessageComposer({
-  label,
+  name,
+  top,
+  about,
+  ticked = 0,
   placeholder,
   value,
   onValueChange,
@@ -68,7 +77,7 @@ function MessageComposer({
   }
   function send() {
     const text = draft.trim();
-    if (!text || disabled || sendDisabled) return;
+    if ((!text && ticked === 0) || disabled || sendDisabled) return;
     onSend(text);
     updateDraft("");
   }
@@ -77,96 +86,96 @@ function MessageComposer({
     event.preventDefault();
     send();
   }
+  const blank = draft.trim() === "";
   return (
     <div
       data-slot="message-composer"
       data-disabled={disabled || undefined}
       className={cn(
-        // `+` and Send stay on the draft's last line as it grows.
-        "flex w-full items-end gap-1",
+        "flex min-h-0 w-full flex-col overflow-hidden",
         COMPOSER_BOX_CLASS,
+        top || about ? "shadow-composer-focus" : "shadow-composer",
         className,
       )}
     >
-      {actions ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label="Message actions"
+      {top && (
+        <>
+          <div {...thinScrollPointer} className="thin-scroll flex min-h-0 flex-col overflow-y-auto">
+            {top}
+          </div>
+          <div aria-hidden="true" className="mx-4.5 h-px flex-none bg-line-hair" />
+        </>
+      )}
+      {about && (
+        <div className="flex flex-none items-center gap-1 pt-2 pr-2.5 pl-4.5 text-label text-fg-muted">
+          <span className="min-w-0 truncate">{about.text}</span>
+          <button
+            type="button"
+            aria-label={about.clear}
+            onClick={about.onClear}
+            className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          >
+            <X aria-hidden="true" className="size-3" strokeWidth={2} />
+          </button>
+        </div>
+      )}
+      {/* `+` and Send stay on the draft's last line as it grows. */}
+      <div className="flex flex-none items-end gap-1 p-2">
+        {actions ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Message actions"
+              disabled={disabled}
+              className={COMPOSER_PLUS_CLASS}
+            >
+              <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                input.current?.focus();
+              }}
+            >
+              {actions}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : onAttach ? (
+          <button
+            type="button"
+            aria-label="Add attachment"
             disabled={disabled}
+            onClick={onAttach}
             className={COMPOSER_PLUS_CLASS}
           >
             <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            side="top"
-            align="start"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              input.current?.focus();
-            }}
-          >
-            {actions}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : onAttach ? (
-        <button
-          type="button"
-          aria-label="Add attachment"
-          disabled={disabled}
-          onClick={onAttach}
-          className={COMPOSER_PLUS_CLASS}
-        >
-          <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
-        </button>
-      ) : null}
-      <label className={COMPOSER_FIELD_CLASS}>
-        <span className="sr-only">{label}</span>
-        <textarea
-          ref={input}
-          rows={1}
-          value={draft}
-          disabled={disabled}
-          onChange={(event) => updateDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          className={COMPOSER_TEXT_CLASS}
-        />
-      </label>
-      {onStop && !draft.trim() ? (
-        <button
-          type="button"
-          aria-label={stopping ? "Stopping" : "Stop"}
-          title="Stop the Bot's turn"
-          disabled={disabled || stopping}
-          onClick={onStop}
-          className={cn(
-            COMPOSER_SLOT_CLASS,
-            "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
-          )}
-        >
-          {stopping ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
-          )}
-        </button>
-      ) : (
-        <button
-          type="button"
-          aria-label="Send"
-          disabled={disabled || sendDisabled}
-          onClick={send}
-          className={cn(
-            COMPOSER_SLOT_CLASS,
-            "cursor-pointer disabled:cursor-not-allowed",
-            sendDisabled
-              ? "bg-fill-faint text-fg-subtle"
-              : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
-          )}
-        >
-          <ArrowUp aria-hidden="true" className="size-4" strokeWidth={1.9} />
-        </button>
-      )}
+          </button>
+        ) : null}
+        <label className={COMPOSER_FIELD_CLASS}>
+          <span className="sr-only">{`Message ${name}`}</span>
+          <textarea
+            ref={input}
+            rows={1}
+            value={draft}
+            disabled={disabled}
+            onChange={(event) => updateDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder ?? `Message ${name}`}
+            {...thinScrollPointer}
+            className={cn("thin-scroll", COMPOSER_TEXT_CLASS)}
+          />
+        </label>
+        {onStop && blank && ticked === 0 ? (
+          <ComposerStopButton agentName={name} disabled={disabled || stopping} onClick={onStop} />
+        ) : (
+          <ComposerSendButton
+            answers={ticked > 0 ? ticked + (blank ? 0 : 1) : 0}
+            disabled={disabled || sendDisabled || (blank && ticked === 0)}
+            onClick={send}
+          />
+        )}
+      </div>
     </div>
   );
 }

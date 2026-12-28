@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Bot settings · Chat apps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.ca.mobile .phone{position:absolute;z-index:5;left:0;right:0;bottom:0;max-height:782px;overflow:auto;padding:8px 20px 34px;background:var(--surface-modal);border-radius:34px 34px 0 0}
+.ca .grab{display:block;margin:0 auto 8px;width:36px;height:5px;border-radius:var(--radius-capsule);background:var(--fill-strong)}
+.ca.mobile .phone h1{font-size:22px;line-height:28px;font-weight:600;flex:1}
+.ca.mobile .phone .close{width:44px;height:44px;border-radius:var(--radius-capsule);background:var(--fill-strong)}
+.ca.mobile{height:844px;font:17px/22px -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+.ca.android{font:16px/22px Roboto,system-ui,sans-serif}
+.ca.android .phone{border-radius:28px 28px 0 0}
+.ca.android .phone h1{font-weight:500}
+.ca.mobile .phone .dot,.ca.mobile .phone .grab,.ca.mobile .phone .close,.ca.mobile .buttons button{border-radius:999px}
+.ca.mobile button,.ca.mobile a{border-radius:16px}
+.ca.mobile .hint,.ca.mobile .label{font-size:15px;line-height:20px;color:var(--fg-muted)}
+.ca.mobile .bad{color:var(--danger)}
+.ca.mobile .back{width:44px;height:44px;margin:0 -8px 0 -14px;padding:0;display:grid;place-items:center}
+.ca.mobile .page{display:none}
+.ca.mobile .group{margin:12px -4px 0;padding:0 16px;border-radius:26px;background:var(--fill-regular)}
+.ca.android .group{border-radius:24px}
+.ca.mobile .group.lists{padding:0;background:none}
+.ca.mobile .lists .label{padding:0 4px}
+.ca.mobile .lists ul{margin-top:8px;padding:0 16px;border-radius:26px;background:var(--fill-regular)}
+.ca.android .lists ul{border-radius:24px}
+.ca.mobile .line{min-height:52px;gap:12px}
+.ca.mobile .account{min-height:66px}
+.ca.mobile .account .hint{margin-top:2px}
+.ca.mobile button,.ca.mobile a{min-height:44px}
+.ca.mobile .fix button,.ca.mobile .level,.ca.mobile .question button{font-size:15px;line-height:20px}
+.ca.mobile .fix button,.ca.mobile .question button{padding-left:0}
+.ca.mobile .dialog{transform:none;top:auto;width:auto;box-shadow:none}
+.ca.mobile .dialog .well{height:56px;border-radius:16px}
+.ca.mobile .dialog .choice{min-height:60px}
+.ca.mobile .buttons{flex-direction:column-reverse}
+.ca.mobile .buttons button{width:100%;min-height:50px}
+.ca.android .buttons button,.ca.android button,.ca.android a{min-height:48px}
+.ca.android .close{width:48px}
+</style>
+</helmet>
+<dc-import name="DeskBotChatApps" theme="{{theme}}" platform="{{platform}}" view="{{view}}" hint-size="390px,844px"></dc-import>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long"],"default":"connected"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark', platform: this.props.platform ?? 'ios', view: this.props.view ?? 'connected' };
+  }
+}
+</script>
+</body>
+</html>

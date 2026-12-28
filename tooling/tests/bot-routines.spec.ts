@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
+import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 
@@ -71,13 +72,13 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       const oneTimeBanner = page.locator('[data-slot="chat-one-time-webhook-url"]');
       await expect(oneTimeBanner).toBeVisible();
       const fullWebhookUrl = (
-        await oneTimeBanner.locator('[data-slot="chat-one-time-webhook-url-value"]').textContent()
+        await oneTimeBanner.getByRole("group", { name: "Webhook address" }).textContent()
       )?.trim();
       expect(fullWebhookUrl).toMatch(/\/wh\/wh_/);
       const rawToken = fullWebhookUrl!.split("/wh/")[1]!;
 
       // Dismiss one-time banner -> URL is never shown again.
-      await oneTimeBanner.getByRole("button", { name: "Dismiss one-time webhook URL" }).click();
+      await oneTimeBanner.getByRole("button", { name: "Done" }).click();
       await expect(oneTimeBanner).toBeHidden();
 
       // 4. Accidentally paste the raw Webhook URL in chat -> scrubbed before echoing!
@@ -122,12 +123,9 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
         (await owner("/api/routines/check-conditions", { routineId: "rtn_service1" })).status,
       ).toBe(200);
 
-      // 5. Open Bot Home -> Bot Settings -> Triggers and automations.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      await page.getByRole("tab", { name: "Settings" }).click();
-
-      const section = page.locator('[data-slot="bot-triggers-and-automations"]');
-      await expect(section).toBeVisible();
+      // 5. Open Settings -> Routines.
+      const section = await openBotSettings(page, "routines");
+      await expect(section.locator('[data-slot="bot-triggers-and-automations"]')).toBeVisible();
 
       // Existing Webhook routine shows masked URL, never the raw token.
       const webhookRow = section.locator('[data-slot="routine-row"][data-trigger-kind="webhook"]');
@@ -135,7 +133,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await expect(webhookRow).toContainText("/wh/••••••••");
       await expect(webhookRow).not.toContainText(rawToken);
 
-      // 6. Create a Schedule Routine via Triggers and automations form.
+      // 6. Create a Schedule Routine in the form.
       await section.locator('[data-slot="routine-add-button"]').click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage");
       await section.locator('[data-slot="routine-repeat-select"]').selectOption("cron");
@@ -163,7 +161,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await section.locator('[data-slot="routine-save-button"]').click();
       await expect(scheduleRow).toContainText("Morning triage updated");
 
-      // 7. Create a Condition Routine via Triggers and automations form.
+      // 7. Create a Condition Routine in the form.
       await section.locator('[data-slot="routine-add-button"]').click();
       await section.locator('[data-slot="routine-name-input"]').fill("Branch drift watch");
       await section

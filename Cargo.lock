@@ -3406,6 +3406,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-chat-apps"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "markdown",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "unicode-segmentation",
+ "url",
+ "uuid",
+ "webpki-roots",
+]
+
+[[package]]
 name = "sigo-chat-client"
 version = "0.1.0"
 dependencies = [
@@ -4205,11 +4230,14 @@ dependencies = [
 name = "sigo-runtime"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
  "rusqlite",
  "serde_json",
  "sigo-access",
  "sigo-bots",
  "sigo-channel",
+ "sigo-chat-apps",
  "sigo-connectors",
  "sigo-daemon-client",
  "sigo-host-state",
@@ -4341,14 +4369,18 @@ dependencies = [
 name = "sigo-store"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
  "rusqlite",
  "serde",
+ "serde_json",
  "sha2",
  "sigo-platform",
  "sigo-types",
  "thiserror",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

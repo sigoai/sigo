@@ -4,6 +4,19 @@ use sigo_types::id::{CliSessionId, ModelId};
 
 use super::is_default_model_placeholder;
 
+pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+
+pub(super) fn unexpected_tool(event: &serde_json::Value) -> bool {
+    let step = &event["step_update"];
+    matches!(event["event"].as_str(), Some("tool_call" | "tool_use"))
+        || (event["event"] == "step_update"
+            && (step.get("tool_name").is_some()
+                || matches!(
+                    step["step_type"].as_str(),
+                    Some("tool_call" | "tool_use" | "read_file" | "run_command")
+                )))
+}
+
 pub(crate) fn build_antigravity_args(
     model_id: &ModelId,
     effort: Option<&str>,

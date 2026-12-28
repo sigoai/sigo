@@ -413,6 +413,47 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert_eq!(key, "bot:env:b1:c1:v1");
     assert_eq!(target, expected_target);
 
+    // A pairing is delivered to the trusted device without a lock-screen action.
+    {
+        let mut alerts = stub_bots.alerts.lock().unwrap();
+        let mut pairing = alerts[0].clone();
+        pairing.key = "bot:env:b1:pairing:account".parse().unwrap();
+        pairing.card_id = "pairing:account".parse().unwrap();
+        pairing.category = BotPushCategory::Pairing;
+        pairing.message = "Telegram paired.".to_owned();
+        pairing.options.clear();
+        alerts.push(pairing);
+    }
+    changed.notify_one();
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.path.ends_with("/send"))
+            .count()
+            > sends_before_bot + 1
+    })
+    .await;
+    let body = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .rfind(|r| r.path.ends_with("/send"))
+        .unwrap()
+        .body
+        .clone();
+    let push: Value = serde_json::from_str(&body).unwrap();
+    assert!(push["categoryId"].is_null());
+    let content = decrypt_sealed(
+        &key_bytes,
+        &reg_id,
+        push["data"]["sealed"].as_str().unwrap(),
+    );
+    assert_eq!(content["bot"]["category"], "pairing");
+    assert!(content["bot"]["options"].is_null());
+
     shutdown_tx.cancel();
     let _ = notif_task.await;
     inbox.close().await;

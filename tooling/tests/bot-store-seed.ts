@@ -58,7 +58,12 @@ function seedAttempt(
     work.description ?? "",
     now,
   );
-  insert("INSERT INTO bot_task_work VALUES (?1, ?2, ?3, ?3)", id, work.botId, now);
+  insert(
+    "INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
+    id,
+    work.botId,
+    now,
+  );
   insert(
     `INSERT INTO bot_attempts (id, task_id, position, terminal, origin, requirements_version, status,
        ending, created_at, started_at, ended_at)

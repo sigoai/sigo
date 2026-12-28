@@ -1,4 +1,3 @@
-import type { BotSummary } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import {
   AgentPermissionMode,
@@ -16,7 +15,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { expect, test, vi } from "vitest";
 
 import { Toaster } from "../../ui/index.ts";
-import { BotLendCards } from "./bot-lend-cards.tsx";
+import { BotChatComposer } from "./bot-chat-composer.tsx";
+import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
+import { quietBottom } from "./testing/chat-bottom.ts";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -66,15 +67,23 @@ function show(
     sent.push({ method, input });
     return reply(method);
   });
+  const computer = {
+    target: { environmentKey: "mac", environmentId: "mac", rpc } as unknown as BotActionTarget,
+    place: { environmentId: "mac", computer: "MacBook Pro", live: true },
+  };
+  /** The text of the conversation, and what is asked at its bottom. */
+  function Conversation() {
+    const lend = useBotLend(computer, { id: "iris", name: "Iris" });
+    return (
+      <>
+        <BotLendCards {...computer} lend={lend} botName="Iris" />
+        <BotChatComposer {...quietBottom} proposal={lend.proposal} />
+      </>
+    );
+  }
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <BotLendCards
-        target={{ environmentKey: "mac", environmentId: "mac", rpc } as unknown as BotActionTarget}
-        environmentId="mac"
-        bot={{ id: "iris", name: "Iris" } as BotSummary}
-        computer="MacBook Pro"
-        live
-      />
+      <Conversation />
     </QueryClientProvider>,
   );
   return { sent, listed };
@@ -86,13 +95,13 @@ test("a proposal lends only after a press, and the Task takes its place", async 
     listed.lendProposals = [{ ...proposal, state: LendProposalState.LENT, taskId: "task" }];
     return { task };
   });
-  const lend = await screen.findByRole("button", { name: "Lend Wrap-up" });
+  const lend = await screen.findByRole("button", { name: /^Lend\s*Wrap-up/ });
   expect(sent).toEqual([]);
   fireEvent.click(lend);
   expect(await screen.findByRole("region", { name: "Task: Finish it" })).toHaveTextContent(
     "The agent gets this when it next waits for a message.",
   );
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Lend Wrap-up" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Lend\s*Wrap-up/ })).toBeNull());
   expect(sent).toMatchObject([
     { method: "LendTerminal", input: { proposalId: "p1", botId: "iris", terminal } },
   ]);
@@ -103,7 +112,7 @@ test("a terminal that ended keeps its row and says so", async () => {
     if (method === "CheckLendable") return { reason: CannotLendReason.NO_AGENT };
     throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, "cannot_lend", "No agent.");
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Lend Wrap-up" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Lend\s*Wrap-up/ }));
   expect(await screen.findByText("Not lent. This terminal has ended.")).toBeInTheDocument();
 });
 
@@ -114,7 +123,7 @@ test("a proposal that could not be dismissed says so and stays", async () => {
   render(<Toaster />);
   fireEvent.click(await screen.findByRole("button", { name: "None of these" }));
   expect(await screen.findByText(/did not confirm it.* dismiss again/u)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Lend Wrap-up" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Lend\s*Wrap-up/ })).toBeInTheDocument();
 });
 
 test("an edit writes the checklist back into the description", async () => {

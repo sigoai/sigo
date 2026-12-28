@@ -115,6 +115,7 @@ export function TerminalArrowPadDemo() {
 export const GALLERY_BOT_GUARDRAIL = {
   id: "gallery-guardrail",
   botId: "bot-iris",
+  conversationId: "bot-iris",
   kind: "guardrail",
   status: "pending",
   version: 1,
@@ -166,6 +167,7 @@ export const GALLERY_BOT_GUARDRAIL_LONG = {
 export const GALLERY_BOT_DELIVERY = {
   id: "gallery-delivery",
   botId: "bot-iris",
+  conversationId: "bot-iris",
   kind: "delivery",
   status: "superseded",
   staleReason: "Moved to its Local Task",

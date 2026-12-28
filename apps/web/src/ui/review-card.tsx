@@ -1,6 +1,5 @@
 import {
-  acceptEffect,
-  changedFileNames,
+  checkedCount,
   computerLabel,
   fileCountLabel,
   noDiffText,
@@ -13,10 +12,10 @@ import {
 import { ChevronRight, Play } from "lucide-react";
 import { useState, type KeyboardEvent, type Ref } from "react";
 
+import { CardBones, isCardShortcut } from "./decision-card-marks.tsx";
 import {
   CardActions,
   CardBlock,
-  CardBones,
   CardButton,
   CardClose,
   CardEffect,
@@ -25,15 +24,15 @@ import {
   CardMissing,
   CardNote,
   CardProblem,
+  CardQuietButton,
   CardSmallButton,
   CardText,
-  CardTitle,
   CardWayOut,
   DecisionCardSurface,
-  isCardShortcut,
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 import { cn } from "./lib/utils.ts";
 import { ReviewChecklist } from "./review-checklist.tsx";
 import { ReviewResultLine } from "./review-result-line.tsx";
@@ -41,42 +40,49 @@ import { ReviewResultLine } from "./review-result-line.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the whole diff, which `ReviewChanges` shows. */
   readonly onOpenChanges: () => void;
   readonly onOpenPicture?: ((id: string) => void) | undefined;
   readonly onOpenPreview?: (() => void) | undefined;
+  /** In a conversation the message field takes what should change. Without it the card has a field of its own. */
+  readonly onRequestChanges?: (() => void) | undefined;
   /** Leads to the revision that replaced this one. */
   readonly onShowNewer?: (() => void) | undefined;
   /** What opens because it needs you has the focus on its card (rule A16); the host puts it there. */
   readonly ref?: Ref<HTMLElement> | undefined;
 }
 
-const LABEL = "m-0 text-label font-medium text-fg-muted";
 const ROW_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 
 /** One Delivery revision of a Local Task, put before its owner (design decision 0208, rules A20 to A23). */
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
   onOpenPicture,
   onOpenPreview,
+  onRequestChanges,
   onShowNewer,
   ref,
 }: ReviewCardProps) {
   /** What should change; undefined until `Request changes...` was pressed. */
   const [feedback, setFeedback] = useState<string>();
   const [expanded, setExpanded] = useState(false);
-  const { review: state, revision, taskTitle, checklist } = review;
+  const { review: state, taskTitle, checklist, changes } = review;
   const line = reviewLine(review);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const ready = delivery !== undefined && delivery.state !== "sending";
   const superseded = state.state === "superseded" && line === undefined ? state : undefined;
-  const name = `Review r${revision}`;
+  const count = superseded ? undefined : checkedCount(checklist);
+  const away = place.kind === "needsYou";
 
   function accept() {
     if (ready) onAnswer({ kind: "accept" });
@@ -96,31 +102,43 @@ export function ReviewCard({
   const card = (
     <DecisionCardSurface
       ref={ref}
-      aria-label={`${name}: ${taskTitle}`}
+      aria-label={`Review: ${taskTitle}`}
       data-slot="review-card"
       data-state={state.state}
-      over={place.kind === "needsYou"}
+      place={place.kind}
       tabIndex={ready ? 0 : -1}
       onKeyDown={onKeyDown}
       className={superseded && "text-fg-muted"}
     >
       <CardHeader
         place={place}
-        what={place.kind === "needsYou" ? `${name} \u00b7 ${computerLabel(place.computer)}` : name}
+        what={away ? `Review \u00b7 ${computerLabel(place.computer)}` : undefined}
         waiting={review.waiting}
       />
-      <CardTitle>{taskTitle}</CardTitle>
-      <h4 className={cn(LABEL, "mt-1.5 mb-0.5")}>What the agent says</h4>
-      <CardText raw>{review.agentSummary}</CardText>
+      {!superseded && review.pictures.length > 0 && (
+        <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
+      )}
+      <div className="flex items-baseline gap-4">
+        <h3 className="m-0 min-w-0 flex-1 text-title leading-5.5 font-semibold text-pretty wrap-anywhere">
+          {taskTitle}
+        </h3>
+        {count && <span className="flex-none text-fg-muted tabular-nums">{count}</span>}
+      </div>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
+      {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
+      {(away || checklist.length === 0) && review.agentSummary && (
+        <div className="mt-0.5">
+          <CardText raw>
+            <span className="text-fg-subtle">The agent says:</span> {review.agentSummary}
+          </CardText>
+        </div>
+      )}
 
       {superseded && (
-        <CardBlock
-          title={`Superseded by r${superseded.by}`}
-          text={`${botName} has a newer result for this Task. This one can no longer be accepted.`}
-        >
+        <CardBlock title="There is a newer result" text="This one can no longer be accepted.">
           {onShowNewer && (
             <CardSmallButton className="mt-2.5" onClick={onShowNewer}>
-              Show r{superseded.by}
+              Show it
             </CardSmallButton>
           )}
         </CardBlock>
@@ -128,14 +146,15 @@ export function ReviewCard({
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "accept it")} />}
 
       {!superseded && <ReviewChecklist items={checklist} onOpenPreview={onOpenPreview} />}
-      {!superseded && review.pictures.length > 0 && (
-        <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
+      {changes.kind !== "files" && !superseded && (
+        <p className="m-0 mt-4 text-body-lg leading-5.25 wrap-anywhere text-fg-muted">
+          {noDiffText(changes)}
+        </p>
       )}
-      <Changes
-        changes={review.changes}
-        offline={state.state === "offline"}
-        onOpen={onOpenChanges}
-      />
+      {changes.kind === "files" && changes.note && (
+        <p className="m-0 mt-1 wrap-anywhere text-fg-muted">{changes.note}</p>
+      )}
+      {changes.kind === "files" && changes.missing && <CardMissing lines={changes.missing} />}
 
       {feedback !== undefined && !line && (
         <CardNote
@@ -148,28 +167,43 @@ export function ReviewCard({
         />
       )}
       {delivery?.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
-      {delivery && (
-        <CardEffect>
-          {feedback === undefined
-            ? acceptEffect(checklist)
-            : `${botName} goes on in the same terminal and brings you r${revision + 1}.`}
-        </CardEffect>
+      {delivery && feedback !== undefined && (
+        <CardEffect>{`${botName} goes on with it and shows you the new result here.`}</CardEffect>
       )}
 
-      {!line && !superseded && (
-        <CardFooter>
+      <CardFooter>
+        {changes.kind === "files" && feedback === undefined && (
+          <CardQuietButton disabled={state.state === "offline"} onClick={onOpenChanges}>
+            <span className="sr-only">View all changes: </span>
+            <span className="tabular-nums">{fileCountLabel(changes.fileCount)} changed</span>
+            <ChevronRight aria-hidden="true" className="size-3" />
+          </CardQuietButton>
+        )}
+        {!line && !superseded && feedback === undefined && <CardWayOut place={place} />}
+        {!line && !superseded && (
           <CardActions>
             {feedback === undefined ? (
               <>
+                <CardButton
+                  tone="second"
+                  disabled={!ready}
+                  onClick={onRequestChanges ?? (() => setFeedback(""))}
+                >
+                  Request changes{"\u2026"}
+                </CardButton>
                 <CardButton tone="main" shortcut="card" disabled={!ready} onClick={accept}>
                   {delivery?.state === "sending" ? "Accepting\u2026" : "Accept"}
-                </CardButton>
-                <CardButton tone="second" disabled={!ready} onClick={() => setFeedback("")}>
-                  Request changes{"\u2026"}
                 </CardButton>
               </>
             ) : (
               <>
+                <CardButton
+                  tone="plain"
+                  disabled={delivery?.state === "sending"}
+                  onClick={() => setFeedback(undefined)}
+                >
+                  Cancel
+                </CardButton>
                 <CardButton
                   tone="main"
                   shortcut="field"
@@ -178,22 +212,11 @@ export function ReviewCard({
                 >
                   {delivery?.state === "sending" ? "Sending\u2026" : "Request changes"}
                 </CardButton>
-                <CardButton
-                  tone="plain"
-                  disabled={delivery?.state === "sending"}
-                  onClick={() => setFeedback(undefined)}
-                >
-                  Cancel
-                </CardButton>
               </>
             )}
           </CardActions>
-          {feedback === undefined && state.state === "open" && <CardWayOut place={place} />}
-          {feedback === undefined && state.state === "offline" && place.kind === "needsYou" && (
-            <CardWayOut place={place} />
-          )}
-        </CardFooter>
-      )}
+        )}
+      </CardFooter>
     </DecisionCardSurface>
   );
 
@@ -215,7 +238,7 @@ export function ReviewCard({
 /** The first read of a Review. The host shows it only after 300 ms, so a quick read does not flash. */
 export function ReviewCardLoading({ onClose }: { readonly onClose?: (() => void) | undefined }) {
   return (
-    <DecisionCardSurface aria-label="Review" aria-busy="true" over={onClose !== undefined}>
+    <DecisionCardSurface aria-label="Review" aria-busy="true" place={onClose ? "needsYou" : "chat"}>
       {onClose && (
         <div className="-mb-7 flex justify-end">
           <CardClose onClose={onClose} />
@@ -246,7 +269,7 @@ function Pictures({
   readonly onOpen: ((id: string) => void) | undefined;
 }) {
   return (
-    <div role="group" aria-label="Pictures" className="mt-3.5 grid grid-cols-3 gap-3">
+    <div role="group" aria-label="Pictures" className="mb-3.5 grid grid-cols-3 gap-3">
       {pictures.map(({ id, kind, label, thumbnailUrl }) => (
         <button
           key={id}
@@ -272,55 +295,5 @@ function Pictures({
         </button>
       ))}
     </div>
-  );
-}
-
-function Changes({
-  changes,
-  offline,
-  onOpen,
-}: {
-  readonly changes: ReviewView["changes"];
-  readonly offline: boolean;
-  readonly onOpen: () => void;
-}) {
-  if (changes.kind !== "files")
-    return (
-      <p className="m-0 mt-4 text-body-lg leading-5.25 wrap-anywhere text-fg-muted">
-        {noDiffText(changes)}
-      </p>
-    );
-  const names = offline ? "Shown when it is back" : changedFileNames(changes);
-  const row = (
-    <button
-      type="button"
-      disabled={offline}
-      onClick={onOpen}
-      className={cn(
-        "-mx-2.5 mt-2.5 box-border flex min-h-13 cursor-pointer items-center gap-3 rounded-row border-0 bg-transparent px-2.5 py-1.5 text-left text-body-lg leading-5.25 text-inherit tabular-nums enabled:hover:bg-fill-regular disabled:cursor-default",
-        ROW_FOCUS,
-      )}
-    >
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span>
-          <span className="sr-only">View all changes: </span>
-          {fileCountLabel(changes.fileCount)}{" "}
-          <span className="text-fg-diff-added">+{changes.added}</span>{" "}
-          <span className="text-fg-diff-removed">
-            {"\u2212"}
-            {changes.removed}
-          </span>
-        </span>
-        {names && <span className="truncate text-body leading-5 text-fg-muted">{names}</span>}
-      </span>
-      <ChevronRight aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-    </button>
-  );
-  return (
-    <>
-      {row}
-      {changes.note && <p className="m-0 mt-1 wrap-anywhere text-fg-muted">{changes.note}</p>}
-      {changes.missing && <CardMissing lines={changes.missing} />}
-    </>
   );
 }

@@ -1,7 +1,6 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { useNavigate } from "@tanstack/react-router";
-import { create as createQrCode } from "qrcode";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
@@ -13,6 +12,7 @@ import {
   DialogTitle,
   Spinner,
 } from "../../ui/index.ts";
+import { QrCode } from "../../ui/qr-code.tsx";
 import { officialService } from "../account/service-choice.ts";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import {
@@ -36,29 +36,6 @@ const PROVIDER_NAMES: Record<AccountProvider, string> = {
 function remaining(expiresAt: number, now: number) {
   const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-/** QR code: one rect per dark module with white padding so contrast stays scannable in light and dark themes. */
-function QrCode({ link }: { link: string }) {
-  const { modules } = createQrCode(link, { errorCorrectionLevel: "M" });
-  const cells: { x: number; y: number }[] = [];
-  for (let y = 0; y < modules.size; y++)
-    for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) cells.push({ x, y });
-  return (
-    <div className="ring-hairline box-border size-qr-code rounded-card bg-white p-3.5 ring-line-hair">
-      <svg
-        role="img"
-        aria-label="QR code for adding a phone"
-        viewBox={`0 0 ${modules.size} ${modules.size}`}
-        shapeRendering="crispEdges"
-        className="size-full fill-black"
-      >
-        {cells.map(({ x, y }) => (
-          <rect key={`${x}:${y}`} x={x} y={y} width={1} height={1} />
-        ))}
-      </svg>
-    </div>
-  );
 }
 
 function PhoneDoneIcon() {
@@ -179,7 +156,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
             </div>
           ) : active && !unavailable ? (
             <>
-              <QrCode link={active.link} />
+              <QrCode link={active.link} label="QR code for adding a phone" />
               <span className="text-label text-fg-subtle">
                 Refreshes in {remaining(active.expiresAt, now)} · single use
               </span>

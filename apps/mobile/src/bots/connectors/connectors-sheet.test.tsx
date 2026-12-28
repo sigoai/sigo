@@ -45,10 +45,12 @@ vi.mock("../../ui/index.ts", () => ({
   Button: "Button",
   ConnectorMark: "ConnectorMark",
   Icon: "Icon",
+  SettingsRow: "SettingsRow",
   Sheet: "Sheet",
   SheetFooter: "SheetFooter",
   SheetScrollView: "SheetScrollView",
   Skeleton: "Skeleton",
+  StateMark: "StateMark",
   useSheet: () => ({ present: vi.fn(), cancel: vi.fn() }),
 }));
 vi.mock("../../environment/relay.ts", () => ({
@@ -288,7 +290,9 @@ const sent = (method: string) =>
 it("lists what the Bot uses, then what the computer has for it, and says where services are added", async () => {
   await open();
   const text = words();
-  expect(byId("bot-connectors").props.accessibilityLabel).toBe("Connectors, 2 on");
+  expect(byId("bot-connectors").props.accessibilityLabel).toBe(
+    "Connectors, GitHub, Linear. Needs you",
+  );
   expect(text).toContain("What Iris can use on MacBook Pro.");
   expect(byId("connector-conn_gh").props.accessibilityLabel).toBe(
     "GitHub, zio-314 · Read\u00A0and\u00A0write, Connected",

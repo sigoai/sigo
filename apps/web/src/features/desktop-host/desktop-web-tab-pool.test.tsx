@@ -109,7 +109,7 @@ test("New Bot keeps its draft while its tab is hidden, and closing it shows My c
   await surface.open("bot:new", "/?bot=new&env=env-local");
   expect(await screen.findByRole("textbox", { name: "Name" })).toHaveProperty("value", "Nova");
 
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(surface.routeOf("bot:new")).toBe("/");
   expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");

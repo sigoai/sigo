@@ -1,574 +1,384 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
-import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
-import { createRoot } from "test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BotConversationItem, BotModelReadiness } from "@sigo/bots/contract";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
-import { noLocalTasks } from "../test/no-local-tasks.ts";
-import type { BotConversationActions } from "./use-bot-conversation.ts";
+import {
+  approvalCard,
+  botConversation,
+  questionCard,
+  sampleBot,
+  type FakeConversation,
+} from "../test/bot-chat.tsx";
+import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
+import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 
-vi.mock("react-native-reanimated", async () => {
-  const { createElement } = await import("react");
-  return {
-    default: { View: (props: Record<string, unknown>) => createElement("Animated.View", props) },
-    css: { keyframes: (frames: unknown) => frames },
-    cubicBezier: () => undefined,
-    Easing: { bezier: () => undefined, linear: undefined },
-    FadeOut: { duration: () => undefined },
-    useAnimatedStyle: () => ({}),
-    useReducedMotion: () => false,
-  };
-});
-vi.mock("react-native", async () => {
-  const { createElement } = await import("react");
-  const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
-  return {
-    Platform: { OS: "ios", Version: 18 },
-    AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
-    AccessibilityInfo: { announceForAccessibility: vi.fn() },
-    Linking: { openURL: vi.fn(async () => undefined) },
-    View: host("View"),
-    Text: host("Text"),
-    Pressable: host("Pressable"),
-    ScrollView: host("ScrollView"),
-    TextInput: host("TextInput"),
-    Modal: host("Modal"),
-    KeyboardAvoidingView: host("KeyboardAvoidingView"),
-    ActivityIndicator: host("ActivityIndicator"),
-    StyleSheet: {
-      absoluteFill: {},
-      hairlineWidth: 0.5,
-      create: <T,>(styles: T) => styles,
-    },
-  };
-});
-const scrollToEnd = vi.hoisted(() => vi.fn());
-vi.mock("../ui/infra/flash-list/FlashList.ts", () => ({
-  FlashList: ({
-    data,
-    ListHeaderComponent,
-    ListFooterComponent,
-    renderItem,
-    ref,
-    ...props
-  }: {
-    data: readonly BotConversationItem[];
-    ListHeaderComponent: ReactNode;
-    ListFooterComponent: ReactNode;
-    renderItem: (info: { item: BotConversationItem }) => ReactNode;
-    ref: Ref<{ scrollToEnd: typeof scrollToEnd }>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToEnd }), []);
-    return createElement(
-      "FlashList",
-      props,
-      ListHeaderComponent,
-      data.map((item) => createElement("Cell", { key: item.id }, renderItem({ item }))),
-      ListFooterComponent,
-    );
-  },
-}));
-vi.mock("../ui/index.ts", async () => {
-  const { createElement } = await import("react");
-  const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
-  const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
-  const { Button } = await import("../ui/primitives/button/Button.tsx");
-  const { Input } = await import("../ui/primitives/input/Input.tsx");
-  const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
-  const host = (name: string) => (props: Record<string, unknown>) =>
-    createElement(name, props, props.children as never);
-  return {
-    BotAvatar,
-    BotDecisionCard,
-    Button,
-    Input,
-    useSheet,
-    Icon: host("Icon"),
-    Chip: host("Chip"),
-    GlassIconButton: host("GlassIconButton"),
-    SwipeActions: host("SwipeActions"),
-    Callout: host("Callout"),
-    EmptyState: host("EmptyState"),
-    LoadingPanel: host("LoadingPanel"),
-    SkeletonBlocks: host("SkeletonBlocks"),
-    WorkingText: host("WorkingText"),
-    Segmented: host("Segmented"),
-    Sheet: host("Sheet"),
-    SheetHeader: host("SheetHeader"),
-    SheetScrollView: host("SheetScrollView"),
-    StatusDot: host("StatusDot"),
-    Toggle: host("Toggle"),
-    useHomeTabBottomInset: () => 0,
-  };
-});
+vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("@expo/dom-webview", () => ({ DomWebView: "DomWebView" }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
-vi.mock("react-native-safe-area-context", async () => {
-  const { createElement } = await import("react");
-  return {
-    SafeAreaView: (props: Record<string, unknown>) => createElement("SafeAreaView", props),
-    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-  };
-});
-vi.mock("react-native-svg", async () => {
-  const { createElement } = await import("react");
-  return {
-    default: (props: Record<string, unknown>) => createElement("Svg", props),
-    Path: (props: Record<string, unknown>) => createElement("Path", props),
-  };
-});
-vi.mock("@expo/dom-webview", async () => {
-  const { createElement } = await import("react");
-  return {
-    DomWebView: (props: Record<string, unknown>) => createElement("DomWebView", props),
-  };
-});
-vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
-vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-}));
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
-vi.mock("../platform/theme/themeState.ts", () => ({
-  useMobilePlatform: () => "ios",
-  useResolvedTheme: () => "dark",
-}));
-vi.mock("../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({
-    surfaceCanvas: "#000",
-    surfaceGrouped: "#000",
-    surfaceCard: "#1C1C1E",
-    surfaceCardDim: "#1A1A20",
-    surfaceModal: "#1C1C1E",
-    surfaceSidebar: "#111113",
-    surfaceGlass: "#222",
-    lineGlass: "#444",
-    lineHair: "#333",
-    fg: "#FFF",
-    fgMuted: "#AAA",
-    fgSubtle: "#777",
-    fgDisabled: "#555",
-    fgOnPrimary: "#000",
-    fgOnAccent: "#000",
-    accent: "#8B93FF",
-    accentDim: "#8B93FF20",
-    fillKey: "#2C2C2E",
-    fillPrimary: "#FFF",
-    fillStrong: "#333",
-    fillRegular: "#222",
-    fillSelected: "#FFFFFF1A",
-    statusAttention: "#FF453A",
-    statusAttentionRing: "#FF453A60",
-    statusDone: "#30D158",
-    danger: "#FF453A",
-    fgBot1: "#B39DFF",
-    fgBot2: "#4FD1C5",
-    fgBot3: "#F472B6",
-    fgBot4: "#B5C46A",
-    fgBot5: "#AEB6C4",
-  }),
-}));
-vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
-  const { createElement } = await import("react");
-  return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
-});
-vi.mock("../ui/infra/swipe-actions/SwipeActions.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    SwipeActions: (props: Record<string, unknown>) =>
-      createElement("SwipeActions", props, props.children as never),
-  };
-});
-vi.mock("../ui/primitives/glass-icon-button/GlassIconButton.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    GlassIconButton: (props: Record<string, unknown>) => createElement("GlassIconButton", props),
-  };
-});
-vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
-  useHomeTabBottomInset: () => 0,
-}));
-
-const mockConvState = vi.hoisted(() => ({
-  current: undefined as unknown as Omit<BotConversationActions, "liveConversation">,
+vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
+  (await import("../test/bot-chat.tsx")).flashListMock(),
+);
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+vi.mock("../ui/index.ts", async () => ({
+  ...(await (await import("../test/bot-chat.tsx")).uiMock()),
+  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
+  Sheet: () => null,
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
 }));
-vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: () => null }));
+vi.mock("./bot-lend-cards.tsx", () => ({
+  BotLendCards: () => null,
+  useBotLend: () => ({ proposal: undefined }),
+}));
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
-vi.mock("./bot-model-section.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    BotModelSection: (props: Record<string, unknown>) => createElement("BotModelSection", props),
-    useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
-  };
-});
-const mockLiveConversation = createBotConversationStore("iris");
-vi.mock("./bot-lend-cards.tsx", () => ({ BotLendCards: () => null }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
+vi.mock("./bot-home-settings.tsx", () => ({
+  BotHomeKnowledge: "BotHomeKnowledge",
+  BotHomeSettings: "BotHomeSettings",
+}));
+vi.mock("./bot-model-section.tsx", () => ({
+  BotModelSection: "BotModelSection",
+  useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
+}));
+
+const conversation = vi.hoisted(() => ({ current: undefined as unknown as FakeConversation }));
+const live = createBotConversationStore("iris");
 vi.mock("./use-bot-conversation.ts", () => ({
-  useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
+  useBotConversation: () => ({ ...conversation.current, liveConversation: live }),
 }));
 
 const { BotChatScreen } = await import("./bot-chat-screen.tsx");
-const { NewBotModal } = await import("./new-bot-sheet.tsx");
 const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
 
+beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
+  vi.useRealTimers();
   botDrafts.clearAll();
-  mockLiveConversation.reset();
+  live.reset();
 });
 
-function byTestId(root: ReturnType<typeof createRoot>, id: string) {
-  const node = root.container.queryAll((candidate) => candidate.props.testID === id)[0];
-  if (!node) throw new Error(`Missing testID=${id}`);
-  return node;
+/** The chat, whose card is there long enough to take a tap. */
+async function open(
+  first: Parameters<typeof botConversation>[0],
+  props: Partial<Parameters<typeof BotChatScreen>[0]> = {},
+) {
+  conversation.current = botConversation(first);
+  const chat = (more: typeof props = {}) => (
+    <BotChatScreen
+      service={new URL("https://relay.example")}
+      environmentId="env-mac"
+      environmentName="MacBook Pro"
+      online
+      botId="iris"
+      active
+      now={2_000}
+      onOpenTerminal={vi.fn()}
+      {...props}
+      {...more}
+    />
+  );
+  const root = render(chat());
+  await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));
+  return { root, show: (more: typeof props) => act(() => root.render(chat(more))) };
 }
 
-function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
-  return {
-    id,
-    environmentId: "env-mac",
-    name: id === "iris" ? "Iris" : "PR acceptance",
-    preset: "issue-to-pr",
-    avatar: { seed: 1, tone: 1 },
-    responsibility: "Ship fixes",
-    runtime: "local",
-    agentDriver: "claude-code",
-    status: "active",
-    createdAt: 1000,
-    updatedAt: 2000,
-    lastActivityAt: 2000,
-    lastMessagePreview: "#43 guardrail awaiting your approval",
-    lastMessageSeq: 4,
-    readSeq: 4,
-    unread: false,
-    needsYouCount: 2,
-    inProgressCount: 1,
-    pausedAt: null,
-    soulUpdatedAt: 1000,
-    soulUpdatedBy: "user",
-    memoryUpdatedAt: 1000,
-    memoryUpdatedBy: "user",
-    memoryNoteCount: 2,
-    autonomyLevel: "answer_for_me",
-    guardrails: [],
-    ...overrides,
-  };
-}
+const reply: BotConversationItem = {
+  id: "m1",
+  botId: "iris",
+  conversationId: "iris",
+  turnId: "turn-1",
+  seq: 1,
+  kind: "assistant_message",
+  parts: [{ id: "reply", kind: "text", text: "Historical reply remains viewable." }],
+  createdAt: 1_000,
+};
+const cardItem = (cardId: string): BotConversationItem => ({
+  kind: "decision_card",
+  id: `item-${cardId}`,
+  botId: "iris",
+  conversationId: "iris",
+  seq: 2,
+  cardId,
+  createdAt: 1_000,
+});
+const offline = async () => {
+  throw new Error("This Bot conversation is offline.");
+};
+const type = (root: ReturnType<typeof render>, text: string) =>
+  act(() => void byTestID(root, "chat-field-input").props.onChangeText(text));
+const canSend = (root: ReturnType<typeof render>) =>
+  byTestID(root, "chat-field-send").props.disabled !== true;
 
-describe("BotChatScreen (IOSBotChat)", () => {
+const noModel: BotModelReadiness = {
+  state: "no_model",
+  fix: { kind: "open_model_settings" },
+  checkedAt: 1,
+};
+
+/** What can stand above the message field. */
+const TOPS = [
+  "bot-decision-card-card-a",
+  "bot-chat-quota",
+  "bot-chat-offline",
+  "bot-chat-paused",
+  "bot-chat-model-fix",
+];
+
+describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
   it("builds authenticated in-app Live Preview redeem URLs preserving single-use grant tokens", () => {
     const grant = {
       ok: true as const,
       attemptId: "attempt-41",
-      title: "Live preview · pay page",
+      title: "Live preview \u00b7 pay page",
       state: "ready" as const,
       grantToken: "tok_secret_once",
       redeemPath: "/preview/redeem?grant=tok_secret_once",
       expiresAt: 999999,
     };
-    expect(buildLivePreviewRedeemUrl(new URL("https://relay.example"), grant)).toBe(
+    const service = new URL("https://relay.example");
+    expect(buildLivePreviewRedeemUrl(service, grant)).toBe(
       "https://relay.example/preview/redeem?grant=tok_secret_once",
     );
-    expect(
-      buildLivePreviewRedeemUrl(
-        new URL("https://relay.example"),
-        grant,
-        "11111111-1111-4111-8111-111111111111",
-      ),
-    ).toBe(
+    expect(buildLivePreviewRedeemUrl(service, grant, "11111111-1111-4111-8111-111111111111")).toBe(
       "https://relay.example/v1/environments/11111111-1111-4111-8111-111111111111/preview/redeem?grant=tok_secret_once",
     );
   });
 
-  it("renders zero-wake quota lock card and Load earlier messages while keeping history viewable", async () => {
+  it("shows one thing at a time above the message field, the most urgent first", async () => {
+    const paused = sampleBot({ status: "paused" });
+    const everything = {
+      bot: paused,
+      items: [reply],
+      decisionCards: [approvalCard("card-a")],
+      modelReadiness: noModel,
+    };
+    const tops = async (...args: Parameters<typeof open>) => {
+      const { root } = await open(...args);
+      const shown = TOPS.filter((id) => shows(root, id));
+      act(() => root.unmount());
+      return shown;
+    };
+    const noAsk = { ...everything, decisionCards: [] };
+    expect(await tops({ state: everything }, { quotaExhausted: true })).toEqual(["bot-chat-quota"]);
+    expect(await tops({ state: everything })).toEqual(["bot-decision-card-card-a"]);
+    expect(await tops({ state: noAsk }, { online: false })).toEqual(["bot-chat-offline"]);
+    expect(await tops({ state: noAsk })).toEqual(["bot-chat-paused"]);
+    expect(await tops({ state: { ...noAsk, bot: sampleBot() } })).toEqual(["bot-chat-model-fix"]);
+    expect(await tops({ state: { items: [reply] } })).toEqual([]);
+  });
+
+  it("says when the Cloud computer's time is used up, wakes nothing and keeps the history", async () => {
     const loadEarlierMessages = vi.fn(async () => undefined);
     const onViewPlans = vi.fn();
     const onMoveBackToLocal = vi.fn();
-    mockConvState.current = {
-      state: {
-        bot: sampleBot("bot-cloud", {
-          name: "Iris",
-          runtime: "cloud",
-          status: "quota_exhausted",
-        }),
-        items: [
-          {
-            id: "m1",
-            botId: "bot-cloud",
-            turnId: "turn-1",
-            seq: 1,
-            kind: "assistant_message",
-            parts: [
-              {
-                id: "reply",
-                kind: "text",
-                text: "Historical reply remains viewable while quota-locked.",
-              },
-            ],
-            createdAt: 1_000,
-          },
-        ],
-        documents: [],
-        decisionCards: [],
-        activeTurn: null,
-        deleted: false,
+    const { root, show } = await open(
+      {
+        state: {
+          bot: sampleBot({ runtime: "cloud", status: "quota_exhausted" }),
+          items: [reply],
+        },
+        readOnlySource: "snapshot",
+        quotaExhausted: true,
+        hasEarlierMessages: true,
+        loadingEarlier: false,
+        loadEarlierMessages,
       },
-      loading: false,
-      failure: null,
-      retry: vi.fn(),
-      sending: false,
-      stopping: false,
-      stopTurn: vi.fn(async () => undefined),
-      localTasks: noLocalTasks(),
-      answeringCardId: null,
-      previewBusy: false,
-      readOnlySource: "snapshot",
-      quotaExhausted: true,
-      hasEarlierMessages: true,
-      loadingEarlier: false,
-      loadEarlierMessages,
-      sendMessage: vi.fn(async () => undefined),
-      answerCard: vi.fn(),
-      replyCard: vi.fn(async () => undefined),
-      freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
-      updateBotAction: vi.fn(async () => undefined),
-      updatePolicy: vi.fn(async () => undefined),
-      saveDocument: vi.fn(async () => undefined),
-      removeBot: vi.fn(async () => undefined),
-      openPreview: vi.fn(),
-    };
+      {
+        online: false,
+        quotaExhausted: true,
+        environmentName: "cloud-1",
+        resetTimeLabel: "8:00",
+        onViewPlans,
+        onMoveBackToLocal,
+      },
+    );
+    expect(shows(root, "bot-msg-assistant-1")).toBe(true);
+    expect(textOf(byTestID(root, "bot-chat-quota"))).toContain(
+      "Iris goes on at 8:00 by itself, or right now on your own computer.",
+    );
+    // What is written stays, and is not sent.
+    type(root, "Later");
+    expect(canSend(root)).toBe(false);
 
-    const root = createRoot();
-    act(() => {
-      root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-cloud-1"
-          environmentName="cloud-1"
-          online={false}
-          quotaExhausted
-          resetTimeLabel="8:00"
-          botId="bot-cloud"
-          active
-          now={2_000}
-          onOpenTerminal={vi.fn()}
-          onViewPlans={onViewPlans}
-          onMoveBackToLocal={onMoveBackToLocal}
-        />,
-      );
-    });
+    await press(root, "Load earlier messages");
+    expect(loadEarlierMessages).toHaveBeenCalledOnce();
+    await press(root, "See plans");
+    await press(root, "Move to your computer\u2026");
+    expect(onViewPlans).toHaveBeenCalledOnce();
+    expect(onMoveBackToLocal).toHaveBeenCalledOnce();
 
-    expect(byTestId(root, "bot-msg-assistant-1")).toBeDefined();
-    expect(byTestId(root, "bot-chat-quota-lock-card")).toBeDefined();
-    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-input")).toHaveLength(0);
-
-    await act(async () => {
-      await byTestId(root, "bot-load-earlier").props.onPress();
-    });
-    expect(loadEarlierMessages).toHaveBeenCalledTimes(1);
-
-    act(() => byTestId(root, "bot-chat-view-plans").props.onPress());
-    act(() => byTestId(root, "bot-chat-move-local").props.onPress());
-    expect(onViewPlans).toHaveBeenCalledTimes(1);
-    expect(onMoveBackToLocal).toHaveBeenCalledTimes(1);
-
-    // The app shell wires neither action today, so the lock card keeps only its explanation.
-    act(() => {
-      root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-cloud-1"
-          environmentName="cloud-1"
-          online={false}
-          quotaExhausted
-          botId="bot-cloud"
-          active
-          now={2_000}
-          onOpenTerminal={vi.fn()}
-        />,
-      );
-    });
-    expect(byTestId(root, "bot-chat-quota-lock-card")).toBeDefined();
-    for (const id of ["bot-chat-view-plans", "bot-chat-move-local"]) {
-      expect(root.container.queryAll((n) => n.props.testID === id)).toHaveLength(0);
-    }
+    // The app shell wires neither action today, so the card keeps only its explanation.
+    show({ onViewPlans: undefined, onMoveBackToLocal: undefined, resetTimeLabel: undefined });
+    expect(textOf(byTestID(root, "bot-chat-quota"))).toContain("Iris goes on tomorrow by itself.");
+    expect(shows(root, "bot-chat-view-plans")).toBe(false);
+    expect(shows(root, "bot-chat-move-local")).toBe(false);
     act(() => root.unmount());
   });
 
-  it("says when an answer, a reply, or a live preview from a chat card was not delivered", async () => {
-    const card = {
-      id: "card-d",
-      botId: "bot-cloud",
-      kind: "guardrail",
-      status: "pending",
-      version: 1,
-      createdAt: 1_000,
-      payload: {
-        title: "Merge #12?",
-        ruleId: "merge_main",
-        ruleLabel: "No unapproved merge to main branch",
-        actionCommand: "gh pr merge 12",
-      },
-    } as never;
-    const offline = async () => {
-      throw new Error("This Bot conversation is offline.");
+  it("counts what waits for an offline computer", async () => {
+    const text = async (queuedEvents: number) => {
+      const { root } = await open({ state: { items: [reply] }, queuedEvents }, { online: false });
+      const said = textOf(byTestID(root, "bot-chat-offline"));
+      act(() => root.unmount());
+      return said;
     };
-    const answerCard = vi.fn(offline);
-    const replyCard = vi.fn(offline);
-    const openPreview = vi.fn(offline);
-    mockConvState.current = {
-      state: {
-        bot: sampleBot("bot-cloud", {
-          name: "Iris",
-          runtime: "local",
-          status: "active",
-        }),
-        items: [
-          {
-            kind: "decision_card",
-            id: "i1",
-            botId: "bot-cloud",
-            seq: 1,
-            cardId: "card-d",
-            createdAt: 1_000,
-          },
-        ],
-        documents: [],
-        decisionCards: [card],
-        activeTurn: null,
-        deleted: false,
-      },
-      loading: false,
-      failure: null,
-      retry: vi.fn(),
-      sending: false,
-      stopping: false,
-      stopTurn: vi.fn(async () => undefined),
-      localTasks: noLocalTasks(),
-      answeringCardId: null,
-      previewBusy: false,
-      readOnlySource: "live",
-      quotaExhausted: false,
-      hasEarlierMessages: false,
-      loadingEarlier: false,
-      sendMessage: vi.fn(async () => undefined),
-      answerCard,
-      replyCard,
-      freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
-      updateBotAction: vi.fn(async () => undefined),
-      updatePolicy: vi.fn(async () => undefined),
-      saveDocument: vi.fn(async () => undefined),
-      removeBot: vi.fn(async () => undefined),
-      openPreview,
-    };
-    const root = createRoot();
-    act(() => {
-      root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-mac"
-          environmentName="MacBook Pro"
-          online
-          botId="bot-cloud"
-          active
-          now={2_000}
-          onOpenTerminal={vi.fn()}
-        />,
-      );
+    expect(await text(0)).toBe("MacBook Pro is offlineIris goes on by itself when it is back.");
+    expect(await text(1)).toContain("1 event waits for it.");
+    expect(await text(3)).toContain("3 events wait for it.");
+  });
+
+  it("resumes a paused Bot, which takes no message but still an answer", async () => {
+    const paused = { bot: sampleBot({ status: "paused" }), items: [reply] };
+    const { root } = await open({ state: paused });
+    await press(root, "Resume");
+    expect(conversation.current.updateBotAction).toHaveBeenCalledExactlyOnceWith("resume");
+    type(root, "Go on");
+    expect(canSend(root)).toBe(false);
+    act(() => root.unmount());
+
+    const asks = await open({ state: { ...paused, decisionCards: [approvalCard("card-a")] } });
+    await press(asks.root, "Approve");
+    expect(conversation.current.answerCard).toHaveBeenCalledExactlyOnceWith("card-a", 1, {
+      decision: "approve",
+      fullTextOpened: true,
     });
+    act(() => asks.root.unmount());
+  });
+
+  it("holds a message for a Bot without a model, and still takes an answer in words", async () => {
+    const state = { items: [reply], modelReadiness: noModel };
+    const { root } = await open({ state });
+    type(root, "Hello");
+    expect(canSend(root)).toBe(false);
+    act(() => root.unmount());
+
+    const asks = await open({ state: { ...state, decisionCards: [approvalCard("card-a")] } });
+    type(asks.root, "Not today");
+    expect(canSend(asks.root)).toBe(true);
+    act(() => asks.root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
+  it("stands in the card at the bottom and not in the text, where a settled one is a line", async () => {
+    const { root } = await open({
+      state: {
+        items: [reply, cardItem("open"), cardItem("done")],
+        decisionCards: [
+          approvalCard("open"),
+          approvalCard("done", {
+            status: "answered",
+            answer: { decision: "approve" },
+            answeredBy: "MacBook Pro",
+          }),
+        ],
+      },
+    });
+    // Once: in the text it only leaves its line.
+    byTestID(root, "bot-decision-card-open");
+    expect(textOf(byTestID(root, "bot-decision-card-done"))).toContain("Answered on MacBook Pro");
     // Speech stays hidden: this build has no SigoVoiceDictation module.
-    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-mic")).toHaveLength(0);
-
-    await act(async () => byTestId(root, "bot-decision-card-card-d-approve").props.onPress());
-    expect(byTestId(root, "bot-chat-notice").props.children).toBe(
-      "Could not submit decision. Check your connection and try again.",
-    );
-    act(() => byTestId(root, "bot-decision-card-card-d-reply").props.onPress());
-    act(() => byTestId(root, "bot-decision-card-card-d-compose-input").props.onChangeText("Wait"));
-    await act(async () =>
-      byTestId(root, "bot-decision-card-card-d-compose-submit").props.onPress(),
-    );
-    expect(byTestId(root, "bot-chat-notice").props.children).toBe(
-      "Could not confirm that your reply was sent. Check the chat before sending it again.",
-    );
-    expect(byTestId(root, "bot-decision-card-card-d-compose-input").props.value).toBe("Wait");
+    expect(shows(root, "bot-chat-mic")).toBe(false);
     act(() => root.unmount());
   });
 
-  it("handles Max daily allowance and Pro daily quota exhaustion via the shared headless helper", () => {
-    const root = createRoot();
-    // Max plan with remaining daily quota.
-    act(() => {
-      root.render(
-        <NewBotModal
-          visible
-          computers={[{ id: "local-1", name: "MacBook Pro", online: true }]}
-          cloudUsage={{
-            accountId: "acct_1",
-            day: "2026-12-11",
-            plan: "max",
-            limitSeconds: 14_400,
-            usedSeconds: 3_600,
-            remainingSeconds: 10_800,
-            usageRatio: 0.25,
-            warning80: false,
-            exhausted: false,
-            resetsAt: "2026-12-12T00:00:00.000Z",
-            environments: [],
-          }}
-          existingCount={0}
-          onClose={vi.fn()}
-          onCreate={vi.fn(async () => undefined)}
-        />,
-      );
-    });
-    expect(JSON.stringify(root.container.toJSON())).toContain("4 h a day");
-    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
-      "Max · 3 hours left today",
+  it("takes no answer while its computer is offline", async () => {
+    const { root } = await open(
+      { state: { items: [reply], decisionCards: [approvalCard("card-a")] } },
+      { online: false },
     );
-    expect(byTestId(root, "new-bot-runtime-cloud").props.disabled).toBe(false);
+    expect(textOf(byTestID(root, "bot-decision-card-card-a"))).toContain("MacBook Pro is offline");
+    expect(byTestID(root, "bot-decision-card-card-a-approve").props.disabled).toBe(true);
+    type(root, "Not today");
+    expect(canSend(root)).toBe(false);
+    act(() => root.unmount());
+  });
 
-    // Exhausted Pro plan locks Cloud computer and offers Upgrade to Max.
-    act(() => {
-      root.render(
-        <NewBotModal
-          visible
-          computers={[{ id: "local-1", name: "MacBook Pro", online: false }]}
-          cloudUsage={{
-            accountId: "acct_1",
-            day: "2026-12-11",
-            plan: "pro",
-            limitSeconds: 3_600,
-            usedSeconds: 3_600,
-            remainingSeconds: 0,
-            usageRatio: 1,
-            warning80: true,
-            exhausted: true,
-            resetsAt: "2026-12-12T00:00:00.000Z",
-            environments: [],
-          }}
-          existingCount={0}
-          onClose={vi.fn()}
-          onUpgrade={vi.fn()}
-          onCreate={vi.fn(async () => undefined)}
-        />,
-      );
+  it("says when an answer was not delivered, and gives its words back", async () => {
+    const answerCard = vi.fn(offline);
+    const { root } = await open({
+      state: { items: [reply], decisionCards: [approvalCard("card-a")] },
+      answerCard,
     });
-    expect(byTestId(root, "new-bot-runtime-cloud").props.disabled).toBe(true);
-    expect(byTestId(root, "new-bot-runtime-local").props.accessibilityState).toEqual(
-      expect.objectContaining({ checked: true }),
-    );
-    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
-      "Today's cloud time used up",
-    );
-    expect(byTestId(root, "new-bot-upgrade-link").props.accessibilityLabel).toBe("Upgrade to Max");
+    const card = () => textOf(byTestID(root, "bot-decision-card-card-a"));
+    await press(root, "Approve");
+    expect(card()).toContain(DECISION_NOT_SENT);
+    expect(shows(root, "chat-problem")).toBe(false);
+    type(root, " Wait for the release ");
+    await press(root, "Send");
+    expect(answerCard).toHaveBeenLastCalledWith("card-a", 1, {
+      decision: "reject",
+      note: "Wait for the release",
+    });
+    expect(card()).toContain(DECISION_NOT_SENT);
+    expect(byTestID(root, "chat-field-input").props.value).toBe("Wait for the release");
+    act(() => root.unmount());
+  });
+
+  it("answers a question by an option or in words, and says when the words may not have arrived", async () => {
+    const replyCard = vi.fn(offline);
+    const { root } = await open({
+      state: { items: [reply], decisionCards: [questionCard("card-q")] },
+      replyCard,
+    });
+    await press(root, "Fix together");
+    expect(conversation.current.answerCard).toHaveBeenCalledExactlyOnceWith("card-q", 1, {
+      kind: "option",
+      optionKey: "1",
+      label: "Fix together",
+    });
+    type(root, "Only on the Mac");
+    await press(root, "Send");
+    expect(replyCard).toHaveBeenCalledExactlyOnceWith("card-q", "Only on the Mac");
+    expect(textOf(byTestID(root, "bot-decision-card-card-q"))).toContain(REPLY_NOT_SENT);
+    expect(byTestID(root, "chat-field-input").props.value).toBe("Only on the Mac");
+    act(() => root.unmount());
+  });
+
+  it("does not write over what is typed while an answer is on its way", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const { root } = await open({
+      state: { items: [reply], decisionCards: [approvalCard("card-a")] },
+      answerCard: vi.fn(() => new Promise<never>((_, reject) => void (fail = reject))),
+    });
+    type(root, "Not today");
+    await press(root, "Send");
+    type(root, "Something newer");
+    await act(async () => fail(new Error("Offline")));
+    expect(byTestID(root, "chat-field-input").props.value).toBe("Something newer");
+    act(() => root.unmount());
+  });
+
+  it.each([
+    [{ reason: "already_settled" }, "Already handled on another device."],
+    [{ reason: "expired" }, "This request has expired."],
+    [{ reason: "invalid_answer", detail: "Pick one." }, "Not sent. Pick one."],
+  ])("says why an answer was not taken: %o", async (refusal, text) => {
+    const { root } = await open({
+      state: { items: [reply], decisionCards: [approvalCard("card-a")] },
+      answerCard: vi.fn(async () => ({ ok: false, ...refusal }) as never),
+    });
+    await press(root, "Approve");
+    expect(textOf(root.container)).toContain(text);
     act(() => root.unmount());
   });
 });

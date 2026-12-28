@@ -117,7 +117,7 @@ describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUnt
     const user = userEvent.setup();
     const { onBack } = renderSurface(custom);
     await user.type(screen.getByLabelText("Steps"), "\n2. More.");
-    await user.click(screen.getByRole("button", { name: "Back to Materials" }));
+    await user.click(screen.getByRole("button", { name: "Back to Skills" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard changes to Release notes?",
     });

@@ -3,7 +3,7 @@
 # Component · StatusPicker status picker (StatusPicker)
 
 - Source: [StatusPicker.dc.html](../StatusPicker.dc.html)
-- Source hash: `sha256:53fcd7a3f2e61183`
+- Source hash: `sha256:e67d5c25afa46b75`
 - Page title: Component · StatusPicker status picker
 - Group: Shared components
 - Preview size: 400 × 720
@@ -118,7 +118,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Picked for this week. Start these first.”
 - “Someone or a Bot is working on it.”
 - “A delivery waits for its reviewer.”
-- “The reviewer asked for changes. The owner picks it up again.”
+- “The reviewer asked for changes. Its Assignee picks it up again.”
 - “Merged after review and on staging. Check it there before the release.”
 - “The work is done and accepted, by review or by hand.”
 - “The same work as another Task. Link to it.”

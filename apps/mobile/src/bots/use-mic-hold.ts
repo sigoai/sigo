@@ -7,15 +7,15 @@ import type { useVoiceDictation } from "../dictation/voice-dictation.ts";
 export function useMicHold(voice: ReturnType<typeof useVoiceDictation>) {
   const dragOriginY = useRef<number | null>(null);
   return {
-    onMicPressIn(event: GestureResponderEvent) {
+    onMicPressIn: (event: GestureResponderEvent) => {
       dragOriginY.current = event.nativeEvent.pageY;
       void voice.pressIn();
     },
-    onMicMove(event: GestureResponderEvent) {
+    onMicMove: (event: GestureResponderEvent) => {
       if (dragOriginY.current === null) return;
       voice.moveDragY(event.nativeEvent.pageY - dragOriginY.current);
     },
-    onMicPressOut() {
+    onMicPressOut: () => {
       dragOriginY.current = null;
       void voice.release();
     },

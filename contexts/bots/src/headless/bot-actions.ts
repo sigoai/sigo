@@ -87,6 +87,7 @@ export function addBotMessage(
   state: BotConversationViewState,
   response: { readonly bot: BotSummary; readonly userItem: BotConversationItem },
 ): BotConversationViewState {
+  if (response.userItem.conversationId !== response.bot.ownerConversationId) return state;
   return {
     ...state,
     bot: newerBot(state.bot, response.bot),
@@ -199,6 +200,7 @@ export async function createBotOnEnvironment(
       source: "live",
       conversation: {
         ...created,
+        outsideConversations: [],
         decisionCards: [],
         activeTurn: null,
       },

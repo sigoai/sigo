@@ -14,19 +14,21 @@ import {
   type BotConversationItem,
   type BotDocument,
 } from "./conversation-schemas.ts";
-import { botIdSchema } from "./core-schemas.ts";
+import { botIdSchema, conversationIdSchema } from "./core-schemas.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
 
 const botPartEventTargetSchema = {
   revision: z.number().int().nonnegative(),
   botId: botIdSchema,
+  conversationId: conversationIdSchema,
   turnId: z.string().min(1).max(128),
 };
 
 interface BotPartEventTarget {
   readonly revision: number;
   readonly botId: string;
+  readonly conversationId: string;
   readonly turnId: string;
 }
 
@@ -48,6 +50,7 @@ export type BotStreamEvent =
     }
   | {
       readonly kind: "conversation_item";
+      readonly conversationId: string;
       readonly revision: number;
       readonly botId: string;
       readonly item: BotConversationItem;
@@ -73,6 +76,7 @@ export type BotStreamEvent =
     })
   | {
       readonly kind: "turn_finished";
+      readonly conversationId: string;
       readonly revision: number;
       readonly botId: string;
       readonly turnId: string;
@@ -88,6 +92,7 @@ export type BotStreamEvent =
     }
   | {
       readonly kind: "decision_card_updated";
+      readonly conversationId: string;
       readonly revision: number;
       readonly botId: string;
       readonly card: BotDecisionCardView;
@@ -123,12 +128,18 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     bots: z.array(botSummarySchema),
   }),
-  z.object({
-    kind: z.literal("conversation_item"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    item: botConversationItemSchema,
-  }),
+  z
+    .object({
+      kind: z.literal("conversation_item"),
+      conversationId: conversationIdSchema,
+      revision: z.number().int().nonnegative(),
+      botId: botIdSchema,
+      item: botConversationItemSchema,
+    })
+    .refine(
+      (event) =>
+        event.item.botId === event.botId && event.item.conversationId === event.conversationId,
+    ),
   z.object({
     kind: z.literal("part_started"),
     ...botPartEventTargetSchema,
@@ -154,6 +165,7 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
   }),
   z.object({
     kind: z.literal("turn_finished"),
+    conversationId: conversationIdSchema,
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     turnId: z.string().min(1).max(128),
@@ -167,13 +179,19 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     documents: z.array(botDocumentSchema),
     bot: botSummarySchema,
   }),
-  z.object({
-    kind: z.literal("decision_card_updated"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    card: botDecisionCardViewSchema,
-    bot: botSummarySchema,
-  }),
+  z
+    .object({
+      kind: z.literal("decision_card_updated"),
+      conversationId: conversationIdSchema,
+      revision: z.number().int().nonnegative(),
+      botId: botIdSchema,
+      card: botDecisionCardViewSchema,
+      bot: botSummarySchema,
+    })
+    .refine(
+      (event) =>
+        event.card.botId === event.botId && event.card.conversationId === event.conversationId,
+    ),
   z.object({
     kind: z.literal("model_readiness_updated"),
     revision: z.number().int().nonnegative(),

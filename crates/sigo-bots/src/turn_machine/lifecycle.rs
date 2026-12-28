@@ -7,7 +7,7 @@ use super::connection_wait::{CONNECTOR_CARD_KIND, others_wait};
 use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
 use super::types::{
     BotDurableState, CardStatus, CompactionMirrorState, ConstraintCandidate, ConversationItemState,
-    DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
+    ConversationKind, DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
     extract_constraint_candidates, format_compaction_summary, verify_constraint_candidates,
@@ -85,6 +85,7 @@ pub(crate) fn decide_compaction_commit(
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
     let tainted = state.context_tainted();
     let record = CompactionMirrorState {
+        conversation_id: state.conversation_id.clone(),
         bot_id: state.bot_id.clone(),
         compaction_epoch: next_epoch,
         summary,
@@ -165,13 +166,14 @@ pub(crate) fn decide_start_clean_context(
     let prev_mirror = state.compaction_mirror.as_ref();
     effects.push(TurnEffect::StartCleanContext {
         record: CompactionMirrorState {
+            conversation_id: state.conversation_id.clone(),
             bot_id: state.bot_id.clone(),
             compaction_epoch: prev_mirror
                 .map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1)),
             summary: String::new(),
             constraints: Vec::new(),
             compacted_through_seq: next_item_seq(&state).saturating_sub(1),
-            tainted: false,
+            tainted: matches!(state.conversation_kind, ConversationKind::Outside(_)),
             updated_at: now,
         },
     });

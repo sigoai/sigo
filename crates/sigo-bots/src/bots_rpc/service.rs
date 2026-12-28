@@ -2,16 +2,17 @@
 
 use sigo_protocol::bots::v1::{
     CreateBotRequest, CreateBotResponse, DeleteBotRequest, DeleteBotResponse,
-    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotsResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse,
+    GetOutsideConversationRequest, GetOutsideConversationResponse, ListBotsResponse,
     SaveBotDocumentRequest, SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
 use sigo_types::id::BotId;
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::bots_service::{BotDraft, BotsServiceState, ImportedDocuments};
 use crate::error::BotError;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::records::BotAvatar;
 
 pub(super) fn trailer(error: BotError) -> Trailer {
@@ -79,9 +80,59 @@ impl BotsServiceState {
             bot: Some(overview.bot.into()),
             items: overview.items.into_iter().map(Into::into).collect(),
             documents: overview.documents.into_iter().map(Into::into).collect(),
+            outside_conversations: self
+                .core
+                .bot_store
+                .outside_conversations(&bot_id)
+                .await
+                .map_err(BotError::from)
+                .map_err(trailer)?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             decision_cards_json: details.decision_cards_json,
             active_turn_json: details.active_turn_json,
             model_readiness_json: overview.model_readiness_json,
+        })
+    }
+
+    pub async fn get_outside_conversation(
+        &self,
+        request: &GetOutsideConversationRequest,
+    ) -> Result<GetOutsideConversationResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let conversation_id = request.conversation_id.parse().map_err(|source| {
+            trailer(BotError::InvalidId {
+                message: "Invalid conversationId.",
+                source,
+            })
+        })?;
+        if let Some(marker) = self
+            .core
+            .turn_store
+            .expire_idle_outside(&bot_id, &conversation_id, self.core.now_ms())
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?
+        {
+            self.turns.emit_reset_marker(&marker);
+        }
+        let (items, compacted_through_seq) = self
+            .core
+            .bot_store
+            .outside_items(&bot_id, &conversation_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?
+            .ok_or_else(|| {
+                super::invalid_request("Outside conversation not found for this Bot.")
+            })?;
+        Ok(GetOutsideConversationResponse {
+            items: items.into_iter().map(Into::into).collect(),
+            compacted_through_seq,
+            active_turn_json: self
+                .turns
+                .active_conversation_json(&bot_id, &conversation_id),
         })
     }
 

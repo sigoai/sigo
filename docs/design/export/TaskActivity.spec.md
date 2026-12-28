@@ -3,7 +3,7 @@
 # Component · TaskActivity comments of a Task (TaskActivity)
 
 - Source: [TaskActivity.dc.html](../TaskActivity.dc.html)
-- Source hash: `sha256:a6bd4732bd36f588`
+- Source hash: `sha256:3cc0ff6ab7250253`
 - Page title: Component · TaskActivity comments of a Task
 - Group: Shared components
 - Preview size: 728 × 720
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | "open" |
+| `state` | enum | open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work | "open" |
 | `before` | data | — | — |
 | `between` | data | — | — |
 | `after` | data | — | — |
@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | desktop | not-started | 0 |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | web | not-started | 0 |
+| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work | desktop | not-started | 0 |
+| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -69,6 +69,10 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |
 | state=linked | light | `TaskActivity/state-linked.light.png` |
+| state=assignments | dark | `TaskActivity/state-assignments.dark.png` |
+| state=assignments | light | `TaskActivity/state-assignments.light.png` |
+| state=work | dark | `TaskActivity/state-work.dark.png` |
+| state=work | light | `TaskActivity/state-work.light.png` |
 
 ## Shared components
 
@@ -92,6 +96,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{a.event}}`
       - component **MarkIcon**
       - “{{a.name}}”
+      - if `{{a.former}}` “(Former member)”
       - “{{a.event}}”
       - “{{a.time}}”
     - if `{{a.fresh}}`
@@ -241,6 +246,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Activity”
 - “You hear about this Task. Press to stop”
 - “Following”
+- “(Former member)”
 - “New since you were here”
 - “New”
 - “Resolved by Leen”
@@ -305,6 +311,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Save”
 - “@zio-314 does that settle it for you?”
 - “Sends when you are online”
+- “created the Task”
+- “Dec 12”
+- “assigned it to themselves”
+- “left Payments, so the Task is unassigned”
+- “Dec 15”
+- “assigned it to Sam”
+- “Dec 16”
+- “Sam”
+- “became a Guest, so the Task is unassigned”
+- “Dec 18”
+- “assigned it to Leen”
+- “unassigned Leen”
+- “assigned it to yourself”
+- “made a change that this version of Sigo cannot show”
+- “Claude Code”
+- “started on Leen’s MacBook”
+- “could not finish on Leen’s MacBook”
+- “ended on Leen’s MacBook when its terminal was closed”
+- “assigned it to Ken”
+- “ended on Leen’s MacBook because the Task went to Ken”
+- “Codex”
+- “started on Ken’s MacBook”
+- “finished on Ken’s MacBook”
 - “created the Task from Issue #88”
 - “Dec 19”
 - “Add a comment”
@@ -315,5 +344,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Not posted. Sigo could not save it. Your text is still here.”
 - “Ana”
 - “Ken”
-- “Sam”
 - “Guest”

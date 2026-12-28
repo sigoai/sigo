@@ -1,5 +1,5 @@
-// Single-screen mobile Bot creation sheet (Decisions 0052 & 0053, DeskBotNew dialog).
-// Renders only halftone avatar with change-avatar button, Name input, Runs on radiogroup
+// Single-screen mobile Bot creation sheet (decisions 0052, 0053 and 0225, DeskBotNew dialog).
+// Renders only halftone avatar with change-avatar button, Name input, Computer radiogroup
 // derived from @sigo/cloud-environments/headless, Close button, and primary Create button.
 import {
   DEFAULT_NEW_BOT_AVATAR,
@@ -98,11 +98,7 @@ export function NewBotSheetView({
         </Pressable>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.body}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {error !== null && (
           <Callout tone="destructive" alert testID="new-bot-error">
             {error}
@@ -145,12 +141,12 @@ export function NewBotSheetView({
           </View>
         </View>
 
-        {/* Runs on radiogroup */}
+        {/* Computer radiogroup */}
         <View className="gap-2">
-          <Text className="text-label text-fg-muted">Runs on</Text>
+          <Text className="text-label text-fg-muted">Computer</Text>
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="Runs on"
+            accessibilityLabel="Computer"
             testID="new-bot-runtime-section"
             className="gap-2.5"
           >

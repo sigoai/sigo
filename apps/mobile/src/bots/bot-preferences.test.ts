@@ -8,6 +8,7 @@ const key = "sigo.bots-prefs";
 function makeBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id,
     preset: "issue-to-pr",

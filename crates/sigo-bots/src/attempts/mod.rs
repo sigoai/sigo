@@ -302,6 +302,10 @@ impl Attempts {
         self.stored.subscribe()
     }
 
+    pub(crate) fn notify_stored(&self) {
+        self.stored.send_replace(());
+    }
+
     /// Has the pending effects tried again now, as when a Bot is free again.
     pub(crate) fn look_again(&self) {
         self.changed.send_replace(());
@@ -540,6 +544,7 @@ impl Attempts {
             }
         }
         rows.add_effects(&effects, now_ms)?;
+        super::turns::record_proposal_lines(conn, task, &before, &after)?;
         sync_bot_task_counts_tx(conn, &rows.bot()?)?;
         Ok(after)
     }

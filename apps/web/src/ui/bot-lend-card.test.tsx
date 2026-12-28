@@ -113,7 +113,7 @@ test("a proposal lends the row that was pressed", () => {
     />,
   );
   expect(screen.getByRole("status")).toHaveTextContent("This terminal has ended.");
-  fireEvent.click(screen.getByRole("button", { name: "Lend Review" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Lend\s*Review/ }));
   expect(calls.onLend).toHaveBeenCalledWith(terminal);
   fireEvent.click(screen.getByRole("button", { name: "None of these" }));
   expect(calls.onDismiss).toHaveBeenCalledOnce();

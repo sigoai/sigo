@@ -14,7 +14,7 @@ import {
   sendBotMessageResponseSchema,
   type BotStreamEvent,
 } from "../../contexts/bots/src/contract.ts";
-import { startScriptedClaude } from "./bot-streaming-fixture.ts";
+import { startScriptedApiModel } from "./bot-streaming-fixture.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import {
@@ -31,7 +31,7 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
 const settled = (page: Page) => page.locator('[data-slot="bot-assistant-message"]').last();
-const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
+const stop = (page: Page) => page.getByRole("button", { name: `Stop ${botName}`, exact: true });
 const activity = (page: Page) => page.locator('[data-slot="bot-live-activity"]');
 
 async function disposeRuntime(cleanup: readonly (() => void | Promise<void>)[]) {
@@ -49,10 +49,10 @@ async function disposeRuntime(cleanup: readonly (() => void | Promise<void>)[]) 
 const test = base.extend<{
   runtime: {
     environment: BrowserBotEnvironment;
-    model: Awaited<ReturnType<typeof startScriptedClaude>>;
+    model: Awaited<ReturnType<typeof startScriptedApiModel>>;
   };
   bot: {
-    model: Awaited<ReturnType<typeof startScriptedClaude>>;
+    model: Awaited<ReturnType<typeof startScriptedApiModel>>;
     send(prompt: string): Promise<void>;
     join(): Promise<Page>;
   };
@@ -75,13 +75,13 @@ const test = base.extend<{
         body: JSON.stringify(probe),
         contentType: "application/json",
       });
-      const model = await startScriptedClaude(root);
+      const model = await startScriptedApiModel();
       cleanup.unshift(() => model.dispose());
       const environment = await startBrowserBotEnvironment({
         browser,
         root,
         coreSocket: core.socketPath,
-        env: { SHELL: "/bin/bash" },
+        env: model.env,
       });
       cleanup.unshift(() => environment.dispose());
       await environment.signIn(page);
@@ -104,20 +104,7 @@ const test = base.extend<{
       .regex(/^bot_[a-f0-9]+$/)
       .parse(new URL(href).pathname.split("/").at(-1));
     const owner = await environment.owner();
-    expect((await owner("/api/models/cli/detect")).status).toBe(200);
-    expect(
-      (
-        await owner("/api/models/slots/update", {
-          botId,
-          brain: {
-            mode: "subscription_cli",
-            provider: "claude-agent-sdk",
-            modelId: "claude-haiku-4-5",
-            cliKind: "claude-code",
-          },
-        })
-      ).status,
-    ).toBe(200);
+    await model.connect(owner, botId);
     const peer = await browser.newContext({ reducedMotion: "reduce" });
     try {
       await use({
@@ -207,10 +194,8 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
       await expect(activity(viewer)).toHaveCount(0);
       await expect(settled(viewer).getByRole("heading")).toHaveText("Browser checks");
       await expect(settled(viewer).locator("p")).toHaveText(complete);
-      await expect(viewer.getByRole("button", { name: /^Worked for / })).toHaveAttribute(
-        "aria-expanded",
-        "false",
-      );
+      // It changed nothing for its owner, so nothing is told of what it did (decision 0225).
+      await expect(viewer.getByText(/^Worked for /)).toHaveCount(0);
     }
     await expect(settled(page).getByRole("img")).toHaveCount(0);
     expect(bot.model.imageRequests()).toBe(0);
@@ -266,13 +251,13 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
   try {
     const core = await startCore(join(root, "core"), "bot-relay");
     cleanup.unshift(() => core.stop());
-    const model = await startScriptedClaude(root);
+    const model = await startScriptedApiModel();
     cleanup.unshift(() => model.dispose());
     const linked = await startLinkedEnvironment({
       browser,
       root,
       coreSocket: core.socketPath,
-      env: { SHELL: "/bin/bash" },
+      env: model.env,
     });
     cleanup.unshift(() => linked.dispose());
     const owner = await localOwnerFetch(join(root, "state"), await linked.hostDaemon.origin);
@@ -284,20 +269,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
     expect(created.status).toBe(200);
     const { bot } = createBotResponseSchema.parse(await created.json());
     const botId = bot.id;
-    expect((await owner("/api/models/cli/detect")).status).toBe(200);
-    expect(
-      (
-        await owner("/api/models/slots/update", {
-          botId,
-          brain: {
-            mode: "subscription_cli",
-            provider: "claude-agent-sdk",
-            modelId: "claude-haiku-4-5",
-            cliKind: "claude-code",
-          },
-        })
-      ).status,
-    ).toBe(200);
+    await model.connect(owner, botId);
     const device = await createDevice();
     const session = await linked.trust(device);
     const unauthorized = await environmentRequest(linked.target, BOT_API_PATHS.get, { botId });
@@ -330,6 +302,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
 
     const sent = await owner(BOT_API_PATHS.message, {
       botId,
+      conversationId: bot.ownerConversationId,
       operationId: "relay-live-reply",
       text: "Test the encrypted reply",
     });

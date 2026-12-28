@@ -84,8 +84,14 @@ export type PushContentState = (typeof PUSH_CONTENT_STATES)[number];
  */
 export const PUSH_REQUEST_CATEGORY = "sigo.request";
 
-/** Four Bot push categories (Decision 0053): guardrail (time-sensitive), delivery (awaiting review), error, and question. */
-export const BOT_PUSH_CATEGORIES = ["guardrail", "delivery", "error", "question"] as const;
+/** Pairing is a security notice independent of the Bot notification mute. */
+export const BOT_PUSH_CATEGORIES = [
+  "guardrail",
+  "delivery",
+  "error",
+  "question",
+  "pairing",
+] as const;
 export type BotPushCategory = (typeof BOT_PUSH_CATEGORIES)[number];
 
 /**
@@ -132,7 +138,7 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
 /**
  * Plaintext sealed inside a push: delivery ID, state, title, question text, and trailing lines. `thread` is an opaque terminal or Bot identifier
  * used to group notifications. `request` is present only for terminal Needs you (and its replacement `handled`) to support lock-screen quick reply;
- * `bot` is present for Bot DecisionCard alerts (guardrail, delivery, error, question);
+ * `bot` is present for Bot alerts and chat account pairing notices;
  * `collapse` is an opaque replacement key for the same request/card: used as `collapseId` on iOS and notification tag on Android to replace the original notification once handled elsewhere.
  */
 export interface PushContent {
@@ -173,6 +179,7 @@ const BOT_CATEGORY_LABELS: Record<BotPushCategory, string> = {
   delivery: "Delivery awaiting review",
   error: "Task failed",
   question: "Question",
+  pairing: "Chat account paired",
 };
 
 /** Decrypted alert title and body; the Swift implementation in the iOS extension matches this exact format. */

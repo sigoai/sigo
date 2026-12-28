@@ -5173,8 +5173,11 @@
         "state": "longOptions"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-decision-card"
     },
     {
       "board": "BotDecisionCard",
@@ -5184,8 +5187,11 @@
         "state": "note"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-decision-card"
     },
     {
       "board": "BotDecisionCard",
@@ -5195,8 +5201,11 @@
         "state": "notSent"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-decision-card"
     },
     {
       "board": "BotDecisionCard",
@@ -5220,8 +5229,11 @@
         "state": "longOptions"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5231,8 +5243,11 @@
         "state": "note"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5242,8 +5257,11 @@
         "state": "notSent"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5257,7 +5275,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5267,30 +5286,11 @@
         "state": "resolvedElsewhere|note|notSent"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "reconnect|connect|turnOn",
-        "state": "open|resolved|resolvedElsewhere|stale"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "reconnect|connect",
-        "state": "signingIn|notSignedIn"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5467,7 +5467,7 @@
         "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
       },
       "fixture": "gallery:connector-card",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -5482,7 +5482,7 @@
         "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
       },
       "fixture": "gallery:connector-card",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -5497,7 +5497,7 @@
         "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
       },
       "fixture": "gallery:connector-card",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6146,7 +6146,7 @@
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
-        "panel": "closed|tasks|materials",
+        "panel": "closed|tasks",
         "state": "guardrail",
         "width": "wide"
       },
@@ -6210,7 +6210,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsPage"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
@@ -6238,14 +6238,17 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
-        "panel": "closed|tasks|materials",
+        "panel": "closed|tasks",
         "state": "guardrail",
         "width": "wide"
       },
@@ -6253,8 +6256,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#an earlier result stays in Materials, and its preview opens in a tab that only this browser can load",
-      "status": "implemented"
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#an earlier result stays on the page of its Task, and its preview opens in a tab that only this browser can load",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -6269,7 +6272,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "e2e:tooling/tests/bot-page.spec.ts#over the conversation, the veil and Esc close it and give the keyboard to the button",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -6283,7 +6286,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -6297,7 +6300,7 @@
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -6308,7 +6311,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsPage"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
       "status": "partial"
@@ -6370,8 +6373,11 @@
         "state": "reconnect|connect|turnOn"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-card"
     },
     {
       "board": "DeskBotChat",
@@ -6381,20 +6387,41 @@
         "state": "reconnect|connect|turnOn"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-card"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "review|reviewOffline|superseded|leftover|failure",
+        "state": "review|reviewOffline|superseded|leftover",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:review-card"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "failure",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:failed-question-card"
     },
     {
       "board": "DeskNeedsYou",
@@ -6428,10 +6455,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+        "component": "apps/web/src/features/bots/bot-local-task-cards.tsx#BotLocalTaskCards"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "fixture": "gallery:bot-blocks"
     },
     {
       "board": "DeskBotChat",
@@ -6443,22 +6470,40 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+        "component": "apps/web/src/features/bots/bot-local-task-cards.tsx#BotLocalTaskCards"
       },
-      "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "fixture": "gallery:bot-blocks"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "review|reviewOffline|superseded|leftover|failure",
+        "state": "review|reviewOffline|superseded|leftover",
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:review-card"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "failure",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:failed-question-card"
     },
     {
       "board": "DeskNeedsYou",
@@ -6489,38 +6534,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-home-tasks.tsx#BotHomeTasksTab"
+        "component": "apps/web/src/features/bots/bot-home-tasks.tsx#LocalTasksView"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented"
-    },
-    {
-      "board": "DeskBotMaterials",
-      "state": {
-        "view": "list|listNew"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-home-materials.tsx#BotHomeMaterialsTab"
-      },
-      "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "list"
-          },
-          "what": "A result can also show a button for its Live Preview",
-          "reason": "It opens from here today, and the board has no other place for it"
-        },
-        {
-          "state": {
-            "view": "list|listNew"
-          },
-          "what": "What the Bot knows has Import…",
-          "reason": "It replaces Rules and Memory with files from this computer, which the board leaves out"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -6534,13 +6551,6 @@
       "fixture": "gallery:bot-materials",
       "status": "implemented",
       "exceptions": [
-        {
-          "state": {
-            "view": "rules|memory"
-          },
-          "what": "A change waits for Save, and is marked Unsaved until then; the board keeps every change at once and offers Undo",
-          "reason": "The Bot reads Rules before every task, and the API keeps no earlier version, so a half-written rule would take effect and Undo could not be kept past a reload"
-        },
         {
           "state": {
             "view": "rules|memory"
@@ -6620,19 +6630,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsPage"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "view": "settings|settingsFix"
-          },
-          "what": "Settings also has Thinking",
-          "reason": "It can be set today, and the board leaves it out"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -6672,23 +6673,23 @@
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "settingsLevel"
+        "view": "asks"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotAnsweringSettings"
+        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotAsksPage"
       },
-      "fixture": "gallery:bot-answering-menu",
+      "fixture": "gallery:bot-answering",
       "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "settingsLimits"
+        "view": "limits"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotGuarantees"
+        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotLimitsPage"
       },
       "fixture": "gallery:bot-answering",
       "status": "partial"
@@ -6703,8 +6704,8 @@
       "target": {
         "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -6717,7 +6718,7 @@
         "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6739,8 +6740,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -6753,7 +6754,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -6765,8 +6766,8 @@
       "target": {
         "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -6891,11 +6892,14 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "question|note|notSent|working|typing|modelError|interrupted|first|menu"
+        "state": "question|notSent|working|typing|modelError|interrupted|first"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -7116,18 +7120,37 @@
         "state": "guardrail|question"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "asks"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-answering-page.tsx#BotAnsweringPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAnsweringPage"
     },
     {
       "board": "IOSBotChat",
@@ -7137,10 +7160,10 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+        "component": "apps/mobile/src/bots/bot-local-task-cards.tsx#BotLocalTaskCards"
       },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -7150,20 +7173,36 @@
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+        "component": "apps/mobile/src/bots/bot-local-task-cards.tsx#BotLocalTaskCards"
       },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "asks"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-answering-page.tsx#BotAnsweringPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAnsweringPage"
     },
     {
       "board": "DeskTaskDetail",
@@ -7726,7 +7765,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "hand-off|question|answered|not-sent|request-changes|loading|long|offline-changes",
+        "state": "assign-bot|question|answered|not-sent|request-changes|loading|long|offline-changes",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7737,7 +7776,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "hand-off|question|answered|not-sent|request-changes|loading|long|offline-changes",
+        "state": "assign-bot|question|answered|not-sent|request-changes|loading|long|offline-changes",
         "platform": "web",
         "width": "wide"
       },
@@ -7813,6 +7852,28 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -8852,6 +8913,26 @@
       "status": "partial"
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
@@ -9046,7 +9127,7 @@
     {
       "board": "DeskNewTask",
       "state": {
-        "state": "hand-off|created",
+        "state": "assigned-bot|created",
         "platform": "desktop",
         "width": "wide"
       },
@@ -9057,7 +9138,7 @@
     {
       "board": "DeskNewTask",
       "state": {
-        "state": "hand-off|created",
+        "state": "assigned-bot|created",
         "platform": "web",
         "width": "wide"
       },
@@ -10078,7 +10159,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
       },
       "platform": "desktop",
       "target": {
@@ -10089,7 +10170,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
       },
       "platform": "web",
       "target": {
@@ -12553,7 +12634,7 @@
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "ModelNeededCard",
@@ -12562,7 +12643,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "gallery:model-needed-card",
       "status": "partial"
@@ -12574,7 +12655,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "gallery:model-needed-card",
       "status": "partial"
@@ -13909,8 +13990,11 @@
         "state": "idle|asked|working|stopped|notStopped|fresh|forgotten|ended|offline|loading|loadingLong|failed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "OutsideConversation",
@@ -13919,8 +14003,11 @@
         "state": "idle|asked|working|stopped|notStopped|fresh|forgotten|ended|offline|loading|loadingLong|failed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "fixture": "mobile-gallery:BotOutsideConversation",
+      "status": "partial"
     },
     {
       "board": "OutsideConversation",
@@ -13929,8 +14016,11 @@
         "state": "idle|asked|working|stopped|notStopped|fresh|forgotten|ended|offline|loading|loadingLong|failed"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSOutsideConversation",
@@ -13939,8 +14029,11 @@
         "state": "idle|asked|working|stopped|notStopped|fresh|forgotten|ended|offline|loading|loadingLong|failed|confirm|starting|answering|unconfirmed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSOutsideConversation",
@@ -13949,21 +14042,27 @@
         "state": "idle|asked|working|stopped|notStopped|fresh|forgotten|ended|offline|loading|loadingLong|failed|confirm|starting|answering|unconfirmed"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
-        "panel": "materials|materialsEmpty|outside|oneOutside|oneOutsideWorking|oneOutsideEnded",
+        "panel": "outside|oneOutside|oneOutsideWorking|oneOutsideEnded",
         "state": "guardrail",
         "width": "wide",
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -13975,8 +14074,11 @@
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -13988,8 +14090,11 @@
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -14001,34 +14106,59 @@
         "fresh": "confirm|unconfirmed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "viaTelegram|proposal",
+        "state": "proposal",
         "width": "wide",
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "viaTelegram",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
-        "panel": "materials|materialsEmpty|outside|oneOutside|oneOutsideWorking|oneOutsideEnded",
+        "panel": "outside|oneOutside|oneOutsideWorking|oneOutsideEnded",
         "state": "guardrail",
         "width": "wide",
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -14040,8 +14170,11 @@
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -14053,8 +14186,11 @@
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -14066,21 +14202,43 @@
         "fresh": "confirm|unconfirmed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "viaTelegram|proposal",
+        "state": "proposal",
         "width": "wide",
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "viaTelegram",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -14088,28 +14246,63 @@
         "view": "outside|outsideOffline|oneOutside|oneOutsideWorking|oneOutsideEnded|oneOutsideOffline"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsidePages"
+      },
+      "fixture": "gallery:bot-materials",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "viaTelegram|proposal|outside|outsideEmpty|outsideOffline"
+        "state": "proposal|outside|outsideEmpty|outsideOffline"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "viaTelegram"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "viaTelegram|proposal|outside|outsideEmpty|outsideOffline"
+        "state": "proposal|outside|outsideEmpty|outsideOffline"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "viaTelegram"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14120,8 +14313,11 @@
         "cause": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14133,8 +14329,11 @@
         "asked": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
     },
     {
       "board": "ReviewCard",
@@ -14145,8 +14344,11 @@
         "asked": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14157,8 +14359,11 @@
         "cause": "none"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14170,8 +14375,11 @@
         "asked": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "ReviewCard",
@@ -14182,8 +14390,11 @@
         "asked": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14194,8 +14405,11 @@
         "cause": "none"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -14207,8 +14421,11 @@
         "asked": "true|false"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "ReviewCard",
@@ -14219,6 +14436,927 @@
         "asked": "true|false"
       },
       "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
+        }
+      ]
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "longText|outsideText|reviewNote|agentAsks|agentGuardrail|agentTerminal|paused",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "connectors",
+        "state": "guardrail",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "longText|outsideText|reviewNote|agentAsks|agentGuardrail|agentTerminal|paused",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "connectors",
+        "state": "guardrail",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "task|tasksDetails"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-materials"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "settingsNew|settingsOn|settingsWith"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-materials"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "knowledge"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotKnowledgePage"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-materials"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "model"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-model-settings"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "routines|routinesEmpty"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/routines/triggers-and-automations-section.tsx#RoutinesPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "skills"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/skills/bot-skills-section.tsx#BotSkillsSection"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-materials"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "connectors"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsView"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors"
+    },
+    {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
+        "state": "places"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "longText|outsideText|agentAsks|agentGuardrail|agentTerminal|paused|asleep|outOfTime|tasksEmpty|settings|settingsFix|knowledge|limits|rules"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "longText|outsideText|agentAsks|agentGuardrail|agentTerminal|paused|asleep|outOfTime|tasksEmpty|settings|settingsFix|knowledge|limits|rules"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true|false",
+        "kind": "question|guardrail",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-decision-card"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true|false",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-card"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true|false",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:agent-request-card"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true|false",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-lend-card.tsx#LendTaskCard"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "bare": "true|false",
+        "kind": "question|guardrail",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "bare": "true|false",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorCard"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "bare": "true|false",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:AgentRequestCard"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "ios",
+        "bare": "true|false",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "bare": "true|false",
+        "kind": "question|guardrail",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotDecisionCard"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "bare": "true|false",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorCard"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "bare": "true|false",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:AgentRequestCard"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "android",
+        "bare": "true|false",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-blocks.tsx#LocalTaskRows"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-blocks",
+      "exceptions": [
+        {
+          "state": {
+            "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+          },
+          "what": "The sentence says only that the agent works on it",
+          "reason": "What an agent does now is not stored (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "first",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|mention",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "task",
+        "state": "botAnswered",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "task"
+          },
+          "what": "The page has no row for another Bot",
+          "reason": "Bots cannot ask each other yet (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "mentionBot"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/bot-blocks.tsx#LocalTaskRows"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-blocks",
+      "exceptions": [
+        {
+          "state": {
+            "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+          },
+          "what": "The sentence says only that the agent works on it",
+          "reason": "What an agent does now is not stored (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "first|working",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|mention",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "task",
+        "state": "botAnswered",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "task"
+          },
+          "what": "The page has no row for another Bot",
+          "reason": "Bots cannot ask each other yet (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "mentionBot"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "ios",
+        "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx#LocalTaskRows"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LocalTaskRows",
+      "exceptions": [
+        {
+          "state": {
+            "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+          },
+          "what": "The sentence says only that the agent works on it",
+          "reason": "What an agent does now is not stored (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "ios",
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "task"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|mention"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "android",
+        "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx#LocalTaskRows"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LocalTaskRows",
+      "exceptions": [
+        {
+          "state": {
+            "block": "tasks|task|taskWaits|taskAgain|tasksStuck"
+          },
+          "what": "The sentence says only that the agent works on it",
+          "reason": "What an agent does now is not stored (decision 0225)"
+        }
+      ]
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "android",
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "task"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|mention"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "web",
       "target": {},
       "status": "not-started"
     }

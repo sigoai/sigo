@@ -5,9 +5,8 @@ import type {
   ComputerOfflineView,
   SettledLine,
   SettledView,
-  TaskComputerView,
 } from "./review-view.ts";
-import { computerSubject, settledNote } from "./review-view.ts";
+import { settledNote } from "./review-view.ts";
 
 /** A Task whose agent did not get to an end. */
 interface FailedTaskView {
@@ -16,7 +15,7 @@ interface FailedTaskView {
   readonly tries: number;
 }
 
-/** What failed. The first five belong to a Task; the others are a turn of the Bot itself. */
+/** What failed. A turn of the Bot itself without an answer has its own words (`turnErrorWords`). */
 export type FailureCauseView =
   | ({
       readonly kind: "worktree";
@@ -32,36 +31,18 @@ export type FailureCauseView =
     } & FailedTaskView)
   | ({ readonly kind: "lost" } & FailedTaskView)
   /** The Bot stopped the agent and nobody works on the Task since. */
-  | ({ readonly kind: "stopped" } & FailedTaskView)
-  | {
-      readonly kind: "model";
-      /** The model or its provider, such as `DeepSeek`. */
-      readonly model: string;
-      readonly said?: string;
-      /** False for the turn of a Routine, whose prompt is not kept. */
-      readonly canRetry: boolean;
-    }
-  | {
-      readonly kind: "interrupted";
-      readonly computer: TaskComputerView;
-      /** What the person had sent. */
-      readonly message?: string;
-      readonly canRetry: boolean;
-    };
+  | ({ readonly kind: "stopped" } & FailedTaskView);
 
 export type FailureAnswer =
   | { readonly kind: "restart" }
   | { readonly kind: "tell"; readonly text: string }
-  | { readonly kind: "cancel_task" }
-  | { readonly kind: "retry" }
-  | { readonly kind: "use_another_model" }
-  | { readonly kind: "dismiss" };
+  | { readonly kind: "cancel_task" };
 
 export type FailureStateView =
   | { readonly state: "open"; readonly delivery: AnswerDelivery<FailureAnswer["kind"]> }
   | ComputerOfflineView
   | ({ readonly state: "answered"; readonly answer: FailureAnswer["kind"] } & SettledView)
-  /** Something else settled it, such as a canceled Task or a newer message that went through. */
+  /** The Task was canceled somewhere else. */
   | { readonly state: "no_longer_needed" };
 
 export interface FailedQuestionView {
@@ -78,23 +59,18 @@ export interface FailureStep {
 }
 
 export interface FailureWords {
-  /** The Task, when there is one. */
-  readonly about?: string;
+  /** The Task. */
+  readonly about: string;
   readonly title: string;
   readonly text: string;
   /** Raw words of a program or an agent. Untrusted, never Markdown. */
   readonly said?: { readonly label: string; readonly text: string };
-  /** The message of the person that was not finished. */
-  readonly message?: string;
   readonly steps: readonly [FailureStep, ...FailureStep[]];
   /** The label of the field that `tell` opens. */
   readonly ask: string;
 }
 
 const CANCEL: FailureStep = { label: "Cancel Task\u2026", kind: "cancel_task" };
-const RETRY: FailureStep = { label: "Retry", kind: "retry" };
-const DISMISS: FailureStep = { label: "Dismiss", kind: "dismiss" };
-const OTHER_MODEL: FailureStep = { label: "Use another model", kind: "use_another_model" };
 
 const times = (count: number) => (count === 2 ? "twice" : `${count} times`);
 
@@ -106,8 +82,8 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
     case "worktree":
       return {
         about: cause.taskTitle,
-        title: `The Worktree could not be made. How should ${botName} go on?`,
-        text: `No agent was started, and your own files were not touched.${tried(cause.tries)}`,
+        title: "The work could not start",
+        text: `Git could not make a folder for it. Nothing was changed.${tried(cause.tries)}`,
         said: { label: "What Git said", text: cause.said },
         steps: [{ label: "Try again", kind: "restart" }, tell, CANCEL],
         ask,
@@ -115,7 +91,7 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
     case "not_started":
       return {
         about: cause.taskTitle,
-        title: `The agent could not be started. How should ${botName} go on?`,
+        title: "The agent could not start",
         text: `Nothing was changed.${tried(cause.tries)}`,
         said: { label: "What went wrong", text: cause.said },
         steps: [{ label: "Try again", kind: "restart" }, tell, CANCEL],
@@ -124,7 +100,7 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
     case "gave_up":
       return {
         about: cause.taskTitle,
-        title: "The agent could not finish this Task. What now?",
+        title: "The agent could not finish this",
         text:
           cause.tries > 1
             ? `It said so itself. ${botName} started it once more, with the same result.`
@@ -136,33 +112,17 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
     case "lost":
       return {
         about: cause.taskTitle,
-        title: "The agent\u2019s terminal closed before it was done. Start again?",
-        text: `${cause.tries > 1 ? `It happened ${times(cause.tries)}. ` : ""}Anything it changed is still in the Worktree.`,
+        title: "The agent stopped before it was done",
+        text: `Its terminal closed${cause.tries > 1 ? ` ${times(cause.tries)}` : ""}. What it changed is still there.`,
         steps: [{ label: "Start again", kind: "restart" }, tell, CANCEL],
         ask,
       };
     case "stopped":
       return {
         about: cause.taskTitle,
-        title: "The agent was stopped before it was done. Start again?",
-        text: "Anything it changed is still in the Worktree.",
+        title: "The agent was stopped before it was done",
+        text: "What it changed is still there.",
         steps: [{ label: "Start again", kind: "restart" }, tell, CANCEL],
-        ask,
-      };
-    case "model":
-      return {
-        title: `${cause.model} did not answer`,
-        text: `Nothing was changed.${cause.canRetry ? " Retry sends your message again." : ""}`,
-        ...(cause.said && { said: { label: `What ${cause.model} said`, text: cause.said } }),
-        steps: cause.canRetry ? [RETRY, OTHER_MODEL] : [OTHER_MODEL, DISMISS],
-        ask,
-      };
-    case "interrupted":
-      return {
-        title: "Your message was not finished",
-        text: `${computerSubject(cause.computer)} restarted while ${botName} was working on it. Part of it may be done already.`,
-        ...(cause.message && { message: cause.message }),
-        steps: cause.canRetry ? [RETRY, DISMISS] : [DISMISS],
         ask,
       };
   }
@@ -188,21 +148,13 @@ export function failureLine(
   { cause, state }: FailedQuestionView,
   botName: string,
 ): SettledLine | undefined {
-  if (state.state === "no_longer_needed") {
-    const ofTask = cause.kind !== "model" && cause.kind !== "interrupted";
-    return {
-      result: "No longer needed",
-      note: ofTask ? "You canceled the Task" : "A newer message went through",
-    };
-  }
+  if (state.state === "no_longer_needed")
+    return { result: "No longer needed", note: "You canceled the Task" };
   if (state.state !== "answered") return undefined;
   const result = {
     restart: "Started again",
     tell: `You told ${botName} what to ${cause.kind === "gave_up" ? "try" : "do"}`,
     cancel_task: "Task canceled",
-    retry: "Sent again",
-    use_another_model: "Another model chosen",
-    dismiss: "Dismissed",
   }[state.answer];
   return { result, note: settledNote(state) };
 }

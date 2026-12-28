@@ -7,8 +7,8 @@
 //! reads no clock, and uses no randomness or UUIDs, so simulations are fully deterministic.
 
 use sigo_types::id::{
-    BotId, CliSessionId, ConversationItemId, DecisionCardId, OperationId, TaskId, ToolCallId,
-    TurnId, TurnMessageId,
+    BotId, CliSessionId, ConversationId, ConversationItemId, DecisionCardId, OperationId, TaskId,
+    ToolCallId, TurnId, TurnMessageId,
 };
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ pub use crate::turns::taint::ToolEffect;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnStatus {
+    Queued,
     Running,
     ParkedDecision,
     Compacting,
@@ -38,6 +39,7 @@ pub enum TurnStatus {
 impl TurnStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Queued => "queued",
             Self::Running => "running",
             Self::ParkedDecision => "parked_decision",
             Self::Compacting => "compacting",
@@ -51,6 +53,7 @@ impl TurnStatus {
 
     pub fn from_str_lossy(raw: &str) -> Self {
         match raw {
+            "queued" => Self::Queued,
             "running" => Self::Running,
             "parked_decision" => Self::ParkedDecision,
             "compacting" => Self::Compacting,
@@ -180,6 +183,8 @@ pub struct TurnProgress {
     pub taint_source: Option<String>,
     pub finished_at: Option<i64>,
     pub steering_count: u32,
+    #[serde(default)]
+    pub model_retry: Option<bool>,
     pub parked_card_id: Option<DecisionCardId>,
     pub parked_call_id: Option<ToolCallId>,
     pub updated_at: i64,
@@ -203,6 +208,7 @@ impl TurnProgress {
             taint_source: self.taint_source.clone(),
             finished_at: status.is_terminal().then_some(now),
             steering_count: self.steering_count,
+            model_retry: self.model_retry,
             parked_card_id: self.parked_card_id.clone(),
             parked_call_id: self.parked_call_id.clone(),
             updated_at: now,
@@ -249,6 +255,7 @@ pub struct DecisionCardState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompactionMirrorState {
+    pub conversation_id: ConversationId,
     pub bot_id: BotId,
     pub compaction_epoch: u32,
     pub summary: String,
@@ -294,9 +301,24 @@ pub struct TurnMessageState {
     pub created_at: i64,
 }
 
-/// Complete durable state of one Bot as seen by the pure turn state machine.
+/// Trust belongs to a conversation. Only Outside conversations have an access level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConversationKind {
+    Owner,
+    Outside(OutsideAccess),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OutsideAccess {
+    AnswerOnly,
+    Read,
+}
+
+/// Complete durable state of one conversation as seen by the pure turn state machine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotDurableState {
+    pub conversation_id: ConversationId,
+    pub conversation_kind: ConversationKind,
     pub bot_id: BotId,
     pub bot_name: String,
     pub computer_name: String,
@@ -311,11 +333,11 @@ pub struct BotDurableState {
     pub needs_you_count: u32,
 }
 
-/// Alias used by [`super::step`]: the snapshot is one Bot's complete durable state.
+/// Alias used by [`super::step`]: the snapshot is one conversation's complete durable state.
 pub type TurnSnapshot = BotDurableState;
 
 impl BotDurableState {
-    /// Whether a turn is `running` or `compacting`, or can go on after its wait for a connection.
+    /// Whether a turn is `running` or `compacting`, or can go on after a decision.
     pub fn has_pending_durable_work(&self) -> bool {
         self.turns
             .iter()
@@ -344,6 +366,9 @@ impl BotDurableState {
     /// wrote after reading it. A turn that ended before the checkpoint counts through the
     /// checkpoint's own latch.
     pub fn context_tainted(&self) -> bool {
+        if matches!(self.conversation_kind, ConversationKind::Outside(_)) {
+            return true;
+        }
         let (checkpoint_seq, checkpoint_tainted) = self
             .compaction_mirror
             .as_ref()
@@ -417,7 +442,7 @@ pub enum TurnEvent {
         expected_version: u32,
         end: ConnectionWaitEnd,
     },
-    /// It is the turn of a turn whose card about a connection is settled.
+    /// Resume a parked turn whose card is settled.
     GoOn {
         turn_id: TurnId,
     },
@@ -539,11 +564,9 @@ pub enum TurnEffect {
         tool_name: String,
         result: ToolExecutionResultState,
     },
+    /// The answer is durable. A parked turn stays parked until `GoOn`.
     AnswerDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnProgress>,
-        reject_tool_call: Option<ToolCallState>,
-        tool_message: Option<TurnMessageState>,
         now: i64,
     },
     ExpireDecisionCard {

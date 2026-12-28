@@ -82,7 +82,7 @@ class Component extends DCLogic {
       ['Duplicate', 'Canceled', 'label-gray', 1]
     ];
     // What a status is for, written in Workspace settings: the tooltip of its row
-    const ABOUT = { Backlog: 'Worth doing some day. Nobody has planned it yet.', Planned: 'Agreed to do, but not picked for this week.', 'Next up': 'Picked for this week. Start these first.', 'In progress': 'Someone or a Bot is working on it.', 'In review': 'A delivery waits for its reviewer.', 'Changes requested': 'The reviewer asked for changes. The owner picks it up again.', Staging: 'Merged after review and on staging. Check it there before the release.', Accepted: 'The work is done and accepted, by review or by hand.', Duplicate: 'The same work as another Task. Link to it.' };
+    const ABOUT = { Backlog: 'Worth doing some day. Nobody has planned it yet.', Planned: 'Agreed to do, but not picked for this week.', 'Next up': 'Picked for this week. Start these first.', 'In progress': 'Someone or a Bot is working on it.', 'In review': 'A delivery waits for its reviewer.', 'Changes requested': 'The reviewer asked for changes. Its Assignee picks it up again.', Staging: 'Merged after review and on staging. Check it there before the release.', Accepted: 'The work is done and accepted, by review or by hand.', Duplicate: 'The same work as another Task. Link to it.' };
     const GROUPS = [['Open', ['Backlog', 'Unstarted', 'Started']], ['Over', ['Completed', 'Canceled']]];
 
     // Glyph: the category sets the shape, the status sets the color. In Started the pie grows with the position, from a quarter to three quarters
