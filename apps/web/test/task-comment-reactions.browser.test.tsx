@@ -47,20 +47,20 @@ const AGREED: TaskPageProps = { reactions: [reaction("👍", "acc-mei", "Mei")] 
 test("names the people of a reaction, and joins and leaves them with a click", async () => {
   await openTask(TALK, AGREED);
   const chip = () => article().getByRole("button", { name: /^👍/ });
-  expect(chip()).toHaveAccessibleName("👍 Mei");
+  expect(chip()).toHaveAccessibleName("👍 1: Mei");
   expect(chip()).toHaveAttribute("title", "Mei");
   expect(chip()).toHaveAttribute("aria-pressed", "false");
   expect(chip()).toHaveTextContent("👍1");
   const theirs = getComputedStyle(chip()).backgroundColor;
 
   await userEvent.click(chip());
-  expect(chip()).toHaveAccessibleName("👍 Mei, You");
+  expect(chip()).toHaveAccessibleName("👍 2: Mei, You");
   expect(chip()).toHaveAttribute("aria-pressed", "true");
   expect(chip()).toHaveTextContent("👍2");
   await waitFor(() => expect(getComputedStyle(chip()).backgroundColor).not.toBe(theirs));
 
   await userEvent.click(chip());
-  expect(chips()).toEqual(["👍 Mei (false)"]);
+  expect(chips()).toEqual(["👍 1: Mei (false)"]);
 });
 
 test("offers six emoji first, and takes one back when it is chosen again", async () => {
@@ -76,7 +76,7 @@ test("offers six emoji first, and takes one back when it is chosen again", async
   ]);
   await userEvent.click(menu.getByRole("menuitemcheckbox", { name: "Party" }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(chips(1)).toEqual(["🎉 You (true)"]);
+  expect(chips(1)).toEqual(["🎉 1: You (true)"]);
   expect(chips(0)).toEqual([]);
 
   menu = await openReactions(1);
@@ -96,7 +96,7 @@ test("reacts with the keyboard alone, from the short row and from the whole list
     expect(menu.getByRole("menuitemcheckbox", { name: "Thumbs up" })).toHaveFocus(),
   );
   await userEvent.keyboard("{ArrowRight}{ArrowRight}{Enter}");
-  expect(chips()).toEqual(["👀 You (true)"]);
+  expect(chips()).toEqual(["👀 1: You (true)"]);
   await waitFor(() => expect(react()).toHaveFocus());
 
   await userEvent.keyboard("{Enter}");
@@ -116,7 +116,7 @@ test("reacts with the keyboard alone, from the short row and from the whole list
   await userEvent.keyboard("rocket");
   expect(selected()).toHaveAccessibleName("rocket");
   await userEvent.keyboard("{Enter}");
-  expect(chips()).toEqual(["👀 You (true)", "🚀 You (true)"]);
+  expect(chips()).toEqual(["👀 1: You (true)", "🚀 1: You (true)"]);
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
 });
 
@@ -146,5 +146,5 @@ test("takes the reactions away with their comment, and brings them back with it"
   await waitFor(() => expect(screen.queryByText("Only Safari 17 is affected.")).toBeNull());
   expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
-  await waitFor(() => expect(chips()).toEqual(["👍 Mei (false)"]));
+  await waitFor(() => expect(chips()).toEqual(["👍 1: Mei (false)"]));
 });

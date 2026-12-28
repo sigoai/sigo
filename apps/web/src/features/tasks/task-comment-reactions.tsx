@@ -48,7 +48,7 @@ export function TaskCommentReactions({
             type="button"
             data-slot="task-comment-reaction"
             aria-pressed={mine}
-            aria-label={`${emoji} ${people}`}
+            aria-label={`${emoji} ${String(count)}: ${people}`}
             aria-disabled={onReact === undefined || undefined}
             title={people}
             onClick={() => onReact?.(emoji, !mine)}

@@ -393,8 +393,9 @@ it("reacts to a comment and takes the reaction back at once", async () => {
 
 it("hides the reactions of a comment that is deleted, and shows them with it again", async () => {
   const session = await openSession();
-  const before = threadsOf(session)[0]!;
-  const answer = before.comments[1]!;
+  const before = threadsOf(session)[0];
+  const answer = before?.comments[1];
+  if (!before || !answer) throw new Error("The thread is missing.");
   void deleteTaskCommentOptimistically(session, before, answer.id);
   expect(threadsOf(session)[0]?.reactions).toEqual([]);
   void restoreTaskCommentOptimistically(session, before, answer);

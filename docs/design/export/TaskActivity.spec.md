@@ -31,25 +31,27 @@ Manifest records (`docs/design/manifest.json`):
 | state=replying | desktop | partial | 4 |
 | state=refused | desktop | partial | 4 |
 | state=resolved / conclusion | desktop | partial | 2 |
-| state=hover | desktop | partial | 3 |
-| state=menu | desktop | partial | 3 |
+| state=hover | desktop | partial | 2 |
+| state=menu | desktop | partial | 2 |
 | state=editing | desktop | partial | 4 |
 | state=deleted | desktop | partial | 2 |
 | state=long | desktop | partial | 3 |
 | state=linked | desktop | partial | 2 |
-| state=mentioning / reacting / attachments / unread | desktop | not-started | 0 |
+| state=reacting | desktop | partial | 3 |
+| state=mentioning / attachments / unread | desktop | not-started | 0 |
 | state=open / empty / offline | web | partial | 3 |
 | state=writing | web | partial | 5 |
 | state=replying | web | partial | 4 |
 | state=refused | web | partial | 4 |
 | state=resolved / conclusion | web | partial | 2 |
-| state=hover | web | partial | 3 |
-| state=menu | web | partial | 3 |
+| state=hover | web | partial | 2 |
+| state=menu | web | partial | 2 |
 | state=editing | web | partial | 4 |
 | state=deleted | web | partial | 2 |
 | state=long | web | partial | 3 |
 | state=linked | web | partial | 2 |
-| state=mentioning / reacting / attachments / unread | web | not-started | 0 |
+| state=reacting | web | partial | 3 |
+| state=mentioning / attachments / unread | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -83,10 +85,10 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=long | light | `TaskActivity/state-long.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |
 | state=linked | light | `TaskActivity/state-linked.light.png` |
-| state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
-| state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
 | state=reacting | dark | `TaskActivity/state-reacting.dark.png` |
 | state=reacting | light | `TaskActivity/state-reacting.light.png` |
+| state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
+| state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
 | state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
 | state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |

@@ -119,7 +119,7 @@ it("accepts one emoji, however many characters it takes, and nothing else", asyn
   expect(await f.reactions()).toHaveLength(accepted.length);
   // The heart without its selector is text, and would count beside the emoji.
   for (const emoji of ["", " ", "a", "1", "ok", "👍👍", "👍 ", "👍ok", "❤", "\u200D", "<b>", "🇯"]) {
-    await expect(f.react("ada", "why", emoji), JSON.stringify(emoji)).rejects.toMatchObject({
+    await expect(f.react("ada", "why", emoji)).rejects.toMatchObject({
       code: "INVALID_MUTATION",
     });
   }
