@@ -17,6 +17,13 @@ pub enum GroupAccess {
     Read,
 }
 
+pub(super) struct AllowedGroup {
+    pub id: String,
+    pub name: String,
+    pub access: GroupAccess,
+    pub change_model: bool,
+}
+
 pub enum Admission {
     Pending,
     Granted,
@@ -273,15 +280,22 @@ impl Context {
                 Err(error) => return Err(error),
             },
         };
-        self.group_send(
-            connection,
-            message.chat.id,
-            message.topic,
-            Some(message.message),
-            notice,
-            &[],
-        )
-        .await?;
+        let result = self
+            .group_send(
+                connection,
+                message.chat.id,
+                message.topic,
+                Some(message.message),
+                notice,
+                &[],
+            )
+            .await;
+        if matches!(
+            result,
+            Err(Error::Rejected | Error::Missing | Error::Storage)
+        ) {
+            result?;
+        }
         self.store.warn(&group.id, notice, now).await?;
         self.host.changed();
         Ok(true)
@@ -369,13 +383,12 @@ impl Context {
 }
 
 impl Context {
-    pub(super) async fn account(
+    pub(super) async fn allowed_groups(
         &self,
-        account: crate::Account,
-    ) -> Result<sigo_protocol::chat_apps::v1::ChatAccount> {
-        use sigo_protocol::chat_apps::v1::{AllowedGroup, GroupAccess as WireAccess};
+        account: &crate::Account,
+    ) -> Result<Vec<AllowedGroup>> {
         let _guard = self.groups.lock().await;
-        let mut wire = sigo_protocol::chat_apps::v1::ChatAccount::from(account.clone());
+        let mut allowed = Vec::new();
         for chat in self.store.chats(&account.id).await? {
             let Some(mut group) = self
                 .store
@@ -385,21 +398,16 @@ impl Context {
                 continue;
             };
             self.refresh_admission(&account.bot, &mut group).await?;
-            if group.state != State::Allowed {
-                continue;
+            if group.state == State::Allowed {
+                allowed.push(AllowedGroup {
+                    id: group.id,
+                    name: group.name,
+                    access: group.access,
+                    change_model: group.model_blocked && !self.host.isolated(&account.bot).await,
+                });
             }
-            wire.groups.push(AllowedGroup {
-                id: group.id,
-                name: group.name,
-                access: match group.access {
-                    GroupAccess::AnswerOnly => WireAccess::AnswerOnly,
-                    GroupAccess::Read => WireAccess::Read,
-                }
-                .into(),
-                change_model: group.model_blocked && !self.host.isolated(&account.bot).await,
-            });
         }
-        Ok(wire)
+        Ok(allowed)
     }
 
     pub(super) async fn update_group(

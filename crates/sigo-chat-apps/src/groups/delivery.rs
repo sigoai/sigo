@@ -28,29 +28,47 @@ impl Context {
         reply: Option<i64>,
         text: &str,
         entities: &[format::Entity],
-    ) -> Result<i64> {
-        let message = Outbound {
+    ) -> Result<Option<i64>> {
+        let mut message = Outbound {
             recipient: chat,
             topic,
             reply,
             text,
             entities,
         };
-        match self.send(connection, message).await {
-            Err(Error::Migrated(new)) => {
-                self.store.migrate(&connection.id, chat, new).await?;
-                self.send(
-                    connection,
-                    Outbound {
+        // The group lock protects authorization. Never wait for a Telegram backoff while holding it.
+        let mut send_after = connection
+            .send_after
+            .try_lock()
+            .map_err(|_| Error::Unavailable)?;
+        if *send_after > tokio::time::Instant::now() {
+            return Err(Error::Unavailable);
+        }
+        self.store.current(connection).await?;
+        loop {
+            match self.telegram.send(&connection.token, message).await {
+                Err(Error::Migrated(new)) if message.recipient != new => {
+                    self.store
+                        .migrate(&connection.id, message.recipient, new)
+                        .await?;
+                    message = Outbound {
                         recipient: new,
                         reply: None,
                         topic: None,
                         ..message
-                    },
-                )
-                .await
+                    };
+                }
+                Err(Error::MissingReply) if message.topic.is_some() && message.reply.is_some() => {
+                    // Only a known forum topic is a safe destination without its original reply anchor.
+                    message.reply = None;
+                }
+                Err(Error::MissingReply | Error::Http(400 | 403)) => return Ok(None),
+                Err(Error::RateLimited(delay)) => {
+                    *send_after = tokio::time::Instant::now() + delay;
+                    return Err(Error::RateLimited(delay));
+                }
+                result => return result.map(Some),
             }
-            result => result,
         }
     }
 
@@ -105,10 +123,12 @@ impl Context {
                             )
                             .await?;
                         let key = target.thread.clone();
-                        self.store.sqlite.write_async(move |db| Ok(db.execute(
+                        if let Some(sent) = sent {
+                            self.store.sqlite.write_async(move |db| Ok(db.execute(
                             "INSERT OR IGNORE INTO chatapp_group_replies(thread,chat,message)
                             SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
                             params![key.as_str(),sent])?)).await?;
+                        }
                         self.host
                             .confirm_proposal(&connection.bot, &target.thread, &line.id)
                             .await?;
@@ -159,17 +179,22 @@ impl Context {
                 )
                 .await?;
             let key = thread.clone();
-            let last = index + 1 == parts.len();
+            let last = sent.is_none() || index + 1 == parts.len();
             self.store.sqlite.write_async(move|db|{
                 let tx=db.transaction()?;
+                if let Some(sent)=sent {
                 tx.execute("INSERT INTO chatapp_group_replies(thread,chat,message)
                     SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
                     params![key.as_str(),sent])?;
+                }
                 tx.execute("UPDATE chatapp_group_turns SET next_part=?3,sent=?4 WHERE thread=?1 AND update_id=?2",
                     params![key.as_str(),update,i64::try_from(index+1).map_err(|_|rusqlite::Error::InvalidQuery)?,last])?;
                 tx.commit()?;
                 Ok(())
             }).await?;
+            if last {
+                break;
+            }
         }
         Ok(true)
     }

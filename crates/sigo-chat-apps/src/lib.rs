@@ -99,6 +99,7 @@ pub enum Error {
     Unavailable,
     RateLimited(Duration),
     Migrated(i64),
+    MissingReply,
     ModelNotIsolated,
     Paused,
     Rejected,
@@ -143,7 +144,10 @@ impl From<Error> for DomainError {
                 )
                 .with_detail("http_status", status.to_string());
             }
-            Error::Unavailable | Error::RateLimited(_) | Error::Migrated(_) => (
+            Error::Unavailable
+            | Error::RateLimited(_)
+            | Error::Migrated(_)
+            | Error::MissingReply => (
                 ErrorKind::Unavailable,
                 "Telegram is unavailable. Try again.",
             ),
@@ -617,7 +621,7 @@ impl Context {
         next_typing: &mut tokio::time::Instant,
     ) -> Result<bool> {
         let mut waiting = false;
-        let group_work = self.flush_groups(connection).await?;
+        let group_work = self.flush_groups(connection).await;
         for pending in self.store.pending(connection.id.clone()).await? {
             let turn = pending.turn;
             let parts = if let Some(parts) = pending.parts {
@@ -702,7 +706,7 @@ impl Context {
                 *next_typing = tokio::time::Instant::now() + delay;
             }
         }
-        Ok(waiting || group_work)
+        Ok(waiting || group_work?)
     }
 }
 
