@@ -44,6 +44,12 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 - The weekly sweep reads known tables only and would delete the images of a comment after 30 days. The comment transaction writes its references through `syncEntityAttachmentRefs`, for posting, editing, deleting and restoring.
 - Attachments accept any file up to 25 MB. Everything except the image types of today is served as a download with `nosniff`, never inline.
 
+### A mention is a link in the text, and a row in the store (P2)
+
+- `@Mei` is stored as `[@Mei](sigo://member/<account id>)` and a linked Task as `[PAY-12](sigo://task/<task id>)`, the form that Documents already use. The label of a Task is only its key, because a title would be out of date with the next change. The apps show the names, titles and status of now.
+- The transaction of a post or an edit reads these links and writes `task_comment_mentions`. A row stays when an edit takes the mention out, so the store can tell a person who is named for the first time from one who was named before.
+- "Mentioned in PAY-41" is read from these rows with the events of a Task and is not an event of its own. It goes and comes back with the mention, its comment, and the Task of that comment.
+
 ### Updates belong to one person, and the store decides them
 
 - `task_subscriptions` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned are subscribed. An explicit `Unsubscribe` wins over every automatic reason; a mention still arrives, once.
