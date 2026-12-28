@@ -25,6 +25,19 @@ Only what works moves. With reduced motion the dots stand still. A phone row has
 
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.
 
+## Who has a Task
+
+One set of words for people and Bots, on every surface ([0065](../decisions/0065-task-first-class.md#one-assignee-and-who-works-on-it)).
+
+| Meaning                    | Words                                                    | Not                                             |
+| -------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| The field                  | `Assignee`                                               | `Owner`, `Task owner`, `Bot`                    |
+| Give it, take it, clear it | `Assign to <name>`, `Assign to me`, `Unassign`           | `Hand off`, `Delegate`, `Claim`, `Remove owner` |
+| Nobody has it              | `Unassigned`, with a dashed ring in the place of a face  | `No owner`, an empty place                      |
+| Who works on it            | `Claude Code on Leen’s MacBook`, and the time it started | `Running`, `Online`, a `Working` mark           |
+
+A Workspace, a computer and a Bot have an owner. A Project has a `Lead`.
+
 ## Connectors
 
 What a Bot may use outside Sigo is a **connector** ([0218](../decisions/0218-connectors.md)). The same words on every platform:

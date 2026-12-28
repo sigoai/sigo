@@ -1217,6 +1217,13 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Bot settings · Chat apps"
+    },
+    "AssigneePicker.dc.html": {
+      "x": 21040,
+      "y": -3600,
+      "w": 480,
+      "h": 420,
+      "title": "Component · AssigneePicker who has a Task"
     }
   },
   "createdOnFiles": {

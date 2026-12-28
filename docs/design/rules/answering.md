@@ -87,21 +87,21 @@ A proposed Task is answered where a Review is, on its card.
 
 ## Words
 
-| Use                              | For                                                | Not                            |
-| -------------------------------- | -------------------------------------------------- | ------------------------------ |
-| `Needs you`                      | The state, and what is counted                     | `Waiting for you`              |
-| `Waiting for reply · 4 min`      | The line above a question: how long it has waited  | `Pending`                      |
-| `Approve`, `Decline with note…`  | A guardrail                                        | `Yes`, `OK`, `Confirm`         |
-| `Accept`, `Request changes…`     | A Review                                           | `Approve merge`                |
-| `Start`, `Don’t start`           | A proposed Task                                    | `Approve`, `Accept`, `Reject`  |
-| `Met`, `Not met`, `Not verified` | An item of the checklist                           | `Passed`, `Checked`, `Pending` |
-| `Superseded by r2`               | A Review that a newer one replaced                 | `Expired`, `Outdated`          |
-| `Failed`                         | The header of a failure that asks how to go on     | `Error`                        |
-| `Computer offline`               | The computer that keeps the Task cannot be reached | `Disconnected`                 |
-| `Lend`, `Take back`              | Give a terminal to a Bot, and end that             | `Share`, `Assign`, `Revoke`    |
-| `Later`                          | Put a card at the back                             | `Skip`, `Dismiss`              |
-| `Not sent`                       | An answer that did not leave                       | `Failed`, `Error`              |
-| `Answered on iPhone`             | Answered elsewhere                                 | `Expired`                      |
+| Use                              | For                                                 | Not                            |
+| -------------------------------- | --------------------------------------------------- | ------------------------------ |
+| `Needs you`                      | The state, and what is counted                      | `Waiting for you`              |
+| `Waiting for reply · 4 min`      | The line above a question: how long it has waited   | `Pending`                      |
+| `Approve`, `Decline with note…`  | A guardrail                                         | `Yes`, `OK`, `Confirm`         |
+| `Accept`, `Request changes…`     | A Review                                            | `Approve merge`                |
+| `Start`, `Don’t start`           | A proposed Task                                     | `Approve`, `Accept`, `Reject`  |
+| `Met`, `Not met`, `Not verified` | An item of the checklist                            | `Passed`, `Checked`, `Pending` |
+| `Superseded by r2`               | A Review that a newer one replaced                  | `Expired`, `Outdated`          |
+| `Failed`                         | The header of a failure that asks how to go on      | `Error`                        |
+| `Computer offline`               | The computer that keeps the Task cannot be reached  | `Disconnected`                 |
+| `Lend`, `Take back`              | Give a terminal to a Bot, and supervise it yourself | `Share`, `Assign`, `Revoke`    |
+| `Later`                          | Put a card at the back                              | `Skip`, `Dismiss`              |
+| `Not sent`                       | An answer that did not leave                        | `Failed`, `Error`              |
+| `Answered on iPhone`             | Answered elsewhere                                  | `Expired`                      |
 
 ## Boards that show it
 

@@ -2,6 +2,24 @@
   "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskSidebarMenus",
       "state": {},
       "platform": "desktop",
@@ -7726,7 +7744,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "hand-off|question|answered|not-sent|request-changes|loading|long|offline-changes",
+        "state": "assign-bot|question|answered|not-sent|request-changes|loading|long|offline-changes",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7737,7 +7755,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "hand-off|question|answered|not-sent|request-changes|loading|long|offline-changes",
+        "state": "assign-bot|question|answered|not-sent|request-changes|loading|long|offline-changes",
         "platform": "web",
         "width": "wide"
       },
@@ -7813,6 +7831,28 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "unassigned|former-member|working|assignee-picker|confirm-unassign|confirm-assign",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -8852,6 +8892,26 @@
       "status": "partial"
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "assignee-filter|assignee-picker|bulk-assign|bulk-confirm",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
@@ -9046,7 +9106,7 @@
     {
       "board": "DeskNewTask",
       "state": {
-        "state": "hand-off|created",
+        "state": "assigned-bot|created",
         "platform": "desktop",
         "width": "wide"
       },
@@ -9057,7 +9117,7 @@
     {
       "board": "DeskNewTask",
       "state": {
-        "state": "hand-off|created",
+        "state": "assigned-bot|created",
         "platform": "web",
         "width": "wide"
       },
@@ -10078,7 +10138,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
       },
       "platform": "desktop",
       "target": {
@@ -10089,7 +10149,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
       },
       "platform": "web",
       "target": {
