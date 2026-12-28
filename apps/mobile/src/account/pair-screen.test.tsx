@@ -5,12 +5,16 @@ import { beforeEach, expect, it, vi } from "vitest";
 const camera = vi.hoisted(() => ({
   permission: { granted: false, canAskAgain: true },
   request: vi.fn(async () => undefined as unknown),
+  options: vi.fn(),
 }));
 const openSettings = vi.hoisted(() => vi.fn(async () => undefined));
 const alert = vi.hoisted(() => vi.fn());
 vi.mock("expo-camera", () => ({
   CameraView: "CameraView",
-  useCameraPermissions: () => [camera.permission, camera.request],
+  useCameraPermissions: (options: unknown) => {
+    camera.options(options);
+    return [camera.permission, camera.request];
+  },
 }));
 vi.mock("react-native", () => ({
   Alert: { alert },
@@ -26,14 +30,17 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../ui/index.ts", () => ({ Button: "Button", Icon: "Icon", hitSlopFor: () => 0 }));
 vi.mock("./pair-confirmation.tsx", () => ({ PairConfirmation: "PairConfirmation" }));
 
+import type { AddDeviceCode } from "@sigo/access/contract";
+
+import { themeVarStyles } from "../platform/theme/themeVarStyles.ts";
 import { PairScreen } from "./pair-screen.tsx";
 
-function render() {
+function render(initialCode?: AddDeviceCode) {
   const root = createRoot({ textComponentTypes: ["Text", "Button"] });
   act(() =>
     root.render(
       <PairScreen
-        initialCode={undefined}
+        initialCode={initialCode}
         onClose={vi.fn()}
         onConfirm={vi.fn(async () => undefined)}
         committed={() => undefined}
@@ -46,6 +53,7 @@ function render() {
 beforeEach(() => {
   camera.permission = { granted: false, canAskAgain: true };
   camera.request.mockClear();
+  camera.options.mockClear();
   openSettings.mockClear();
   alert.mockClear();
 });
@@ -90,5 +98,22 @@ it("offers the flashlight with a running camera", () => {
   expect(root.container.queryAll((node) => node.type === "CameraView")[0]?.props.enableTorch).toBe(
     true,
   );
+  act(() => root.unmount());
+});
+
+it("asks for the camera on opening, but not when a code is already there", () => {
+  const scan = render();
+  expect(camera.options).toHaveBeenLastCalledWith({ request: true });
+  act(() => scan.unmount());
+
+  const linked = render({ computer: "MacBook Pro" } as AddDeviceCode);
+  expect(camera.options).toHaveBeenLastCalledWith({ request: false });
+  act(() => linked.unmount());
+});
+
+it("draws the permission button in dark colors on the black viewfinder", () => {
+  const root = render();
+  const button = root.container.queryAll((node) => node.type === "Button")[0];
+  expect(button?.parent?.props.style).toContain(themeVarStyles.ios.dark);
   act(() => root.unmount());
 });
