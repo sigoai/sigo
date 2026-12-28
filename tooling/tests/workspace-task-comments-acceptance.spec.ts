@@ -219,10 +219,21 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
     const said = (name: string) => `Said by the ${name}`;
     for (const { name, page } of people) {
       await openTask(page);
+      await activity(page)
+        .locator('input[type="file"]')
+        .setInputFiles({
+          name: `${name}.zip`,
+          mimeType: "application/zip",
+          buffer: Buffer.from(name),
+        });
+      await expect(button(page, `Remove ${name}.zip`)).toBeVisible();
       await comment(page, said(name));
     }
     for (const { name, page, others } of people) {
       for (const { name: author } of people) {
+        const download = page.waitForEvent("download");
+        await button(page, `Download ${author}.zip`).click();
+        expect(readFileSync(await (await download).path(), "utf8")).toBe(author);
         await openMenu(page, said(author));
         await expect(page.getByRole("menuitem")).toHaveText(author === name ? OWN : others);
         await page.keyboard.press("Escape");
@@ -397,14 +408,13 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
     await expect(
-      page.getByRole("button", { name: /follow|react|emoji|attach|mention|subscribe/i }),
+      page.getByRole("button", { name: /follow|react|emoji|mention|subscribe/i }),
     ).toHaveCount(0);
-    await expect(activity(page).locator('input[type="file"]')).toHaveCount(0);
 
-    // `@` and `#` are letters, and `/` offers no file and nobody.
+    // `@` and `#` are letters, and `/` offers nobody.
     await field(page).click();
     await expect(
-      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More)/ }),
+      activity(page).getByRole("button", { name: /^(?!Attach a file|Comment|Leave a|More)/ }),
     ).toHaveCount(0);
     for (const key of ["@", "@Me", "#", "#PAY"]) {
       await page.keyboard.type(key);
@@ -416,7 +426,7 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await page.keyboard.type("/");
     const slash = page.locator(".sigo-doc-slash-menu");
     await expect(slash).toBeVisible();
-    await expect(slash).not.toContainText(/image|file|attach|mention|emoji|@/i);
+    await expect(slash).not.toContainText(/mention|emoji|@/i);
     await page.keyboard.press("Escape");
 
     // Their `Updates` have no place in the list yet either.
