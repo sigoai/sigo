@@ -15,8 +15,12 @@
 export const SIDEBAR_OPEN_WIDTH = 264;
 /** Space around and between the cards of the work area (decision 0168). */
 export const CARD_GAP = 8;
+/** The Files card before anybody drags its edge, and how far the edge goes. */
+export const FILES_WIDTH = 264;
+export const FILES_MIN_WIDTH = 220;
+const FILES_MAX_WIDTH = 480;
 /** The Files card and the gap at its left. */
-export const RIGHT_RAIL_WIDTH = 264 + CARD_GAP;
+export const RIGHT_RAIL_WIDTH = FILES_WIDTH + CARD_GAP;
 export const MIN_STAGE_WIDTH_FOR_PUSH = 480;
 export const RIGHT_RAIL_INLINE_BREAKPOINT = 1080;
 export const ONE_PANE_BREAKPOINT = 1080;
@@ -34,6 +38,8 @@ export interface NarrowWindowInput {
   readonly sidebarUserCollapsed: boolean;
   readonly sidebarManualOverlayOpen: boolean;
   readonly rightRailOpen: boolean;
+  /** How wide the person made the Files card. */
+  readonly filesWidth?: number;
 }
 
 export interface NarrowWindowLayout {
@@ -42,6 +48,9 @@ export interface NarrowWindowLayout {
   readonly sidebarInlineWidth: number;
   readonly rightRailMode: RightRailPresentation;
   readonly rightRailInlineWidth: number;
+  /** The Files card as this window shows it, and the most it can take from the page. */
+  readonly filesWidth: number;
+  readonly filesMaxWidth: number;
   readonly stageWidth: number;
   /** A split shows one pane, and the others are names in its title row (rule M15). */
   readonly onePane: boolean;
@@ -71,7 +80,13 @@ export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindo
     rightRailMode = "overlay";
   }
 
-  const rightRailInlineWidth = rightRailMode === "inline" ? RIGHT_RAIL_WIDTH : 0;
+  const spare = width - sidebarInlineWidth - MIN_STAGE_WIDTH_FOR_PUSH - CARD_GAP;
+  const filesMaxWidth = Math.min(FILES_MAX_WIDTH, Math.max(FILES_WIDTH, spare));
+  const filesWidth = Math.min(
+    filesMaxWidth,
+    Math.max(FILES_MIN_WIDTH, input.filesWidth ?? FILES_WIDTH),
+  );
+  const rightRailInlineWidth = rightRailMode === "inline" ? filesWidth + CARD_GAP : 0;
   const stageWidth = Math.max(0, width - sidebarInlineWidth - rightRailInlineWidth);
 
   return {
@@ -80,6 +95,8 @@ export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindo
     sidebarInlineWidth,
     rightRailMode,
     rightRailInlineWidth,
+    filesWidth,
+    filesMaxWidth,
     stageWidth,
     onePane: width < ONE_PANE_BREAKPOINT,
   };

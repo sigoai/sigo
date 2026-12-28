@@ -42,9 +42,7 @@ impl TerminalInteractionPort for DesktopTerminalPort {
 
     fn open_external(&self, url: &str) -> Result<(), InteractionError> {
         self.store
-            .dispatch(ShellIntent::OpenLink {
-                url: url.to_owned(),
-            })
+            .dispatch(ShellIntent::OpenLink { url: url.into() })
             .map_err(|_| InteractionError::ExternalLink)?;
         #[cfg(all(target_os = "macos", not(feature = "automation")))]
         let _ = std::process::Command::new("open").arg(url).spawn();

@@ -58,7 +58,7 @@ describe("Toaster", () => {
     });
     expect(await screen.findByText("Layout saved")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Close toast" }));
+    await user.click(screen.getByRole("button", { name: "Close message" }));
     await waitFor(() => expect(screen.queryByText("Layout saved")).not.toBeInTheDocument());
   });
 });

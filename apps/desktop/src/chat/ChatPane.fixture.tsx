@@ -1,4 +1,4 @@
-import { computed, mount, signal, Storage, Text, View } from "nsh";
+import { computed, keymap, mount, signal, Storage, Text, View } from "nsh";
 import type { SidebarInboxSliceVm } from "sigo-native";
 
 import { registerComponentCommand } from "../shortcuts/command-handlers.ts";
@@ -24,6 +24,9 @@ const view = () =>
 const shown = signal("");
 const active = signal(true);
 const terminal = () => ({ environmentId: "local", coreId: "core", terminalId: "t1" });
+
+// A press on "Go on" takes the keyboard out of the message field; this leaves it there.
+keymap.bind("cmd+shift+g", () => at.update((now) => now + 1), { when: "always" });
 
 registerComponentCommand("next-attention", () => {
   shown.set("Next one");

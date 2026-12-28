@@ -269,6 +269,8 @@ export interface ChatSent {
   readonly id: string;
   readonly text: string;
   readonly images: readonly string[];
+  /** When it was sent, on this computer's clock. */
+  readonly at: number;
 }
 
 export interface ChatView {

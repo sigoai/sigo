@@ -737,6 +737,7 @@ fn render_loop(
 
         kitty_frame = kitty_frame.wrapping_add(1);
         frame.upload(
+            pane,
             renderer,
             kitty_frame,
             &cell_metrics,

@@ -36,7 +36,6 @@ export interface ConnectorCards {
   readonly render: (
     card: ConnectorCardView,
     shown: {
-      readonly timeLabel: string;
       readonly answering: boolean;
       readonly onNotNow: () => void;
     },
@@ -160,12 +159,11 @@ export function useConnectorCards({
   }
 
   return {
-    render: (card, { timeLabel, answering, onNotNow }) => (
+    render: (card, { answering, onNotNow }) => (
       <ConnectorCard
         key={card.id}
         payload={card.payload}
         place={place}
-        timeLabel={timeLabel}
         state={
           attempt?.cardId === card.id
             ? stateOf(attempt, browser.phase, computerName)

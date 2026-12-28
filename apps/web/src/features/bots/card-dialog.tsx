@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn, Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
+import { cn, Dialog, DialogContent, DialogTitle, thinScrollPointer } from "../../ui/index.ts";
 
 /** A card over the page, which draws its own surface (DeskNeedsYou board). `Esc` or a press beside it closes it. */
 export function CardDialog({
@@ -47,8 +47,9 @@ export function CardDialog({
           event.preventDefault();
           focusAfter();
         }}
+        {...thinScrollPointer}
         className={cn(
-          "flex max-h-[calc(100dvh-2rem)] flex-col overflow-auto rounded-panel bg-transparent p-0 shadow-none sm:max-w-155",
+          "thin-scroll flex max-h-[calc(100dvh-2rem)] flex-col overflow-auto rounded-panel bg-transparent p-0 shadow-none sm:max-w-155",
           beside && "lg:left-69 lg:translate-x-0",
         )}
       >

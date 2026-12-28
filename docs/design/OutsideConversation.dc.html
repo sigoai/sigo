@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Outside conversation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- What people said with a Bot in one thread of a chat app, for its owner to read (decision 0219). The name of the conversation is in the bar of the page around it.
+     Nobody here is "me": every message stands at the left under the name of who said it, so this never looks like the Bot conversation. There is no message field, also not a disabled one -->
+<section aria-label="Conversation in {{source}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{items}}" hint-placeholder-val="{{ true }}">
+  <div style="{{s.scroll}}">
+    <!-- The title row of Bot home has room for the name only; the phone has this line in its bar -->
+    <sc-if value="{{where}}" hint-placeholder-val="{{ true }}"><p style="{{s.where}}">{{where}}</p></sc-if>
+    <ol style="{{s.stream}}">
+      <sc-for list="{{items}}" as="m" hint-placeholder-count="4"><li style="{{m.style}}">
+        <sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}">
+          <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{m.who}}" letter="{{m.letter}}" size="{{s.mark}}" hint-size="20px,20px"></dc-import>
+          <div style="flex: 1; min-width: 0">
+            <p style="{{s.head}}"><bdi style="{{s.name}}">{{m.name}}</bdi><time style="{{s.time}}">{{m.when}}</time></p>
+            <sc-if value="{{m.read}}" hint-placeholder-val="{{ false }}"><p style="{{s.quiet}}">{{m.read}}</p></sc-if>
+            <sc-if value="{{m.text}}" hint-placeholder-val="{{ true }}"><p data-content dir="auto" style="{{s.text}}">{{m.text}}</p></sc-if>
+            <sc-if value="{{m.now}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.quiet}}"><span style="background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent">{{m.now}}</span> <span style="color: {{s.took}}">{{m.took}}</span></p></sc-if>
+            <sc-if value="{{m.stopped}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.quiet}}">Stopped</p></sc-if>
+          </div>
+        </sc-if>
+        <!-- Where the Bot's memory of this conversation begins -->
+        <sc-if value="{{m.line}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.line}}">{{m.line}}</p></sc-if>
+      </li></sc-for>
+    </ol>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+    <div aria-busy="true" aria-label="Loading the conversation" style="{{s.scroll}} justify-content: flex-start"><div style="{{s.stream}}"><sc-for list="{{bones}}" as="b" hint-placeholder-count="3"><span style="display: flex; gap: 10px"><span style="{{s.boneMark}}"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding-top: 5px"><span style="{{s.bone}} width: 26%"></span><span style="{{s.bone}} width: {{b}}"></span></span></span></sc-for></div></div>
+  </sc-if>
+
+  <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="{{s.failed}}">
+      <p style="{{s.failedTitle}}">{{page.title}}</p>
+      <p style="{{s.failedText}}">{{page.text}}</p>
+      <button type="button" style="{{s.filled}}">Try again</button>
+    </div>
+  </sc-if>
+
+  <!-- In the place of a message field: where to write instead, and the one thing the owner can do now -->
+  <sc-if value="{{foot}}" hint-placeholder-val="{{ true }}">
+    <footer role="{{foot.role}}" style="{{s.foot}}">
+      <div style="flex: 1; min-width: 0"><sc-if value="{{foot.title}}" hint-placeholder-val="{{ false }}"><p style="{{s.footTitle}}">{{foot.title}}</p></sc-if><p style="{{s.footText}}">{{foot.text}}</p></div>
+      <sc-if value="{{foot.button}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{foot.label}}" style="{{s.button}}">{{foot.button}}</button></sc-if>
+    </footer>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed"],"default":"idle"},"$preview":{"width":332,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600;
+    // idle: nothing is going on. asked: someone asked for work, so the Bot proposed a Task to its owner; the last message is one of the fixed lines Sigo writes for the thread. working: the Bot answers; Stop takes the place of Start fresh. stopped: the owner stopped it. notStopped: the computer did not take it. fresh: the owner started fresh. forgotten: nobody wrote for 30 days.
+    // ended: the group or the chat app was removed; it can still be read. offline: the last messages this device has, and nothing to press
+    const state = this.props.state ?? 'idle';
+    const works = state === 'working' || state === 'notStopped';
+    // The label is one text that comes with the conversation. It is shown as it is and never taken apart
+    const ended = state === 'ended', source = ended ? 'Checkout beta (Telegram)' : '#eng (Telegram)';
+    const says = (name, when, text, o = {}) => ({ name, when, text, who: name === 'Iris' ? 'iris' : 'person', letter: name[0].toUpperCase(), read: '', took: '', now: '', stopped: false, line: '', style: 'display: flex; align-items: flex-start; gap: 10px;', ...o });
+    const line = (text) => ({ name: '', line: text, style: 'display: block;' });
+    const start = [
+      says('Mei', '26m', 'Iris, the payout export times out for big merchants. Do you know why?'),
+      says('Iris', '25m', 'It builds the whole file before it sends anything. A month with more than 50,000 payouts takes over a minute.', { read: 'Read 2 Tasks and GitHub' }),
+      says('zio-314', '14m', 'Iris, is it the same for the month report?')
+    ];
+    const end = says('Iris', '13m', 'No. The month report is made at night, so nobody waits for it.');
+    const items = ['loading', 'loadingLong', 'failed'].includes(state) ? null
+      : works ? [...start, says('Iris', '', '', { took: '12s', now: 'Reading how the month report is made' })]
+      : state === 'stopped' ? [...start, says('Iris', '13m', 'The month report is made at night,', { stopped: true })]
+      : state === 'fresh' ? [...start, end, line('You started fresh. Iris no longer knows what is above.')]
+      : state === 'forgotten' ? [...start, end, line('Nobody wrote for 30 days. Iris no longer knows what is above.')].map((m) => ({ ...m, when: m.when && 'Nov 18' }))
+      : ended ? [says('Ana', 'Dec 9', 'Iris, can we still support Safari 15?'), says('Iris', 'Dec 9', 'Not with the new pay button. It needs something that came with Safari 16.')]
+      : state === 'asked' ? [...start, end, says('Mei', '2m', 'Iris, please make the export faster.'), says('Iris', '2m', 'I asked my owner. Nothing starts before they decide.')]
+      : [...start, end];
+    const write = 'To say something, write in ' + source + '.';
+    const foot = { role: 'group', title: '', text: write, button: 'Start fresh…', label: 'Start fresh in this conversation', ...{
+      working: { button: 'Stop', label: 'Stop Iris' },
+      notStopped: { role: 'status', title: 'Iris was not stopped', text: 'The Cloud computer did not reply. Check the connection and try again.', button: 'Stop', label: 'Stop Iris' },
+      fresh: { button: '' }, forgotten: { button: '' },
+      ended: { role: 'status', title: 'This conversation has ended', text: 'Iris no longer answers here. You can still read it.', button: '' },
+      offline: { role: 'status', title: 'Computer offline', text: 'These are the last messages on this device. Newer ones show when the Cloud computer is back.', button: '' }
+    }[state] };
+    const small = phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;';
+    const mid = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 20px;';
+    const text = phone ? 'font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px;' : 'font-size: 15px; line-height: 24px;';
+    const quiet = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
+    const capsule = 'flex: none; border: 0; border-radius: 999px; font: inherit; white-space: nowrap; ' + (phone ? 'width: 100%; min-height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; font-size: ' + (ios ? 17 : 16) + 'px; font-weight: ' + strong + ';' : 'padding: 0 12px; font-weight: 500;');
+    return {
+      theme, platform, state, source, where: phone ? '' : source, items, loading: state === 'loading', page: { loadingLong: { title: 'Still waiting for the Cloud computer', text: 'It was asleep and is starting. This takes up to a minute.' }, failed: { title: 'This conversation did not load', text: 'The Cloud computer did not reply. Iris may still be working.' } }[state] ?? null, bones: ['92%', '78%', '64%'], foot: items ? foot : null,
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      s: {
+        took: quiet,
+        mark: phone ? 24 : 18,
+        root: 'height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(' + (phone ? '--surface-grouped' : '--surface-pane') + '); color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + mid + ' -webkit-font-smoothing: antialiased;',
+        // The newest message is at the bottom and in view, as in a chat; a short one starts at the top, where its first message is
+        scroll: 'flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: ' + (phone ? 'flex-end' : 'flex-start') + ';',
+        where: 'margin: 0; padding: 0 16px 0 44px; ' + small + ' color: ' + quiet + '; overflow-wrap: anywhere;',
+        stream: 'margin: 0; padding: ' + (phone ? '16px' : '14px') + ' 16px 16px; list-style: none; display: flex; flex-direction: column; gap: ' + (phone ? 22 : 18) + 'px;',
+        head: 'margin: 0; display: flex; align-items: baseline; gap: 8px; min-height: ' + (phone ? 24 : 18) + 'px;',
+        name: mid + ' font-weight: ' + strong + '; min-width: 0; overflow-wrap: anywhere;',
+        time: 'flex: none; ' + small + ' color: ' + quiet + ';',
+        text: 'margin: 1px 0 0; ' + text + ' text-wrap: pretty; overflow-wrap: anywhere;',
+        quiet: 'margin: 2px 0 0; ' + mid + ' color: var(--fg-muted);',
+        line: 'margin: 0; text-align: center; text-wrap: balance; ' + small + ' color: ' + quiet + ';',
+        foot: 'flex: none; margin: 0 ' + (phone ? 16 : 8) + 'px ' + (ios ? 34 : phone ? 24 : 8) + 'px; box-sizing: border-box; display: flex; ' + (phone ? 'flex-direction: column; gap: 14px; padding: 14px 18px ' + (foot.button ? 18 : 16) + 'px; border-radius: ' + (ios ? 26 : 24) + 'px; background: var(--surface-card);' : (state === 'notStopped' ? 'flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 14px;' : 'align-items: center; gap: 12px; padding: 10px 10px 10px 14px;') + ' border-radius: var(--radius-card); background: var(--fill-faint);'),
+        footTitle: 'margin: 0; ' + mid + ' font-weight: ' + strong + ';',
+        footText: 'margin: 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty; overflow-wrap: anywhere;',
+        button: capsule + (phone ? ' background: var(--fill-strong); color: var(--fg);' : ' height: 28px; font-size: 12px; line-height: 18px; background: var(--fill-regular); color: var(--fg);'),
+        filled: capsule + (phone ? '' : ' height: 32px; padding: 0 14px;') + ' background: var(--fill-primary); color: var(--fg-on-primary);',
+        failed: 'flex: 1; display: flex; flex-direction: column; justify-content: ' + (phone ? 'flex-end; padding: 0 20px 34px;' : 'center; align-items: center; padding: 0 32px 44px; text-align: center;'),
+        failedTitle: 'margin: 0; ' + (phone ? 'font-size: 28px; line-height: 34px; font-weight: ' + (ios ? 700 : 400) + ';' : 'font-size: 15px; line-height: 22px; font-weight: 600;'),
+        failedText: 'margin: ' + (phone ? '8px 0 24px' : '4px 0 14px') + '; ' + (phone ? text : mid) + ' color: var(--fg-muted); text-wrap: pretty;',
+        bone: 'height: ' + (phone ? 12 : 10) + 'px; border-radius: 999px; background: var(' + (phone ? '--fill-regular' : '--fill-faint') + ');',
+        boneMark: 'width: ' + (phone ? 24 : 18) + 'px; height: ' + (phone ? 24 : 18) + 'px; flex: none; border-radius: 999px; background: var(' + (phone ? '--fill-regular' : '--fill-faint') + ');'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

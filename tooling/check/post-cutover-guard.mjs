@@ -30,12 +30,14 @@ export const FORBIDDEN_PATHS = [
   "apps/web/src/features/desktop",
   "apps/web/src/features/host",
   // TypeScript Host daemon and Runtime code replaced by the Rust crates (ADR-0072).
-  ...["bots", "routines", "model-access", "connectors", "skills"].flatMap((context) => [
-    `contexts/${context}/src/application`,
-    `contexts/${context}/src/domain`,
-    `contexts/${context}/src/infrastructure`,
-    `contexts/${context}/src/server.ts`,
-  ]),
+  ...["bots", "routines", "model-access", "connectors", "skills", "chat-apps"].flatMap(
+    (context) => [
+      `contexts/${context}/src/application`,
+      `contexts/${context}/src/domain`,
+      `contexts/${context}/src/infrastructure`,
+      `contexts/${context}/src/server.ts`,
+    ],
+  ),
   "contexts/files/src/server",
   "contexts/files/src/server.ts",
   "packages/bot-tooling",
@@ -99,17 +101,17 @@ export const FORBIDDEN_RULES = [
   {
     id: "no-typescript-daemon-server",
     pattern:
-      /@sigo\/(?:(?:bots|routines|model-access|connectors|skills|files)\/server|bot-tooling|decision-protocol|pi-brain-adapter)\b/,
+      /@sigo\/(?:(?:bots|routines|model-access|connectors|chat-apps|skills|files)\/server|bot-tooling|decision-protocol|pi-brain-adapter)\b/,
     message:
       "References deleted TypeScript Host daemon code; the Rust crates own this behavior (ADR-0072).",
   },
   {
     id: "no-second-bots-sqlite-owner",
     pattern:
-      /\bnamespace:\s*["'](?:bots|connectors|routines|model-access|skills)["']|\b(?:BOTS|CONNECTORS|ROUTINES|MODEL_ACCESS|SKILLS)_(?:NAMESPACE|TABLE_PREFIX)\b/,
+      /\bnamespace:\s*["'](?:bots|connectors|chat-apps|routines|model-access|skills)["']|\b(?:BOTS|CONNECTORS|CHAT_APPS|ROUTINES|MODEL_ACCESS|SKILLS)_(?:NAMESPACE|TABLE_PREFIX)\b/,
     message:
       "Defines a migration namespace of `bots.sqlite` outside the Rust crate that owns it (ADR-0072).",
-    allowlist: [/^crates\/sigo-(?:bots|connectors|routines|model-access|skills)\//],
+    allowlist: [/^crates\/sigo-(?:bots|connectors|chat-apps|routines|model-access|skills)\//],
   },
   {
     id: "no-loopback-cookie-files",

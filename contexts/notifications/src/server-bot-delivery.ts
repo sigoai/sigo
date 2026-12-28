@@ -71,6 +71,7 @@ export async function withdrawHandledBots(
     const parsedTarget = botPushTargetSchema.safeParse(JSON.parse(stored));
     if (!parsedTarget.success) continue;
     const botTarget: BotPushTarget = parsedTarget.data;
+    if (botTarget.category === "pairing") continue;
     const content: PushContent = fitPushContent({
       deliveryId: id,
       state: "handled",

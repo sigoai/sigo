@@ -235,7 +235,7 @@ test("reports a deleted label add after offline replay", async ({ browser }) => 
       ["wide", "narrow"],
       { includeTaskToast: true },
     );
-    await notice.getByRole("button", { name: "Dismiss notice" }).click();
+    await notice.getByRole("button", { name: "Close message" }).click();
     await client.mutate({
       type: "taskLabels.restore",
       mutationId: crypto.randomUUID(),

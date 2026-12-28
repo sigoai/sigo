@@ -1,57 +1,54 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
-  formatBotRelativeTime,
   botReplyText,
   type ActiveBotTurn,
+  type BotActivityEntry,
   type BotConversationItem,
-  type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
-import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
+import { Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
-import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
-import { ConnectorCardInChat } from "../connectors/connector-card-in-chat.tsx";
-import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
-import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
+import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 
 interface BotChatTimelineProps {
+  /** The result that a link led to. */
+  readonly linked?: string | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
-  /** What waits for the owner on the Local Tasks. */
+  /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
   readonly environmentId: string;
-  readonly now: number;
   readonly hasEarlierMessages: boolean;
   readonly loadingEarlier: boolean;
-  readonly isFirstMessage: boolean;
-  readonly firstMessageDisabled: boolean;
-  readonly answerPending: boolean;
   readonly onLoadEarlier: () => Promise<void>;
-  readonly onSendStarter: (text: string) => void;
-  readonly onViewGuardrails: () => void;
-  readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
-  readonly onOpenBotSettings: () => void;
-  readonly onStartReply: (card: BotDecisionCardView) => void;
-  readonly onReply: (cardId: string, text: string) => void;
+  readonly onOpenOutside: (id: string) => void;
 }
 
-/**
- * Conversation timeline body: notices, decision cards, user and assistant messages, live activity,
- * first-message starters, and the streaming reply.
- */
+const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
+  "delegated_answer",
+  "memory_receipt",
+  "migration_receipt",
+  "skill_receipt",
+]);
+
+/** A settled card has nothing left to answer. */
+const NO_ANSWER = () => undefined;
+
+/** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
   timelineRef,
+  linked,
   items,
   taskCards,
   activeTurn,
@@ -59,22 +56,13 @@ export function BotChatTimeline({
   bot,
   cardsById,
   environmentId,
-  now,
   hasEarlierMessages,
   loadingEarlier,
-  isFirstMessage,
-  firstMessageDisabled,
-  answerPending,
   onLoadEarlier,
-  onSendStarter,
-  onViewGuardrails,
-  onAnswer,
-  onOpenBotSettings,
-  onStartReply,
-  onReply,
+  onOpenOutside,
 }: BotChatTimelineProps) {
   return (
-    <BotTimeline ref={timelineRef}>
+    <BotTimeline ref={timelineRef} linked={linked}>
       {hasEarlierMessages && (
         <div className="flex justify-center">
           <Button
@@ -124,69 +112,47 @@ export function BotChatTimeline({
         }
         if (item.kind === "decision_card") {
           const card = cardsById.get(item.cardId);
-          if (!card) return null;
-          const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
-          if (card.kind === "connector")
-            return (
-              <ConnectorCardInChat
-                key={item.id}
-                environmentId={environmentId}
-                bot={bot}
-                card={card}
-                when={relTime}
-                currentDeviceLabel="This computer"
-                pending={answerPending}
-                onNotNow={() => onAnswer(card, { decision: "not_now" })}
-              />
-            );
-          const settingContent =
-            card.kind === "setting" && card.payload.settingKind === "connect" ? (
-              <ConnectServicesCardBody
-                environmentId={environmentId}
-                botId={bot.id}
-                details={card.payload.details}
-                disabled={card.status !== "pending"}
-              />
-            ) : card.kind === "setting" && card.payload.settingKind === "automation" ? (
-              <AutomationCardBody details={card.payload.details} />
-            ) : undefined;
+          // What waits stands in the card at the bottom; in the text it only leaves its line.
+          if (!card || (card.status === "pending" && card.kind !== "delivery")) return null;
           return (
-            <BotDecisionCard
+            <BotAskCard
               key={item.id}
+              environmentId={environmentId}
+              bot={bot}
               card={card}
-              currentDeviceLabel="This computer"
-              timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
-              pending={answerPending}
-              onAnswer={(answer) => onAnswer(card, answer)}
-              botName={bot.name}
-              onOpenModelSettings={onOpenBotSettings}
-              onOpenBotSettings={onOpenBotSettings}
-              onStartReply={() => onStartReply(card)}
-              onReply={(text) => onReply(card.id, text)}
-              {...(settingContent !== undefined && { settingContent })}
+              onAnswer={NO_ANSWER}
+              onOpenOutside={onOpenOutside}
             />
           );
         }
         if (item.kind === "user_message") {
           return (
-            <div
-              key={item.id}
-              data-slot="bot-user-message"
-              data-steered={item.steered ? "true" : undefined}
-              data-reply-card={item.replyToCardId}
-              className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
-            >
-              {item.replyToCardId && (
-                <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
-                  <Reply aria-hidden="true" className="size-3 flex-none" />
-                  <span>{item.replyToTitle ?? "Quoted decision"}</span>
+            <div key={item.id} className="flex max-w-[78%] flex-col gap-1 self-end">
+              <div
+                data-slot="bot-user-message"
+                data-steered={item.steered ? "true" : undefined}
+                data-reply-card={item.replyToCardId}
+                className="flex flex-col gap-1 rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
+              >
+                {item.replyToCardId && (
+                  <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
+                    <Reply aria-hidden="true" className="size-3 flex-none" />
+                    <span>{item.replyToTitle ?? "Quoted decision"}</span>
+                  </span>
+                )}
+                <span>{item.text}</span>
+              </div>
+              {item.source.kind === "chat_account" && (
+                <span className="self-end pr-4 text-label text-fg-subtle">
+                  via <bdi>{item.source.label}</bdi>
                 </span>
               )}
-              <span>{item.text}</span>
             </div>
           );
         }
         if (item.kind === "activity_summary") {
+          // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).
+          if (!item.entries.some(({ kind }) => TOLD.has(kind))) return null;
           return <ActivitySummaryRow key={item.id} label={item.label} entries={item.entries} />;
         }
         return (
@@ -201,14 +167,6 @@ export function BotChatTimeline({
       })}
 
       {taskCards}
-
-      {isFirstMessage && (
-        <BotFirstMessagePrompts
-          disabled={firstMessageDisabled}
-          onSelectStarter={onSendStarter}
-          onViewGuardrails={onViewGuardrails}
-        />
-      )}
 
       {activeTurn &&
         !items.some(

@@ -59,11 +59,21 @@ export function freshStartNotice(problem: FreshStartProblem, botName: string): s
 }
 
 /** The words of the question and its result, the same on every client. */
-export function freshStartCopy(botName: string): {
+export function freshStartCopy(
+  botName: string,
+  outside = false,
+): {
   readonly title: string;
   readonly consequence: string;
   readonly done: string;
 } {
+  if (outside) {
+    return {
+      title: "Start fresh in this conversation?",
+      consequence: `${botName} forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.`,
+      done: `${botName} starts fresh with the next message.`,
+    };
+  }
   return {
     title: `Start fresh with ${botName}?`,
     consequence: `${botName} forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.`,

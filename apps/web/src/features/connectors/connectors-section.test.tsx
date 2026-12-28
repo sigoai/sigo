@@ -132,7 +132,13 @@ beforeEach(() => {
 function open(props: Partial<Parameters<typeof ConnectorsSection>[0]> = {}) {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <ConnectorsSection environmentId="env" bot={IRIS} onTryAgain={vi.fn()} {...props} />
+      <ConnectorsSection
+        environmentId="env"
+        bot={IRIS}
+        onTryAgain={vi.fn()}
+        onBack={vi.fn()}
+        {...props}
+      />
     </QueryClientProvider>,
   );
 }
@@ -468,6 +474,7 @@ test("an offline computer shows what was read last, says why, and locks the rows
         bot={IRIS}
         offlineComputer={offlineComputer}
         onTryAgain={onTryAgain}
+        onBack={vi.fn()}
       />
     </QueryClientProvider>
   );
@@ -477,7 +484,10 @@ test("an offline computer shows what was read last, says why, and locks the rows
 
   expect(screen.getByRole("group", { name: "GitHub, zio-314, Computer offline" })).toBeVisible();
   expect(screen.getByText("Mac mini is offline")).toBeVisible();
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Try again"]);
+  const rows = screen.getByRole("region", { name: "Connectors" });
+  const buttons = within(rows).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual(["Try again"]);
+  expect(screen.queryByRole("button", { name: "Add a connector" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(onTryAgain).toHaveBeenCalledOnce();
 });

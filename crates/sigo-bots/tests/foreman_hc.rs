@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationId, TurnId};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
 use tokio::sync::watch;
 
@@ -97,6 +97,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
@@ -136,7 +137,7 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 3,
+            protocol_version: 5,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }
@@ -997,6 +998,50 @@ fn a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked() {
 }
 
 #[test]
+fn an_outside_turn_does_not_hold_up_a_wake_or_delivery() {
+    isolated(
+        an_outside_turn_does_not_hold_up_a_wake_or_delivery,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&Reply::when("its agent reported it done").say("It is done."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            let db = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
+            db.execute(
+                "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_activity_at)
+                    VALUES ('room', ?1, 'outside', 'answer_only', 'Engineering', '#eng', 1)",
+                [&office.bot],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id,
+                    kind, status, tainted, started_at)
+                    VALUES ('outside', ?1, 'room', 'outside-op', 'user', 'running', 1, 1)",
+                [&office.bot],
+            )
+            .unwrap();
+            office.report(&agent, DONE, "Fixed it").await;
+            office.until_said("It is done.").await;
+            let task = office
+                .task("the owner can review", |task| !task.revisions.is_empty())
+                .await;
+            assert_eq!(office.accept(&task, 1).await.state(), LocalTaskState::Done);
+            let status: String = db
+                .query_row(
+                    "SELECT status FROM bot_turns WHERE id = 'outside'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(status, "running");
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
 fn a_paused_bot_is_woken_when_it_is_resumed() {
     isolated(a_paused_bot_is_woken_when_it_is_resumed, async |bench| {
         let office = Office::new(&bench).await;
@@ -1362,6 +1407,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
             // What came in from outside is not the owner's word, and neither is a longer path.
             bench.brain_replies(&Reply::when("Somebody opened an issue").say("Noted."));
             let request = SendBotMessageRequest {
+                conversation_id: office.bot.clone(),
                 bot_id: office.bot.clone(),
                 text: format!("Somebody opened an issue about {path}"),
                 operation_id: "op-issue".to_owned(),
@@ -1629,8 +1675,13 @@ fn a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model() {
             office.says("What is new?").await;
             asked.wait_for(|asked| *asked == 3).await.unwrap();
             skills.answered.send_replace(2);
-            eventually("the first turn to end", async || {
-                (activity.active_leases() == 1).then_some(())
+            let owner = ConversationId::owner(&office.bot.parse().unwrap());
+            let store = office.state.turns.turn_store();
+            eventually("the first turn's CLI cursor", async || {
+                store
+                    .get_cli_cursor(&owner, "codex-app-server", 0)
+                    .await
+                    .unwrap()
             })
             .await;
             skills.answered.send_replace(usize::MAX);

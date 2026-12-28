@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { magentaArea } from "./kitty-fixture.ts";
+import { magentaArea, placeholderPreview } from "./kitty-fixture.ts";
 import { rows, skipWithoutWebGpu, takeControl, viewport } from "./web-terminal-page.ts";
 import { MAC_CHROME, useWebTerminals } from "./web-terminal-program.ts";
 
@@ -79,6 +79,34 @@ for (const backend of ["webgpu", "webgl2"] as const)
     await expect.poll(() => magentaArea(page)).toBeUndefined();
     expect(await anchorRow(page)).toBe(before - 3);
   });
+
+test("a preview placed with Unicode placeholders shows as one image, not as text", async ({
+  browser,
+}) => {
+  const program = terminals.startProgram();
+  const page = await terminals.openPage(browser, program.address);
+  await takeControl(page);
+  program.print(`\r\nANCHOR\r\n${placeholderPreview(7, 8, 4)}AFTER\r\n`);
+  await expect.poll(() => magentaArea(page)).toBeDefined();
+  await expect.poll(() => rows(page)).toContain("AFTER");
+
+  const text = await rows(page);
+  const anchor = text.indexOf("ANCHOR");
+  expect(text.slice(anchor, anchor + 6)).toEqual(["ANCHOR", "", "", "", "", "AFTER"]);
+  // Four rows are taller than eight columns are wide, so the square image is centered between its lines.
+  const area = await magentaArea(page);
+  const canvas = await viewport(page).locator("canvas").boundingBox();
+  if (!area || !canvas) throw new Error("The preview is not drawn.");
+  const cell = canvas.height / text.length;
+  expect(area.height).toBeGreaterThan(2 * cell);
+  expect(area.height).toBeLessThan(4 * cell);
+  const center = canvas.y + (anchor + 3) * cell;
+  expect(Math.abs(area.top + area.height / 2 - center)).toBeLessThan(2);
+
+  // Printing over the cells takes the image away.
+  program.print("\x1b[2J\x1b[HGONE\r\n");
+  await expect.poll(() => magentaArea(page)).toBeUndefined();
+});
 
 test("only a page in control answers a question about images, and once", async ({ browser }) => {
   const program = terminals.startProgram();

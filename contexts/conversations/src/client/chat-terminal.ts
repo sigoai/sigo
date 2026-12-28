@@ -30,6 +30,14 @@ export interface ChatSent {
 }
 
 /**
+ * Whether the agent began to work after this message: it then stands above the line of what runs
+ * now, because its row can come late. One sent during a turn waits below.
+ */
+export function startsWork({ at }: ChatSent, since: number | undefined, clock: number): boolean {
+  return since === undefined || at + clock <= since;
+}
+
+/**
  * - `idle`: nobody watches.
  * - `waiting`: connecting, or connecting again; rows from before still show.
  * - `live`: updates arrive.

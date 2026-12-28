@@ -6,14 +6,20 @@ import { Button, Callout, Sheet, SheetHeader, type SheetController } from "../ui
 
 interface BotFreshStartContentProps {
   readonly botName: string;
+  readonly outside?: boolean;
   readonly freshStart: FreshStart;
   readonly onDone: () => void;
 }
 
 /** The question itself. What the Bot has to finish first goes away by itself, and the button works then. */
-export function BotFreshStartContent({ botName, freshStart, onDone }: BotFreshStartContentProps) {
+export function BotFreshStartContent({
+  botName,
+  outside,
+  freshStart,
+  onDone,
+}: BotFreshStartContentProps) {
   const { pending, problem, waiting } = freshStart;
-  const copy = freshStartCopy(botName);
+  const copy = freshStartCopy(botName, outside);
   const failed = problem !== null && !waiting;
   return (
     <>

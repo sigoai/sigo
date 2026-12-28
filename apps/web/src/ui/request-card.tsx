@@ -22,7 +22,7 @@ const QUESTION = "m-0 px-4.5 text-body-xl leading-5.5 wrap-anywhere";
 /**
  * What an agent asks (RequestCard board): the question, what it is about, and the options as rows as wide as the card,
  * all alike (rule A5). Whoever shows the card draws its frame. A request that arrives moves no focus (decision 0191):
- * the person goes to the card, and only then do its keys work and show.
+ * the person goes to the card, and only then do its keys work.
  */
 export function RequestCard({
   request,
@@ -217,11 +217,11 @@ export function RequestOptions({
                 {on && <Check className="size-3" strokeWidth={2.4} />}
               </span>
             ) : (
-              // The key shows only while it works: with the focus on the card and nothing written.
+              // Fainter while it does not work: it does with the focus on the card and nothing written (decision 0224).
               <span
                 aria-hidden="true"
                 className={cn(
-                  "flex-none text-center text-body leading-5 text-fg-subtle tabular-nums opacity-0",
+                  "flex-none text-center text-body leading-5 text-fg-subtle tabular-nums opacity-55",
                   filled ? "w-6" : "w-7.5",
                   keys && "group-focus-within/card:opacity-100",
                 )}

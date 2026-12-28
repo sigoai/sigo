@@ -3,7 +3,7 @@
 # Component · ChatPanel the agent’s own screen in chat (ChatPanel)
 
 - Source: [ChatPanel.dc.html](../ChatPanel.dc.html)
-- Source hash: `sha256:ff2cb3f8b7c7ad5f`
+- Source hash: `sha256:fdc3610a94e21ece`
 - Page title: Component · Chat panel
 - Group: Shared components
 - Preview size: 640 × 380

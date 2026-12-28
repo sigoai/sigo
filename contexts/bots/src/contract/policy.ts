@@ -31,6 +31,16 @@ export const botGuardrailRuleSchema: z.ZodType<BotGuardrailRule> = z.object({
   pattern: z.string().min(1).max(256).optional(),
 });
 
+const PLAIN_NAMES: ReadonlyMap<string, string> = new Map([
+  ["No unapproved merge to main branch", "Merging into main"],
+  ["Pause on sign-in or 2FA prompt", "Signing in, or a code for it"],
+]);
+
+/** What a guardrail brings to its owner, in plain words. A rule of their own keeps its name. */
+export function guardrailName(label: string): string {
+  return PLAIN_NAMES.get(label) ?? label;
+}
+
 /** Build a fresh copy of the default non-delegable guardrails enabled on new Bots. */
 export function createDefaultBotGuardrails(): readonly BotGuardrailRule[] {
   return [

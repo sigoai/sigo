@@ -1,7 +1,8 @@
 use super::{
     BTreeMap, CoreId, Duration, HashMap, HashSet, LayoutManager, LayoutTopicCursor,
-    MAX_WATCH_CORES, Value, VersionedSnapshot, build_layout_view_value, codes, diff_topic_value,
-    home_dir, invalid_req, mpsc, read_layout_doc, space_places, validate_id,
+    MAX_WATCH_CORES, RepositoryProjection, Value, VersionedSnapshot, build_layout_view_value,
+    codes, diff_topic_value, home_dir, invalid_req, mpsc, read_layout_doc, space_places,
+    validate_id,
 };
 use sigo_protocol::layout::v1::{
     LayoutCaughtUp, LayoutPatch, WatchLayoutRequest, WatchLayoutResponse,
@@ -42,6 +43,8 @@ impl LayoutManager {
         let mut last_sent = HashMap::<CoreId, u64>::new();
         let mut last_snapshots = HashMap::<CoreId, VersionedSnapshot>::new();
         let mut last_repo_fingerprints = HashMap::new();
+        // Cores whose last frame went out while Git was still reading.
+        let mut unsettled = HashSet::<CoreId>::new();
         let mut local_core_ids = HashSet::<CoreId>::new();
         let mut current_views = BTreeMap::<CoreId, Value>::new();
         let mut initial_entries = Vec::new();
@@ -58,16 +61,23 @@ impl LayoutManager {
             let fresh = sub.rx.borrow_and_update().clone();
             let cwds = self.config.agent_projection.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);
-            let (repositories_json, pending_repositories) = if on.is_some() {
-                (HashMap::new(), Vec::new())
+            let RepositoryProjection {
+                repositories_json,
+                pending: pending_repositories,
+                settled,
+            } = if on.is_some() {
+                RepositoryProjection::none()
             } else {
                 local_core_ids.insert(core_id.clone());
                 last_repo_fingerprints.insert(
                     core_id.clone(),
                     crate::worktree::space_repositories_fingerprint(fresh.value.as_ref(), &cwds),
                 );
-                crate::worktree::project_space_repositories(fresh.value.as_ref(), &cwds).await
+                self.repositories.refresh(fresh.value.as_ref(), &cwds).await
             };
+            if !settled {
+                unsettled.insert(core_id.clone());
+            }
             let view_val = build_layout_view_value(
                 &fresh,
                 &places,
@@ -148,13 +158,25 @@ impl LayoutManager {
                             snap.value.as_ref(),
                             &cwds,
                         );
-                        if last_repo_fingerprints.get(core_id) == Some(&fp) {
+                        let has_changed = last_repo_fingerprints.get(core_id) != Some(&fp);
+                        if !has_changed && !unsettled.contains(core_id) {
                             continue;
                         }
                         last_repo_fingerprints.insert(core_id.clone(), fp);
-                        let (repositories_json, pending_repositories) =
-                            crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
-                                .await;
+                        let RepositoryProjection {
+                            repositories_json,
+                            pending: pending_repositories,
+                            settled,
+                        } = if has_changed {
+                            self.repositories.refresh(snap.value.as_ref(), &cwds).await
+                        } else {
+                            self.repositories.known(snap.value.as_ref(), &cwds)
+                        };
+                        if settled {
+                            unsettled.remove(core_id);
+                        } else {
+                            unsettled.insert(core_id.clone());
+                        }
                         let places = space_places(snap.value.as_ref(), &cwds);
                         let next_view = build_layout_view_value(
                             &snap,
@@ -163,6 +185,9 @@ impl LayoutManager {
                             &repositories_json,
                             &pending_repositories,
                         );
+                        if !has_changed && current_views.get(core_id) == Some(&next_view) {
+                            continue;
+                        }
                         current_views.insert(core_id.clone(), next_view);
                         let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                         let frame = WatchLayoutResponse {
@@ -194,20 +219,27 @@ impl LayoutManager {
                     }
                     let cwds = self.config.agent_projection.terminal_cwds(&core_id);
                     let places = space_places(snap.value.as_ref(), &cwds);
-                    let (repositories_json, pending_repositories) =
-                        if local_core_ids.contains(&core_id) {
-                            last_repo_fingerprints.insert(
-                                core_id.clone(),
-                                crate::worktree::space_repositories_fingerprint(
-                                    snap.value.as_ref(),
-                                    &cwds,
-                                ),
-                            );
-                            crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
-                                .await
-                        } else {
-                            (HashMap::new(), Vec::new())
-                        };
+                    let RepositoryProjection {
+                        repositories_json,
+                        pending: pending_repositories,
+                        settled,
+                    } = if local_core_ids.contains(&core_id) {
+                        last_repo_fingerprints.insert(
+                            core_id.clone(),
+                            crate::worktree::space_repositories_fingerprint(
+                                snap.value.as_ref(),
+                                &cwds,
+                            ),
+                        );
+                        self.repositories.refresh(snap.value.as_ref(), &cwds).await
+                    } else {
+                        RepositoryProjection::none()
+                    };
+                    if settled {
+                        unsettled.remove(&core_id);
+                    } else {
+                        unsettled.insert(core_id.clone());
+                    }
                     let next_view = build_layout_view_value(
                         &snap,
                         &places,

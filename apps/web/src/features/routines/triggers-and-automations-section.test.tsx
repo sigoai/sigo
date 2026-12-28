@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { forgetBotWorkOf } from "../bots/bot-drafts.ts";
-import { TriggersAndAutomationsSection } from "./triggers-and-automations-section.tsx";
+import { RoutinesPage } from "./triggers-and-automations-section.tsx";
 
 const setMuted = vi.fn();
 const toggle = vi.fn();
@@ -46,7 +46,9 @@ const morningTriage: RoutineSummary = {
 };
 
 function renderSection() {
-  return render(<TriggersAndAutomationsSection environmentId="env_1" botId="bot_1" />);
+  return render(
+    <RoutinesPage environmentId="env_1" botId="bot_1" botName="Iris" onBack={vi.fn()} />,
+  );
 }
 
 beforeEach(() => {
@@ -63,18 +65,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Starts by itself in Bot settings", () => {
+describe("Routines of a Bot", () => {
   test("with no routines, a note says what they are and Add opens the form", () => {
     renderSection();
 
-    expect(screen.getByText("A time, a condition or a webhook can start it.")).toBeTruthy();
+    expect(
+      screen.getByText("What Iris does at a set time, or when something happens."),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add a routine" }));
+    expect(screen.queryByRole("switch", { name: "Notify me about these" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(screen.getByText("Mon–Fri at 09:00, your time (UTC+8)")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Model slot" })).toBeNull();
   });
 
   test("Notify me about these is on until it is turned off", () => {
+    routines = [morningTriage];
     renderSection();
 
     const notify = screen.getByRole("switch", { name: "Notify me about these" });
@@ -87,7 +93,9 @@ describe("Starts by itself in Bot settings", () => {
     routines = [morningTriage];
     renderSection();
 
-    expect(screen.queryByText("A time, a condition or a webhook can start it.")).toBeNull();
+    expect(
+      screen.queryByText("What Iris does at a set time, or when something happens."),
+    ).toBeNull();
     expect(screen.getByText("Weekdays at 17:00")).toBeTruthy();
     const enabled = screen.getByRole("switch", { name: "Toggle Morning triage" });
     expect(enabled.getAttribute("aria-checked")).toBe("true");

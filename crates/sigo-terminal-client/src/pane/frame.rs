@@ -1,7 +1,7 @@
 use super::{
     AboveViewportRow, Arc, CaptureScope, CellSize, DefaultColors, Duration, GridSize,
-    KITTY_MAX_BYTES, KITTY_MAX_SIDE, KittyImageUpload, Ordering, PaneAccessibilitySnapshot,
-    PaneCore, PaneFrameExtras, PaneGridText, REDRAW_RESTORE_MS, RenderState, TerminalClientError,
+    KITTY_MAX_BYTES, KITTY_MAX_SIDE, KittyImageData, Ordering, PaneAccessibilitySnapshot, PaneCore,
+    PaneFrameExtras, PaneGridText, REDRAW_RESTORE_MS, RenderState, TerminalClientError,
     TerminalEvent, TerminalFontSettings, TerminalPane, UpstreamRecord, extract_selection_text,
 };
 
@@ -140,8 +140,16 @@ impl TerminalPane {
         self.with_render_frame(force_full, |state, _extras| f(state))
     }
 
+    /// Pixels of Kitty image `id` for the GPU, or `None` once the program removed it. The renderer
+    /// asks for the images it draws and does not hold, so a frame it skips loses no pixels.
+    pub fn kitty_image(&self, id: u32) -> Option<KittyImageData> {
+        self.lock_core()
+            .vt
+            .kitty_image(id, KITTY_MAX_SIDE, KITTY_MAX_BYTES)
+    }
+
     /// Captures the current VT [`RenderState`] plus complete interactive [`PaneFrameExtras`]
-    /// (selection, hovered link, search matches, sub-row scroll above-row, Kitty graphics uploads,
+    /// (selection, hovered link, search matches, sub-row scroll above-row,
     /// font settings, password input flag) under one lock acquisition (`SIGO-1068`).
     pub fn with_render_frame<R>(
         &self,
@@ -173,50 +181,7 @@ impl TerminalPane {
         let effective_full = force_full || core.next_capture == CaptureScope::Full;
         core.next_capture = CaptureScope::Dirty;
 
-        // First capture to read placements and determine which Kitty image generations need upload.
-        let (needed_images, had_kitty, placement_count) = {
-            let PaneCore {
-                vt,
-                kitty_generations,
-                ..
-            } = &mut *core;
-            let state = vt.capture(effective_full)?;
-            let mut needed = Vec::new();
-            for p in &state.placements {
-                if kitty_generations.get(&p.image_id) != Some(&p.generation)
-                    && !needed.iter().any(|(id, _)| *id == p.image_id)
-                {
-                    needed.push((p.image_id, p.generation));
-                }
-            }
-            (
-                needed,
-                !kitty_generations.is_empty(),
-                state.placements.len(),
-            )
-        };
-
-        let mut kitty_uploads = Vec::with_capacity(needed_images.len());
-        for (image_id, generation) in needed_images {
-            if let Some(data) = core
-                .vt
-                .kitty_image(image_id, KITTY_MAX_SIDE, KITTY_MAX_BYTES)
-            {
-                core.kitty_generations.insert(image_id, generation);
-                kitty_uploads.push(KittyImageUpload {
-                    image_id,
-                    generation,
-                    data,
-                });
-            }
-        }
-        let kitty_cleared = had_kitty && placement_count == 0;
-        if kitty_cleared {
-            core.kitty_generations.clear();
-        }
-
-        // Capture final snapshot (if `kitty_image` ran, keep full flag so dirty rows are preserved).
-        let (result, sync_out, password_input, vt_modes, trimmed) = {
+        let (result, sync_out, password_input, vt_modes, trimmed, placement_count) = {
             let PaneCore {
                 vt,
                 selection,
@@ -225,12 +190,13 @@ impl TerminalPane {
                 hovered_link,
                 ..
             } = &mut *core;
-            let state = vt.capture(effective_full || !kitty_uploads.is_empty())?;
+            let state = vt.capture(effective_full)?;
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
             let vt_modes = state.input_modes();
             let trimmed = state.scrollback_trimmed;
+            let placement_count = state.placements.len();
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
             let (search_matches, active_search_match) =
@@ -246,13 +212,18 @@ impl TerminalPane {
                 active_search_match,
                 above_row,
                 kitty_scroll_offset,
-                kitty_uploads,
-                kitty_cleared,
                 password_input,
                 alt_screen,
             };
             let result = f(&state, &extras);
-            (result, sync_out, password_input, vt_modes, trimmed)
+            (
+                result,
+                sync_out,
+                password_input,
+                vt_modes,
+                trimmed,
+                placement_count,
+            )
         };
 
         let mut vm_changed = false;

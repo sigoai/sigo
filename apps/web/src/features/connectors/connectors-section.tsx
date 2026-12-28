@@ -9,10 +9,11 @@ import {
 } from "@sigo/connectors/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { cn, Skeleton } from "../../ui/index.ts";
-import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
+import { BotHomePage } from "../bots/bot-home-card.tsx";
+import { BOT_HOME_TITLES, type BotConnectorsRequest } from "../bots/bot-home-view.ts";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -32,7 +33,7 @@ import { useConnectorChanges, type ConnectorChange } from "./use-connector-chang
 const SLOW_MS = 5_000;
 
 /**
- * `Connectors` in Bot settings (DeskBotConnectors board, decision 0218): the connections of the
+ * `Connectors`, a page of Bot settings (DeskBotMaterials `view=connectors*`, decisions 0218 and 0225): the connections of the
  * Bot's computer, what the Bot may do with each, and what fixes one that does not work.
  */
 export function ConnectorsSection({
@@ -42,6 +43,7 @@ export function ConnectorsSection({
   onTryAgain,
   request,
   onRequestDone,
+  onBack,
 }: {
   readonly environmentId: string;
   readonly bot: { readonly id: string; readonly name: string };
@@ -52,6 +54,7 @@ export function ConnectorsSection({
   /** What the link to this Bot asked for. It is done once. */
   readonly request?: BotConnectorsRequest | undefined;
   readonly onRequestDone?: (() => void) | undefined;
+  readonly onBack: () => void;
 }) {
   const navigate = useNavigate();
   const offline = offlineComputer !== undefined;
@@ -70,9 +73,7 @@ export function ConnectorsSection({
     },
   });
 
-  const section = useRef<HTMLDivElement>(null);
   const answer = useEffectEvent(() => {
-    section.current?.scrollIntoView({ block: "nearest" });
     if (request === "add") dialog.openCatalog();
     onRequestDone?.();
   });
@@ -83,7 +84,7 @@ export function ConnectorsSection({
   }, [ready]);
 
   return (
-    <div ref={section}>
+    <>
       <ConnectorsView
         botName={bot.name}
         computerName={computerName}
@@ -93,6 +94,7 @@ export function ConnectorsSection({
         fresh={changes.fresh}
         failed={changes.failed}
         unconfirmed={changes.unconfirmed}
+        onBack={onBack}
         onAdd={dialog.openCatalog}
         onTryAgain={offline ? onTryAgain : () => void api.refresh()}
         onChangeLevel={changes.changeLevel}
@@ -117,7 +119,7 @@ export function ConnectorsSection({
           if (row) changes.changeLevel(row, "off");
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -134,6 +136,7 @@ export interface ConnectorsViewProps {
   readonly failed?: string | undefined;
   /** Nobody knows whether the computer kept the change of `failed`. */
   readonly unconfirmed?: boolean | undefined;
+  readonly onBack: () => void;
   readonly onAdd: () => void;
   readonly onTryAgain: () => void;
   readonly onChangeLevel: (row: BotConnectionRow, level: ConnectionGrantLevel) => void;
@@ -155,6 +158,7 @@ export function ConnectorsView({
   fresh,
   failed,
   unconfirmed = false,
+  onBack,
   onAdd,
   onTryAgain,
   onChangeLevel,
@@ -240,9 +244,10 @@ export function ConnectorsView({
   }
 
   return (
-    <BotSettingsSection
-      label="Connectors"
-      data-slot="bot-connectors"
+    <BotHomePage
+      title={BOT_HOME_TITLES.connectors}
+      to={BOT_HOME_TITLES.settings}
+      onBack={onBack}
       action={
         rows &&
         !offline && (
@@ -251,63 +256,68 @@ export function ConnectorsView({
             aria-label="Add a connector"
             data-slot="connector-add"
             onClick={onAdd}
-            className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+            className={`${BOT_SETTINGS_TEXT_ACTION_CLASS} mr-0`}
           >
             Add…
           </button>
         )
       }
     >
-      {offline && (
-        <ConnectorsNote
-          title={`${atStart(computerName)} is offline`}
-          body="Wake it or turn it on. Then its connectors can be changed."
-          onTryAgain={onTryAgain}
-        />
-      )}
-      {reading === "failed" && (
-        <ConnectorsNote
-          title={`${atStart(computerName)} did not answer`}
-          body="The sign-ins are kept there. Check that it is on, then try again."
-          onTryAgain={onTryAgain}
-        />
-      )}
-      {reading === "live" && !rows && (
-        <ConnectorsLoading
-          computerName={computerName}
-          slow={initial?.slow}
-          onTryAgain={onTryAgain}
-        />
-      )}
-      {rows && !offline && mine.length === 0 && (
-        <BotSettingsNote>
-          With a connector, {botName} can read and change things in services like GitHub and Linear.
-        </BotSettingsNote>
-      )}
-      {mine.map(rowOf)}
-      {others.length > 0 && !offline && (
-        <>
-          <button
-            type="button"
-            aria-expanded={offOpen}
-            data-slot="connectors-off"
-            onClick={() => setOffOpen((open) => !open)}
-            className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, "text-fg-muted")}
-          >
-            <span className="flex-1">Off</span>
-            <span className="text-fg-subtle">{others.length}</span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-3 flex-none text-fg-subtle transition-transform",
-                offOpen && "rotate-90",
-              )}
-            />
-          </button>
-          {offOpen && others.map(rowOf)}
-        </>
-      )}
-    </BotSettingsSection>
+      <BotSettingsSection label={BOT_HOME_TITLES.connectors} quiet data-slot="bot-connectors">
+        {offline && (
+          <ConnectorsNote
+            title={`${atStart(computerName)} is offline`}
+            body="Wake it or turn it on. Then its connectors can be changed."
+            onTryAgain={onTryAgain}
+          />
+        )}
+        {reading === "failed" && (
+          <ConnectorsNote
+            title={`${atStart(computerName)} did not answer`}
+            body="The sign-ins are kept there. Check that it is on, then try again."
+            onTryAgain={onTryAgain}
+          />
+        )}
+        {reading === "live" && !rows && (
+          <ConnectorsLoading
+            computerName={computerName}
+            slow={initial?.slow}
+            onTryAgain={onTryAgain}
+          />
+        )}
+        {rows && !offline && mine.length === 0 && (
+          <BotSettingsNote>
+            With a connector, {botName} can read and change things in services like GitHub and
+            Linear.
+          </BotSettingsNote>
+        )}
+        <div className="bot-home-lined flex flex-col">
+          {mine.map(rowOf)}
+          {others.length > 0 && !offline && (
+            <>
+              <button
+                type="button"
+                aria-expanded={offOpen}
+                data-slot="connectors-off"
+                onClick={() => setOffOpen((open) => !open)}
+                className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, "text-fg-muted")}
+              >
+                <span className="flex-1">Off</span>
+                <span className="text-fg-subtle">{others.length}</span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    "size-3 flex-none text-fg-subtle transition-transform",
+                    offOpen && "rotate-90",
+                  )}
+                />
+              </button>
+              {offOpen && others.map(rowOf)}
+            </>
+          )}
+        </div>
+      </BotSettingsSection>
+    </BotHomePage>
   );
 }
 

@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:a0172fbb6524ba40`
+- Source hash: `sha256:8402df8c7c6d11b8`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -23,6 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `repository` | boolean | true / false | true |
 | `lent` | boolean | true / false | false |
 | `pictures` | boolean | true / false | false |
+| `asked` | boolean | true / false | false |
 | `focused` | boolean | true / false | false |
 | `when` | data | — | — |
 | `revision` | data | — | — |
@@ -60,6 +61,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 1 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
+| platform=desk, place=chat / needsYou, state=open, asked=true / false | desktop | partial | 0 |
+| platform=ios, place=chat / home, state=open, asked=true / false | ios | partial | 0 |
+| platform=android, place=chat / home, state=open, asked=true / false | android | partial | 0 |
 
 State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/ReviewCard/`, 2×, not committed):
 
@@ -271,6 +275,30 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=discard | light | `ReviewCard/platform-android__place-chat__state-discard.light.png` |
 | platform=android, place=chat, state=loading | dark | `ReviewCard/platform-android__place-chat__state-loading.dark.png` |
 | platform=android, place=chat, state=loading | light | `ReviewCard/platform-android__place-chat__state-loading.light.png` |
+| platform=desk, place=chat, state=open, asked=true | dark | `ReviewCard/platform-desk__place-chat__state-open__asked-true.dark.png` |
+| platform=desk, place=chat, state=open, asked=true | light | `ReviewCard/platform-desk__place-chat__state-open__asked-true.light.png` |
+| platform=desk, place=chat, state=open, asked=false | dark | `ReviewCard/platform-desk__place-chat__state-open__asked-false.dark.png` |
+| platform=desk, place=chat, state=open, asked=false | light | `ReviewCard/platform-desk__place-chat__state-open__asked-false.light.png` |
+| platform=desk, place=needsYou, state=open, asked=true | dark | `ReviewCard/platform-desk__place-needsYou__state-open__asked-true.dark.png` |
+| platform=desk, place=needsYou, state=open, asked=true | light | `ReviewCard/platform-desk__place-needsYou__state-open__asked-true.light.png` |
+| platform=desk, place=needsYou, state=open, asked=false | dark | `ReviewCard/platform-desk__place-needsYou__state-open__asked-false.dark.png` |
+| platform=desk, place=needsYou, state=open, asked=false | light | `ReviewCard/platform-desk__place-needsYou__state-open__asked-false.light.png` |
+| platform=ios, place=chat, state=open, asked=true | dark | `ReviewCard/platform-ios__place-chat__state-open__asked-true.dark.png` |
+| platform=ios, place=chat, state=open, asked=true | light | `ReviewCard/platform-ios__place-chat__state-open__asked-true.light.png` |
+| platform=ios, place=chat, state=open, asked=false | dark | `ReviewCard/platform-ios__place-chat__state-open__asked-false.dark.png` |
+| platform=ios, place=chat, state=open, asked=false | light | `ReviewCard/platform-ios__place-chat__state-open__asked-false.light.png` |
+| platform=ios, place=home, state=open, asked=true | dark | `ReviewCard/platform-ios__place-home__state-open__asked-true.dark.png` |
+| platform=ios, place=home, state=open, asked=true | light | `ReviewCard/platform-ios__place-home__state-open__asked-true.light.png` |
+| platform=ios, place=home, state=open, asked=false | dark | `ReviewCard/platform-ios__place-home__state-open__asked-false.dark.png` |
+| platform=ios, place=home, state=open, asked=false | light | `ReviewCard/platform-ios__place-home__state-open__asked-false.light.png` |
+| platform=android, place=chat, state=open, asked=true | dark | `ReviewCard/platform-android__place-chat__state-open__asked-true.dark.png` |
+| platform=android, place=chat, state=open, asked=true | light | `ReviewCard/platform-android__place-chat__state-open__asked-true.light.png` |
+| platform=android, place=chat, state=open, asked=false | dark | `ReviewCard/platform-android__place-chat__state-open__asked-false.dark.png` |
+| platform=android, place=chat, state=open, asked=false | light | `ReviewCard/platform-android__place-chat__state-open__asked-false.light.png` |
+| platform=android, place=home, state=open, asked=true | dark | `ReviewCard/platform-android__place-home__state-open__asked-true.dark.png` |
+| platform=android, place=home, state=open, asked=true | light | `ReviewCard/platform-android__place-home__state-open__asked-true.light.png` |
+| platform=android, place=home, state=open, asked=false | dark | `ReviewCard/platform-android__place-home__state-open__asked-false.dark.png` |
+| platform=android, place=home, state=open, asked=false | light | `ReviewCard/platform-android__place-home__state-open__asked-false.light.png` |
 
 ## Shared components
 
@@ -279,7 +307,7 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
+`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
 
 ## Structure
 
@@ -288,67 +316,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section aria-label=“{{ariaLabel}}”
   - if `{{line}}`
     - button aria-expanded=“false” type=“button”
-      - “{{line.result}}”
+      - if `{{line.done}}`
+        - svg
       - “{{line.title}}”
-      - “{{line.note}}”
+      - “{{line.result}}”
       - svg
     - if `{{result}}`
       - p
         - “{{result.text}}”
         - button type=“button” “{{result.copy}}”
   - if `{{card}}`
-    - header
-      - if `{{away}}`
-        - component **MarkIcon**
-        - “Iris”
-        - “{{card.what}}”
-      - if `{{inChat}}` “{{card.what}}”
-      - “18m”
-      - if `{{closes}}`
-        - button aria-label=“Details of this Task” type=“button”
-          - svg
-        - button aria-label=“Close” type=“button”
-          - svg
-    - h3 “{{card.title}}”
-    - h4 “What the agent says”
-    - p “{{card.about}}”
-    - if `{{notice}}`
-      - div role=“status”
-        - p “{{notice.title}}”
-        - p “{{notice.text}}”
-        - if `{{notice.button}}`
-          - button type=“button” “{{notice.button}}”
-    - if `{{mark}}`
-      - p
-        - if `{{markOpen}}`
-          - svg
-        - if `{{markFailed}}`
-          - svg
-        - “{{mark}}”
-    - if `{{checks}}`
-      - h4 “What you asked for”
-      - ul
-        - each `{{checks}}` as `c`
-          - li
-            - if `{{c.met}}`
-              - svg
-            - if `{{c.unverified}}`
-              - svg
-            - if `{{c.notMet}}`
-              - svg
-            - “{{c.text}}”
-            - “{{c.how}}”
-            - if `{{c.whole}}`
-              - pre “{{c.whole}}”
-            - if `{{c.below}}`
-              - button type=“button” “{{c.below}}”
-            - “{{c.result}}”
-      - if `{{more}}`
-        - button aria-expanded=“false” type=“button”
-          - “{{more}}”
-          - svg
-    - if `{{noList}}`
-      - p “{{noList}}”
+    - if `{{away}}`
+      - header
+        - if `{{away}}`
+          - component **MarkIcon**
+          - “Iris”
+          - “{{card.what}}”
+        - “18m”
+        - if `{{closes}}`
+          - button aria-label=“Details of this Task” type=“button”
+            - svg
+          - button aria-label=“Close” type=“button”
+            - svg
     - if `{{shots}}`
       - div role=“group” aria-label=“Pictures”
         - each `{{shots}}` as `q`
@@ -356,13 +345,49 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{q.video}}`
               - svg
             - “{{q.label}}”
-    - if `{{changes}}`
-      - button aria-label=“View all changes” type=“button”
-        - “6 files”
-        - “+142”
-        - “−38”
-        - “{{changes}}”
+    - h3 “{{card.title}}”
+    - if `{{count}}` “{{count}}”
+    - if `{{asked}}`
+      - button type=“button”
+        - “Asked by”
+        - “Mei”
+        - “in”
+        - “#eng (Telegram)”
         - svg
+    - if `{{away}}`
+      - p
+        - “The agent says:”
+        - “{{card.about}}”
+    - if `{{notice}}`
+      - div role=“status”
+        - p “{{notice.title}}”
+        - p “{{notice.text}}”
+        - if `{{notice.button}}`
+          - button type=“button” “{{notice.button}}”
+    - if `{{checks}}`
+      - ul aria-label=“What you asked for”
+        - each `{{checks}}` as `c`
+          - li
+            - if `{{c.met}}`
+              - svg role=“img” aria-label=“Met”
+            - if `{{c.unverified}}`
+              - svg role=“img” aria-label=“Not verified”
+            - if `{{c.notMet}}`
+              - svg role=“img” aria-label=“Not met”
+            - “{{c.text}}”
+            - if `{{c.how}}` “{{c.how}}”
+            - if `{{c.whole}}`
+              - pre “{{c.whole}}”
+            - if `{{c.below}}`
+              - button type=“button” “{{c.below}}”
+            - if `{{c.beside}}`
+              - button type=“button” “{{c.beside}}”
+      - if `{{more}}`
+        - button aria-expanded=“false” type=“button”
+          - “{{more}}”
+          - svg
+    - if `{{noList}}`
+      - p “{{noList}}”
     - if `{{lentNote}}`
       - p “{{lentNote}}”
     - if `{{noRepository}}`
@@ -383,6 +408,10 @@ Only semantic elements, control flow (if / each) and component references are ke
               - button type=“button”
                 - “{{b.text}}”
                 - if `{{b.key}}` “{{b.key}}”
+        - if `{{changes}}`
+          - button type=“button”
+            - “{{changes}}”
+            - svg
         - if `{{quiet}}`
           - each `{{quiet}}` as `q`
             - button type=“button” “{{q}}”
@@ -394,7 +423,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{bones}}` as `b`
   - if `{{diff}}`
     - header
-      - h3 “Changes in r1”
+      - h3 “Changes”
       - if `{{diff.counts}}`
         - “6 files”
         - “+142”
@@ -431,7 +460,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{left}}`
     - h3 “{{left.title}}”
     - p “{{left.text}}”
-    - ul aria-label=“Files that changed after r1”
+    - ul aria-label=“Files that changed after you accepted”
       - each `{{left.files}}` as `f`
         - li
           - “{{f.name}}”
@@ -450,45 +479,51 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “18m”
 - “Details of this Task”
 - “Close”
-- “What the agent says”
-- “What you asked for”
 - “Pictures”
 - “Open {{q.label}}”
-- “View all changes”
-- “6 files”
-- “+142”
-- “−38”
+- “Asked by”
+- “Mei”
+- “in”
+- “#eng (Telegram)”
+- “The agent says:”
+- “What you asked for”
+- “Met”
+- “Not verified”
+- “Not met”
 - “No repository: changes not captured”
 - “What should change?”
 - “Actions”
 - “Loading the Review”
-- “Changes in r1”
+- “Changes”
+- “6 files”
+- “+142”
+- “−38”
 - “Everything that changed since the work started: committed, not committed, and new files.”
 - “Loading the changes”
 - “The changes could not be read. The computer sent no list of files.”
 - “+{{f.add}}”
 - “−{{f.del}}”
 - “Changed lines”
-- “Files that changed after r1”
+- “Files that changed after you accepted”
 
 ### Script (default data and state-switched copy)
 
+- “px 0”
 - “Fix Safari pay click”
 - “Met”
 - “Not verified”
 - “Not met”
 - “The label fits in German on a narrow phone”
-- “pnpm test pay-label: 1 of 6 failed”
+- “Does not work yet: 1 of 6 tests failed.”
 - “VoiceOver reads the button label and the price”
-- “No check covers this. Turn on VoiceOver in the preview.”
-- “No check covers this. Try it yourself, or request changes.”
-- “Open preview”
+- “Nobody checked this. Try it yourself.”
+- “Try it”
 - “The pay window opens within 300 ms in Safari 17”
 - “pnpm test pay-safari: 14 passed”
 - “Chrome and Firefox behave as before”
 - “pnpm test:e2e checkout: 38 passed”
 - “cat > pay-safari.spec.ts <<'E'”
-- “Verified in r1, not repeated”
+- “Checked last time, not again after your changes.”
 - “…: 14 passed”
 - “Hide the command”
 - “test('opens within 300 ms', payWindowOpens); E pnpm test pay-safari”
@@ -496,14 +531,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm test pay-label: 6 passed”
 - “The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark”
 - “Yen amounts have no decimals”
-- “with 1 item not verified”
-- “without a checklist”
-- “with 1 item not met and 1 not verified”
-- “with 1 item not met and 3 not verified”
+- “All checked”
 - “Accepted”
-- “Changes requested”
-- “Superseded by”
-- “Answered elsewhere ·”
+- “You asked for changes”
+- “Accepted on another device”
+- “Replaced by a newer one”
 - “Request changes”
 - “Cancel”
 - “Accepting…”
@@ -512,7 +544,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Meta+Enter”
 - “Later”
 - “Open chat”
-- “Open terminal”
 - “export function PayButton({ total }) {”
 - “New file”
 - “export function usePayClick(pay) {”
@@ -529,12 +560,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.”
 - “Copy path”
 - “Review”
-- “Changes in r1”
-- “Changes after r1”
-- “· Cloud computer”
+- “Changes”
+- “Changed after you accepted”
+- “Review · Cloud computer”
 - “Safari held the click back. The button now reacts to the press itself, and to the keyboard.”
-- “Iris has a newer result for this Task. This one can no longer be accepted.”
-- “Show”
+- “There is a newer result”
+- “This one can no longer be accepted.”
 - “Computer offline”
 - “Your answer was not sent.”
 - “The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.”
@@ -542,17 +573,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Safari”
 - “Chrome”
 - “Recording, 0:42”
-- “Shown when it is back”
-- “pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more”
 - “Counted from when you lent the terminal. Your own edits since then may be among them.”
 - “Show the total on the button too, so VoiceOver reads it.”
 - “Not sent. The Cloud computer did not reply.”
-- “Iris goes on in the same terminal and brings you”
-- “Accept finishes the Task”
-- “. It does not merge anything.”
+- “Iris goes on with it and shows you the new result here.”
 - “Discard the changes in 2 files?”
 - “They cannot be brought back. What you accepted stays.”
-- “You accepted r1, and these are not in it. They stay in the Worktree until you decide.”
+- “They are not in what you accepted. They stay until you decide.”
 - “Discard changes”
 - “Open follow-up Task”
 - “Discard changes…”

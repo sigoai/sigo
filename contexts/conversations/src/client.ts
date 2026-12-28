@@ -14,6 +14,7 @@ export {
 } from "./client/chat-words.ts";
 export {
   ChatTerminal,
+  startsWork,
   type ChatAnswer,
   type ChatCommandList,
   type ChatConnection,

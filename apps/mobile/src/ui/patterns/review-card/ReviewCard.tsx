@@ -1,6 +1,5 @@
 import {
-  acceptEffect,
-  changedFileNames,
+  checkedCount,
   computerLabel,
   COPY_RESULT_PLACE,
   fileCountLabel,
@@ -19,6 +18,7 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import {
   CardActions,
   CardBlock,
@@ -33,7 +33,6 @@ import {
   CardText,
   CardTitle,
   CardWaysOut,
-  LineCounts,
   SettledLineButton,
   type DecisionCardPlace,
 } from "./cardParts.tsx";
@@ -42,12 +41,16 @@ import { ReviewChecklist } from "./ReviewChecklist.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the page with the whole diff, which `ReviewChanges` shows. */
   readonly onOpenChanges: () => void;
   readonly onOpenPicture?: ((id: string) => void) | undefined;
   readonly onOpenPreview?: (() => void) | undefined;
+  /** In a conversation the message field takes what should change. Without it the card has a field of its own. */
+  readonly onRequestChanges?: (() => void) | undefined;
   /** Leads to the revision that replaced this one. */
   readonly onShowNewer?: (() => void) | undefined;
 }
@@ -56,24 +59,28 @@ export interface ReviewCardProps {
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
   onOpenPicture,
   onOpenPreview,
+  onRequestChanges,
   onShowNewer,
 }: ReviewCardProps) {
   /** What should change; undefined until `Request changes...` was pressed. */
   const [feedback, setFeedback] = useState<string>();
   const [expanded, setExpanded] = useState(false);
-  const { review: state, revision, taskTitle, checklist } = review;
+  const { review: state, taskTitle, checklist, changes } = review;
   const line = reviewLine(review);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const sending = delivery?.state === "sending";
   const ready = delivery !== undefined && !sending;
   const offline = state.state === "offline";
-  const superseded = state.state === "superseded" && line === undefined ? state : undefined;
-  const name = `Review r${revision}`;
+  const superseded = state.state === "superseded" && line === undefined;
+  const count = superseded ? undefined : checkedCount(checklist);
+  const away = place.kind === "home";
 
   function requestChanges() {
     const text = feedback?.trim();
@@ -81,34 +88,37 @@ export function ReviewCard({
   }
 
   const card = (
-    <CardSurface label={`${name}: ${taskTitle}`} testID="review-card">
+    <CardSurface label={`Review: ${taskTitle}`} testID="review-card">
       <CardHeader
         place={place}
-        what={place.kind === "home" ? `${name} \u00b7 ${computerLabel(place.computer)}` : name}
+        what={away ? `Review \u00b7 ${computerLabel(place.computer)}` : undefined}
         waiting={review.waiting}
       />
+      {!superseded && review.pictures.length > 0 && (
+        <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
+      )}
       <CardTitle>{taskTitle}</CardTitle>
-      <Text className="mb-0.5 mt-1.5 text-label font-medium text-fg-muted">
-        What the agent says
-      </Text>
-      <CardText>{review.agentSummary}</CardText>
+      {count && <Text className="mt-0.5 text-body tabular-nums text-fg-muted">{count}</Text>}
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
+      {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
+      {(away || checklist.length === 0) && review.agentSummary !== "" && (
+        <CardText>{`The agent says: ${review.agentSummary}`}</CardText>
+      )}
 
       {superseded && (
-        <CardBlock
-          title={`Superseded by r${superseded.by}`}
-          text={`${botName} has a newer result for this Task. This one can no longer be accepted.`}
-        >
-          {onShowNewer && (
-            <CardSmallButton onPress={onShowNewer}>{`Show r${superseded.by}`}</CardSmallButton>
-          )}
+        <CardBlock title="There is a newer result" text="This one can no longer be accepted.">
+          {onShowNewer && <CardSmallButton onPress={onShowNewer}>Show it</CardSmallButton>}
         </CardBlock>
       )}
       {offline && <CardBlock {...offlineNotice(state, "accept it")} />}
       {!superseded && <ReviewChecklist items={checklist} onOpenPreview={onOpenPreview} />}
-      {!superseded && review.pictures.length > 0 && (
-        <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
+      {changes.kind !== "files" && !superseded && (
+        <Text className="mt-4 text-callout text-fg-muted">{noDiffText(changes)}</Text>
       )}
-      <Changes changes={review.changes} offline={offline} onOpen={onOpenChanges} />
+      {changes.kind === "files" && changes.note !== undefined && (
+        <Text className="mt-1 text-body text-fg-muted">{changes.note}</Text>
+      )}
+      {changes.kind === "files" && changes.missing && <CardMissing lines={changes.missing} />}
 
       {feedback !== undefined && !line && (
         <CardNote
@@ -121,30 +131,23 @@ export function ReviewCard({
       {delivery?.state === "not_sent" && (
         <CardProblem>{`Not sent. ${delivery.reason}`}</CardProblem>
       )}
-      {delivery && (
-        <CardEffect>
-          {feedback === undefined
-            ? acceptEffect(checklist)
-            : `${botName} goes on in the same terminal and brings you r${revision + 1}.`}
-        </CardEffect>
+      {delivery && feedback !== undefined && (
+        <CardEffect>{`${botName} goes on with it and shows you the new result here.`}</CardEffect>
       )}
 
       {!line && !superseded && feedback === undefined && (
-        <>
-          <CardActions>
-            <CardButton
-              tone="primary"
-              disabled={!ready}
-              onPress={() => onAnswer({ kind: "accept" })}
-            >
-              {sending ? "Accepting\u2026" : "Accept"}
-            </CardButton>
-            <CardButton tone="secondary" disabled={!ready} onPress={() => setFeedback("")}>
-              {"Request changes\u2026"}
-            </CardButton>
-          </CardActions>
-          <CardWaysOut place={place} offline={offline} />
-        </>
+        <CardActions>
+          <CardButton tone="primary" disabled={!ready} onPress={() => onAnswer({ kind: "accept" })}>
+            {sending ? "Accepting\u2026" : "Accept"}
+          </CardButton>
+          <CardButton
+            tone="secondary"
+            disabled={!ready}
+            onPress={onRequestChanges ?? (() => setFeedback(""))}
+          >
+            {"Request changes\u2026"}
+          </CardButton>
+        </CardActions>
       )}
       {!line && !superseded && feedback !== undefined && (
         <CardActions>
@@ -156,6 +159,10 @@ export function ReviewCard({
           </CardButton>
         </CardActions>
       )}
+      {changes.kind === "files" && feedback === undefined && (
+        <Changes count={changes.fileCount} disabled={offline} onOpen={onOpenChanges} />
+      )}
+      {!line && !superseded && feedback === undefined && <CardWaysOut place={place} />}
     </CardSurface>
   );
 
@@ -219,7 +226,7 @@ function Pictures({
 }) {
   const colors = useThemeColors();
   return (
-    <View className="mt-3.5 flex-row gap-2">
+    <View className="mb-4 flex-row gap-2">
       {pictures.map(({ id, kind, label, thumbnailUrl }) => (
         <Pressable
           key={id}
@@ -252,49 +259,33 @@ function Pictures({
   );
 }
 
+/** The way to the whole diff, under the answers. */
 function Changes({
-  changes,
-  offline,
+  count,
+  disabled,
   onOpen,
 }: {
-  readonly changes: ReviewView["changes"];
-  readonly offline: boolean;
+  readonly count: number;
+  readonly disabled: boolean;
   readonly onOpen: () => void;
 }) {
   const colors = useThemeColors();
-  if (changes.kind !== "files")
-    return <Text className="mt-4 text-callout text-fg-muted">{noDiffText(changes)}</Text>;
-  const names = offline ? "Shown when it is back" : changedFileNames(changes);
-  const row = (
+  const words = `${fileCountLabel(count)} changed`;
+  return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="View all changes"
-      accessibilityState={{ disabled: offline }}
-      disabled={offline}
+      accessibilityLabel={`View all changes: ${words}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onOpen}
-      className="mt-2.5 min-h-[60px] flex-row items-center gap-3 py-2"
+      className="-mb-2 mt-1 min-h-[48px] flex-row items-center gap-1.5 self-center px-2.5 active:opacity-70"
     >
-      <View className="min-w-0 flex-1">
-        <View className="flex-row items-center gap-1.5">
-          <Text className="text-callout text-fg">{fileCountLabel(changes.fileCount)}</Text>
-          <LineCounts added={changes.added} removed={changes.removed} />
-        </View>
-        {names !== undefined && (
-          <Text numberOfLines={1} className="text-body text-fg-muted">
-            {names}
-          </Text>
-        )}
-      </View>
-      <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
+      <Text
+        className={`text-callout font-medium tabular-nums ${disabled ? "text-fg-disabled" : "text-fg-muted"}`}
+      >
+        {words}
+      </Text>
+      <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgSubtle} />
     </Pressable>
-  );
-  return (
-    <>
-      {row}
-      {changes.note !== undefined && (
-        <Text className="mt-1 text-body text-fg-muted">{changes.note}</Text>
-      )}
-      {changes.missing && <CardMissing lines={changes.missing} />}
-    </>
   );
 }

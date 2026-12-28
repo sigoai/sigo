@@ -112,6 +112,7 @@ const CAPSULE_TONES = {
   primary: "bg-fill-primary text-fg-on-primary hover:opacity-90 active:opacity-80",
   raised: "bg-surface-popover text-fg shadow-sm hover:opacity-90 active:opacity-80",
   filled: "bg-fill-regular text-fg hover:bg-fill-strong active:opacity-80",
+  plain: "bg-transparent text-fg hover:bg-fill-hover active:bg-fill-selected",
   quiet: "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg active:bg-fill-selected",
   quietDanger: "bg-transparent text-danger hover:bg-fill-hover active:bg-fill-selected",
   danger: "bg-danger text-fg-on-danger hover:opacity-90 active:opacity-80",
@@ -126,7 +127,7 @@ const CAPSULE_SIZES = {
 export interface CapsuleButtonProps {
   /**
    * `primary` is the one thing a card asks for, `raised` and `filled` another answer (on a pane
-   * and on a card of its own), `quiet` the way out, `danger` what cannot be undone,
+   * and on a card of its own), `plain` the way back in a notice, `quiet` the way out, `danger` what cannot be undone,
    * `quietDanger` what asks before it does that, and `waiting` the one that needs a field first.
    */
   readonly tone?: keyof typeof CAPSULE_TONES;

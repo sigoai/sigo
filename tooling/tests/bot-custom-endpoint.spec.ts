@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
@@ -112,9 +113,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       await newBotDialog.getByRole("button", { name: /^Create/ }).click();
       await expect(newBotDialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      const homePanel = await openBotSettings(page, "model");
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
@@ -167,7 +166,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       await expect(addDialog).toBeHidden();
 
       // 6. Send a real message to Nova -> answers via the OpenAI-compatible custom endpoint model.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await homePanel.getByRole("button", { name: "Close" }).click();
       const composer = page.getByLabel("Message Nova");
       await expect(composer).toBeVisible();
       await composer.fill("Ping custom OpenAI");
@@ -177,8 +176,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       });
 
       // 7. Connect a SECOND custom endpoint on the same computer speaking Anthropic API (with key).
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await openBotSettings(page, "model");
       // Add provider… ends the Provider menu (decision 0137).
       await section.locator('[data-slot="bot-model-provider"]').click();
       await page.locator('[data-slot="add-provider-row-button"]').click();
@@ -212,7 +210,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       ).toEqual(["anthropic-messages", "openai-completions"]);
 
       // 8. Send another real message -> Nova answers via the Anthropic-compatible custom endpoint!
-      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await homePanel.getByRole("button", { name: "Close" }).click();
       await composer.fill("Ping custom Anthropic");
       await composer.press("Enter");
       await expect(page.getByText("Custom Anthropic reply from claude-gw-sonnet")).toBeVisible({

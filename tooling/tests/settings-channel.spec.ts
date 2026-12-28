@@ -9,6 +9,7 @@ import { createBot } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
 import { getModelAccessOverview } from "../../contexts/model-access/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
+import { openBotSettings } from "./bot-home.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
@@ -59,11 +60,10 @@ async function exerciseSettings(options: {
   const { page, stateDirectory, botId, mcpUrl } = options;
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`).click();
-  await page.locator('[data-slot="bot-home-toggle"]').click();
-  await page.getByRole("tab", { name: "Settings" }).click();
+  const home = await openBotSettings(page, "connectors");
 
   const connectors = page.locator('[data-slot="bot-connectors"]');
-  await connectors.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
+  await home.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
   const connectorDialog = page.getByRole("dialog");
   await connectorDialog.getByRole("button", { name: /^Add by URL/ }).click();
   await connectorDialog.getByLabel("Server address").fill(mcpUrl);
@@ -71,14 +71,15 @@ async function exerciseSettings(options: {
   await connectorDialog.getByRole("button", { name: /^Allow 1 tool/ }).click();
   await expect(connectors.locator('[data-connector-id="mcp"]')).toContainText("Connected");
 
-  const routines = page.locator('[data-slot="bot-triggers-and-automations"]');
-  await routines.locator('[data-slot="routine-add-button"]').click();
-  await routines.locator('[data-slot="routine-name-input"]').fill("Morning triage");
-  await routines.locator('[data-slot="routine-repeat-select"]').selectOption("cron");
-  await routines.locator('[data-slot="routine-cron-input"]').fill("0 9 * * 1-5");
-  await routines.locator('[data-slot="routine-instructions-input"]').fill("Summarize open issues.");
-  await routines.locator('[data-slot="routine-save-button"]').click();
-  await expect(routines.locator('[data-slot="routine-row"]')).toContainText("Morning triage");
+  await home.getByRole("button", { name: "Back to Settings" }).click();
+  await openBotSettings(page, "routines");
+  await home.locator('[data-slot="routine-add-button"]').click();
+  await home.locator('[data-slot="routine-name-input"]').fill("Morning triage");
+  await home.locator('[data-slot="routine-repeat-select"]').selectOption("cron");
+  await home.locator('[data-slot="routine-cron-input"]').fill("0 9 * * 1-5");
+  await home.locator('[data-slot="routine-instructions-input"]').fill("Summarize open issues.");
+  await home.locator('[data-slot="routine-save-button"]').click();
+  await expect(home.locator('[data-slot="routine-row"]')).toContainText("Morning triage");
 
   const modelsUrl = new URL(page.url());
   modelsUrl.searchParams.set("settings", "models");

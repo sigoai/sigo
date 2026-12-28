@@ -14,18 +14,18 @@ use sigo_protocol::bots::v1::{
     DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
     DismissLendProposalRequest, DismissLendProposalResponse, EditLocalTaskRequest,
     EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest,
-    GetBotInboxResponse, GetBotRequest, GetBotResponse, LendTerminalRequest, LendTerminalResponse,
-    ListBotsRequest, ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse,
-    LocalTaskInbox, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
-    OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
-    ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
-    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
-    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
-    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
-    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
-    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
-    read_delivery_change_response::Result as ShownChange,
+    GetBotInboxResponse, GetBotRequest, GetBotResponse, GetOutsideConversationRequest,
+    GetOutsideConversationResponse, LendTerminalRequest, LendTerminalResponse, ListBotsRequest,
+    ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse, LocalTaskInbox,
+    MarkBotReadRequest, MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest,
+    OpenFollowUpTaskResponse, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
+    ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
+    ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, TakeBackTerminalRequest,
+    TakeBackTerminalResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
+    UpdateBotResponse, read_delivery_change_response::Result as ShownChange,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::{DomainError, IntoDomainError, codes};
@@ -42,12 +42,12 @@ mod stream_inbox;
 
 use self::local_tasks::{read_report, task_id};
 use self::stream_inbox::{SentInbox, changes_inbox};
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::attempts::AttemptsError;
 use crate::bots_service::BotsServiceState;
 use crate::config::ActivityLease;
 use crate::evidence::{Changes, NoPatch};
 use crate::local_tasks::LocalTaskWork;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
@@ -140,6 +140,15 @@ where
         let state = &self.state;
         let _lease = state.activity.acquire_lease();
         state.get_bot(&request).await
+    }
+
+    async fn get_outside_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: GetOutsideConversationRequest,
+    ) -> Result<GetOutsideConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_outside_conversation(&request).await
     }
 
     async fn update_bot(
@@ -235,7 +244,7 @@ where
         responses: ResponseSink<StreamBotsResponse>,
     ) -> Result<(), Trailer> {
         let state = &self.state;
-        if req.protocol_version != 0 && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
+        if req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::BOT_CONVERSATION_VERSION_MISMATCH,

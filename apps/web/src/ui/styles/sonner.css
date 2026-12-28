@@ -4,43 +4,25 @@
 [data-sonner-toaster] {
   pointer-events: auto;
 }
-[data-sonner-toast] {
-  align-items: start !important;
+/* One line is a capsule; a line that explains it makes it a card (decision 0223). Sonner adds its own styles again at run
+   time, after these, so each rule here has to be more specific than the one it replaces. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  padding-block: 4px;
+  padding-right: 16px;
+  border-radius: var(--radius-capsule);
 }
-[data-sonner-toast]:has([data-button]) {
-  display: grid !important;
-  grid-template-columns: auto auto 1fr;
-  gap: 12px 8px !important;
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:has(button) {
+  padding-right: 4px;
 }
-[data-sonner-toast]:has([data-button]):has([data-icon]) {
-  grid-template-columns: auto auto auto 1fr;
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:has([data-description]) {
+  padding-block: 8px;
+  border-radius: var(--radius-panel);
 }
-[data-sonner-toast]:has([data-button]) > [data-icon] {
-  grid-area: 1/1;
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:has([data-description]):has(button) {
+  padding-right: 8px;
 }
-[data-sonner-toast]:has([data-button]) > [data-content] {
-  grid-area: 1/1/auto/-1;
-}
-[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-content] {
-  grid-column: 2/-1;
-}
-[data-sonner-toast]:has([data-button]) > [data-cancel] {
-  grid-row: 2;
-  grid-column: 1;
-}
-[data-sonner-toast]:has([data-button]) > [data-action] {
-  grid-row: 2;
-  grid-column: 2;
-}
-[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-cancel] {
-  grid-column: 2;
-}
-[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-action] {
-  grid-column: 3;
-}
-[data-sonner-toast]:has([data-button]):not(:has([data-cancel])) > [data-action] {
-  grid-column: 1;
-}
-[data-sonner-toast]:has([data-button]):has([data-icon]):not(:has([data-cancel])) > [data-action] {
-  grid-column: 2;
+@media (max-width: 600px) {
+  ol[data-sonner-toaster] {
+    width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
+  }
 }

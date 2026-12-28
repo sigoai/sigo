@@ -13,8 +13,8 @@ import { useState, type ReactNode } from "react";
 
 import { CodeRows, codeRowsRem } from "./code/code-line-viewer.tsx";
 import { ChangeCounts, useDiffRows } from "./code/file-diff-view.tsx";
+import { CardBones } from "./decision-card-marks.tsx";
 import {
-  CardBones,
   CardClose,
   CardMissing,
   CardProblem,
@@ -22,6 +22,7 @@ import {
   DecisionCardSurface,
 } from "./decision-card-parts.tsx";
 import { useRem } from "./hooks/use-rem.ts";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 
 // Heights in rem, because the place of the lines under them is computed: 64px, 40px and 34px.
 const HEAD_REM = 4;
@@ -50,12 +51,10 @@ function fileTops(files: readonly ReviewFileView[]) {
 
 /** Everything that a revision changed, as one diff that Sigo took itself. The host puts it over the page. */
 export function ReviewChanges({
-  revision,
   diff,
   onClose,
   onShowFile,
 }: {
-  readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
   /** Shows the lines of a file that waits for it, or the rest of them. */
@@ -63,10 +62,9 @@ export function ReviewChanges({
 }) {
   const rem = useRem();
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const name = `Changes in r${revision}`;
   return (
     <DecisionCardSurface
-      aria-label={name}
+      aria-label="Changes"
       data-slot="review-changes"
       tabIndex={-1}
       className="max-h-full min-h-0"
@@ -75,7 +73,7 @@ export function ReviewChanges({
         data-slot="review-changes-header"
         className="flex flex-none items-center gap-3 text-body-lg leading-5.25"
       >
-        <h3 className="m-0 text-title leading-6.5 font-semibold">{name}</h3>
+        <h3 className="m-0 text-title leading-6.5 font-semibold">Changes</h3>
         {diff.state === "ready" && (
           <span className="tabular-nums">
             {fileCountLabel(diff.fileCount)}{" "}
@@ -122,7 +120,8 @@ export function ReviewChanges({
           aria-label="What changed"
           // A focusable region scrolls with the keyboard.
           tabIndex={0}
-          className="-mx-5.5 min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+          {...thinScrollPointer}
+          className="thin-scroll -mx-5.5 min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
         >
           {fileTops(diff.files).map(({ file, top }) => (
             <section key={file.path} aria-label={file.path} className="w-max min-w-full">

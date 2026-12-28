@@ -265,6 +265,7 @@ export function ToastViewport(props: ToastViewportProps) {
                           },
                         }
                       }
+                      onClose={() => controller().dismiss(id)}
                     />
                   );
                 }}

@@ -5,6 +5,7 @@ import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { paletteFor } from "../platform/theme/palette.ts";
+import { themeVarStyles } from "../platform/theme/themeVarStyles.ts";
 import { Button, hitSlopFor, Icon, type IconName } from "../ui/index.ts";
 import type { ReadyPairing } from "./add-device.ts";
 import { PairConfirmation } from "./pair-confirmation.tsx";
@@ -47,7 +48,8 @@ function Camera({
   if (!permission) return null;
   if (!permission.granted)
     return (
-      <View style={styles.permission}>
+      // The viewfinder is black in both themes: the light button would be black on black.
+      <View style={[styles.permission, themeVarStyles.ios.dark]}>
         <Text style={styles.onViewfinder} className="text-body">
           Camera access is required to scan QR codes.
         </Text>
@@ -114,8 +116,9 @@ export function PairScreen({
   const insets = useSafeAreaInsets();
   const [scanned, setScanned] = useState(initialCode);
   const [torch, setTorch] = useState(false);
-  const [permission, requestPermission] = useCameraPermissions();
   const code = scanned;
+  const [permission, requestPermission] = useCameraPermissions({ request: !code });
+  const refused = !code && permission !== null && !permission.granted;
   return (
     <View style={styles.root} testID="pair-screen">
       <View style={styles.camera}>
@@ -128,10 +131,14 @@ export function PairScreen({
             onScanned={setScanned}
           />
         )}
-        <Viewfinder />
-        <Text style={styles.hint} className="text-center text-body">
-          Open &quot;Add phone&quot; in Sigo on your computer
-        </Text>
+        {!refused && (
+          <>
+            <Viewfinder />
+            <Text style={styles.hint} className="text-center text-body">
+              Open &quot;Add phone&quot; in Sigo on your computer
+            </Text>
+          </>
+        )}
       </View>
       <View style={[styles.bar, { top: insets.top + 8 }]}>
         <ViewfinderButton name="close" label="Close" onPress={onClose} />

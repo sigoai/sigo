@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_bots::{
-    BotSnapshotPublisher, BotsOpenError, BotsServiceState, Config as BotsConfig,
+    BotSnapshotPublisher, BotsOpenError, BotsServiceState, Config as BotsConfig, OwnerMessages,
     SnapshotPublisherConfig,
 };
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -16,7 +16,7 @@ use sigo_model_access::ModelAccessServiceState;
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_routines::RoutinesServiceState;
 use sigo_skills::SkillsServiceState;
-use sigo_store::StoreError;
+use sigo_store::{SqliteStore, StoreError};
 use sigo_types::error::DomainError;
 use sigo_types::time::SystemClock;
 use thiserror::Error;
@@ -39,6 +39,9 @@ use crate::runtime_ports::{
 use crate::state_publisher::RuntimeStatePublisher;
 use crate::wake::RuntimeActivityTracker;
 
+mod chat_apps;
+#[cfg(test)]
+mod chat_tests;
 mod rpc;
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
@@ -51,6 +54,18 @@ pub struct RuntimeLifecycle {
     pub attempts_token: CancellationToken,
     pub snapshot_publisher_token: CancellationToken,
     pub tracker: TaskTracker,
+    owner_messages: watch::Sender<Option<OwnerMessages>>,
+    accounts_changed: watch::Sender<()>,
+    #[cfg(test)]
+    telegram: Option<sigo_chat_apps::Telegram>,
+    #[cfg(test)]
+    clock: Option<Arc<sigo_types::time::FakeClock>>,
+    #[cfg(test)]
+    model: Option<Arc<dyn sigo_bots::ModelAccessPort>>,
+    #[cfg(test)]
+    turns: Arc<std::sync::OnceLock<sigo_bots::TurnEngine>>,
+    #[cfg(test)]
+    relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
 }
 
 impl Default for RuntimeLifecycle {
@@ -60,6 +75,16 @@ impl Default for RuntimeLifecycle {
 }
 
 impl RuntimeLifecycle {
+    /// In-process callers get a port only while Bots is available in this Runtime.
+    pub fn owner_messages(&self) -> watch::Receiver<Option<OwnerMessages>> {
+        self.owner_messages.subscribe()
+    }
+
+    fn publish_owner_messages(&self, bots: Option<&BotsServices>) {
+        self.owner_messages
+            .send_replace(bots.map(|bots| bots.state.turns.owner_messages()));
+    }
+
     pub fn new() -> Self {
         let runtime_token = CancellationToken::new();
         Self {
@@ -68,6 +93,18 @@ impl RuntimeLifecycle {
             snapshot_publisher_token: runtime_token.child_token(),
             runtime_token,
             tracker: TaskTracker::new(),
+            owner_messages: watch::channel(None).0,
+            accounts_changed: watch::channel(()).0,
+            #[cfg(test)]
+            telegram: None,
+            #[cfg(test)]
+            clock: None,
+            #[cfg(test)]
+            model: None,
+            #[cfg(test)]
+            turns: Arc::default(),
+            #[cfg(test)]
+            relay: None,
         }
     }
 }
@@ -103,10 +140,69 @@ struct BotsServices {
 }
 
 fn migration_blocked(database: &BotsDatabase) -> Option<DomainError> {
-    [&database.connectors, &database.routines, &database.skills]
-        .into_iter()
-        .find_map(Namespace::drift)
-        .map(|drift| DomainError::from(drift.clone()))
+    [
+        &database.connectors,
+        &database.routines,
+        &database.skills,
+        &database.chat_apps,
+    ]
+    .into_iter()
+    .find_map(Namespace::drift)
+    .map(|drift| DomainError::from(drift.clone()))
+}
+
+fn start_publishers(
+    config: &RuntimeHostConfig,
+    lifecycle: &RuntimeLifecycle,
+    bots: Option<&BotsServices>,
+    routines: Option<&Arc<RoutinesServiceState>>,
+    connectors: Option<&ConnectorsServiceState>,
+    sqlite: Option<SqliteStore>,
+) -> (Arc<Notify>, RuntimeStatePublisher) {
+    let bot_events_notify = Arc::new(Notify::new());
+    let state_publisher = RuntimeStatePublisher::new(
+        config.state_dir.clone(),
+        config.environment_id.clone(),
+        bots.map(|bots| Arc::clone(&bots.state)),
+        routines.map(Arc::clone),
+        sqlite,
+    );
+    if let Some(routines) = routines {
+        let notify = Arc::clone(&bot_events_notify);
+        let publisher = state_publisher.clone();
+        routines.set_on_change(Arc::new(move || {
+            notify.notify_waiters();
+            publisher.notify();
+        }));
+    }
+    follow_connections(lifecycle, connectors, bots, state_publisher.clone());
+
+    if let Some(bots) = bots {
+        bots.snapshots.spawn_background_loop_tracked(
+            &lifecycle.tracker,
+            lifecycle.snapshot_publisher_token.clone(),
+        );
+    }
+    state_publisher.spawn_loop(
+        &lifecycle.tracker,
+        lifecycle.snapshot_publisher_token.clone(),
+    );
+
+    (bot_events_notify, state_publisher)
+}
+
+fn serve_session(
+    lifecycle: &RuntimeLifecycle,
+    session: &MuxSession,
+    router: Arc<sigo_rpc::RpcRouter<crate::rpc_auth::RuntimeAuthorizer>>,
+) {
+    let session_token = lifecycle.runtime_token.child_token();
+    let session = session.clone();
+    lifecycle.tracker.spawn(async move {
+        router
+            .serve_session(session, Arc::new(DaemonPeer), session_token)
+            .await;
+    });
 }
 
 /// Runs the Runtime host over an already-connected private `UnixStream` until drained,
@@ -297,9 +393,18 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 tracker: lifecycle.tracker.clone(),
                 stop: lifecycle.attempts_token.clone(),
             }));
+            if database.chat_apps.ready().is_some() {
+                bots_config.migration = Some(Arc::new(chat_apps::Migration(
+                    lifecycle.accounts_changed.clone(),
+                )));
+            }
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));
+            }
+            #[cfg(test)]
+            if let Some(model) = &lifecycle.model {
+                bots_config = bots_config.with_model_access(Arc::clone(model));
             }
             if let Some(state) = skills_state.ready() {
                 bots_config =
@@ -320,63 +425,50 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         publish_readiness_on_change(&lifecycle, &bots.state, model_access);
     }
 
-    let bot_events_notify = Arc::new(Notify::new());
-    let state_publisher = RuntimeStatePublisher::new(
-        config.state_dir.clone(),
-        config.environment_id.clone(),
-        bots_services.ready().map(|bots| Arc::clone(&bots.state)),
-        routines_state.ready().map(Arc::clone),
-    );
-    if let Some(routines) = routines_state.ready() {
-        let notify = Arc::clone(&bot_events_notify);
-        let publisher = state_publisher.clone();
-        routines.set_on_change(Arc::new(move || {
-            notify.notify_waiters();
-            publisher.notify();
-        }));
-    }
-    follow_connections(
-        &lifecycle,
-        connectors.map(|state| &**state),
-        bots_services.ready(),
-        state_publisher.clone(),
-    );
-
-    let (drain_tx, mut drain_rx) = watch::channel(false);
+    #[cfg(test)]
     if let Some(bots) = bots_services.ready() {
-        bots.snapshots.spawn_background_loop_tracked(
-            &lifecycle.tracker,
-            lifecycle.snapshot_publisher_token.clone(),
-        );
+        let _ = lifecycle.turns.set(bots.state.turns.clone());
     }
-    state_publisher.spawn_loop(
-        &lifecycle.tracker,
-        lifecycle.snapshot_publisher_token.clone(),
+    lifecycle.publish_owner_messages(bots_services.ready());
+    let (bot_events_notify, state_publisher) = start_publishers(
+        &config,
+        &lifecycle,
+        bots_services.ready(),
+        routines_state.ready(),
+        connectors.map(Arc::as_ref),
+        database.chat_apps.ready().map(|()| sqlite.clone()),
     );
-
+    let (drain_tx, mut drain_rx) = watch::channel(false);
+    let chat_apps = database
+        .chat_apps
+        .try_map(async |()| {
+            chat_apps::open(
+                sqlite.clone(),
+                &config,
+                &lifecycle,
+                activity.clone(),
+                bots_services.ready(),
+                state_publisher.clone(),
+                Arc::<HostClient>::clone(&host),
+            )
+            .await
+        })
+        .await
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
     let router = rpc::router(
         &bots_services,
         &routines_state,
         &model_access_state,
         &skills_state,
         connectors_state.as_ref(),
+        &chat_apps,
         &state_publisher,
         bot_events_notify,
         activity,
         drain_tx,
     );
 
-    let rpc_session_token = lifecycle.runtime_token.child_token();
-    {
-        let session = session.clone();
-        let router = Arc::clone(&router);
-        let session_token = rpc_session_token.clone();
-        lifecycle.tracker.spawn(async move {
-            router
-                .serve_session(session, Arc::new(DaemonPeer), session_token)
-                .await;
-        });
-    }
+    serve_session(&lifecycle, &session, router);
 
     let mut drained = false;
     #[cfg(unix)]
@@ -435,6 +527,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         session.close("runtime drained");
     }
 
+    lifecycle.owner_messages.send_replace(None);
     lifecycle.runtime_token.cancel();
     if let Some(bots) = bots_services.ready() {
         let _ = tokio::time::timeout(

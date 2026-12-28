@@ -28,6 +28,7 @@ function Section(props: Partial<ConnectorsViewProps>) {
         computerName="MacBook Pro"
         rows={CONNECTED_ROWS}
         reading="live"
+        onBack={noop}
         onAdd={noop}
         onTryAgain={noop}
         onChangeLevel={noop}

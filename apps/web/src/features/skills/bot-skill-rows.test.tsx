@@ -28,6 +28,7 @@ function renderList(overrides: Partial<Parameters<typeof SkillList>[0]> = {}) {
     onToggle: vi.fn(),
     onOpen: vi.fn(),
     onImport: vi.fn(),
+    onBack: vi.fn(),
     ...overrides,
   };
   render(<SkillList {...props} />);
@@ -56,7 +57,7 @@ describe("SkillList (DeskBotMaterials view=list)", () => {
       "release-notes",
       "repo-check",
     ]);
-    within(section).getByRole("button", { name: "Add a skill" }).click();
+    screen.getByRole("button", { name: "Add a skill" }).click();
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 

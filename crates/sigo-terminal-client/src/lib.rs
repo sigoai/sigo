@@ -62,9 +62,9 @@ pub use sigo_vt::{
 };
 pub use types::{
     AboveViewportRow, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, KeyboardAccessMode,
-    KittyImageUpload, MAX_FONT_SIZE_PX, MIN_FONT_SIZE_PX, PaneAccessibilitySnapshot,
-    PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
-    TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
+    MAX_FONT_SIZE_PX, MIN_FONT_SIZE_PX, PaneAccessibilitySnapshot, PaneFrameExtras, PaneGridText,
+    TerminalAddress, TerminalClientError, TerminalFontSettings, TerminalPaneConfig,
+    TerminalViewModel, UploadReceipt, WakeSink,
 };
 pub use wheel::{
     CellPoints, LINES_PER_WHEEL_NOTCH, WheelContext, WheelDelta, WheelInput, WheelMotion,

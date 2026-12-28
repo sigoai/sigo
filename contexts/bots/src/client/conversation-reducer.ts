@@ -12,6 +12,7 @@ import type {
 /** Pure reducer state for a Bot conversation subscribed to `BotsService/StreamBots`. */
 export interface BotConversationViewState {
   readonly bot: BotSummary | undefined;
+  readonly outsideConversations: GetBotResponse["outsideConversations"];
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
   readonly decisionCards: readonly BotDecisionCardView[];
@@ -27,6 +28,7 @@ export function initialBotConversationViewState(
   if (!initial) {
     return {
       bot: undefined,
+      outsideConversations: [],
       items: [],
       documents: [],
       decisionCards: [],
@@ -36,6 +38,7 @@ export function initialBotConversationViewState(
   }
   return {
     bot: initial.bot,
+    outsideConversations: initial.outsideConversations,
     items: initial.items,
     documents: initial.documents,
     decisionCards: initial.decisionCards,
@@ -59,6 +62,13 @@ export function applyBotConversationEvent(
   botId: string,
   event: BotStreamEvent,
 ): BotConversationViewState {
+  // Decisions belong to the Bot. Only the owner's transcript and live reply use its sequence space.
+  if (
+    "conversationId" in event &&
+    event.kind !== "decision_card_updated" &&
+    event.conversationId !== (state.bot?.ownerConversationId ?? botId)
+  )
+    return state;
   switch (event.kind) {
     case "snapshot": {
       if (event.conversation && event.conversation.bot.id === botId) {
@@ -97,7 +107,12 @@ export function applyBotConversationEvent(
       const activeTurn =
         current?.turnId === event.turnId
           ? { ...current, parts: upsertById(current.parts, event.part) }
-          : { turnId: event.turnId, startedAt: event.startedAt, parts: [event.part] };
+          : {
+              conversationId: event.conversationId,
+              turnId: event.turnId,
+              startedAt: event.startedAt,
+              parts: [event.part],
+            };
       return { ...state, activeTurn };
     }
     case "part_delta":

@@ -1077,6 +1077,23 @@ body:has(> [data-slot="desktop-update-restarting"])
   visibility: hidden;
   content-visibility: hidden;
 }
+/* What was just closed stands at the bottom center of the page, above the message field of a chat (rule M8). */
+.workbench-notice {
+  grid-area: panes;
+  align-self: end;
+  z-index: var(--z-overlay);
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  padding-bottom: 16px;
+  pointer-events: none;
+}
+.workbench-shell:has(
+    :is([data-slot="chat-composer"], [data-slot="message-composer"]):not([hidden] *, [inert] *)
+  )
+  > .workbench-notice {
+  padding-bottom: 148px;
+}
 /* Toasts stay over the work area while Files is docked or Bot home stands beside the conversation: that is where the user
    just acted, and a toast there would cover its next control. Over the work area, they leave no room, so toasts stay put. */
 html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
@@ -1238,13 +1255,28 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   }
 }
 .bot-home-row {
-  min-height: 38px;
+  min-height: 40px;
+}
+.bot-home-lined .bot-home-row {
+  min-height: 44px;
 }
 .bot-home-row:has([data-slot="bot-row-sub"]) {
-  min-height: 48px;
+  min-height: 52px;
 }
-.bot-home-scroll :is(.rail-scroll, .rail-scrollbar) {
-  --rail-scrollbar-gutter: 8px;
+.bot-home-lined > * {
+  position: relative;
+}
+/* The line belongs to the row under it, so a row that comes or goes takes its line along. */
+.bot-home-lined > :not(:first-child)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0.5px;
+  background: var(--line-hair);
+}
+/* Bot home is a card, so its thumb stands 2px off the edge like that of the conversation beside it (rule M20). */
+.bot-home-scroll .rail-scrollbar {
+  padding: 2px;
 }
 /* The Desktop window lifts the page over itself for a dialog such as New Bot or the card of a Local Task, and puts the rest out of focus itself, so only the dialog is drawn. The page that comes next waits until it is back in its place. */
 html[data-sigo-dialog],

@@ -78,6 +78,8 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
         { version: 1, code: DOMAIN_CODES.UPDATE_CLIENT },
         { version: 2, code: DOMAIN_CODES.UPDATE_CLIENT },
         { version: 3, code: DOMAIN_CODES.UPDATE_CLIENT },
+        { version: 4, code: DOMAIN_CODES.UPDATE_CLIENT },
+        { version: 5, code: DOMAIN_CODES.UPDATE_CLIENT },
       ]) {
         let rejected: unknown;
         try {

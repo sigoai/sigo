@@ -9,28 +9,28 @@ export interface BotConversationFailure {
 
 const failures: Record<BotConversationFailure["kind"], Omit<BotConversationFailure, "kind">> = {
   not_found: {
-    title: "Bot is no longer available",
-    description: "This Bot could not be found on its Computer.",
+    title: "This Bot was deleted",
+    description: "Its conversation was deleted with it.",
     retryable: false,
   },
   unsupported_version: {
-    title: "Bot conversation is incompatible",
-    description: "Update Sigo on this device and the Computer that hosts this Bot, then try again.",
+    title: "Update Sigo to talk to this Bot",
+    description: "This device and the computer of the Bot need the same version. Nothing is lost.",
     retryable: true,
   },
   invalid_response: {
-    title: "Could not read the Bot conversation",
-    description: "Sigo received conversation data in an unexpected format.",
+    title: "This conversation did not load",
+    description: "Sigo could not read what the computer sent. The Bot may still be working.",
     retryable: true,
   },
   snapshot_unavailable: {
-    title: "Offline conversation unavailable",
-    description: "Connect to the Computer that hosts this Bot to load its conversation.",
+    title: "This conversation is not here yet",
+    description: "Its computer is offline, and this device has not opened it before.",
     retryable: true,
   },
   connection: {
-    title: "Could not connect to the Bot",
-    description: "Check the connection to the Computer that hosts this Bot and try again.",
+    title: "This conversation did not load",
+    description: "The computer did not reply. The Bot may still be working.",
     retryable: true,
   },
 };

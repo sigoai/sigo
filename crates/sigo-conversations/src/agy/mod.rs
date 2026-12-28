@@ -137,7 +137,9 @@ fn read_models(printed: &str) -> Vec<Model> {
     printed
         .lines()
         .filter_map(|line| {
-            let (slug, name) = line.trim().split_once("  ")?;
+            // Up to 1.5 the columns are padded with spaces, since 1.6 a tab stands between them.
+            let line = line.trim();
+            let (slug, name) = line.split_once('\t').or_else(|| line.split_once("  "))?;
             let plain = !slug.is_empty()
                 && slug
                     .bytes()
@@ -410,6 +412,30 @@ mod tests {
             settings.change("effort", "low; x", &CancellationToken::new()),
             None
         );
+    }
+
+    #[test]
+    fn a_tab_between_the_columns_is_read_too() {
+        let printed = include_str!("../../tests/fixtures/conversations/agy/1.6.4/models.txt");
+        let mut settings = AgySettings {
+            file: PathBuf::new(),
+            binary: None,
+            catalog: Some(read_models(printed)),
+            now: None,
+        };
+        settings.now(&Screen::parse(
+            ">\r\n? for shortcuts      auto \u{b7} Gemini Neon \u{b7} high\r\n",
+        ));
+        let mut current = |setting| {
+            let Choices::Known(choices, _) = settings.choices(setting, &CancellationToken::new())
+            else {
+                panic!("they are known");
+            };
+            let current = choices.iter().find(|choice| choice.current);
+            (choices.len(), current.map(|choice| choice.id.clone()))
+        };
+        assert_eq!(current("model"), (8, Some("Gemini Neon".to_owned())));
+        assert_eq!(current("effort"), (4, Some("high".to_owned())));
     }
 
     #[test]

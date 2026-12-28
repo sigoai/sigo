@@ -865,6 +865,17 @@ pub(crate) fn codex_permission_entry(
             ..entry
         });
     }
+    if tool == "write_stdin" {
+        let input = obj.get("tool_input")?;
+        // The Enter at the end is what every input has.
+        let chars = input.get("chars")?.as_str()?.trim_end_matches(['\r', '\n']);
+        let session = input.get("session_id")?;
+        return (!chars.is_empty()).then(|| PermissionEntry {
+            question: format!("Send input to terminal {session}?"),
+            command: Some(chars.to_owned()),
+            ..entry
+        });
+    }
     if tool != "Bash" {
         return None;
     }

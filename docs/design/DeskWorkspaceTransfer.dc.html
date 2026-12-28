@@ -45,9 +45,10 @@ body{margin:0}
 .dlg-btn.main{min-width:104px;justify-content:center;background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500}
 .dlg-btn.main[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
 .dlg-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
-.dlg-toast{position:absolute;z-index:4;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.dlg-toast{position:absolute;z-index:4;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:8px 8px 8px 16px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-composer-focus);color:var(--fg-on-popover);white-space:nowrap}
 .dlg-toast b{display:block;font-weight:500}
-.dlg-toast button{height:28px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-weight:500}
+.dlg-toast button{height:28px;flex:none;display:flex;align-items:center;gap:6px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;white-space:nowrap}
+.dlg-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
 </style>
 </helmet>
 <!-- Transfer a Workspace (ADR-0052, decision 0105): the Owner asks one Member; the other person answers. One picture shows one moment.

@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:3b511e764bcee54c`
+- Source hash: `sha256:64261bd503972df6`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / hand-off / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment | "reviewer" |
+| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -53,8 +53,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=status-menu, width=wide / narrow, platform=web | web | partial | 1 |
 | state=label-picker, platform=web, width=wide | web | partial | 0 |
 | state=label-picker, platform=desktop, width=wide | desktop | partial | 0 |
-| state=hand-off / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=hand-off / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=web, width=wide | web | not-started | 0 |
+| state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=web, width=wide | web | not-started | 0 |
 | state=convert, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
@@ -67,6 +67,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=deleted-comment, platform=web, width=wide | web | partial | 0 |
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
+| state=unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | not-started | 0 |
+| state=unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -246,8 +248,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=status-menu, width=wide | light | `DeskTaskDetail/platform-web__state-status-menu__width-wide.light.png` |
 | platform=web, state=status-menu, width=narrow | dark | `DeskTaskDetail/platform-web__state-status-menu__width-narrow.dark.png` |
 | platform=web, state=status-menu, width=narrow | light | `DeskTaskDetail/platform-web__state-status-menu__width-narrow.light.png` |
-| platform=desktop, state=hand-off, width=wide | dark | `DeskTaskDetail/platform-desktop__state-hand-off__width-wide.dark.png` |
-| platform=desktop, state=hand-off, width=wide | light | `DeskTaskDetail/platform-desktop__state-hand-off__width-wide.light.png` |
+| platform=desktop, state=assign-bot, width=wide | dark | `DeskTaskDetail/platform-desktop__state-assign-bot__width-wide.dark.png` |
+| platform=desktop, state=assign-bot, width=wide | light | `DeskTaskDetail/platform-desktop__state-assign-bot__width-wide.light.png` |
 | platform=desktop, state=question, width=wide | dark | `DeskTaskDetail/platform-desktop__state-question__width-wide.dark.png` |
 | platform=desktop, state=question, width=wide | light | `DeskTaskDetail/platform-desktop__state-question__width-wide.light.png` |
 | platform=desktop, state=answered, width=wide | dark | `DeskTaskDetail/platform-desktop__state-answered__width-wide.dark.png` |
@@ -262,8 +264,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=long, width=wide | light | `DeskTaskDetail/platform-desktop__state-long__width-wide.light.png` |
 | platform=desktop, state=offline-changes, width=wide | dark | `DeskTaskDetail/platform-desktop__state-offline-changes__width-wide.dark.png` |
 | platform=desktop, state=offline-changes, width=wide | light | `DeskTaskDetail/platform-desktop__state-offline-changes__width-wide.light.png` |
-| platform=web, state=hand-off, width=wide | dark | `DeskTaskDetail/platform-web__state-hand-off__width-wide.dark.png` |
-| platform=web, state=hand-off, width=wide | light | `DeskTaskDetail/platform-web__state-hand-off__width-wide.light.png` |
+| platform=web, state=assign-bot, width=wide | dark | `DeskTaskDetail/platform-web__state-assign-bot__width-wide.dark.png` |
+| platform=web, state=assign-bot, width=wide | light | `DeskTaskDetail/platform-web__state-assign-bot__width-wide.light.png` |
 | platform=web, state=question, width=wide | dark | `DeskTaskDetail/platform-web__state-question__width-wide.dark.png` |
 | platform=web, state=question, width=wide | light | `DeskTaskDetail/platform-web__state-question__width-wide.light.png` |
 | platform=web, state=answered, width=wide | dark | `DeskTaskDetail/platform-web__state-answered__width-wide.dark.png` |
@@ -310,25 +312,74 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.light.png` |
 | platform=web, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.dark.png` |
 | platform=web, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.light.png` |
+| platform=desktop, state=unassigned, width=wide | dark | `DeskTaskDetail/platform-desktop__state-unassigned__width-wide.dark.png` |
+| platform=desktop, state=unassigned, width=wide | light | `DeskTaskDetail/platform-desktop__state-unassigned__width-wide.light.png` |
+| platform=desktop, state=unassigned, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-unassigned__width-narrow.dark.png` |
+| platform=desktop, state=unassigned, width=narrow | light | `DeskTaskDetail/platform-desktop__state-unassigned__width-narrow.light.png` |
+| platform=desktop, state=former-member, width=wide | dark | `DeskTaskDetail/platform-desktop__state-former-member__width-wide.dark.png` |
+| platform=desktop, state=former-member, width=wide | light | `DeskTaskDetail/platform-desktop__state-former-member__width-wide.light.png` |
+| platform=desktop, state=former-member, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-former-member__width-narrow.dark.png` |
+| platform=desktop, state=former-member, width=narrow | light | `DeskTaskDetail/platform-desktop__state-former-member__width-narrow.light.png` |
+| platform=desktop, state=working, width=wide | dark | `DeskTaskDetail/platform-desktop__state-working__width-wide.dark.png` |
+| platform=desktop, state=working, width=wide | light | `DeskTaskDetail/platform-desktop__state-working__width-wide.light.png` |
+| platform=desktop, state=working, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-working__width-narrow.dark.png` |
+| platform=desktop, state=working, width=narrow | light | `DeskTaskDetail/platform-desktop__state-working__width-narrow.light.png` |
+| platform=desktop, state=assignee-picker, width=wide | dark | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-wide.dark.png` |
+| platform=desktop, state=assignee-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-wide.light.png` |
+| platform=desktop, state=assignee-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-narrow.dark.png` |
+| platform=desktop, state=assignee-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-assignee-picker__width-narrow.light.png` |
+| platform=desktop, state=confirm-unassign, width=wide | dark | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-wide.dark.png` |
+| platform=desktop, state=confirm-unassign, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-wide.light.png` |
+| platform=desktop, state=confirm-unassign, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-narrow.dark.png` |
+| platform=desktop, state=confirm-unassign, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-unassign__width-narrow.light.png` |
+| platform=desktop, state=confirm-assign, width=wide | dark | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-wide.dark.png` |
+| platform=desktop, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-wide.light.png` |
+| platform=desktop, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.dark.png` |
+| platform=desktop, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.light.png` |
+| platform=web, state=unassigned, width=wide | dark | `DeskTaskDetail/platform-web__state-unassigned__width-wide.dark.png` |
+| platform=web, state=unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-unassigned__width-wide.light.png` |
+| platform=web, state=unassigned, width=narrow | dark | `DeskTaskDetail/platform-web__state-unassigned__width-narrow.dark.png` |
+| platform=web, state=unassigned, width=narrow | light | `DeskTaskDetail/platform-web__state-unassigned__width-narrow.light.png` |
+| platform=web, state=former-member, width=wide | dark | `DeskTaskDetail/platform-web__state-former-member__width-wide.dark.png` |
+| platform=web, state=former-member, width=wide | light | `DeskTaskDetail/platform-web__state-former-member__width-wide.light.png` |
+| platform=web, state=former-member, width=narrow | dark | `DeskTaskDetail/platform-web__state-former-member__width-narrow.dark.png` |
+| platform=web, state=former-member, width=narrow | light | `DeskTaskDetail/platform-web__state-former-member__width-narrow.light.png` |
+| platform=web, state=working, width=wide | dark | `DeskTaskDetail/platform-web__state-working__width-wide.dark.png` |
+| platform=web, state=working, width=wide | light | `DeskTaskDetail/platform-web__state-working__width-wide.light.png` |
+| platform=web, state=working, width=narrow | dark | `DeskTaskDetail/platform-web__state-working__width-narrow.dark.png` |
+| platform=web, state=working, width=narrow | light | `DeskTaskDetail/platform-web__state-working__width-narrow.light.png` |
+| platform=web, state=assignee-picker, width=wide | dark | `DeskTaskDetail/platform-web__state-assignee-picker__width-wide.dark.png` |
+| platform=web, state=assignee-picker, width=wide | light | `DeskTaskDetail/platform-web__state-assignee-picker__width-wide.light.png` |
+| platform=web, state=assignee-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-assignee-picker__width-narrow.dark.png` |
+| platform=web, state=assignee-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-assignee-picker__width-narrow.light.png` |
+| platform=web, state=confirm-unassign, width=wide | dark | `DeskTaskDetail/platform-web__state-confirm-unassign__width-wide.dark.png` |
+| platform=web, state=confirm-unassign, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-unassign__width-wide.light.png` |
+| platform=web, state=confirm-unassign, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-unassign__width-narrow.dark.png` |
+| platform=web, state=confirm-unassign, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-unassign__width-narrow.light.png` |
+| platform=web, state=confirm-assign, width=wide | dark | `DeskTaskDetail/platform-web__state-confirm-assign__width-wide.dark.png` |
+| platform=web, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-wide.light.png` |
+| platform=web, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.dark.png` |
+| platform=web, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
-- **StateMark** (theme={{theme}}, state=working)
+- **AssigneePicker** (theme={{theme}}, state=other, placed=true)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
 - **TaskActivity** (theme={{theme}}, state={{talk.state}}, before={{talk.before}}, between={{talk.between}}, after={{talk.after}}, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.mark.who}}, letter={{m.mark.letter}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **StatusPicker** (theme={{theme}}, state=menu, placed=true)
+- **AssigneePicker** (theme={{theme}}, state=other, placed=true)
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
+- **AssigneePicker** (theme={{theme}}, state={{ask}}, placed=true)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
@@ -387,8 +438,13 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
         - if `{{f.who}}`
           - component **MarkIcon**
+        - if `{{f.nobody}}`
+          - svg
         - “{{f.value}}”
+        - if `{{f.note}}` “{{f.note}}”
       - button type=“button” “More”
+    - if `{{assigneeInLine}}`
+      - component **AssigneePicker**
     - p
       - “{{aboutBefore}}”
       - if `{{caret}}` “Mei”
@@ -433,14 +489,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{r.key}}”
               - “{{r.name}}”
               - “{{r.note}}”
-              - if `{{r.bot}}`
+              - if `{{r.assignee}}`
                 - component **MarkIcon**
-              - if `{{r.owner}}`
-                - component **MarkIcon**
+              - if `{{r.nobody}}`
+                - svg role=“img” aria-label=“Unassigned”
               - if `{{r.asks}}`
                 - span role=“img” aria-label=“Needs you” title=“Needs you”
-              - if `{{r.runs}}`
-                - component **StateMark**
         - if `{{composer}}`
           - each `{{composer.lines}}` as `c`
             - svg
@@ -488,16 +542,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{next.hasFoot}}`
           - footer
             - if `{{next.target}}`
-              - button aria-label=“Hand it to {{next.target.name}}” aria-expanded=“{{targetsOpen}}” type=“button”
+              - button aria-label=“Assign to {{next.target.name}}” aria-expanded=“{{targetsOpen}}” type=“button”
                 - component **MarkIcon**
                 - “{{next.target.name}}”
                 - svg
               - “{{next.where}}”
               - if `{{targets}}`
-                - div role=“menu” aria-label=“Hand it to”
+                - div role=“menu” aria-label=“Assign to”
                   - each `{{targets}}` as `m`
-                    - if `{{m.line}}`
-                      - div role=“separator”
                     - button role=“menuitemradio” aria-checked=“{{m.on}}” type=“button”
                       - component **MarkIcon**
                       - “{{m.name}}”
@@ -523,11 +575,17 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - svg
             - if `{{f.who}}`
               - component **MarkIcon**
-            - if `{{f.value}}` “{{f.value}}”
+            - if `{{f.nobody}}`
+              - svg
+            - if `{{f.value}}`
+              - “{{f.value}}”
+              - if `{{f.note}}` “{{f.note}}”
             - if `{{f.labels}}`
               - each `{{f.labels}}` as `l` “{{l.name}}”
         - if `{{statusMenu}}`
           - component **StatusPicker**
+        - if `{{assigneeMenu}}`
+          - component **AssigneePicker**
         - if `{{labelMenu}}`
           - component **LabelPicker**
     - if `{{versions}}`
@@ -560,6 +618,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button”
           - “Undo”
           - kbd “⌘Z”
+      - button aria-label=“Close message” type=“button”
+        - svg
+- if `{{ask}}`
+  - component **AssigneePicker**
 
 ## Copy
 
@@ -587,6 +649,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Uploading 64%”
 - “Sub-tasks”
 - “Add sub-task”
+- “Unassigned”
 - “Needs you”
 - “Result”
 - “The pay window opens as soon as the button is pressed”
@@ -598,8 +661,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+142”
 - “−38”
 - “Next step”
-- “Hand it to {{next.target.name}}”
-- “Hand it to”
+- “Assign to {{next.target.name}}”
+- “Assign to”
 - “Facts”
 - “{{f.name}}: {{f.value}}”
 - “Earlier versions”
@@ -609,6 +672,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy text”
 - “Undo”
 - “⌘Z”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 
@@ -637,7 +701,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You”
 - “Sentry on-call”
 - “PR acceptance”
-- “Claude Code”
 - “Needs reproduction on a physical iPhone or iPad”
 - “Tech debt”
 - “Meta+Enter”
@@ -646,6 +709,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout breaks in several ways on Safari 16 and 17. The fixes ship together, so support can close the open reports.”
 - “Card and Apple Pay both work on Safari 16 and 17”
 - “Every Safari payment report from November is closed”
+- “PAY-39”
+- “Refund flow for partial captures”
+- “A merchant who captured only part of a payment cannot refund it. Support does it by hand today.”
+- “A partial capture is refunded in one step”
+- “A refund is never larger than what was captured”
+- “PAY-48”
+- “Saved cards for returning customers”
+- “Returning customers type their card again every time. Offer them the cards they saved.”
+- “A saved card pays in two steps”
+- “A saved card can be removed”
 - “PAY-44”
 - “Reconcile failed payouts”
 - “A failed payout stays open in our books after the bank returns the money. Close it by itself, and tell the merchant.”
@@ -665,11 +738,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs a check”
 - “Needs your check”
 - “Iris”
-- “Add a note, or just hand it off”
+- “Add a note, or just assign it”
 - “on the Cloud computer”
-- “Hand off”
+- “Assign”
 - “This waits for PAY-39”
-- “Refund flow for partial captures is in progress. Hand this off now and it starts when that is done.”
+- “Refund flow for partial captures is in progress. Assign it to a Bot now and it starts when that is done.”
 - “is working on the Cloud computer”
 - “Reading src/pay/pay-button.tsx”
 - “Open chat”
@@ -683,7 +756,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The browser tests did not finish”
 - “They ran for 10 minutes without an answer. Nothing was changed.”
 - “Try again”
-- “Hand to another…”
+- “Assign to another…”
 - “cannot be reached”
 - “The cloud computer did not reply”
 - “Iris goes on by itself when it is back. What it did so far is kept.”
@@ -710,6 +783,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leen edited it. Restoring keeps the versions after it.”
 - “Restore this version”
 - “Back to now”
+- “Nobody has this Task”
+- “Take it yourself, or give it to someone.”
+- “Assign to me”
+- “Assign to…”
+- “Noor has left Payments”
+- “This Task needs someone who is still here.”
 - “Fix Safari pay click waits for your review”
 - “After it, one sub-task is left.”
 - “Review PAY-41”
@@ -725,19 +804,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “After it, four sub-tasks are left.”
 - “Mac mini”
 - “MacBook Pro”
-- “sigo on MacBook Pro”
-- “Codex”
-- “Antigravity”
 - “Mei”
 - “Leen”
+- “Noor”
+- “Claude Code on Leen’s MacBook”
+- “Claude Code on the Cloud computer”
 - “Add”
-- “Bug”
+- “Unassigned”
+- “Feature”
 - “Checkout”
-- “Safari”
 - “Payouts”
+- “Refund”
+- “Bug”
+- “Safari”
 - “Status”
-- “Owner”
-- “Bot”
+- “Assignee”
+- “Former member”
+- “Agent”
+- “Started”
 - “Reviewer”
 - “Priority”
 - “Due”
@@ -771,14 +855,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “created the Task”
 - “Dec 20”
 - “marked it as waiting for PAY-39”
-- “handed it to Iris”
+- “Dec 18”
+- “assigned it to Leen”
+- “Claude Code”
+- “started on Leen’s MacBook”
+- “moved it to In progress”
+- “Dec 12”
+- “assigned it to Noor”
+- “deleted the Task”
+- “Dec 14”
+- “restored the Task”
+- “assigned it to themselves”
+- “finished on Leen’s MacBook”
+- “assigned it to Iris”
+- “started on the Cloud computer”
 - “answered Iris: Only Safari”
+- “finished on the Cloud computer”
+- “tried it for Iris”
 - “asked for changes”
 - “accepted the result”
 - “merged #10812”
 - “created the Task from Issue #88”
-- “Hand off…”
-- “H”
 - “Move to”
 - “P”
 - “L”
@@ -819,6 +916,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 3v10M7 5h6M7 8h6M7 11h4”
 - “Image”
 - “M2.500 3.500h11v9h-11zM2.500 11l3-3 2.500 2.500 2-2 3 3”
-- “Refund flow for partial captures”
 - “Apple Pay on web checkout”
 - “Move invoices to the new PDF renderer”

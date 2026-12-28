@@ -15,12 +15,13 @@ test("a setting is chosen from the agent's own list, and a refusal is said in it
     moreCommand: "/model",
     refusal: null,
   };
-  const { app, done } = await openChat([{ view: WORKING }], {
+  const { app, calls, done } = await openChat([{ view: WORKING }], {
     readChoices: () => choices,
     set: () => ({ code: "stale", text: "Claude Code did not take that.", draft: "" }),
   });
   await app.press("Model: Opus 5.6");
   await app.waitFor("For quick answers");
+  expect(calls).toEqual([["readChoices", "model"]]);
   expect(
     app.shows("Only for this conversation. Changes when Claude Code is done with this turn."),
   ).toBe(true);
@@ -77,6 +78,15 @@ test("a pasted screenshot can be sent on its own", async () => {
   await app.press(SEND);
   await app.waitUntil(() => !app.shows(FIRST));
   expect(done().at(-1)).toEqual(["send", "", ["/tmp/1.png"], false]);
+});
+
+test("a press on an uploaded image shows it large", async () => {
+  const { app } = await openChat([{}], { putImage: () => uploaded("'/tmp/a b.png'") });
+  await pasteScreenshot(app);
+  await app.waitFor("label:Picture 1");
+  await app.press(FIRST);
+  await app.waitFor("Opened /tmp/a b.png");
+  expect(app.shows(FIRST)).toBe(true);
 });
 
 test("an image file copied in Finder attaches instead of typing its name", async () => {

@@ -12,7 +12,7 @@ use sigo_tasks::RequirementsVersion;
 use sigo_types::id::{BotId, CliSessionId, TaskId};
 
 use super::rows::{Rows, json, word};
-use super::{Attempts, AttemptsError};
+use super::{Attempts, AttemptsError, PendingEffect};
 use crate::attempt_machine::{
     AskedOf, Attempt, AttemptEffect, AttemptId, AttemptOrigin, AttemptRefused, AttemptTerminal,
     CannotLend, LentTerminal, RequestStatus, TaskWork,
@@ -463,11 +463,11 @@ impl Attempts {
     /// Says whether the Task still reads so.
     pub(crate) async fn note_given(
         &self,
-        task: &TaskId,
+        effect: &PendingEffect,
         attempt: &AttemptId,
         version: RequirementsVersion,
     ) -> Result<bool, AttemptsError> {
-        let (task, attempt) = (task.clone(), attempt.clone());
+        let (id, task, attempt) = (effect.id, effect.task.clone(), attempt.clone());
         self.store(move |this, tx, now_ms| {
             tx.execute(
                 "UPDATE bot_terminal_loans SET given_version = ?2, given_at = ?3
@@ -478,6 +478,8 @@ impl Attempts {
                 "UPDATE bot_attempts SET requirements_version = ?2 WHERE id = ?1",
                 params![attempt.as_str(), version.0],
             )?;
+            // Else a client could read the message as given and as still waiting.
+            tx.execute("DELETE FROM bot_message_waits WHERE effect_id = ?1", [id])?;
             Ok(this.tasks.requirements(tx, &task)?.version == version)
         })
         .await
@@ -589,12 +591,37 @@ mod tests {
     use super::*;
     use crate::BotsStore;
     use crate::attempt_machine::{AttemptInput, EventId, OwnerCommand};
+    use crate::attempts::{MessageWait, pending_effects};
 
     fn terminal(task: &TaskId) -> LentTerminal {
         LentTerminal(TerminalRef {
             core_id: "main".parse().unwrap(),
             terminal_id: task.as_str().parse().unwrap(),
         })
+    }
+
+    /// A store of its own with the Bot `bot_a`.
+    async fn open() -> (PathBuf, BotsStore, Attempts, LocalTasks) {
+        let dir = std::env::temp_dir().join(format!("sigo-loans-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
+        let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
+        let sqlite = store.sqlite().clone();
+        sqlite
+            .write(|conn| {
+                conn.execute_batch(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, soul_updated_at,
+                        soul_updated_by, memory_updated_at, memory_updated_by)
+                     VALUES ('bot_a', 'env', 'Ada', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, 1, 'user', 1, 'user')",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let attempts = Attempts::new(sqlite, Arc::new(tasks), Arc::new(SystemClock));
+        (dir, store, attempts, tasks)
     }
 
     /// Lends a terminal for a new Task `id`.
@@ -640,25 +667,8 @@ mod tests {
     /// Without a conversation a loan is one from before Sigo kept it, which a damaged one is not.
     #[tokio::test]
     async fn a_damaged_conversation_is_an_error_for_its_own_task_alone() {
-        let dir = std::env::temp_dir().join(format!("sigo-loans-{}", uuid::Uuid::new_v4()));
-        sigo_store::ensure_private_dir(&dir).unwrap();
-        let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
-        let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
+        let (dir, store, attempts, tasks) = open().await;
         let sqlite = store.sqlite().clone();
-        sqlite
-            .write(|conn| {
-                conn.execute_batch(
-                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
-                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
-                        updated_at, last_activity_at, last_message_preview, soul_updated_at,
-                        soul_updated_by, memory_updated_at, memory_updated_by)
-                     VALUES ('bot_a', 'env', 'Ada', 'custom', 1, 1, '', 'local', 'pi', 'active',
-                        1, 1, 1, '', 1, 'user', 1, 'user')",
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        let attempts = Attempts::new(sqlite.clone(), Arc::new(tasks), Arc::new(SystemClock));
         let damaged = lend(&attempts, tasks, "t1").await;
         let sound = lend(&attempts, tasks, "t2").await;
         assert_eq!(attempts.running().await.unwrap().len(), 2);
@@ -694,6 +704,37 @@ mod tests {
             running[0].conversation,
             Some("conversation-1".parse().unwrap())
         );
+        store.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A client could otherwise read a message as given and as still waiting.
+    #[tokio::test]
+    async fn a_given_message_waits_no_longer_in_the_same_transaction() {
+        let (dir, store, attempts, tasks) = open().await;
+        let task = lend(&attempts, tasks, "t1").await;
+        let of = task.clone();
+        let read = attempts.snapshot(move |_, conn| pending_effects(conn, &of));
+        let effect = read.await.unwrap().pop().unwrap();
+        let AttemptEffect::GiveRequirements { attempt } = effect.effect.clone() else {
+            panic!("{effect:?}");
+        };
+        let waits = async || {
+            let (task, attempt) = (task.clone(), attempt.clone());
+            let read = attempts.snapshot(move |_, conn| {
+                let at = AttemptTerminal::Lent(terminal(&task));
+                Attempts::message_wait_in(conn, &task, &attempt, &at)
+            });
+            read.await.unwrap()
+        };
+        attempts.note_agent(&task, AgentIs::Waits).await.unwrap();
+        let wait = Some(MessageWait::UnsentText);
+        attempts.note_message_wait(&effect, wait).await.unwrap();
+        assert_eq!(waits().await, wait);
+
+        let given = attempts.note_given(&effect, &attempt, RequirementsVersion(1));
+        assert!(given.await.unwrap());
+        assert_eq!(waits().await, None);
         store.close().await;
         std::fs::remove_dir_all(&dir).unwrap();
     }

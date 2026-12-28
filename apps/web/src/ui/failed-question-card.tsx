@@ -14,10 +14,12 @@ import {
   CardActions,
   CardBlock,
   CardButton,
+  CardCode,
   CardFooter,
   CardHeader,
   CardNote,
   CardProblem,
+  CardQuietButton,
   CardText,
   CardTitle,
   CardWayOut,
@@ -25,10 +27,13 @@ import {
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 
 export interface FailedQuestionCardProps {
   readonly question: FailedQuestionView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: FailureAnswer) => void;
   readonly ref?: Ref<HTMLElement> | undefined;
@@ -46,6 +51,8 @@ const CHOOSING: Step = { step: "choosing" };
 export function FailedQuestionCard({
   question,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   ref,
@@ -74,8 +81,14 @@ export function FailedQuestionCard({
 
   const about =
     place.kind === "needsYou"
-      ? [words.about, computerLabel(place.computer)].filter(Boolean).join(" \u00b7 ")
+      ? `${words.about} \u00b7 ${computerLabel(place.computer)}`
       : words.about;
+  const bottom = place.kind === "bottom";
+  // At the bottom of the conversation the words go in the message field, and giving the Task up stays quiet.
+  const steps = bottom ? words.steps.filter(({ kind }) => kind === "restart") : words.steps;
+  const giveUp = bottom && words.steps.find(({ kind }) => kind === "cancel_task");
+  // The words of a program are on the page of the Task. Those of an agent that gave up say why.
+  const said = bottom && cause.kind !== "gave_up" ? undefined : words.said;
 
   const card = (
     <DecisionCardSurface
@@ -84,35 +97,23 @@ export function FailedQuestionCard({
       data-slot="failed-question-card"
       data-cause={cause.kind}
       data-state={state.state}
-      over={place.kind === "needsYou"}
+      place={place.kind}
       tabIndex={-1}
     >
       <CardHeader
         place={place}
-        mark={<span className="flex-none text-label font-semibold text-danger">Failed</span>}
+        mark={
+          place.kind === "needsYou" && (
+            <span className="flex-none text-label font-semibold text-danger">Failed</span>
+          )
+        }
         what={about}
         waiting={waiting}
       />
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       <CardText>{canceling?.text ?? words.text}</CardText>
-      {!canceling && words.said && (
-        <pre
-          aria-label={words.said.label}
-          role="group"
-          className="m-0 mt-3 max-h-60 overflow-auto rounded-row bg-surface-terminal px-3 py-2.25 font-mono text-label leading-4.5 wrap-anywhere whitespace-pre-wrap text-fg-terminal ring-[0.5px] ring-line-hair"
-        >
-          {words.said.text}
-        </pre>
-      )}
-      {!canceling && words.message && (
-        <p
-          role="group"
-          aria-label="Your message"
-          className="m-0 mt-3 self-start rounded-card bg-fill-regular px-3.5 py-2 text-body-lg leading-5.25 wrap-anywhere whitespace-pre-wrap"
-        >
-          {words.message}
-        </p>
-      )}
+      {!canceling && said && <CardCode label={said.label}>{said.text}</CardCode>}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}
       {step.step === "telling" && !line && (
         <CardNote
@@ -128,12 +129,18 @@ export function FailedQuestionCard({
 
       {!line && (
         <CardFooter>
+          {step.step === "choosing" && <CardWayOut place={place} />}
+          {step.step === "choosing" && giveUp && (
+            <CardQuietButton disabled={!ready} onClick={() => choose(giveUp)}>
+              {giveUp.label}
+            </CardQuietButton>
+          )}
           <CardActions>
             {step.step === "choosing" &&
-              words.steps.map((next, index) => (
+              steps.toReversed().map((next) => (
                 <CardButton
                   key={next.kind}
-                  tone={index === 0 ? "main" : "second"}
+                  tone={next === steps[0] ? "main" : "second"}
                   disabled={!ready}
                   onClick={() => choose(next)}
                 >
@@ -142,6 +149,9 @@ export function FailedQuestionCard({
               ))}
             {step.step === "telling" && (
               <>
+                <CardButton tone="plain" onClick={() => setStep(CHOOSING)}>
+                  Cancel
+                </CardButton>
                 <CardButton
                   tone="main"
                   shortcut="field"
@@ -150,13 +160,13 @@ export function FailedQuestionCard({
                 >
                   {delivery?.state === "sending" ? "Sending\u2026" : "Send"}
                 </CardButton>
-                <CardButton tone="plain" onClick={() => setStep(CHOOSING)}>
-                  Cancel
-                </CardButton>
               </>
             )}
             {canceling && (
               <>
+                <CardButton tone="plain" onClick={() => setStep(CHOOSING)}>
+                  {canceling.keep}
+                </CardButton>
                 <CardButton
                   tone="danger"
                   disabled={!ready}
@@ -164,13 +174,9 @@ export function FailedQuestionCard({
                 >
                   {canceling.confirm}
                 </CardButton>
-                <CardButton tone="plain" onClick={() => setStep(CHOOSING)}>
-                  {canceling.keep}
-                </CardButton>
               </>
             )}
           </CardActions>
-          {step.step === "choosing" && <CardWayOut place={place} />}
         </CardFooter>
       )}
     </DecisionCardSurface>

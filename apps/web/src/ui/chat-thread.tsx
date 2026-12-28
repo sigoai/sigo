@@ -1,4 +1,9 @@
-import type { ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
+import {
+  type ChatSent,
+  type ChatSnapshot,
+  type ChatTerminal,
+  startsWork,
+} from "@sigo/conversations/client";
 import type { ChatFileChange, ChatStatus, ChatWorking } from "@sigo/daemon-protocol";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type * as React from "react";
@@ -94,6 +99,10 @@ export function ChatThread({
   const working = phase?.case === "working" ? phase.value : undefined;
   const panel = phase?.case === "panel" ? phase.value : undefined;
   const lastSent = sent.at(-1)?.id;
+  const began = sent.filter((message) => startsWork(message, working?.since, state?.clock ?? 0));
+  const bubble = ({ id, text, images }: ChatSent) => (
+    <ChatBubble key={id} text={text} images={images} renderImage={files.renderImage} />
+  );
   const { searchFiles, ...rowActions } = files;
   const undo = (changed: readonly ChatFileChange[]) =>
     void chat.send({ text: undoMessage(changed) }).then((refusal) => {
@@ -202,11 +211,10 @@ export function ChatThread({
           {...rowActions}
           onUndo={mayType && !working ? undo : undefined}
         >
+          {began.map(bubble)}
           {working && <NowLine working={working} clock={state.clock} />}
           <Queued status={state.status} />
-          {sent.map(({ id, text, images }) => (
-            <ChatBubble key={id} text={text} images={images} renderImage={files.renderImage} />
-          ))}
+          {sent.filter((message) => !began.includes(message)).map(bubble)}
           {sent.length > 0 && !working && !request && !panel && (
             <div role="status" className="self-start text-body-lg">
               <span className="chat-light">Starting</span>

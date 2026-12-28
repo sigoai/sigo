@@ -1,0 +1,302 @@
+//! Upgrade a populated bots.sqlite from the last single-conversation schema.
+
+use std::fs;
+use std::path::PathBuf;
+
+use rusqlite::{Connection, types::Value};
+use sigo_bots::{BotStore, ConversationKind, TurnStore, rehearse_bots, schema_plan};
+use sigo_store::{SchemaPlan, StoreConfig, open_writer, rehearse_and_apply};
+use uuid::Uuid;
+
+struct Sample {
+    path: PathBuf,
+    db: Connection,
+}
+
+impl Sample {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-conversations-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join("bots.sqlite");
+        let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
+        rehearse_and_apply(&path, &mut db, &sigo_tasks::schema_plan()).unwrap();
+        let old = SchemaPlan {
+            namespace: "bots",
+            migrations: &schema_plan().migrations[..17],
+        };
+        rehearse_and_apply(&path, &mut db, &old).unwrap();
+        db.execute_batch(r#"
+            INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed, avatar_tone,
+                responsibility, runtime, agent_driver, status, created_at, updated_at,
+                last_activity_at, last_message_preview, last_message_seq, read_seq,
+                soul_updated_at, soul_updated_by, memory_updated_at, memory_updated_by)
+            VALUES ('aa','env','A','blank',1,2,'','local','pi','active',1,2,3,'latest',9,4,1,'user',1,'user'),
+                   ('bb','env','B','blank',1,2,'','local','pi','paused',1,2,3,'other',4,4,1,'user',1,'user'),
+                   ('cc','env','C','blank',1,2,'','local','pi','active',1,2,3,'',0,0,1,'user',1,'user');
+            INSERT INTO bot_conversation_items VALUES
+                ('aa',4,'i1','user_message','t1','{"source":{"kind":"trusted_device"}}',1),
+                ('aa',9,'i2','user_message','t2','{"source":{"kind":"untrusted","label":"Web"}}',3),
+                ('bb',4,'i3','system_notice',NULL,'{}',2);
+            INSERT INTO bot_turns VALUES
+                ('t1','aa','op1','user','done',0,1,2,0,NULL,NULL,NULL,'hello',2),
+                ('t2','aa','op2','user','parked_decision',1,3,NULL,1,'web','q','call','check',4);
+            INSERT INTO bot_turn_messages VALUES ('m','aa','t2',3,'tool','fetch','call','result',1,4);
+            INSERT INTO bot_tool_idempotency VALUES
+                ('aa','call','t2','fetch','read','{}','hash','parked',NULL,NULL,NULL,'q',1,4);
+            INSERT INTO bot_decision_cards VALUES
+                ('q','aa','question','intent','pending',1,'{"answerableOn":"trusted_device"}',
+                    NULL,NULL,NULL,NULL,3,4,10,NULL),
+                ('r','bb','question','intent','answered',2,'{"answerableOn":"typing"}',
+                    '{"source":{"kind":"trusted_device"}}','owner',NULL,NULL,1,2,NULL,2);
+            INSERT INTO bot_compaction_mirror VALUES ('aa',2,'summary','[]',4,1,2);
+            INSERT INTO bot_cli_cursors VALUES ('aa','codex',2,'session',3,'prefix',4);
+        "#).unwrap();
+        Self { path, db }
+    }
+}
+
+impl Drop for Sample {
+    fn drop(&mut self) {
+        fs::remove_dir_all(self.path.parent().unwrap()).unwrap();
+    }
+}
+
+fn rows(db: &Connection, sql: &str) -> Vec<Vec<Value>> {
+    let mut stmt = db.prepare(sql).unwrap();
+    let count = stmt.column_count();
+    stmt.query_map([], |row| (0..count).map(|i| row.get(i)).collect())
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+const TABLES: &[(&str, &str)] = &[
+    ("bot_conversation_items", "bot_id, seq"),
+    ("bot_turns", "id"),
+    ("bot_turn_messages", "id"),
+    ("bot_tool_idempotency", "bot_id, pi_tool_call_id"),
+    ("bot_decision_cards", "id"),
+    ("bot_compaction_mirror", "bot_id"),
+    ("bot_cli_cursors", "bot_id, adapter, compaction_epoch"),
+];
+
+#[test]
+fn upgrading_keeps_every_row_in_its_bots_only_owner_conversation() {
+    let sample = Sample::new();
+    let db = &sample.db;
+    let before: Vec<_> = TABLES
+        .iter()
+        .map(|(name, order)| {
+            let sql = format!("SELECT * FROM {name} ORDER BY {order}");
+            let columns = db
+                .prepare(&sql)
+                .unwrap()
+                .column_names()
+                .collect::<Vec<_>>()
+                .join(", ");
+            (columns, rows(db, &sql))
+        })
+        .collect();
+    let read = rows(
+        db,
+        "SELECT id, last_message_seq, read_seq FROM bot_bots ORDER BY id",
+    );
+    assert!(rehearse_bots(&sample.path).unwrap().is_none());
+    assert_eq!(
+        rows(
+            db,
+            "SELECT bot_id, last_message_seq, read_seq FROM bot_conversations
+        WHERE kind = 'owner' ORDER BY bot_id"
+        ),
+        read
+    );
+    assert_eq!(
+        rows(db, "SELECT bot_id FROM bot_conversations ORDER BY bot_id").len(),
+        3
+    );
+    for ((name, order), (columns, expected)) in TABLES.iter().zip(before) {
+        assert_eq!(
+            rows(
+                db,
+                &format!("SELECT {columns} FROM {name} ORDER BY {order}")
+            ),
+            expected,
+            "{name}"
+        );
+        let bot = if *name == "bot_decision_cards" {
+            "scope_id"
+        } else {
+            "bot_id"
+        };
+        assert!(
+            rows(
+                db,
+                &format!(
+                    "SELECT * FROM {name} WHERE (conversation_id, {bot}) NOT IN
+            (SELECT id, bot_id FROM bot_conversations WHERE kind = 'owner')"
+                )
+            )
+            .is_empty(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        rows(db, "PRAGMA foreign_key_check"),
+        Vec::<Vec<Value>>::new()
+    );
+}
+
+#[test]
+fn a_late_failure_leaves_the_schema_data_and_ledger_untouched() {
+    let sample = Sample::new();
+    let db = &sample.db;
+    // The last rebuild fails after the preceding tables have been replaced.
+    db.execute_batch("CREATE TABLE bot_cli_cursors_new (id TEXT)")
+        .unwrap();
+    let schema = rows(db, "SELECT * FROM sqlite_schema ORDER BY name");
+    let ledger = rows(
+        db,
+        "SELECT * FROM schema_migrations ORDER BY namespace, version",
+    );
+    let data: Vec<_> = TABLES
+        .iter()
+        .map(|(table, order)| rows(db, &format!("SELECT * FROM {table} ORDER BY {order}")))
+        .collect();
+    let error = rehearse_bots(&sample.path).unwrap_err();
+    assert!(error.to_string().contains("bot_cli_cursors_new"), "{error}");
+    assert_eq!(
+        rows(db, "SELECT * FROM sqlite_schema ORDER BY name"),
+        schema
+    );
+    assert_eq!(
+        rows(
+            db,
+            "SELECT * FROM schema_migrations ORDER BY namespace, version"
+        ),
+        ledger
+    );
+    for ((table, order), expected) in TABLES.iter().zip(data) {
+        assert_eq!(
+            rows(db, &format!("SELECT * FROM {table} ORDER BY {order}")),
+            expected
+        );
+    }
+}
+
+#[test]
+fn pending_intents_and_tool_calls_are_unique_within_each_conversation() {
+    let sample = Sample::new();
+    rehearse_bots(&sample.path).unwrap();
+    let db = &sample.db;
+    db.execute_batch(
+        "
+        INSERT INTO bot_conversations (id, bot_id, kind, access_level)
+        VALUES ('room', 'aa', 'outside', 'answer_only');
+        INSERT INTO bot_decision_cards (id, scope_id, conversation_id, kind, intent_hash,
+            status, payload_json, created_at, updated_at)
+        VALUES ('q2', 'aa', 'room', 'question', 'intent', 'pending', '{}', 1, 1);
+        INSERT INTO bot_tool_idempotency (bot_id, conversation_id, pi_tool_call_id, turn_id,
+            tool_name, effect_class, args_json, args_hash, status, updated_at)
+        VALUES ('aa', 'room', 'call', 't3', 'read_skill', 'read', '{}', 'hash', 'committed', 5);
+    ",
+    )
+    .unwrap();
+    let duplicate = db
+        .execute(
+            "
+        INSERT INTO bot_decision_cards (id, scope_id, conversation_id, kind, intent_hash,
+            status, payload_json, created_at, updated_at)
+        VALUES ('q3', 'aa', 'room', 'question', 'intent', 'pending', '{}', 1, 1)",
+            [],
+        )
+        .unwrap_err();
+    assert_eq!(
+        duplicate.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ConstraintViolation)
+    );
+    assert_eq!(
+        rows(
+            db,
+            "SELECT id FROM bot_decision_cards WHERE status = 'pending'"
+        )
+        .len(),
+        2
+    );
+    assert_eq!(
+        rows(
+            db,
+            "SELECT conversation_id FROM bot_tool_idempotency WHERE pi_tool_call_id = 'call'"
+        )
+        .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() {
+    let sample = Sample::new();
+    rehearse_bots(&sample.path).unwrap();
+    sample.db.execute_batch(r##"
+        INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_message_seq)
+            VALUES ('room','bb','outside','read','#eng','Telegram',4);
+        INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, payload_json, created_at)
+            VALUES ('bb','room',4,'outside-item','user_message','{}',1);
+        INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status, tainted, started_at)
+            VALUES ('outside','bb','room','op1','user','running',1,4);
+        INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch, summary,
+            constraints_json, compacted_through_seq, tainted, updated_at)
+            VALUES ('bb','room',2,'outside','[]',4,1,4);
+        INSERT INTO bot_cli_cursors (bot_id, conversation_id, adapter, compaction_epoch,
+            cli_session_id, synced_message_count, prefix_hash, updated_at)
+            VALUES ('bb','room','codex',2,'outside-session',3,'prefix',4);
+        INSERT INTO bot_decision_cards (id, scope_id, conversation_id, kind, intent_hash, status,
+            payload_json, created_at, updated_at)
+            VALUES ('outside-card','bb','room','question','intent','pending',
+                '{"origin":{"conversationId":"room","speaker":"Mei","title":"#eng","sourceLabel":"Telegram"}}',1,1);
+    "##).unwrap();
+    let store = BotStore::open_path(sample.path.clone()).await.unwrap();
+    let turns = TurnStore::new(store.sqlite().clone());
+    let bot = "bb".parse().unwrap();
+    let summary = store.get_bot(&bot).await.unwrap().unwrap();
+    assert!(!summary.unread);
+    let items = store.list_items(&bot).await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id.as_str(), "i3");
+    let state = turns.load_bot_durable_state(&bot).await.unwrap().unwrap();
+    assert_eq!(state.conversation_kind, ConversationKind::Owner);
+    assert!(!state.context_tainted());
+    assert_eq!(state.turns, []);
+    assert_eq!(state.cli_cursors, []);
+    assert!(state.compaction_mirror.is_none());
+    assert_eq!(state.cards.len(), 1);
+    assert_eq!(state.cards[0].id.as_str(), "r");
+    assert!(
+        turns
+            .get_running_or_parked_turn(&bot)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let card = turns
+        .get_decision_card(&"outside-card".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(card.bot_id, bot);
+    assert_eq!(card.conversation_id.as_str(), "room");
+    assert_eq!(card.kind, "question");
+    assert_eq!(card.status, "pending");
+    let origin = card.origin.as_ref().unwrap();
+    assert_eq!(origin.conversation_id, card.conversation_id);
+    assert_eq!(origin.speaker, "Mei");
+    assert_eq!(origin.title, "#eng");
+    assert_eq!(origin.source_label, "Telegram");
+    assert!(
+        turns
+            .list_decision_cards(&bot)
+            .await
+            .unwrap()
+            .contains(&card)
+    );
+    store.close().await;
+}

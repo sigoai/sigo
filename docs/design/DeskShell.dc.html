@@ -283,18 +283,19 @@ body{margin:0}
       </section>
     </sc-if>
     <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
-      <!-- One notice for the whole window: a sentence, at most one button, and a text link when there are details to read (rule M8) -->
+      <!-- One notice for the whole window: one line in a capsule, or a card when a line explains it; at most one button, a text link when there are details to read, and a close button on what leaves by itself (rule M8, decision 0223) -->
       <div role="status" aria-live="polite" style="{{notice.style}}">
-        <sc-if value="{{notice.busy}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 5 8" width="6" height="9.6" aria-hidden="true" style="flex: none; display: block; fill: var(--fg-subtle)"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></sc-if>
-        <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
+        <sc-if value="{{notice.busy}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 5 8" width="6" height="9.6" aria-hidden="true" style="flex: none; margin-right: 6px; display: block; fill: var(--fg-subtle)"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></sc-if>
+        <span style="min-width: 0; margin-right: 4px; display: flex; flex-direction: column; gap: 1px">
           <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{notice.text}}</span>
           <sc-if value="{{notice.detail}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span></sc-if>
         </span>
-        <sc-if value="{{notice.link}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; white-space: nowrap">{{notice.link}}</button></sc-if>
+        <sc-if value="{{notice.link}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; margin: 0 4px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; white-space: nowrap">{{notice.link}}</button></sc-if>
         <sc-if value="{{notice.other}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.other}}</button></sc-if>
         <sc-if value="{{notice.action}}" hint-placeholder-val="{{ false }}">
-          <button type="button" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.action}}<sc-if value="{{notice.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{notice.kbd}}</kbd></sc-if></button>
+          <button type="button" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.action}}<sc-if value="{{notice.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{notice.kbd}}</kbd></sc-if></button>
         </sc-if>
+        <sc-if value="{{notice.closes}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></sc-if>
       </div>
     </sc-if>
     </div>
@@ -439,7 +440,7 @@ class Component extends DCLogic {
     const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
     const fullScreen = isDesktop && !!this.props.fullScreen;
     const showTrafficLights = isDesktop && !fullScreen;
-    // filesToggle: 'open' = the Files rail takes 264px at the right of the panes, 'changes' = so does its other view; changeCount = files that differ, known only while the rail is open; headerEnd = room for window controls drawn by the page
+    // filesToggle: 'open' = the Files rail takes 264px at the right of the panes, or what the person dragged its left edge to, 220 to 480px (decision 0222), 'changes' = so does its other view; changeCount = files that differ, known only while the rail is open; headerEnd = room for window controls drawn by the page
     const railOpen = this.props.filesToggle === 'open' || this.props.filesToggle === 'changes';
     const plain = solo && sourcePanes[0].id === 'zsh';
     // The agent in the first pane; a board that names its pane renames its row too
@@ -702,10 +703,10 @@ class Component extends DCLogic {
     // An open row menu floats over the rows and the account row; otherwise the list scrolls
     const navStyle = 'flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; display: flex; flex-direction: column;' + (inbox.menu ? ' position: relative; z-index: 3;' : ' overflow: hidden;');
 
-    // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field
+    // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field. A toast can be closed; workNotice stays as long as it is true
     const said = this.props.toast ?? (this.props.workNotice ? { text: this.props.workNotice.title, detail: this.props.workNotice.detail, action: this.props.workNotice.primary, link: this.props.workNotice.link, busy: this.props.workNotice.neutral } : null);
-    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy,
-      style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px ' + (said.action ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' };
+    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy, closes: !!this.props.toast,
+      style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: ' + (said.detail ? '8px ' + (said.action || this.props.toast ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-panel)' : '4px ' + (said.action || this.props.toast ? 4 : 16) + 'px 4px 16px; border-radius: var(--radius-capsule)') + '; background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
       icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
       hasAccount, noAccount: !hasAccount, accountName: hasAccount ? 'zio-314' : 'Sign in', accountPopup: hasAccount ? 'menu' : 'dialog',

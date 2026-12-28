@@ -356,6 +356,7 @@ export const BOT_ALERT_TIERS: Record<
   guardrail: { interruptionLevel: "time-sensitive", priority: "high" },
   question: { interruptionLevel: "time-sensitive", priority: "high" },
   delivery: { interruptionLevel: "active", priority: "high" },
+  pairing: { interruptionLevel: "active", priority: "high" },
   error: { interruptionLevel: "active", priority: "high" },
 };
 

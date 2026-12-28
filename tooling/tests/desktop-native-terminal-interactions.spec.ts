@@ -19,6 +19,7 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
+import { magentaAreaIn, placeholderPreview } from "./kitty-fixture.ts";
 
 // Native NSH Desktop terminal interaction parity suite (SIGO-1068, ADR-0087 section 4).
 // Verifies all 21 SIGO-1068 DP items (DP-080..087, DP-089, DP-092..103) and all 11 Native Terminal
@@ -319,6 +320,61 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect(secOff.disableCount).toBeGreaterThanOrEqual(1);
   });
 
+  test("NT-07: a preview placed with Unicode placeholders inside a synchronized update shows as one image, not as text", async () => {
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core.");
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(90_000);
+
+    root = mkdtempSync("/tmp/sigo-preview-");
+    chmodSync(root, 0o700);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    const coreSocket = join(root, "herdr-core", "default.sock");
+    core = await startCore(join(root, "core"), "preview-seed", coreSocket);
+    const outputFile = join(root, "stream.bin");
+    const run = await coreRpc(coreSocket, "terminal.run", {
+      argv: ["python3", "-u", "-c", OUTPUT_PROBE, outputFile],
+      cwd: root,
+      name: "preview-probe",
+      no_parent: true,
+      no_notify: true,
+    });
+    const { address } = z.object({ address: z.string() }).parse(run.result);
+    await seedSinglePaneSpace(coreSocket, address);
+    writeFileSync(outputFile, "BOOT_READY\r\n");
+    session = await launchNativeDesktop(root, { coreSocket, daemon: true });
+    const { client } = session;
+    const ux = new NativeTerminalInteractions(client);
+    // The pane mounts after the connection; until then reading it is an error.
+    await expect(async () => {
+      expect((await client.paneGridText("pane-0")).text).toContain("BOOT_READY");
+    }).toPass({ timeout: 20_000 });
+
+    // Claude Code redraws in synchronized updates. Their frames are held back and must not use up the pixels.
+    writeFileSync(outputFile, `\x1b[?2026h\x1b[2J\x1b[HANCHOR\r\n${placeholderPreview(7, 8, 4)}`);
+    await expect
+      .poll(async () => (await ux.kittyState("pane-0")).placements, { timeout: 10_000 })
+      .toEqual([expect.objectContaining({ imageId: 7, col: 0, row: 1 })]);
+    writeFileSync(outputFile, "AFTER\x1b[?2026l");
+    await expect
+      .poll(async () =>
+        (await client.paneGridText("pane-0")).lines.slice(0, 6).map((line) => line.trimEnd()),
+      )
+      .toEqual(["ANCHOR", "", "", "", "", "AFTER"]);
+
+    let width = 1440;
+    await expect
+      .poll(
+        async () => {
+          // A window that is not on screen is composited again only when its size changes.
+          await client.windowSetSize({ width: ++width, height: 900 });
+          const { pngBase64 } = await client.windowScreenshot({ scale: 1 });
+          return pngBase64 && magentaAreaIn(Buffer.from(pngBase64, "base64"))?.height;
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThan(40);
+  });
+
   test("NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core.");
@@ -506,7 +562,8 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     const localDrop = await ux.dropFiles("pane-0", [localFile]);
     expect(localDrop.mode).toBe("localPath");
     expect(localDrop.insertedText).toBe(`'${localFile}'`);
-    const afterLocalDrop = afterOptBs + Buffer.from(`'${localFile}'`).toString("hex");
+    const afterLocalDrop =
+      afterOptBs + Buffer.from(`\x1b[200~'${localFile}'\x1b[201~`).toString("hex");
     await expect
       .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
       .toBe(afterLocalDrop);

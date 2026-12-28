@@ -91,6 +91,7 @@ pub enum BotPushCategory {
     Delivery,
     Error,
     Question,
+    Pairing,
 }
 
 impl BotPushCategory {
@@ -100,6 +101,7 @@ impl BotPushCategory {
             Self::Delivery => "delivery",
             Self::Error => "error",
             Self::Question => "question",
+            Self::Pairing => "pairing",
         }
     }
 }
@@ -456,7 +458,9 @@ pub(crate) fn build_push_message(
     } else if let Some(cat) = bot_category {
         match cat {
             BotPushCategory::Guardrail | BotPushCategory::Question => ("time-sensitive", "high"),
-            BotPushCategory::Delivery | BotPushCategory::Error => ("active", "high"),
+            BotPushCategory::Delivery | BotPushCategory::Error | BotPushCategory::Pairing => {
+                ("active", "high")
+            }
         }
     } else {
         match content.state {

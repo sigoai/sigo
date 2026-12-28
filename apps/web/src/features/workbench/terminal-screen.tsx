@@ -10,6 +10,7 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
+  NoticeCard,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useNamedFiles } from "../files/terminal-files.ts";
@@ -252,11 +253,7 @@ export function TerminalScreen({
           role="status"
           className="pointer-events-none absolute inset-x-3 bottom-3 z-1 flex justify-center"
         >
-          {left && (
-            <span className="rounded-card border border-line-overlay bg-surface-popover px-4 py-2 text-body font-medium text-fg-on-popover shadow-overlay">
-              You left the terminal. Press Return to type in it again.
-            </span>
-          )}
+          {left && <NoticeCard text="You left the terminal. Press Return to type in it again." />}
         </div>
         {search && <TerminalSearchBar search={search} onClosed={session.focus} />}
       </div>

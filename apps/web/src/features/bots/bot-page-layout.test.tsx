@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import type { BotHomeTab } from "./bot-home-view.ts";
 import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { setBotHomeWidth, useBotHomeWidth } from "./bot-panel-store.ts";
@@ -16,12 +17,18 @@ beforeEach(() => {
 
 function Page({ host, home = true }: { host?: BotPanelHost; home?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<BotHomeTab>("tasks");
   return (
     <BotPageLayout
       label="Iris session"
       title={<h1>Iris</h1>}
       open={open}
+      tab={tab}
       onOpenChange={setOpen}
+      onOpenTab={(next) => {
+        setTab(next);
+        setOpen(true);
+      }}
       home={home ? <button type="button">In Bot home</button> : undefined}
       homeLabel="Iris home"
       panelHost={host}
@@ -36,7 +43,7 @@ function SavedWidth() {
   return <output>{useBotHomeWidth()}</output>;
 }
 
-const toggle = () => screen.getByRole("button", { name: /^(Show|Hide) Bot home$/, hidden: true });
+const toggle = () => screen.getByRole("button", { name: "Tasks", hidden: true });
 const home = () => document.querySelector('[data-slot="bot-home"]');
 const body = () => document.querySelector('[data-slot="bot-page-body"]');
 const page = () => document.querySelector('[data-slot="bot-page"]');
@@ -51,6 +58,20 @@ test("beside the conversation, both stay in use", () => {
   expect(body()).not.toHaveAttribute("inert");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(page()).toHaveAttribute("data-panel", "open");
+});
+
+test("the two words switch between their pages, and a second press closes", () => {
+  pageWidth = 1000;
+  render(<Page />);
+  const settings = screen.getByRole("button", { name: "Settings" });
+  fireEvent.click(toggle());
+  expect(toggle()).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(settings);
+  expect(page()).toHaveAttribute("data-panel", "open");
+  expect(settings).toHaveAttribute("aria-pressed", "true");
+  expect(toggle()).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(settings);
+  expect(page()).toHaveAttribute("data-panel", "closed");
 });
 
 test("over the conversation it takes the keyboard, and Esc gives it to the button", () => {
