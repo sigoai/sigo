@@ -2,10 +2,13 @@ use super::GroupAccess;
 use crate::{
     Error, Result,
     ids::{ChatId, EventId, MessageId, ThreadId},
-    inbox::GroupMessage,
+    inbox::{
+        GroupMessage, Work,
+        store::{finish, receive},
+    },
     store::Store,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
 #[derive(PartialEq, Copy, Clone)]
@@ -38,6 +41,22 @@ pub(super) struct Group {
     pub turns: u32,
 }
 
+fn thread_ids(db: &Connection, group: &str) -> rusqlite::Result<Vec<ConversationId>> {
+    db.prepare("SELECT id FROM chatapp_threads WHERE group_id=?1")?
+        .query_map([group], |row| sigo_store::row_id(row, 0))?
+        .collect()
+}
+
+fn block(db: &Connection, group: &str) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM chatapp_threads WHERE group_id=?1", [group])?;
+    db.execute(
+        "UPDATE chatapp_groups SET state='blocked', access='answer_only', question=NULL, model_blocked=0
+         WHERE id=?1",
+        [group],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub(super) async fn group(
         &self,
@@ -46,12 +65,32 @@ impl Store {
         now: i64,
     ) -> Result<Option<Group>> {
         let (account, chat) = (account.to_owned(), chat.clone());
+        let id: Option<String> = self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT id FROM chatapp_groups WHERE account_id=?1 AND chat=?2",
+                        params![account, chat],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await?;
+        match id {
+            Some(id) => self.group_by_id(&id, now).await,
+            None => Ok(None),
+        }
+    }
+
+    pub(super) async fn group_by_id(&self, id: &str, now: i64) -> Result<Option<Group>> {
+        let id = id.to_owned();
         Ok(self.sqlite.read_async(move|db|Ok(db.query_row(
             "SELECT id,name,state,access,question,warned,paused_at,limited_at,model_blocked,
                 (SELECT COUNT(DISTINCT t.turn) FROM chatapp_group_turns t JOIN chatapp_threads s ON t.thread=s.id
-                 WHERE s.group_id=g.id AND t.created > ?3)
-             FROM chatapp_groups g WHERE account_id=?1 AND chat=?2",
-            params![account,chat,now.saturating_sub(super::HOUR)], |row| Ok(Group{
+                 WHERE s.group_id=g.id AND t.created > ?2)
+             FROM chatapp_groups g WHERE id=?1",
+            params![id,now.saturating_sub(super::HOUR)], |row| Ok(Group{
                 id:row.get(0)?,name:row.get(1)?,
                 state:match row.get::<_,String>(2)?.as_str() {"allowed"=>State::Allowed,"pending"=>State::Pending,_=>State::Blocked},
                 access:if row.get::<_,String>(3)?=="read" {GroupAccess::Read}else{GroupAccess::AnswerOnly},
@@ -96,17 +135,18 @@ impl Store {
         Ok(())
     }
 
-    pub(super) async fn question(&self, group: &str, card: DecisionCardId) -> Result<()> {
+    /// `false` when nobody has to be asked any more.
+    pub(super) async fn question(&self, group: &str, card: DecisionCardId) -> Result<bool> {
         let group = group.to_owned();
-        self.sqlite
+        Ok(self
+            .sqlite
             .write_async(move |db| {
                 Ok(db.execute(
-                    "UPDATE chatapp_groups SET question=?2 WHERE id=?1",
+                    "UPDATE chatapp_groups SET question=?2 WHERE id=?1 AND state='pending'",
                     params![group, card.as_str()],
-                )?)
+                )? == 1)
             })
-            .await?;
-        Ok(())
+            .await?)
     }
 
     pub(super) async fn admit(&self, group: &str, state: State) -> Result<()> {
@@ -114,7 +154,7 @@ impl Store {
         self.sqlite
             .write_async(move |db| {
                 Ok(db.execute(
-                    "UPDATE chatapp_groups SET state=?2,question=NULL WHERE id=?1",
+                    "UPDATE chatapp_groups SET state=?2,question=NULL WHERE id=?1 AND state='pending'",
                     params![group, state.key()],
                 )?)
             })
@@ -134,10 +174,7 @@ impl Store {
         self.sqlite
             .write_async(move |db| {
                 let tx = db.transaction()?;
-                tx.execute(
-                    "INSERT INTO chatapp_events(account_id,event) VALUES(?1,?2)",
-                    params![account, event],
-                )?;
+                finish(&tx, &account, &event, None)?;
                 tx.execute(
                     "DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",
                     params![account, event],
@@ -159,6 +196,7 @@ impl Store {
                         super::Refusal::OwnerRequired => {
                             tx.execute("UPDATE chatapp_groups SET warned=1 WHERE id=?1", [group])?
                         }
+                        super::Refusal::TooLong => 0,
                     };
                 }
                 tx.commit()?;
@@ -172,24 +210,54 @@ impl Store {
         let group = group.to_owned();
         Ok(self
             .sqlite
-            .read_async(move |db| {
-                let mut query = db.prepare("SELECT id FROM chatapp_threads WHERE group_id=?1")?;
-                Ok(query
-                    .query_map([group], |r| sigo_store::row_id(r, 0))?
-                    .collect::<rusqlite::Result<_>>()?)
-            })
+            .read_async(move |db| Ok(thread_ids(db, &group)?))
             .await?)
     }
 
     pub(super) async fn revoke(&self, group: &str) -> Result<()> {
         let group = group.to_owned();
-        self.sqlite.write_async(move |db| {
-            let tx=db.transaction()?;
-            tx.execute("DELETE FROM chatapp_threads WHERE group_id=?1",[&group])?;
-            tx.execute("UPDATE chatapp_groups SET state='blocked', access='answer_only', question=NULL, model_blocked=0 WHERE id=?1",[group])?;
-            tx.commit()?;
-            Ok(())
-        }).await?;
+        self.sqlite
+            .write_async(move |db| {
+                let tx = db.transaction()?;
+                block(&tx, &group)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Ends the group's access with the receipt of the event, so that a crash cannot leave a group
+    /// allowed that the Bot is no longer in. What was open there is left to the work.
+    pub(crate) async fn leave(&self, account: &str, event: &EventId, chat: &ChatId) -> Result<()> {
+        let (account, event, chat) = (account.to_owned(), event.clone(), chat.clone());
+        self.sqlite
+            .write_async(move |db| {
+                let tx = db.transaction()?;
+                let group: Option<(String, Option<DecisionCardId>)> = tx
+                    .query_row(
+                        "SELECT id,question FROM chatapp_groups WHERE account_id=?1 AND chat=?2",
+                        params![account, chat],
+                        |row| Ok((row.get(0)?, sigo_store::row_optional_id(row, 1)?)),
+                    )
+                    .optional()?;
+                let work = match group {
+                    Some((group, question)) => Some(Work::Left {
+                        threads: thread_ids(&tx, &group)?,
+                        group,
+                        question,
+                    }),
+                    None => None,
+                };
+                if receive(&tx, &account, &event, work.as_ref())?
+                    && let Some(Work::Left { group, .. }) = &work
+                {
+                    block(&tx, group)?;
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
         Ok(())
     }
 
@@ -238,22 +306,24 @@ impl Store {
             params![group,thread,chat,reply],|r|sigo_store::row_id(r,0)).optional()?)).await?)
     }
 
+    /// `false` when the Bot left the group in the meantime.
     pub(super) async fn bind(
         &self,
         group: &str,
         thread: &ConversationId,
         chat_thread: Option<&ThreadId>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (group, thread, chat_thread) = (group.to_owned(), thread.clone(), chat_thread.cloned());
-        self.sqlite
+        Ok(self
+            .sqlite
             .write_async(move |db| {
                 Ok(db.execute(
-                    "INSERT INTO chatapp_threads(id,group_id,chat_thread) VALUES (?1,?2,?3)",
+                    "INSERT INTO chatapp_threads(id,group_id,chat_thread)
+                     SELECT ?1,id,?3 FROM chatapp_groups WHERE id=?2 AND state='allowed'",
                     params![thread.as_str(), group, chat_thread],
-                )?)
+                )? == 1)
             })
-            .await?;
-        Ok(())
+            .await?)
     }
 
     pub(super) async fn accept_group(
@@ -272,7 +342,7 @@ impl Store {
         } = pending;
         self.sqlite.write_async(move|db|{
             let tx=db.transaction()?;
-            tx.execute("INSERT INTO chatapp_events(account_id,event,turn_id) VALUES(?1,?2,?3)",params![account,event,turn.as_str()])?;
+            finish(&tx,&account,&event,Some(&turn))?;
             tx.execute("DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",params![account,event])?;
             tx.execute("INSERT INTO chatapp_group_turns(thread,event,turn,original_chat,message,created)
                 SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM chatapp_group_turns WHERE thread=?1 AND turn=?3)",

@@ -57,6 +57,16 @@ impl Context {
         {
             return Ok(());
         }
+        self.tell(connection, chat, text).await
+    }
+
+    /// Says one line in a direct chat, at most once.
+    pub(crate) async fn tell(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        text: &str,
+    ) -> Result<()> {
         let part = connection.platform.plain(text);
         match self.send_direct(connection, chat, &part).await {
             Err(error @ (Error::Rejected | Error::Missing)) => Err(error),

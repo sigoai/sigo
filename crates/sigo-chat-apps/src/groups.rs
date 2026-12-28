@@ -3,12 +3,13 @@ mod store;
 
 use crate::{
     App, Connection, Context, Error, Result,
-    ids::{ChatId, EventId},
-    inbox::{GroupMessage, operation},
+    ids::{ChatId, EventId, MessageId, ThreadId},
+    inbox::{GroupMessage, Verdict, Work, group_is_fresh, operation},
     platform::Outbound,
 };
 use sigo_types::{
     BoxFuture,
+    error::ErrorKind,
     id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
 };
 use store::{Group, State};
@@ -123,6 +124,7 @@ enum Refusal {
     HourlyLimit,
     Model,
     Paused,
+    TooLong,
 }
 
 impl Refusal {
@@ -132,38 +134,19 @@ impl Refusal {
             Self::HourlyLimit => "This group has reached its hourly limit. Try again later.",
             Self::Model => "I cannot answer here with my current model.",
             Self::Paused => "This Bot is paused.",
+            Self::TooLong => "This message is too long. Send it in shorter parts.",
         }
     }
 }
 
-#[derive(PartialEq, Debug)]
-enum Action {
-    Answer,
-    Refuse,
-    Limited,
-    Ignore,
+impl Group {
+    fn said_within_the_hour(at: Option<i64>, now: i64) -> bool {
+        at.is_some_and(|at| at > now.saturating_sub(HOUR))
+    }
 }
 
-fn admit(group: &Group, now: i64) -> Action {
-    if group.state != State::Allowed {
-        return if group.warned {
-            Action::Ignore
-        } else {
-            Action::Refuse
-        };
-    }
-    if group.turns >= TURNS_PER_HOUR {
-        return if group
-            .limited_at
-            .is_some_and(|at| at > now.saturating_sub(HOUR))
-        {
-            Action::Ignore
-        } else {
-            Action::Limited
-        };
-    }
-    Action::Answer
-}
+/// Where a message was written, and the message itself.
+pub(crate) type Place<'a> = (&'a ChatId, Option<&'a ThreadId>, &'a MessageId);
 
 /// A name that somebody else chose, made fit to show.
 fn label(value: &str) -> Option<String> {
@@ -181,24 +164,18 @@ fn group_name(app: App, name: Option<&str>) -> String {
         .unwrap_or_else(|| format!("{} group", app.label()))
 }
 
+/// What happens before an event is confirmed to the chat app. Nothing here waits for the lock of the
+/// groups, because it is held while a turn starts and while a message is sent. Each change is one
+/// guarded statement instead.
 impl Context {
     pub(super) async fn join_group(
         &self,
         connection: &Connection,
-        event: EventId,
         chat: &ChatId,
         name: Option<&str>,
         by_owner: bool,
         now: i64,
-    ) -> Result<()> {
-        let _guard = self.groups.lock().await;
-        if self
-            .store
-            .seen(connection.id.clone(), event.clone())
-            .await?
-        {
-            return Ok(());
-        }
+    ) -> Result<Verdict> {
         let state = if by_owner {
             State::Allowed
         } else {
@@ -209,44 +186,14 @@ impl Context {
             .store
             .join(&connection.id, chat, name, state, now)
             .await?;
-        if group.state == State::Pending && group.question.is_none() {
-            let card = self
-                .host
-                .ask(GroupRequest {
-                    bot: &connection.bot,
-                    app: connection.app,
-                    group: &group.id,
-                    name: &group.name,
-                })
-                .await?;
-            self.store.question(&group.id, card).await?;
-        }
-        self.store.handled(connection.id.clone(), event).await?;
         self.host.changed();
-        Ok(())
-    }
-
-    pub(super) async fn leave_group(
-        &self,
-        connection: &Connection,
-        event: EventId,
-        chat: &ChatId,
-        now: i64,
-    ) -> Result<()> {
-        let _guard = self.groups.lock().await;
-        if self
-            .store
-            .seen(connection.id.clone(), event.clone())
-            .await?
-        {
-            return Ok(());
-        }
-        if let Some(group) = self.store.group(&connection.id, chat, now).await? {
-            self.revoke(&connection.bot, &group.id).await?;
-        }
-        self.store.handled(connection.id.clone(), event).await?;
-        self.host.changed();
-        Ok(())
+        Ok(
+            if group.state == State::Pending && group.question.is_none() {
+                Verdict::work(Work::AskOwner { group: group.id })
+            } else {
+                Verdict::Receipt
+            },
+        )
     }
 
     /// The chat app gave a group another id. Its access, threads and queued replies stay.
@@ -256,43 +203,16 @@ impl Context {
         from: &ChatId,
         to: &ChatId,
     ) -> Result<()> {
-        let _guard = self.groups.lock().await;
         self.store.readdress_group(&connection.id, from, to).await
     }
 
-    pub(super) async fn accept_group(
+    /// Only an allowed group has its messages kept. Another one is told once whom to ask.
+    pub(super) async fn admit_group(
         &self,
         connection: &Connection,
-        event: EventId,
         message: GroupMessage,
         now: i64,
-    ) -> Result<()> {
-        let _guard = self.groups.lock().await;
-        if self
-            .store
-            .seen(connection.id.clone(), event.clone())
-            .await?
-        {
-            return Ok(());
-        }
-        // A turn that began before a crash is found again, however old its message is by now.
-        if let Some(pending) = self.store.inflight(&connection.id, &event).await? {
-            let op = operation(connection, &event)?;
-            if let Some(turn) = self
-                .host
-                .recover_turn(&connection.bot, &pending.thread, &op)
-                .await?
-            {
-                return self
-                    .store
-                    .accept_group(&connection.id, &event, &turn, pending)
-                    .await;
-            }
-            self.store.abandon(&connection.id, &event).await?;
-        }
-        if !message.is_fresh(now) {
-            return Ok(());
-        }
+    ) -> Result<Verdict> {
         let mut group =
             if let Some(group) = self.store.group(&connection.id, &message.chat, now).await? {
                 group
@@ -306,58 +226,176 @@ impl Context {
             let name = group_name(connection.app, Some(name));
             if name != group.name {
                 self.store.rename(&group.id, &name).await?;
-                group.name = name;
                 self.host.changed();
             }
         }
         self.refresh_admission(&connection.bot, &mut group).await?;
-        let notice = match admit(&group, now) {
-            Action::Ignore => None,
-            Action::Refuse => Some(Refusal::OwnerRequired),
-            Action::Limited => Some(Refusal::HourlyLimit),
-            Action::Answer => match self
-                .answer_group(connection, &group, &message, &event, now)
+        Ok(if group.state == State::Allowed {
+            Verdict::work(Work::Group {
+                group: group.id,
+                message,
+            })
+        } else if group.warned {
+            Verdict::Receipt
+        } else {
+            Verdict::work(Work::NotAllowed {
+                group: group.id,
+                chat: message.chat,
+                thread: message.thread,
+                message: message.message,
+                sent_at_ms: message.sent_at_ms,
+            })
+        })
+    }
+}
+
+/// What the stored events of a group ask for, under the lock of the groups.
+impl Context {
+    pub(super) async fn ask_owner(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        if let Some(group) = self.store.group_by_id(group, now).await?
+            && group.state == State::Pending
+            && group.question.is_none()
+        {
+            let card = self
+                .host
+                .ask(GroupRequest {
+                    bot: &connection.bot,
+                    app: connection.app,
+                    group: &group.id,
+                    name: &group.name,
+                })
+                .await?;
+            if !self.store.question(&group.id, card.clone()).await? {
+                self.host
+                    .cancel_question(&connection.bot, &card, now)
+                    .await?;
+            }
+        }
+        self.store.finish(&connection.id, event).await?;
+        self.host.changed();
+        Ok(())
+    }
+
+    pub(super) async fn answer_not_allowed(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        place: Place<'_>,
+        fresh: bool,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        match self.store.group_by_id(group, now).await? {
+            Some(group) if fresh && group.state != State::Allowed && !group.warned => {
+                let refusal = Refusal::OwnerRequired;
+                self.refuse(connection, event, &group, place, refusal, now)
+                    .await
+            }
+            _ => self.store.finish(&connection.id, event).await,
+        }
+    }
+
+    pub(super) async fn answer_group(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        message: &GroupMessage,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        // A turn that began before a crash is found again, however old its message is by now.
+        let mut opened = None;
+        if let Some(pending) = self.store.inflight(&connection.id, event).await? {
+            let op = operation(connection, event)?;
+            if let Some(turn) = self
+                .host
+                .recover_turn(&connection.bot, &pending.thread, &op)
+                .await?
+            {
+                return self
+                    .store
+                    .accept_group(&connection.id, event, &turn, pending)
+                    .await;
+            }
+            self.store.abandon(&connection.id, event).await?;
+            opened = Some(pending.thread);
+        }
+        // The owner may have removed the group since the message was stored.
+        let group = match self.store.group_by_id(group, now).await? {
+            Some(group)
+                if group.state == State::Allowed && group_is_fresh(message.sent_at_ms, now) =>
+            {
+                group
+            }
+            _ => return self.store.finish(&connection.id, event).await,
+        };
+        let refusal = if group.turns >= TURNS_PER_HOUR {
+            (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
+        } else {
+            match self
+                .start_group_turn(connection, &group, opened, message, event, now)
                 .await
             {
                 Ok(()) => return Ok(()),
-                Err(Error::ModelNotIsolated) if group.model_blocked => None,
-                Err(Error::ModelNotIsolated) => Some(Refusal::Model),
-                Err(Error::Paused)
-                    if group
-                        .paused_at
-                        .is_some_and(|at| at > now.saturating_sub(HOUR)) =>
-                {
-                    None
+                Err(Error::ModelNotIsolated) => (!group.model_blocked).then_some(Refusal::Model),
+                Err(Error::Paused) => {
+                    (!Group::said_within_the_hour(group.paused_at, now)).then_some(Refusal::Paused)
                 }
-                Err(Error::Paused) => Some(Refusal::Paused),
+                // The Bot will never take it, so trying again would hold up the group.
+                Err(Error::Bot(ErrorKind::InvalidArgument)) => Some(Refusal::TooLong),
                 Err(error) => return Err(error),
-            },
+            }
         };
+        let Some(refusal) = refusal else {
+            return self
+                .store
+                .finish_refusal(&connection.id, event, &group.id, None, now)
+                .await;
+        };
+        let place = (&message.chat, message.thread.as_ref(), &message.message);
+        self.refuse(connection, event, &group, place, refusal, now)
+            .await
+    }
+
+    /// Says why there is no answer, at most once.
+    async fn refuse(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &Group,
+        (chat, thread, message): Place<'_>,
+        refusal: Refusal,
+        now: i64,
+    ) -> Result<()> {
         self.store
-            .finish_refusal(&connection.id, &event, &group.id, notice, now)
+            .finish_refusal(&connection.id, event, &group.id, Some(refusal), now)
             .await?;
-        let Some(notice) = notice else {
-            return Ok(());
-        };
         self.host.changed();
-        let result = self
+        let part = connection.platform.plain(refusal.text());
+        let sent = self
             .group_send(
                 connection,
                 Outbound {
-                    chat: &message.chat,
-                    thread: message.thread.as_ref(),
-                    reply: Some(&message.message),
-                    part: &connection.platform.plain(notice.text()),
+                    chat,
+                    thread,
+                    reply: Some(message),
+                    part: &part,
                 },
             )
             .await;
-        if matches!(
-            result,
-            Err(Error::Rejected | Error::Missing | Error::Storage)
-        ) {
-            result?;
+        match sent {
+            Err(error @ (Error::Rejected | Error::Missing | Error::Storage)) => Err(error),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     async fn refresh_admission(&self, bot: &BotId, group: &mut Group) -> Result<()> {
@@ -376,10 +414,11 @@ impl Context {
         Ok(())
     }
 
-    async fn answer_group(
+    async fn start_group_turn(
         &self,
         connection: &Connection,
         group: &Group,
+        opened: Option<ConversationId>,
         message: &GroupMessage,
         event: &EventId,
         now: i64,
@@ -387,7 +426,11 @@ impl Context {
         if group.model_blocked && !self.host.isolated(&connection.bot).await {
             return Err(Error::ModelNotIsolated);
         }
-        let thread = if let Some(thread) = self.store.thread(&group.id, message).await? {
+        let known = match opened {
+            Some(thread) => Some(thread),
+            None => self.store.thread(&group.id, message).await?,
+        };
+        let thread = if let Some(thread) = known {
             thread
         } else {
             self.host.can_open(&connection.bot).await?;
@@ -395,9 +438,15 @@ impl Context {
                 .host
                 .open_thread(&connection.bot, connection.app, &group.name, group.access)
                 .await?;
-            self.store
+            if !self
+                .store
                 .bind(&group.id, &thread, message.thread.as_ref())
-                .await?;
+                .await?
+            {
+                self.end_group(&connection.bot, &[thread], None, now)
+                    .await?;
+                return self.store.finish(&connection.id, event).await;
+            }
             thread
         };
         let operation = operation(connection, event)?;
@@ -407,6 +456,10 @@ impl Context {
             .await?;
         let speaker =
             label(&message.speaker).unwrap_or_else(|| format!("{} member", connection.app.label()));
+        #[cfg(feature = "test-support")]
+        connection
+            .pause(crate::test_support::Boundary::BeforeTurn)
+            .await;
         let turn = self
             .host
             .send_group(GroupTurn {
@@ -431,16 +484,32 @@ impl Context {
     }
 
     async fn revoke(&self, bot: &BotId, group: &str) -> Result<()> {
-        if let Some(card) = self.store.pending_question(group).await? {
-            self.host
-                .cancel_question(bot, &card, self.clock.now().0)
-                .await?;
-        }
-        for thread in self.store.threads(group).await? {
-            self.host.end_thread(bot, &thread).await?;
-        }
+        let question = self.store.pending_question(group).await?;
+        let threads = self.store.threads(group).await?;
+        self.end_group(bot, &threads, question.as_ref(), self.clock.now().0)
+            .await?;
         self.store.revoke(group).await?;
         self.host.changed();
+        Ok(())
+    }
+
+    /// Stops what the group had open in the Bot. It can be repeated.
+    pub(super) async fn end_group(
+        &self,
+        bot: &BotId,
+        threads: &[ConversationId],
+        question: Option<&DecisionCardId>,
+        now: i64,
+    ) -> Result<()> {
+        if let Some(card) = question {
+            self.host.cancel_question(bot, card, now).await?;
+        }
+        for thread in threads {
+            match self.host.end_thread(bot, thread).await {
+                Ok(()) | Err(Error::Bot(ErrorKind::NotFound)) => {}
+                Err(error) => return Err(error),
+            }
+        }
         Ok(())
     }
 }

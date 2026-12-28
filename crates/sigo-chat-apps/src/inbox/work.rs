@@ -1,0 +1,173 @@
+//! Gives the stored events to the Bot, one after the other. A crash repeats at most the one that
+//! was under way, and the Bot knows its operation again.
+
+use std::{collections::HashSet, time::Duration};
+
+use sigo_types::{
+    error::{ErrorKind, codes},
+    id::ConversationId,
+};
+
+use super::{Words, Work, direct_is_fresh, group_is_fresh, operation};
+#[cfg(feature = "test-support")]
+use crate::test_support::Boundary;
+use crate::{Connection, Context, Error, Result, ids::EventId};
+
+const FIRST_RETRY: Duration = Duration::from_millis(500);
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+
+impl Work {
+    /// The group it belongs to, or `None` for a direct chat. Only its own order matters.
+    fn group(&self) -> Option<&str> {
+        match self {
+            Self::Direct(_) | Self::Stranger { .. } => None,
+            Self::Group { group, .. }
+            | Self::NotAllowed { group, .. }
+            | Self::AskOwner { group }
+            | Self::Left { group, .. } => Some(group),
+        }
+    }
+}
+
+impl Context {
+    /// Runs until the Bot is gone or the chat app refuses the credential.
+    pub(crate) async fn work(&self, connection: &Connection) -> Result<()> {
+        let mut retry = FIRST_RETRY;
+        while self.host.bot_exists(&connection.bot).await {
+            match self.work_through(connection).await {
+                Ok(true) => {
+                    retry = FIRST_RETRY;
+                    connection.stored.notified().await;
+                }
+                Err(Error::Rejected) => return Err(Error::Rejected),
+                Ok(false) | Err(_) => {
+                    tokio::select! {
+                        () = connection.stored.notified() => {}
+                        () = tokio::time::sleep(retry) => retry = (retry * 2).min(LONGEST_RETRY),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `false` when something failed and stays stored. It holds up only its own chat.
+    async fn work_through(&self, connection: &Connection) -> Result<bool> {
+        let mut held = HashSet::new();
+        for (event, work) in self.store.waiting(&connection.id).await? {
+            if held.contains(&work.group().map(str::to_owned)) {
+                continue;
+            }
+            self.store.current(connection).await?;
+            match self.take(connection, &event, &work).await {
+                Ok(()) => connection.wake.notify_one(),
+                Err(Error::Rejected) => return Err(Error::Rejected),
+                Err(_) => {
+                    held.insert(work.group().map(str::to_owned));
+                }
+            }
+        }
+        Ok(held.is_empty())
+    }
+
+    async fn take(&self, connection: &Connection, event: &EventId, work: &Work) -> Result<()> {
+        let now = self.clock.now().0;
+        match work {
+            Work::Direct(words) => self.answer_owner(connection, event, words, now).await,
+            Work::Stranger { chat } => {
+                self.store.finish(&connection.id, event).await?;
+                self.tell(connection, chat, "This Bot is private.").await
+            }
+            Work::Group { group, message } => {
+                self.answer_group(connection, event, group, message, now)
+                    .await
+            }
+            Work::NotAllowed {
+                group,
+                chat,
+                thread,
+                message,
+                sent_at_ms,
+            } => {
+                let place = (chat, thread.as_ref(), message);
+                let fresh = group_is_fresh(*sent_at_ms, now);
+                self.answer_not_allowed(connection, event, group, place, fresh, now)
+                    .await
+            }
+            Work::AskOwner { group } => self.ask_owner(connection, event, group, now).await,
+            Work::Left {
+                threads, question, ..
+            } => {
+                self.end_group(&connection.bot, threads, question.as_ref(), now)
+                    .await?;
+                self.store.finish(&connection.id, event).await
+            }
+        }
+    }
+
+    async fn answer_owner(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        words: &Words,
+        now: i64,
+    ) -> Result<()> {
+        let operation = operation(connection, event)?;
+        if !direct_is_fresh(words.sent_at_ms, now) {
+            // Too late to begin, but a turn that began before a crash still has its reply.
+            let conversation = ConversationId::owner(&connection.bot);
+            let begun = self
+                .host
+                .recover_turn(&connection.bot, &conversation, &operation)
+                .await?;
+            return match begun {
+                Some(turn) => self.store.begun(&connection.id, event, turn).await,
+                None => self.store.finish(&connection.id, event).await,
+            };
+        }
+        let owner = self
+            .store
+            .owner(connection.id.clone())
+            .await?
+            .ok_or(Error::Missing)?;
+        if self
+            .reply_to_notice(connection, event, words, &owner)
+            .await?
+        {
+            return Ok(());
+        }
+        #[cfg(feature = "test-support")]
+        connection.pause(Boundary::BeforeTurn).await;
+        // The Bot records this operation ID with the message itself, including when
+        // it steers an active turn. A crash before the receipt commits finds that turn.
+        let sent = self
+            .host
+            .send(
+                &connection.bot,
+                connection.app,
+                operation,
+                &words.text,
+                words.forwarded,
+            )
+            .await;
+        let declined = match sent {
+            Ok(turn) => {
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::BotCommitted).await;
+                return self.store.begun(&connection.id, event, turn).await;
+            }
+            Err(error) if error.code == codes::BOT_PAUSED => "This Bot is paused.",
+            Err(error) if error.code == codes::MODEL_NOT_READY => {
+                "This Bot needs a model. Check Models in Sigo and send your message again."
+            }
+            // The Bot will never take it, so trying again would hold up the next messages.
+            Err(error) if error.kind == ErrorKind::InvalidArgument => {
+                "This message is too long. Send it in shorter parts."
+            }
+            Err(error) => return Err(Error::Bot(error.kind)),
+        };
+        self.store.finish(&connection.id, event).await?;
+        self.private_notice(connection, owner.person, &owner.chat, now, declined)
+            .await
+    }
+}
