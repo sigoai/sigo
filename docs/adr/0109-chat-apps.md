@@ -51,7 +51,7 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 3. Sigo shows `Open in Telegram`, and a code to scan for another device. The link carries a one-time value that is valid for 10 minutes.
 4. The owner presses `Start` in Telegram. The account that sent it, in a private chat and not forwarded, becomes the paired owner.
 
-Until step 4 the chat account answers nobody. Sigo leaves Telegram's privacy mode on, so in a group the bot is sent only what is addressed to it.
+Until step 4 the chat account answers nobody. For group mentions, setup asks the owner to turn off privacy mode in BotFather and explains that Telegram then sends the computer every group message. The computer discards messages that do not address the Bot before storing them or passing them to a model.
 
 ### Who is answered
 
@@ -164,8 +164,20 @@ Each names what to do next (P1).
 
 ## Open
 
-- **Not tried yet:** whether Telegram delivers a plain mention to a bot with privacy mode on. Its documentation lists commands and replies only. It is tried with a real bot before the group part is built. If it does not, privacy mode is turned off and the computer drops what is not addressed to the Bot before it is kept or shown to the model, and setup says that Telegram then sends the bot every message of a group. Starting every thread with a command would cost each first message more than that.
-- **Not tried yet either:** what Telegram answers when two programs poll with one token, and whether replies in a group can still be followed after it became a supergroup. Both are tried with the same bot.
+**Telegram observations (SIGO-1342).** One private group, one owner and one bot. `getMe.can_read_all_group_messages` was false and `my_chat_member.new_chat_member.status` was `member` before and after the upgrade. Each row is a separate `getUpdates` poll after the client confirmed sending. Delivered updates had `update_id` and `message` with `chat`, `date`, `from`, `message_id` and `text`.
+
+| Message                                     | Extra fields or result                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Plain group text                            | No update                                                                                        |
+| Plain group @mention                        | No update                                                                                        |
+| Reply to the bot                            | `reply_to_message.message_id` matched the bot's message, and `reply_to_message.from` was the bot |
+| Command naming the bot                      | `entities` contained `bot_command`                                                               |
+| Plain @mention in the forum's General topic | No update. A named command in the same topic arrived with `bot_command`                          |
+
+- **Privacy.** To receive plain mentions, turn off privacy mode and filter locally as described in setup. A bot command or a direct reply alone would leave the first mention unanswered (P1, P4).
+- **Polling.** With no webhook, the first of two overlapping `getUpdates` calls returned HTTP 409, "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running". The second succeeded. With a webhook, the response was HTTP 409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first". Neither error carried parameters. `getWebhookInfo.url` was populated only in the second case and empty after `deleteWebhook` with `drop_pending_updates=false`.
+- **Group upgrade.** The new supergroup's service message had `migrate_from_chat_id` and `sender_chat`. The old group's service message had `migrate_to_chat_id`. Both carried `chat`, `date`, `from` and `message_id`. Sending to the old group returned HTTP 400, "Bad Request: group chat was upgraded to a supergroup chat", with `parameters.migrate_to_chat_id`. Replying in the new group with the old message id returned HTTP 400, "Bad Request: message to be replied not found". Telegram for macOS offered no reply to the old message, so there was no such update to inspect. The first new bot message reused the old numeric id. A reply to that new message carried both `reply_to_message.message_id` and `message_thread_id` with that number, even before topics were enabled. Keep the group settings and queued deliveries, start a new conversation when a chain cannot continue, and scope message ids to their original chat. Use the forum flag to distinguish topics from ordinary reply chains (P4).
+
 - **Not measured:** the memory of a Runtime process that stays up, and the group limit (proposed: 20 turns an hour).
 - **Not confirmed in the documentation:** whether Slack sends again what it could not deliver while no Socket Mode connection was open, and whether Lark outside China offers the long connection.
 - **Later:** answering a `Question` with one choice in the direct chat, which is typing by another means.
