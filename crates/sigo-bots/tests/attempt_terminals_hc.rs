@@ -159,7 +159,7 @@ impl Foreman {
             .tasks;
         assert_eq!(tasks.len(), 1);
         let task = tasks.remove(0);
-        assert!(task.bot_id.is_empty());
+        assert_eq!(task.bot_id, "");
         task
     }
 

@@ -698,7 +698,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
             let back = office.take_back("back").await.unwrap();
             assert_eq!(back.id, lent.id);
             assert!(!back.lent.unwrap().in_use);
-            assert!(back.bot_id.is_empty());
+            assert_eq!(back.bot_id, "");
             let personal = office
                 .tasks
                 .list_local_tasks(&ListLocalTasksRequest::default(), options())
@@ -706,7 +706,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
                 .unwrap();
             assert_eq!(personal.tasks.len(), 1);
             assert_eq!(personal.tasks[0].id, lent.id);
-            assert!(personal.tasks[0].bot_id.is_empty());
+            assert_eq!(personal.tasks[0].bot_id, "");
             assert_eq!(office.task(&lent.id).await.id, lent.id);
             assert_eq!(back.attempts[0].state(), TaskAttemptState::Running);
             assert_eq!(back.attempts[0].id, lent.attempts[0].id);
@@ -1347,7 +1347,7 @@ fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
                 .unwrap();
             let task = &personal.tasks[0];
             assert_eq!(task.id, lent.id);
-            assert!(task.bot_id.is_empty());
+            assert_eq!(task.bot_id, "");
             assert_eq!(task.revisions.len(), 1);
             let checks = &task.attempts[0].evidence.as_ref().unwrap().checks;
             assert_eq!(checks[0].item, "It is tested on Safari");

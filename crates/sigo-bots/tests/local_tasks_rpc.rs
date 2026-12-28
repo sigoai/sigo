@@ -280,7 +280,7 @@ async fn deleting_a_bot_hands_its_local_tasks_and_reviews_to_the_owner() {
         .tasks;
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].id, task().as_str());
-    assert!(tasks[0].bot_id.is_empty());
+    assert_eq!(tasks[0].bot_id, "");
     assert_eq!(tasks[0].attempts[0].id, "a1");
     assert_eq!(tasks[0].revisions[0].review(), Review::Open);
     assert_eq!(bench.accept(1, "click").await.unwrap().state(), State::Done);

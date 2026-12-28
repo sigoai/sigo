@@ -1463,7 +1463,7 @@ fn personal_work_ends_once_without_a_supervisor_turn() {
         let mut driver = Driver::personal();
         assert_eq!(driver.system(event), []);
         assert_eq!(driver.work.display(), TaskDisplay::NobodyWorking);
-        assert!(driver.work.open_decisions().is_empty());
+        assert_eq!(driver.work.open_decisions(), []);
         assert!(driver.work.unfinished_attempt().is_none());
         assert_eq!(driver.work.attempts.len(), 1);
     }
@@ -1491,7 +1491,7 @@ fn a_person_handles_the_terminal_and_receives_an_unchecked_result() {
     ] {
         assert_eq!(driver.system(asked("q1", class, Judge::Supervisor)), []);
     }
-    assert!(driver.work.requests.is_empty());
+    assert_eq!(driver.work.requests, []);
     assert_eq!(
         driver.system(System::WentQuiet {
             attempt: attempt("a1")

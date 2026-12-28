@@ -30,7 +30,9 @@ use sigo_protocol::terminals::v1::{
     InboxEntry, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
     inbox_service::methods as inbox_methods,
 };
-use sigo_protocol::terminals::v1::{AssigneeBot, LocalTaskAssignee, local_task_assignee::Target};
+use sigo_protocol::terminals::v1::{
+    AssigneeBot, ComputerOwner, LocalTaskAssignee, local_task_assignee::Target,
+};
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 
 use crate::bot_durable_turns_sigkill::use_codex_brain;
@@ -177,9 +179,9 @@ fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
             .await;
             assert_eq!(personal.id, working.id);
             assert_eq!(personal.attempts[0].id, working.attempts[0].id);
-            assert!(personal.bot_id.is_empty());
-            assert!(personal.open_decisions.is_empty());
-            assert!(personal.agent_requests.is_empty());
+            assert_eq!(personal.bot_id, "");
+            assert_eq!(personal.open_decisions, []);
+            assert_eq!(personal.agent_requests, []);
             assert_eq!(bench.terminal(&address)["state"], "live");
             bench.hc(&["keys", &address, "2"]);
             assert_eq!(agent.event("answered").await["label"], "Safari");
@@ -685,7 +687,7 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
             // The terminal stays with its Attempt after supervision passes to the owner.
             let personal = AttemptTerminal {
                 assignee: Some(LocalTaskAssignee {
-                    target: Some(Target::Person(Default::default())),
+                    target: Some(Target::Person(ComputerOwner::default())),
                 }),
                 ..terminal.clone()
             };
@@ -879,7 +881,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 .unwrap();
             let back = back.task.unwrap();
             assert_eq!(back.id, lent.id);
-            assert!(back.bot_id.is_empty());
+            assert_eq!(back.bot_id, "");
             assert_eq!(back.attempts[0].id, lent.attempts[0].id);
             assert_eq!(back.attempts[0].state(), TaskAttemptState::Running);
             let entry = listed(&local, "the end of the loan", |entry| entry.loan.is_none()).await;

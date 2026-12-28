@@ -1166,14 +1166,7 @@ async fn workspace_start_survives_restart_and_reissues_only_the_original_work() 
         queued
     );
     bench.attempts.ack_workspace_write(queued.id).await.unwrap();
-    assert!(
-        bench
-            .attempts
-            .pending_workspace_writes()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(bench.attempts.pending_workspace_writes().await.unwrap(), []);
 }
 
 #[tokio::test]
@@ -1207,15 +1200,8 @@ async fn losing_workspace_work_records_only_one_end_and_no_decision() {
         state.attempts[0].status,
         Status::Ended(End::Lost(_))
     ));
-    assert!(state.failure_questions.is_empty());
-    assert!(
-        bench
-            .attempts
-            .tasks_with_effects()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(state.failure_questions, []);
+    assert_eq!(bench.attempts.tasks_with_effects().await.unwrap(), []);
     assert!(matches!(
         bench.attempts.reporting(&started.token).await,
         Err(AttemptsError::ReportTooLate)
@@ -1232,14 +1218,7 @@ async fn losing_workspace_work_records_only_one_end_and_no_decision() {
     assert_eq!(end.payload["workId"], start.id.as_str());
     assert_eq!(end.payload["outcome"], "lost");
     bench.attempts.ack_workspace_write(end.id).await.unwrap();
-    assert!(
-        bench
-            .attempts
-            .pending_workspace_writes()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(bench.attempts.pending_workspace_writes().await.unwrap(), []);
 }
 
 #[tokio::test]
@@ -1271,16 +1250,9 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
         let bench = bench.restart().await;
         let (state, _) = bench.attempts.read(&work.task).await.unwrap();
         assert!(state.unfinished_attempt().is_none());
-        assert!(state.revisions.is_empty());
+        assert_eq!(state.revisions, []);
         assert!(sigo_host_state::has_unfinished_attempts(&bench.dir));
-        assert!(
-            bench
-                .attempts
-                .tasks_with_effects()
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(bench.attempts.tasks_with_effects().await.unwrap(), []);
         let start = bench
             .attempts
             .pending_workspace_writes()
@@ -1331,14 +1303,7 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
             .unwrap();
         assert_eq!(bench.attempts.read(&work.task).await.unwrap().0, state);
         assert!(!sigo_host_state::has_unfinished_attempts(&bench.dir));
-        assert!(
-            bench
-                .attempts
-                .pending_workspace_writes()
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(bench.attempts.pending_workspace_writes().await.unwrap(), []);
     }
 }
 

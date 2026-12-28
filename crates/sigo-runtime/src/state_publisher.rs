@@ -29,7 +29,7 @@ pub(crate) struct Snapshot {
     pub(crate) revision: u64,
     has_webhook_endpoints: bool,
     has_unfinished_attempts: bool,
-    demand: sigo_protocol::runtime::v1::RuntimeDemand,
+    demand: RuntimeDemand,
     bots: Vec<Bot>,
     routines: Vec<Routine>,
     push_alerts: Vec<Alert>,
@@ -37,6 +37,12 @@ pub(crate) struct Snapshot {
     degraded_connectors: Vec<ConnectorDegradation>,
     bot_turn_running: bool,
     loans: Vec<ShownLoan>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RuntimeDemand {
+    wake_now: bool,
+    next_wake_at_ms: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -297,7 +303,7 @@ impl RuntimeStatePublisher {
             revision: 0,
             has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
             has_unfinished_attempts: *has_unfinished_attempts,
-            demand: sigo_protocol::runtime::v1::RuntimeDemand {
+            demand: RuntimeDemand {
                 wake_now: chat_demand
                     || *has_pending_work
                     || (routines_runnable && (routines_pending || routines_snapshot.due_now)),

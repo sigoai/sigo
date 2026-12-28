@@ -697,8 +697,8 @@ proptest! {
             let id = EventId::new(walk.fresh("event"));
             let Ok((next, effects)) = step_attempt(&walk.work, id.clone(), input.clone(), sigo_attempts::Supervision::Person) else { continue; };
             assert!(!matches!(input, Input::Supervisor(_)));
-            assert!(next.requests.is_empty());
-            assert!(next.failure_questions.is_empty());
+            assert_eq!(next.requests, []);
+            assert_eq!(next.failure_questions, []);
             assert!(next.attempts.iter().filter(|it| it.is_unfinished()).count() <= 1);
             assert_eq!(next.revisions.len(), next.attempts.iter().filter(|it| matches!(it.status, Status::Ended(End::Delivered(_)))).count());
             assert!(effects.iter().all(|effect| matches!(effect, Effect::ReturnTerminal(_) | Effect::AskOwner(OwnerDecision::Review(_)) | Effect::SendFeedback { .. })));

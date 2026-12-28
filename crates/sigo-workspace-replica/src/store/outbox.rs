@@ -35,6 +35,10 @@ impl WorkspaceReplicaStore {
                     return Ok(EnqueueResult::Guest);
                 }
                 prune_mutations_tx(&tx, &scope_id, now_ms)?;
+                if rejected_start(&tx, &scope_id, &workspace_id, &mutation.mutation_id)?.is_some() {
+                    tx.commit()?;
+                    return Ok(EnqueueResult::Conflict);
+                }
                 let serialized = serde_json::to_string(&mutation)
                     .map_err(|err| invalid_data(format!("serialize mutation: {err}")))?;
                 let existing: Option<String> = tx
@@ -403,12 +407,37 @@ pub(super) fn finish_mutation_tx(
     Ok(())
 }
 
+pub(super) fn rejected_start(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    mutation_id: &WorkspaceMutationId,
+) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT reason FROM replica_rejected_starts
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+            params![scope_id, workspace_id.as_str(), mutation_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 pub(super) fn prune_mutations_tx(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
     now_ms: i64,
 ) -> Result<(), StoreError> {
     let cutoff = now_ms - 24 * 60 * 60 * 1000;
+    // The Runtime may still need to cancel an offline report after the receipt expires.
+    conn.execute(
+        "INSERT INTO replica_rejected_starts (scope_id, workspace_id, mutation_id, reason)
+         SELECT scope_id, workspace_id, mutation_id, coalesce(json_extract(result, '$'), ?3)
+         FROM replica_outbox
+         WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0
+           AND error_code <> 'unconfirmed' AND json_extract(mutation, '$.type') = 'tasks.startWork'",
+        params![scope_id, cutoff, super::tasks::START_REFUSED],
+    )?;
     conn.execute(
         "DELETE FROM replica_outbox AS item
          WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0

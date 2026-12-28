@@ -803,7 +803,7 @@ async fn deleting_a_bot_keeps_the_owners_earlier_results() {
         .unwrap();
     let personal = tasks_of(&work, "").await;
     let done = &personal["task_done"];
-    assert!(done.bot_id.is_empty());
+    assert_eq!(done.bot_id, "");
     assert_eq!(done.state(), LocalTaskState::Done);
     assert_eq!(done.revisions, before["task_done"].revisions);
     assert_eq!(done.attempts, before["task_done"].attempts);

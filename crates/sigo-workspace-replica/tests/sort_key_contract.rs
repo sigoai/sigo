@@ -82,7 +82,7 @@ fn active_work_survives_replica_and_cli_transport() {
     let mut value = serde_json::to_value(sample_task("child", None, None, None)).unwrap();
     value["work"] = json!({
         "id": "start-1", "environmentId": "env-1", "environmentName": "Leen's MacBook",
-        "agentName": "Claude Code", "startedAt": 123456
+        "agentName": "Claude Code", "startedAt": 123_456
     });
     let task: TaskRow = serde_json::from_value(value.clone()).unwrap();
     let received = task_from_proto(task_to_proto(&task)).unwrap();

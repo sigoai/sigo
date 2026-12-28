@@ -989,9 +989,9 @@ mod tests {
             namespace: "bots",
             migrations: BOTS_MIGRATIONS.split_at(23).0,
         };
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
         let dir = std::env::temp_dir().join(format!("sigo-supervision-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
-        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
         let old = SqliteStore::open_async(
             dir.join(BOTS_SQLITE_FILE),
             Some(&TASKS),
@@ -1037,7 +1037,10 @@ mod tests {
         let work = attempts.read(&task).await.unwrap().0;
         assert_eq!(work.requests[0].asked_of, crate::AskedOf::Supervisor);
         assert_eq!(work.display(), crate::TaskDisplay::Working);
-        assert_eq!(attempts.tasks_with_effects().await.unwrap(), [task.clone()]);
+        assert_eq!(
+            attempts.tasks_with_effects().await.unwrap(),
+            std::slice::from_ref(&task)
+        );
         let pending = attempts
             .sqlite()
             .read(move |conn| Ok(crate::attempts::pending_effects(conn, &task).unwrap()))

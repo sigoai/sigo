@@ -26,6 +26,8 @@ use crate::types::{
     resolve_task_status,
 };
 
+pub(super) const START_REFUSED: &str = "The Service refused this start.";
+
 impl WorkspaceReplicaStore {
     /// Read the receipt and authoritative Task in one snapshot. Optimistic edits and
     /// a replica behind the start acknowledgement cannot revoke an Attempt.
@@ -47,14 +49,16 @@ impl WorkspaceReplicaStore {
                 if is_receipt_revoked(conn, &key, receipt.as_ref())? {
                     return Ok(crate::WorkCheck::Pending);
                 }
+                if let Some(reason) = super::outbox::rejected_start(conn, &key, &workspace, &work)?
+                {
+                    return Ok(crate::WorkCheck::Rejected(reason));
+                }
                 let outcome = super::outbox::read_outcome(conn, &key, &workspace, &work)?;
                 if let Some(MutationOutcome::Rejected { code, message }) = &outcome
                     && code != "unconfirmed"
                 {
                     return Ok(crate::WorkCheck::Rejected(
-                        message
-                            .clone()
-                            .unwrap_or_else(|| "The Service refused this start.".into()),
+                        message.clone().unwrap_or_else(|| START_REFUSED.into()),
                     ));
                 }
                 let Some((seq, _)) = read_task_checkpoint(conn, &key, &workspace)? else {

@@ -48,7 +48,10 @@ impl From<&Snapshot> for RuntimeStateSnapshot {
                 || !snapshot.bots.is_empty()
                 || !snapshot.routines.is_empty(),
             has_webhook_endpoints: snapshot.has_webhook_endpoints,
-            demand: Some(snapshot.demand),
+            demand: Some(sigo_protocol::runtime::v1::RuntimeDemand {
+                wake_now: snapshot.demand.wake_now,
+                next_wake_at_ms: snapshot.demand.next_wake_at_ms,
+            }),
             bots: snapshot
                 .bots
                 .iter()
@@ -281,7 +284,7 @@ pub(crate) fn connector_degradations(state_dir: &Path) -> Vec<sigo_host_state::D
 #[cfg(test)]
 mod tests {
     use super::super::alerts::{build_alerts, build_live_activity};
-    use super::super::{Bot, Routine};
+    use super::super::{Bot, Routine, RuntimeDemand};
     use super::*;
     use crate::wake::RuntimeActivityTracker;
     use sigo_bots::{
@@ -312,7 +315,7 @@ mod tests {
             revision: 3,
             has_webhook_endpoints: false,
             has_unfinished_attempts: false,
-            demand: sigo_protocol::runtime::v1::RuntimeDemand {
+            demand: RuntimeDemand {
                 wake_now: false,
                 next_wake_at_ms: Some(42),
             },
@@ -670,7 +673,7 @@ mod tests {
             .unwrap();
         publisher.publish_now().await;
         let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
-        assert!(snapshot.bots.is_empty());
+        assert_eq!(snapshot.bots, []);
         assert!(snapshot.has_configured_work);
         assert!(snapshot.demand.unwrap().wake_now);
         let lost = AttemptInput::System(sigo_bots::SystemEvent::TerminalLost { attempt });

@@ -735,7 +735,7 @@ async fn a_personal_attempt_survives_crashes_at_each_review_boundary() {
         }])
         .await;
         assert_eq!(sim.model.work.revisions.len(), 1);
-        assert!(sim.model.work.requests.is_empty());
+        assert_eq!(sim.model.work.requests, []);
         assert_eq!(sim.world.lock_unpoisoned().traces.len(), 1);
         assert_eq!(sim.world.lock_unpoisoned().hit.len(), 1);
     }
@@ -745,7 +745,7 @@ async fn a_personal_attempt_survives_crashes_at_each_review_boundary() {
         sim.restart(None).await;
         sim.check().await;
         assert!(sim.model.work.unfinished_attempt().is_none());
-        assert!(sim.model.work.open_decisions().is_empty());
+        assert_eq!(sim.model.work.open_decisions(), []);
         assert!(sim.world.lock_unpoisoned().traces.is_empty());
     }
 }

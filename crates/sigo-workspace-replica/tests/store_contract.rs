@@ -1019,6 +1019,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              ALTER TABLE replica_outbox DROP COLUMN archived;
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
              DROP TABLE replica_contract;
+             DROP TABLE replica_rejected_starts;
              DROP TABLE IF EXISTS replica_snapshot_staging;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
@@ -1519,6 +1520,7 @@ async fn workspace_heads_survive_restart_and_rejection_is_visible_before_the_fir
     assert_eq!(entries[0].mutation.mutation_id.as_str(), "one");
     let other = &entries[1];
     assert_eq!(other.mutation.mutation_id.as_str(), "three");
+    let task = "task".parse().unwrap();
     let reason = "This Task is already being worked on Office PC.";
     store
         .finish_mutation(
@@ -1531,17 +1533,85 @@ async fn workspace_heads_survive_restart_and_rejection_is_visible_before_the_fir
         )
         .await
         .unwrap();
-    assert_eq!(
+    let check = async |store: &WorkspaceReplicaStore| {
         store
             .check_work(
                 &scope,
                 &other.workspace_id,
-                &"task".parse().unwrap(),
-                &other.mutation.mutation_id
+                &task,
+                &other.mutation.mutation_id,
             )
             .await
-            .unwrap(),
-        WorkCheck::Rejected(reason.into())
-    );
+            .unwrap()
+    };
+    assert_eq!(check(&store).await, WorkCheck::Rejected(reason.into()));
     assert_eq!(store.pending_mutations(&scope).await.unwrap().len(), 1);
+    // The offline report follows the refused start while the Runtime is away.
+    let report = ReplicaMutation {
+        mutation_id: "report".parse().unwrap(),
+        mutation_type: "tasks.endWork".into(),
+        payload: json!({"taskId":"task","workId":"three","environmentId":"mac","outcome":"abandoned"}),
+    };
+    store
+        .enqueue(&scope, &other.workspace_id, report.clone())
+        .await
+        .unwrap();
+    let end = store
+        .pending_mutations(&scope)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(end.mutation, report);
+    store
+        .finish_mutation(
+            &scope,
+            &end,
+            MutationOutcome::Rejected {
+                code: "usage".into(),
+                message: None,
+            },
+        )
+        .await
+        .unwrap();
+    store.close().await;
+
+    let clock = test_clock();
+    clock.advance(Duration::from_hours(48));
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
+        .await
+        .unwrap();
+    let mut next = other.mutation.clone();
+    next.mutation_id = "later".parse().unwrap();
+    store
+        .enqueue(&scope, &other.workspace_id, next)
+        .await
+        .unwrap();
+    store.close().await;
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock)
+        .await
+        .unwrap();
+    for id in [&other.mutation.mutation_id, &report.mutation_id] {
+        assert_eq!(
+            store
+                .outcome(&scope, &other.workspace_id, id)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+    assert_eq!(
+        store
+            .enqueue(&scope, &other.workspace_id, other.mutation.clone())
+            .await
+            .unwrap(),
+        EnqueueResult::Conflict
+    );
+    assert_eq!(check(&store).await, WorkCheck::Rejected(reason.into()));
+    store
+        .remove_workspace(&scope, &other.workspace_id)
+        .await
+        .unwrap();
+    assert_eq!(check(&store).await, WorkCheck::Pending);
+    store.close().await;
 }
