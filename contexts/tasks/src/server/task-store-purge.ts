@@ -8,6 +8,7 @@ import {
 } from "../contract.ts";
 import { emitPurgedTaskReactions } from "./task-comment-reactions.ts";
 import { emitPurgedTaskDiscussion } from "./task-comment-store.ts";
+import { emitPurgedTaskFollowers } from "./task-followers.ts";
 import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
@@ -65,6 +66,7 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
     const { id } = idSchema.parse(row);
     emitPurgedTaskReactions(ctx, id);
     emitPurgedTaskDiscussion(ctx, id);
+    emitPurgedTaskFollowers(ctx, id);
     for (const event of ctx.tx.all(
       `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
        WHERE task.id = ? AND ${taskCompletionEventPredicate}`,

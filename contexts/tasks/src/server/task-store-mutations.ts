@@ -14,6 +14,7 @@ import {
   type TaskStatusRow,
   type UpdateTaskInput,
 } from "../contract.ts";
+import { followTask } from "./task-followers.ts";
 import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
@@ -245,6 +246,7 @@ export function applyTaskUpdate(
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
 
   emitTask(ctx, task);
+  if (nextOwnerId !== existing.owner_id) followTask(ctx, task.id, nextOwnerId);
   if (nextProjectId !== previousProjectId) {
     emitTaskDescendants(ctx, task.id, nextProjectId);
   }

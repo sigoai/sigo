@@ -2,13 +2,8 @@ import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
-import { keepTaskCommentAttachments } from "./task-comment-attachment-migration.ts";
-import { TASK_COMMENT_REACTIONS_SQL } from "./task-comment-reactions.ts";
-import {
-  DELETE_TASK_COMMENTS_SQL,
-  migrateTaskCommentThreads,
-} from "./task-comment-thread-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { TASK_DISCUSSION_MIGRATIONS } from "./task-discussion-migrations.ts";
 import {
   taskLabelsSql,
   taskLabelUndoSql,
@@ -408,9 +403,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
-    { version: 31, name: "thread_task_comments", sql: migrateTaskCommentThreads },
-    { version: 32, name: "delete_task_comments", sql: DELETE_TASK_COMMENTS_SQL },
-    { version: 33, name: "react_to_task_comments", sql: TASK_COMMENT_REACTIONS_SQL },
-    { version: 34, name: "keep_task_comment_attachments", sql: keepTaskCommentAttachments },
+    ...TASK_DISCUSSION_MIGRATIONS,
   ],
 };

@@ -49,6 +49,13 @@ import {
   updateManyTasksInputSchema,
 } from "./task-disposition.ts";
 import {
+  SET_TASK_FOLLOWING_MUTATION,
+  TASK_FOLLOWERS_COLLECTION,
+  setTaskFollowingInputSchema,
+  setTaskFollowingResultSchema,
+  taskFollowerSchema,
+} from "./task-followers.ts";
+import {
   EDIT_TASK_LABEL_GROUPS_MUTATION,
   TASK_LABEL_GROUPS_COLLECTION,
   editTaskLabelGroupsInputSchema,
@@ -159,6 +166,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_COMMENT_THREADS_COLLECTION]: taskCommentThreadSchema,
     [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
     [TASK_COMMENT_REACTIONS_COLLECTION]: taskCommentReactionSchema,
+    [TASK_FOLLOWERS_COLLECTION]: taskFollowerSchema,
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
@@ -255,6 +263,12 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       input: setTaskCommentReactionInputSchema,
       attribution,
       result: z.null(),
+    },
+    [SET_TASK_FOLLOWING_MUTATION]: {
+      minimumRole: "guest",
+      input: setTaskFollowingInputSchema,
+      attribution,
+      result: setTaskFollowingResultSchema,
     },
     [CREATE_TASK_LABEL_MUTATION]: {
       input: createTaskLabelInputSchema,

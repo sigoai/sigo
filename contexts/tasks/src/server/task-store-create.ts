@@ -14,6 +14,7 @@ import {
   type TaskRow,
 } from "../contract.ts";
 import { generateManualOrderKey } from "../contract/task-manual-order.ts";
+import { followTask } from "./task-followers.ts";
 import { assignNewTaskLabels } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
@@ -211,6 +212,8 @@ export function createTask(
   };
 
   emitTask(ctx, task);
+  followTask(ctx, task.id, ctx.actorAccountId);
+  followTask(ctx, task.id, ownerId);
   if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
 
   if (task.projectId !== null && status.category === "started") {

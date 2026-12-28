@@ -36,7 +36,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 ### Each mutation names the lowest role that may send it (P2, P5)
 
 - `WorkspaceContentModule.mutations` declares a role for each mutation, `member` when it says nothing. The kernel checks it in the one place where it now refuses every Guest.
-- A Guest may post, react, resolve, subscribe, and edit or delete their own comments. An Owner may also delete anyone's comment, and nobody may edit another person's.
+- A Guest may post, react, resolve, follow, and edit or delete their own comments. An Owner may also delete anyone's comment, and nobody may edit another person's.
 - Guests may upload attachments, because a comment may carry one. An upload that no body refers to is swept as today.
 
 ### Attachments of a comment are counted (P4)
@@ -47,7 +47,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 ### Updates belong to one person, and the store decides them
 
-- `task_subscriptions` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned are subscribed. An explicit `Unsubscribe` wins over every automatic reason; a mention still arrives, once.
+- `task_followers` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned follow it. Stopping wins over every automatic reason; a mention still arrives, once. That somebody stopped is known to the store only. Followers are in the partition of their Task, so a large Workspace does not load them with its Task list.
 - `task_updates` holds one row per person and Task: the oldest unread comment, the count, whether a mention waits, and when it was read. It is written in the transaction of the comment or status change that causes it.
 - **The sync kernel learns an audience.** A change goes to everyone, as now, or to one Account. Broadcast, catch-up and snapshot all apply it. `task_updates` is private to its person and must not reach another member's replica.
 - **Other Workspaces are a summary.** Only the open Workspace has a session, so after commit the store writes one row per person and Workspace to D1: how many mentions wait, how many Tasks have updates, and the oldest waiting mention. The existing account Inbox endpoint returns it. A failed write is retried by the store's alarm; D1 is never the authority.

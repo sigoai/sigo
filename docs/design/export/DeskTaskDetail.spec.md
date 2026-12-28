@@ -59,13 +59,13 @@ Manifest records (`docs/design/manifest.json`):
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
-| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 2 |
+| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 1 |
 | state=deleted-comment, platform=desktop, width=wide | desktop | partial | 0 |
-| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 3 |
+| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 2 |
 | state=comments-unread, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=comments / comment-writing, platform=web, width=wide | web | partial | 2 |
+| state=comments / comment-writing, platform=web, width=wide | web | partial | 1 |
 | state=deleted-comment, platform=web, width=wide | web | partial | 0 |
-| state=comment-arrived, platform=web, width=wide | web | partial | 3 |
+| state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
