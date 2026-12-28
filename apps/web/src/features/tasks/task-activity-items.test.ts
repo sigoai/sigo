@@ -22,7 +22,7 @@ function event(id: string, createdAt: number, fields: Partial<TaskEvent> = {}): 
 
 function thread(id: string, createdAt: number, unsentIds: string[] = []): TaskDiscussionThread {
   const comments = [makeComment({ id, body: id, createdAt })];
-  return { id, taskId: "t-1", resolution: null, comments, unsentIds };
+  return { id, taskId: "t-1", resolution: null, comments, unsentIds, reactions: [] };
 }
 
 const order = (events: TaskEvent[], threads: TaskDiscussionThread[]) =>

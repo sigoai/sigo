@@ -1,4 +1,4 @@
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { TaskComment, TaskCommentReaction } from "@sigo/tasks/contract";
 import { Check } from "lucide-react";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
@@ -9,6 +9,7 @@ import { PersonMark } from "./task-activity-people.tsx";
 import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
 import { TaskCommentMenu, type TaskCommentActions } from "./task-comment-menu.tsx";
+import { ReactToTaskComment, TaskCommentReactions } from "./task-comment-reactions.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
 import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
@@ -35,6 +36,10 @@ export function TaskCommentArticle({
   waits,
   now,
   actions,
+  reactions,
+  myAccountId,
+  nameOf,
+  onReact,
   lit,
   whole,
   taskId,
@@ -50,6 +55,12 @@ export function TaskCommentArticle({
   readonly waits: boolean;
   readonly now: number;
   readonly actions: TaskCommentActions;
+  /** To this comment, oldest first. */
+  readonly reactions: readonly TaskCommentReaction[];
+  readonly myAccountId: string | null;
+  readonly nameOf: (reaction: TaskCommentReaction) => string;
+  /** Adds the reader's reaction or takes it back. Without it the reader cannot react. */
+  readonly onReact: ((emoji: string, reacted: boolean) => void) | undefined;
   /** The page has just led here. */
   readonly lit: boolean;
   /** A link leads here, so the text is not cut. */
@@ -64,6 +75,9 @@ export function TaskCommentArticle({
   const article = useRef<HTMLElement>(null);
   const { body, via, createdAt, editedAt } = comment;
   const edit = editing.stateOf(comment.id);
+  const mine = new Set(
+    reactions.filter(({ accountId }) => accountId === myAccountId).map(({ emoji }) => emoji),
+  );
   const time = (
     <time
       dateTime={new Date(createdAt).toISOString()}
@@ -110,7 +124,7 @@ export function TaskCommentArticle({
       className={cn(
         "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 outline-none",
         !edit &&
-          "hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
+          "hover:bg-fill-selected has-[[data-comment-tool]:focus-visible]:bg-fill-selected has-[[data-comment-tool][data-state=open]]:bg-fill-selected",
         isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
@@ -137,7 +151,12 @@ export function TaskCommentArticle({
             </span>
           )}
           <span className="flex-1" />
-          {!edit && <TaskCommentMenu author={author.name} actions={actions} />}
+          {!edit && (
+            <span className="flex flex-none gap-0.5">
+              {onReact && <ReactToTaskComment author={author.name} mine={mine} onReact={onReact} />}
+              <TaskCommentMenu author={author.name} actions={actions} />
+            </span>
+          )}
           {editedAt !== null && (
             <span
               title={`Edited ${formatAgo(editedAt, now)}`}
@@ -161,6 +180,12 @@ export function TaskCommentArticle({
         ) : (
           <CommentBody markdown={body} whole={whole} />
         )}
+        <TaskCommentReactions
+          reactions={reactions}
+          myAccountId={myAccountId}
+          nameOf={nameOf}
+          onReact={onReact}
+        />
       </div>
     </article>
   );

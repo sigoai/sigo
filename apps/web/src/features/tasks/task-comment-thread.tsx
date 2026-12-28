@@ -27,6 +27,8 @@ export interface TaskCommentReader {
   readonly drafts: TaskCommentDraftStore;
   readonly now: number;
   readonly actionsFor: TaskCommentActionsFor;
+  /** Adds this person's reaction to a comment, or takes it back. */
+  readonly onReact: (comment: TaskComment, emoji: string, reacted: boolean) => void;
   readonly editing: TaskCommentEditing;
 }
 
@@ -121,6 +123,14 @@ export function TaskCommentThread({
         waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
         now={reader.now}
         actions={reader.actionsFor(comment, thread)}
+        reactions={thread.reactions.filter(({ commentId }) => commentId === comment.id)}
+        myAccountId={reader.accountId}
+        nameOf={({ accountId, accountName }) =>
+          nameOf({ authorId: accountId, authorName: accountName })
+        }
+        onReact={
+          reader.canPost ? (emoji, reacted) => reader.onReact(comment, emoji, reacted) : undefined
+        }
         lit={pointed?.id === comment.id && pointed.lit}
         whole={pointed?.id === comment.id && pointed.whole}
         taskId={thread.taskId}
