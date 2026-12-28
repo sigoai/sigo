@@ -672,6 +672,11 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
 
       // `Updates` over the same Tasks, with enough of them unread to fill many screens.
+      // The switch back to `All tasks` just above has to be over, or it counts here as well.
+      await expect(taskViewTab(ownerPage, "All tasks")).toHaveAttribute("aria-current", "page");
+      await ownerPage.evaluate(
+        () => new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1_000 })),
+      );
       const updatesMs = await ownerPage.evaluate(async () => {
         const tab = document.querySelector<HTMLElement>(
           'nav[aria-label="Views"] button[aria-label^="Updates,"]',
