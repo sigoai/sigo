@@ -205,3 +205,42 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     await fixture.dispose();
   }
 });
+
+test("a mention stays in sight in a Workspace that cannot say yet who waits", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const { owner, member } = fixture;
+    const mei = sender(fixture, member);
+    await sender(fixture, owner).task("click", "Fix Safari pay click");
+    await mei.say("which", "click", `[@Leen](sigo://member/${owner.accountId}) red or blue?`);
+
+    const context = await browser.newContext({ reducedMotion: "reduce" });
+    // The Service is there, but the Workspace never gets its rows.
+    let isHeld = true;
+    await context.routeWebSocket(/\/v1\/workspaces\/[^/]+\/sync(\?|$)/, (socket) => {
+      if (!isHeld) socket.connectToServer();
+    });
+    const page = await fixture.signInOwner(context);
+    await expect(async () => {
+      await comeBack(page);
+      await expect(icon(page)).toHaveAccessibleName(isLit, { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(card(page)).toContainText("red or blue?");
+    await comeBack(page);
+    await expect(icon(page)).toHaveAccessibleName(isLit);
+    await expect(card(page)).toHaveCount(1);
+
+    isHeld = false;
+    await page.reload();
+    await card(page).getByRole("button", { name: "Open" }).click();
+    await expect(page.getByRole("heading", { name: "Fix Safari pay click" })).toBeVisible();
+    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(card(page)).toHaveCount(0);
+    await context.close();
+  } finally {
+    await fixture.dispose();
+  }
+});

@@ -1,41 +1,44 @@
-import { useStore } from "@sigo/state/react";
+import { useShallow, useStore } from "@sigo/state/react";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { useTaskUpdates } from "@sigo/tasks/headless";
-import { isWorkspaceSyncCollectionReady } from "@sigo/workspaces/client";
 import type { WorkspaceInboxMention } from "@sigo/workspaces/contract";
+import { useState } from "react";
 
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-context.tsx";
 
 /**
- * Who waits for the person in the open Workspace, the longest wait first, one for each Task. Undefined until
- * the replica knows. It is right at once, also offline, while the account Inbox hears of it later.
+ * Who waits for the person in the open Workspace, the longest wait first, one for each Task. It hears of a
+ * change before the account Inbox does. `isCurrent` is false while the replica has not caught up with the
+ * Service: somebody may wait then who is not in it. Without a connection it is current once it was.
  */
 export function useOpenWorkspaceMentions({
   session,
   workspace: { id, name, color },
   members,
-}: Pick<WorkspaceTasksContextValue, "session" | "workspace" | "members">):
-  | readonly WorkspaceInboxMention[]
-  | undefined {
+  syncStatus,
+  isOffline,
+}: Pick<
+  WorkspaceTasksContextValue,
+  "session" | "workspace" | "members" | "syncStatus" | "isOffline"
+>): { readonly waiting: readonly WorkspaceInboxMention[]; readonly isCurrent: boolean } {
+  const isSynced = syncStatus === "synced";
+  const [syncedSession, setSyncedSession] = useState<typeof session>();
+  if (isSynced && syncedSession !== session) setSyncedSession(session);
   const updates = useTaskUpdates(session);
   const tasks = session.getCollection(tasksCollectionDescriptor);
-  const waiting = [...updates.values()].filter(({ mentionedAt }) => mentionedAt !== null);
-  const taskOf = (taskId: string) => {
-    const task = tasks.get(taskId);
-    // One that was deleted here a moment ago still has its update.
-    return task && task.deletedAt === null ? task : undefined;
-  };
-  // Only what a card says of these Tasks, so that a change of any other draws nothing.
-  useStore(tasks, () =>
-    JSON.stringify(
-      waiting.map(({ id: taskId }) => [taskOf(taskId)?.identifier, taskOf(taskId)?.title]),
-    ),
+  const mentions = [...updates.values()].filter(({ mentionedAt }) => mentionedAt !== null);
+  // The rows are read here and nowhere else: they can come after the updates, and a change of any other
+  // Task draws nothing.
+  const rows = useStore(
+    tasks,
+    useShallow(() => mentions.map(({ id: taskId }) => tasks.get(taskId))),
   );
-  if (!isWorkspaceSyncCollectionReady(tasks)) return undefined;
-  return waiting
-    .flatMap(({ id: taskId, mentionedAt, news, at }) => {
-      const task = taskOf(taskId);
-      if (!task || mentionedAt === null || news.kind !== "comment") return [];
+  const waiting = mentions
+    .flatMap(({ mentionedAt, news, at }, index) => {
+      const task = rows[index];
+      // One that was deleted here a moment ago still has its update.
+      if (!task || task.deletedAt !== null) return [];
+      if (mentionedAt === null || news.kind !== "comment") return [];
       const { actorId, via, commentId, excerpt } = news;
       const member = members.find(({ accountId }) => accountId === actorId);
       return [
@@ -53,4 +56,5 @@ export function useOpenWorkspaceMentions({
       ];
     })
     .sort((a, b) => a.since - b.since);
+  return { waiting, isCurrent: isSynced || (isOffline && syncedSession === session) };
 }
