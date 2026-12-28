@@ -24,7 +24,11 @@ import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../tasks/task-undo-stack.ts";
 import { CommentMentionNodeView } from "./comment-mention.tsx";
 import { useCommentReferences } from "./comment-references.ts";
-import { COMMENT_SUGGESTIONS_HEIGHT, CommentSuggestionList } from "./comment-suggestion-list.tsx";
+import {
+  COMMENT_SUGGESTIONS_HEIGHT,
+  COMMENT_SUGGESTIONS_INSET,
+  CommentSuggestionList,
+} from "./comment-suggestion-list.tsx";
 import {
   applyCommentSuggestion,
   commentSuggestions,
@@ -108,6 +112,7 @@ export function CommentComposer({
   const suggestions = useEditorMenu({
     containerRef: container,
     height: COMMENT_SUGGESTIONS_HEIGHT,
+    startInset: COMMENT_SUGGESTIONS_INSET,
     // The list belongs to the caret: it goes when the focus does.
     find: (current) => (current.isFocused ? findCommentSuggestionCommand(current) : null),
     itemsOf: (command) => commentSuggestions(references, command),
@@ -118,7 +123,8 @@ export function CommentComposer({
 
   const length = value.trim().length;
   const excess = length - MAX_TASK_COMMENT_LENGTH;
-  const sendable = length > 0 && excess <= 0;
+  // Nothing is posted while a name is half written.
+  const sendable = length > 0 && excess <= 0 && !suggestions.menuProps;
   const open = focused || length > 0;
 
   function submit() {
@@ -176,9 +182,9 @@ export function CommentComposer({
     setInTable(current.isActive("table"));
   }
 
-  const handlers = useRef({ onKeyDown, onChange, onSelection });
+  const handlers = useRef({ onKeyDown, onChange, onSelection, onLeave: suggestions.close });
   useEffect(() => {
-    handlers.current = { onKeyDown, onChange, onSelection };
+    handlers.current = { onKeyDown, onChange, onSelection, onLeave: suggestions.close };
   });
 
   const [extensions] = useState(() => createExtensions(label));
@@ -207,7 +213,7 @@ export function CommentComposer({
     },
     onSelectionUpdate: ({ editor: current }) => handlers.current.onSelection(current),
     onFocus: ({ editor: current }) => handlers.current.onSelection(current),
-    onBlur: ({ editor: current }) => handlers.current.onSelection(current),
+    onBlur: () => handlers.current.onLeave(),
   });
 
   const list = suggestions.menuProps;

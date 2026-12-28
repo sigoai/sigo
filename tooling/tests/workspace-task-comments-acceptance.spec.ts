@@ -229,6 +229,15 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
       }
       // Whatever the role: reply, edit, resolve and reopen, delete and take it back.
       await reply(page, `Answer of the ${name}`);
+      // Name somebody.
+      await field(page).click();
+      await page.keyboard.type(`The ${name} asks @`);
+      const other = page.getByRole("option").first();
+      await expect(other).toBeVisible();
+      const chosen = (await other.locator(".truncate").textContent()) ?? "";
+      await page.keyboard.press("Enter");
+      await page.keyboard.press(`${projectMod}+Enter`);
+      await expect(texts(page).filter({ hasText: `The ${name} asks @${chosen}` })).toHaveCount(1);
       await choose(page, `Answer of the ${name}`, "Edit");
       await expect(field(page, "Edit comment")).toBeFocused();
       await page.keyboard.type(", changed");
@@ -397,22 +406,15 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
     await expect(
-      page.getByRole("button", { name: /follow|react|emoji|attach|mention|subscribe/i }),
+      page.getByRole("button", { name: /follow|react|emoji|attach|subscribe/i }),
     ).toHaveCount(0);
     await expect(activity(page).locator('input[type="file"]')).toHaveCount(0);
 
-    // `@` and `#` are letters, and `/` offers no file and nobody.
+    // `/` offers no file and nobody.
     await field(page).click();
     await expect(
       activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More)/ }),
     ).toHaveCount(0);
-    for (const key of ["@", "@Me", "#", "#PAY"]) {
-      await page.keyboard.type(key);
-      await expect(page.getByRole("listbox")).toHaveCount(0);
-      await expect(page.getByRole("menu")).toHaveCount(0);
-      await page.keyboard.type(" ");
-    }
-    await page.keyboard.press("Enter");
     await page.keyboard.type("/");
     const slash = page.locator(".sigo-doc-slash-menu");
     await expect(slash).toBeVisible();

@@ -8,10 +8,7 @@ import {
 } from "@sigo/tasks/contract";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import {
-  CommentReferencesContext,
-  type CommentReferences,
-} from "../../features/comments/comment-references.ts";
+import { CommentReferencesContext } from "../../features/comments/comment-references.ts";
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
 import type {
   TaskCommentDraftStore,
@@ -22,6 +19,7 @@ import type { TaskCommentActionsFor } from "../../features/tasks/use-task-commen
 import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BOARD_MEMBERS } from "./task-activity-members.ts";
 
 // The Activity of a Task (TaskActivity board, decision 0215), at the 680px of the board and with its words.
 
@@ -179,17 +177,6 @@ const ANSWER = said("Leen", "Safari 17.0 and 17.2 fail, 17.1 works. We fix all o
 const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
 const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([REPLY_ID]);
-
-/** The members on the board, the people of the Task first. */
-const REFERENCES: CommentReferences = {
-  currentAccountId: ME,
-  people: ["Mei", "Leen", ME, "Ana", "Ken", "Sam"].map((name) => ({
-    id: name,
-    name,
-    email: "",
-    isGuest: name === "Sam",
-  })),
-};
 
 /** Drafts that end with the page. */
 function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
@@ -394,7 +381,7 @@ export const taskActivityEntries = {
     covers: [],
     render: () => (
       <GalleryState title="Choosing a person with @" code="state=mentioning">
-        <CommentReferencesContext value={REFERENCES}>
+        <CommentReferencesContext value={BOARD_MEMBERS}>
           <Written reply text="Can you @">
             <Activity />
           </Written>

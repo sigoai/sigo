@@ -30,6 +30,8 @@ export interface EditorMenuOptions<Command extends EditorMenuCommand, Item> {
   readonly containerRef: RefObject<HTMLDivElement | null>;
   /** The greatest height of the menu. */
   readonly height: number;
+  /** Keeps the menu under the start of the command, this far to its left. Without it the menu follows the caret. */
+  readonly startInset?: number | undefined;
   readonly readOnly?: boolean | undefined;
   readonly find: (editor: Editor) => Command | null;
   readonly itemsOf: (command: Command) => readonly Item[];
@@ -52,6 +54,8 @@ export interface EditorMenu<Item> {
   /** Returns true when the open menu used the key. */
   readonly handleKeyDown: (event: KeyboardEvent) => boolean;
   readonly isOpen: () => boolean;
+  /** Closes the menu until the text or the selection changes. What Esc closed stays closed. */
+  readonly close: () => void;
   /** What to draw, or null while the menu is closed. */
   readonly menuProps: EditorMenuProps<Item> | null;
 }
@@ -84,6 +88,7 @@ function placeMenu(
 export function useEditorMenu<Command extends EditorMenuCommand, Item>({
   containerRef,
   height,
+  startInset,
   readOnly = false,
   find,
   itemsOf,
@@ -124,6 +129,12 @@ export function useEditorMenu<Command extends EditorMenuCommand, Item>({
       return;
     }
     const previous = openRef.current;
+    const position = placeMenu(
+      editor,
+      containerRef.current,
+      startInset === undefined ? command.to : command.from,
+      height,
+    );
     show({
       command,
       items,
@@ -131,7 +142,7 @@ export function useEditorMenu<Command extends EditorMenuCommand, Item>({
         previous?.command.from === command.from
           ? Math.min(previous.selectedIndex, items.length - 1)
           : 0,
-      position: placeMenu(editor, containerRef.current, command.to, height),
+      position: { ...position, left: Math.max(0, position.left - (startInset ?? 0)) },
     });
   }
 
@@ -169,6 +180,7 @@ export function useEditorMenu<Command extends EditorMenuCommand, Item>({
     sync,
     handleKeyDown,
     isOpen: () => openRef.current !== null,
+    close: () => show(null),
     menuProps: shown && {
       items: shown.items,
       selectedIndex: shown.selectedIndex,

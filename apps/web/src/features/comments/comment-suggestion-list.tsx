@@ -6,6 +6,8 @@ import type { EditorMenuProps } from "../documents/use-editor-menu.ts";
 import { TaskStatusGlyph } from "../tasks/task-glyphs.tsx";
 import type { CommentSuggestion } from "./comment-suggestions.ts";
 
+/** From the edge of the list to the mark of a row, which stands under the sign. */
+export const COMMENT_SUGGESTIONS_INSET = 12;
 /** The greatest height of the list: ten rows, and it scrolls. */
 export const COMMENT_SUGGESTIONS_HEIGHT = 290;
 

@@ -132,6 +132,10 @@ test("the keys choose a person, and Enter and Esc belong to the list while it is
   expect(field()).not.toHaveFocus();
   expect(draft()).toBe("@");
 
+  // Coming back does not open what was closed.
+  await userEvent.click(field());
+  expect(options()).toEqual([]);
+
   // Command Enter does not post a name that is half written.
   await write("{End} @le{Meta>}{Enter}{/Meta}");
   expect(onSubmit).not.toHaveBeenCalled();
