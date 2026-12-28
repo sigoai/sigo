@@ -50,12 +50,24 @@ export function ChatAppsPage({
       <Text className="mt-1 text-title text-fg-muted">
         {dialog?.lead ?? `${bot.name} on ${computerName}`}
       </Text>
-      {dialog ? <SetupDialog flow={flow} dialog={dialog} /> : <AccountRow flow={flow} />}
+      {dialog ? (
+        <SetupDialog flow={flow} dialog={dialog} />
+      ) : (
+        <AccountRow flow={flow} botName={bot.name} onClose={onClose} />
+      )}
     </SheetScrollView>
   );
 }
 
-function AccountRow({ flow }: { readonly flow: TelegramSetup }) {
+function AccountRow({
+  flow,
+  botName,
+  onClose,
+}: {
+  readonly flow: TelegramSetup;
+  readonly botName: string;
+  readonly onClose: () => void;
+}) {
   const { account, row, busy, problem, notice } = flow;
   return (
     <>
@@ -88,6 +100,38 @@ function AccountRow({ flow }: { readonly flow: TelegramSetup }) {
           <Button variant="ghost" disabled={busy} onPress={row.action}>
             {row.label}
           </Button>
+        )}
+        {account && account.groups.length > 0 && (
+          <View className="border-t border-line-hair py-2">
+            <Text className="text-label font-semibold text-fg-subtle">Allowed groups</Text>
+            {account.groups.map((group) => {
+              const access = group.access === "read" ? "Can read" : "Answer only";
+              return (
+                <View key={group.id}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${group.name} access, ${access}`}
+                    disabled={flow.offline || busy}
+                    onPress={() => flow.editGroup(group)}
+                    className="min-h-11 flex-row items-center gap-2"
+                  >
+                    <Text className="min-w-0 flex-1 text-body text-fg">{group.name}</Text>
+                    <Text className="text-body text-fg-muted">{access}</Text>
+                  </Pressable>
+                  {group.changeModel && (
+                    <View className="items-start">
+                      <Text className="text-label text-danger">
+                        {botName} cannot use this model in groups.
+                      </Text>
+                      <Button variant="ghost" disabled={flow.offline} onPress={onClose}>
+                        Change model
+                      </Button>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
         )}
         {flow.remove && (
           <View className="items-start border-t border-line-hair">
@@ -133,6 +177,31 @@ function SetupDialog({
 
   return (
     <>
+      {dialog.choices && (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Group access"
+          className="mt-4 gap-2"
+        >
+          {dialog.choices.map((choice) => (
+            <Pressable
+              key={choice.name}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice.checked }}
+              disabled={flow.busy}
+              className={
+                choice.checked
+                  ? "rounded-card bg-fill-strong p-3.5"
+                  : "rounded-card bg-fill-faint p-3.5"
+              }
+              onPress={choice.choose}
+            >
+              <Text className="text-body font-semibold text-fg">{choice.name}</Text>
+              <Text className="text-label text-fg-muted">{choice.detail}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {field && (
         <>
           <Button variant="link" onPress={() => void openLink("https://t.me/BotFather")}>
@@ -206,6 +275,11 @@ function SetupDialog({
         >
           {dialog.label}
         </Button>
+        {dialog.removeGroup && (
+          <Button full variant="ghost" disabled={flow.busy} onPress={dialog.removeGroup}>
+            Remove group...
+          </Button>
+        )}
         <Button full variant="ghost" disabled={flow.busy} onPress={flow.close}>
           Cancel
         </Button>

@@ -7,6 +7,7 @@ pub mod test_support;
 use test_support::Boundary;
 
 mod format;
+mod groups;
 mod messages;
 pub mod migration;
 mod notices;
@@ -14,6 +15,7 @@ mod rpc;
 mod store;
 mod telegram;
 
+pub use groups::{Admission, GroupAccess, GroupHost, GroupRequest, GroupTurn, Proposal};
 pub use notices::{DecisionNotice, NoticeSource};
 pub use telegram::Telegram;
 
@@ -58,7 +60,7 @@ struct PairingLink {
     url: String,
     expires_at_ms: i64,
 }
-pub trait Host: Send + Sync {
+pub trait Host: GroupHost + Send + Sync {
     fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
     fn acquire_lease(&self) -> Box<dyn Send + Sync>;
     fn changed(&self);
@@ -96,9 +98,11 @@ pub enum Error {
     Http(u16),
     Unavailable,
     RateLimited(Duration),
+    Migrated(i64),
+    ModelNotIsolated,
+    Paused,
     Rejected,
     Conflict,
-    Privacy,
     Duplicate,
     Missing,
 }
@@ -139,9 +143,13 @@ impl From<Error> for DomainError {
                 )
                 .with_detail("http_status", status.to_string());
             }
-            Error::Unavailable | Error::RateLimited(_) => (
+            Error::Unavailable | Error::RateLimited(_) | Error::Migrated(_) => (
                 ErrorKind::Unavailable,
                 "Telegram is unavailable. Try again.",
+            ),
+            Error::Paused | Error::ModelNotIsolated => (
+                ErrorKind::FailedPrecondition,
+                "Check the Bot's model and status.",
             ),
             Error::Conflict => (
                 ErrorKind::FailedPrecondition,
@@ -150,10 +158,6 @@ impl From<Error> for DomainError {
             Error::Rejected => (
                 ErrorKind::InvalidArgument,
                 "Telegram rejected this token. Enter a token from BotFather.",
-            ),
-            Error::Privacy => (
-                ErrorKind::FailedPrecondition,
-                "Enable group privacy in BotFather and try again.",
             ),
             Error::Duplicate => (
                 ErrorKind::AlreadyExists,
@@ -182,6 +186,7 @@ struct Worker {
 
 struct Context {
     store: Store,
+    groups: Mutex<()>,
     telegram: Telegram,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
@@ -210,6 +215,7 @@ impl ChatApps {
         let store = Store::open(sqlite, dir, environment).await?;
         let context = Arc::new(Context {
             store,
+            groups: Mutex::new(()),
             telegram,
             clock,
             host,
@@ -295,6 +301,7 @@ impl ChatApps {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
         Self::stop_worker(&mut workers, &id).await?;
+        self.context.end_groups(&id).await?;
         self.context.store.remove(id).await?;
         self.context.host.changed();
         Ok(())
@@ -425,6 +432,12 @@ impl Context {
         for update in updates {
             self.store.current(connection).await?;
             let now = self.clock.now().0;
+            if let Some(owner) = self.store.owner(connection.id.clone()).await? {
+                if self.receive_group(connection, owner, &update, now).await? {
+                    wake.notify_one();
+                    continue;
+                }
+            }
             let Some(message) = update
                 .message
                 .and_then(|raw| messages::Inbound::direct(raw, now))
@@ -538,6 +551,8 @@ impl Context {
             .send(
                 connection,
                 messages::Outbound {
+                    reply: None,
+                    topic: None,
                     recipient,
                     text,
                     entities: &[],
@@ -602,6 +617,7 @@ impl Context {
         next_typing: &mut tokio::time::Instant,
     ) -> Result<bool> {
         let mut waiting = false;
+        let group_work = self.flush_groups(connection).await?;
         for pending in self.store.pending(connection.id.clone()).await? {
             let turn = pending.turn;
             let parts = if let Some(parts) = pending.parts {
@@ -643,6 +659,8 @@ impl Context {
                 self.send(
                     connection,
                     messages::Outbound {
+                        reply: None,
+                        topic: None,
                         recipient,
                         text: &part.text,
                         entities: &part.entities,
@@ -684,7 +702,7 @@ impl Context {
                 *next_typing = tokio::time::Instant::now() + delay;
             }
         }
-        Ok(waiting)
+        Ok(waiting || group_work)
     }
 }
 
@@ -730,6 +748,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 4,
                 name: "telegram_connection_state",
                 sql: include_str!("connection.sql"),
+            },
+            Migration {
+                version: 5,
+                name: "telegram_groups",
+                sql: include_str!("groups.sql"),
             },
         ],
     }

@@ -32,17 +32,26 @@ pub(crate) struct Connection {
     pub bot: BotId,
     pub token: SecretString,
     pub telegram_id: i64,
+    pub username: String,
     sealed: String,
     pub send_after: tokio::sync::Mutex<tokio::time::Instant>,
 }
 
 impl Connection {
-    fn new(id: String, bot: BotId, token: SecretString, telegram_id: i64, sealed: String) -> Self {
+    fn new(
+        id: String,
+        bot: BotId,
+        token: SecretString,
+        telegram_id: i64,
+        sealed: String,
+        username: String,
+    ) -> Self {
         Self {
             id,
             bot,
             token,
             telegram_id,
+            username,
             sealed,
             send_after: tokio::sync::Mutex::new(tokio::time::Instant::now()),
         }
@@ -71,15 +80,22 @@ impl Store {
 
     pub(crate) async fn connections(&self, now: i64) -> Result<Vec<Connection>> {
         let rows = self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT id, bot_id, token_envelope, telegram_id FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
-            Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))?
+            let mut query = db.prepare("SELECT id, bot_id, token_envelope, telegram_id, username FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
+            Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_,String>(4)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
         }).await?;
         rows.into_iter()
-            .map(|(id, bot, sealed, telegram_id)| {
+            .map(|(id, bot, sealed, telegram_id, username)| {
                 let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
                     .map_err(|_| Error::Storage)?;
-                Ok(Connection::new(id, bot, token, telegram_id, sealed))
+                Ok(Connection::new(
+                    id,
+                    bot,
+                    token,
+                    telegram_id,
+                    sealed,
+                    username,
+                ))
             })
             .collect()
     }
@@ -145,7 +161,7 @@ impl Store {
              WHERE id = excluded.id AND bot_id = excluded.bot_id AND telegram_id = excluded.telegram_id
              RETURNING owner_id IS NOT NULL, name, username",
             params![row_id, row_bot.as_str(), identity.id, identity.first_name, identity.username, row_sealed],
-            |row| Ok((row.get::<_, bool>(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get::<_, bool>(0)?, row.get(1)?, row.get::<_,String>(2)?)),
         ).optional()?)).await?.ok_or(Error::Duplicate)?;
         let status = if paired {
             Status::Connecting
@@ -157,25 +173,32 @@ impl Store {
                 id: id.clone(),
                 bot: bot.clone(),
                 name,
-                username,
+                username: username.clone(),
                 paired,
                 status,
             },
-            Connection::new(id, bot, token, identity.id, sealed),
+            Connection::new(id, bot, token, identity.id, sealed, username),
         ))
     }
 
     pub(crate) async fn webhook(&self, id: String) -> Result<Connection> {
         let account = id.clone();
-        let (bot, sealed, telegram_id): (BotId, String, i64) = self
+        let (bot, sealed, telegram_id, username): (BotId, String, i64, String) = self
             .sqlite
             .read_async(move |db| {
                 Ok(db
                     .query_row(
-                        "SELECT bot_id, token_envelope, telegram_id FROM chatapp_accounts
+                        "SELECT bot_id, token_envelope, telegram_id,username FROM chatapp_accounts
              WHERE id = ?1 AND connection_state = 'webhook' AND token_envelope IS NOT NULL",
                         [account],
-                        |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?, row.get(2)?)),
+                        |row| {
+                            Ok((
+                                sigo_store::row_id(row, 0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                            ))
+                        },
                     )
                     .optional()?)
             })
@@ -183,7 +206,14 @@ impl Store {
             .ok_or(Error::Missing)?;
         let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
             .map_err(|_| Error::Storage)?;
-        Ok(Connection::new(id, bot, token, telegram_id, sealed))
+        Ok(Connection::new(
+            id,
+            bot,
+            token,
+            telegram_id,
+            sealed,
+            username,
+        ))
     }
 
     pub(crate) async fn state(&self, connection: &Connection, state: &'static str) -> Result<()> {
@@ -216,7 +246,7 @@ impl Store {
                 url: format!("https://t.me/{username}?start={value}"),
                 expires_at_ms,
             },
-            Connection::new(id, bot, token, telegram_id, sealed),
+            Connection::new(id, bot, token, telegram_id, sealed, username),
         ))
     }
 

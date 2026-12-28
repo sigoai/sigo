@@ -14362,7 +14362,15 @@
       },
       "platform": "desktop",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "DeskBotChatApps",
@@ -14380,7 +14388,15 @@
       },
       "platform": "desktop",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "WebBotChatApps",
@@ -14389,7 +14405,15 @@
       },
       "platform": "web",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "WebBotChatApps",
@@ -14407,7 +14431,15 @@
       },
       "platform": "web",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -14417,7 +14449,15 @@
       },
       "platform": "ios",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -14437,7 +14477,15 @@
       },
       "platform": "ios",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -14447,7 +14495,15 @@
       },
       "platform": "android",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -14467,7 +14523,15 @@
       },
       "platform": "android",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "reason": "SIGO-1349 requires immediate revocation for an individual group.",
+          "ticket": "SIGO-1349"
+        }
+      ]
     }
   ]
 }

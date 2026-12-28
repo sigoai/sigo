@@ -1,5 +1,6 @@
 import {
   ChatAccountStatus,
+  GroupAccess,
   ChatAppsService,
   type ChatAccount as WireAccount,
   type DaemonRpcClient,
@@ -9,6 +10,7 @@ import {
   chatAccountSchema,
   pairingLinkSchema,
   type ChatAccount,
+  type AllowedGroup,
   type PairingLink,
 } from "./contract.ts";
 
@@ -24,7 +26,16 @@ const statuses: Partial<Record<number, ChatAccount["status"]>> = {
 
 function decodeAccount(account: WireAccount | undefined, botId: string): ChatAccount {
   if (!account || account.botId !== botId) throw new Error("Check the Bot and try again.");
-  return chatAccountSchema.parse({ ...account, status: statuses[account.status] });
+  const groups = account.groups.map((group) => ({
+    ...group,
+    access:
+      group.access === GroupAccess.READ
+        ? "read"
+        : group.access === GroupAccess.ANSWER_ONLY
+          ? "answer_only"
+          : undefined,
+  }));
+  return chatAccountSchema.parse({ ...account, status: statuses[account.status], groups });
 }
 
 export async function listChatAccounts(
@@ -65,4 +76,20 @@ export async function activateHere(rpc: DaemonRpcClient, accountId: string): Pro
 
 export async function removeChatAccount(rpc: DaemonRpcClient, accountId: string): Promise<void> {
   await rpc.unary(ChatAppsService.method.removeChatAccount, { accountId });
+}
+
+export async function updateAllowedGroup(
+  rpc: DaemonRpcClient,
+  accountId: string,
+  groupId: string,
+  access: AllowedGroup["access"] | "remove",
+): Promise<void> {
+  await rpc.unary(ChatAppsService.method.updateAllowedGroup, {
+    accountId,
+    groupId,
+    change:
+      access === "remove"
+        ? { case: "remove", value: true }
+        : { case: "access", value: access === "read" ? GroupAccess.READ : GroupAccess.ANSWER_ONLY },
+  });
 }

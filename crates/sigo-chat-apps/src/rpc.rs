@@ -1,8 +1,9 @@
 use sigo_protocol::chat_apps::v1::{
     ChatAccount, ChatAccountStatus, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
-    ListChatAccountsRequest, ListChatAccountsResponse, RemoveChatAccountRequest,
-    RemoveChatAccountResponse, SubmitTelegramTokenRequest, SubmitTelegramTokenResponse,
-    UseHereRequest, UseHereResponse,
+    GroupAccess as WireAccess, ListChatAccountsRequest, ListChatAccountsResponse,
+    RemoveChatAccountRequest, RemoveChatAccountResponse, SubmitTelegramTokenRequest,
+    SubmitTelegramTokenResponse, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse,
+    UseHereRequest, UseHereResponse, update_allowed_group_request::Change,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
@@ -27,6 +28,7 @@ impl From<crate::Account> for ChatAccount {
             }
             .into(),
             app: "telegram".into(),
+            groups: Vec::new(),
         }
     }
 }
@@ -54,9 +56,16 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             .list(bot_id(&request.bot_id)?)
             .await
             .map_err(DomainError::from)?;
-        Ok(ListChatAccountsResponse {
-            accounts: accounts.into_iter().map(Into::into).collect(),
-        })
+        let mut result = Vec::new();
+        for account in accounts {
+            result.push(
+                self.context
+                    .account(account)
+                    .await
+                    .map_err(DomainError::from)?,
+            );
+        }
+        Ok(ListChatAccountsResponse { accounts: result })
     }
 
     async fn submit_telegram_token(
@@ -70,7 +79,12 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             .await
             .map_err(DomainError::from)?;
         Ok(SubmitTelegramTokenResponse {
-            account: Some(account.into()),
+            account: Some(
+                self.context
+                    .account(account)
+                    .await
+                    .map_err(DomainError::from)?,
+            ),
         })
     }
 
@@ -100,6 +114,33 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             .await
             .map_err(DomainError::from)?;
         Ok(UseHereResponse {})
+    }
+
+    async fn update_allowed_group(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: UpdateAllowedGroupRequest,
+    ) -> Result<UpdateAllowedGroupResponse, Trailer> {
+        let _lease = self.context.host.acquire_lease();
+        let access = match request.change {
+            Some(Change::Access(value)) if value == WireAccess::AnswerOnly as i32 => {
+                Some(crate::GroupAccess::AnswerOnly)
+            }
+            Some(Change::Access(value)) if value == WireAccess::Read as i32 => {
+                Some(crate::GroupAccess::Read)
+            }
+            Some(Change::Remove(true)) => None,
+            _ => return Err(DomainError::from(Error::Missing).into()),
+        };
+        self.context
+            .update_group(
+                account_id(&request.account_id)?.to_string(),
+                account_id(&request.group_id)?.to_string(),
+                access,
+            )
+            .await
+            .map_err(DomainError::from)?;
+        Ok(UpdateAllowedGroupResponse {})
     }
 
     async fn remove_chat_account(

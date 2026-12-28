@@ -33,6 +33,7 @@ it("pairs a Telegram account using the same link for opening and scanning", asyn
     name: "Ada",
     username: "ada_bot",
     status: ChatAccountStatus.NOT_PAIRED,
+    groups: [],
   };
   const link = { url: "https://t.me/ada_bot?start=code", expiresAtMs: 1_800_000_600_000 };
   server.handleUnary(ChatAppsService.method.submitTelegramToken, ({ botId, token }) => {

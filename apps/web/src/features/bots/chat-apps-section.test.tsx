@@ -15,6 +15,7 @@ const account = {
   username: "iris_example_bot",
   app: "telegram",
   status: ChatAccountStatus.NOT_PAIRED,
+  groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
 };
 
 function open(status?: ChatAccountStatus) {
@@ -33,6 +34,8 @@ function open(status?: ChatAccountStatus) {
           url: "https://t.me/iris_example_bot?start=code",
           expiresAtMs: Date.now() + 600_000,
         };
+      case "UpdateAllowedGroup":
+        return {};
       case "UseHere":
         current = ChatAccountStatus.CONNECTED;
         return {};
@@ -217,4 +220,13 @@ test("the owner can retry a failed link request without submitting another token
   await user.click(await button("Open in Telegram"));
   expect(await screen.findByText("Pair with Iris for Payments")).toBeVisible();
   expect(calls.mock.calls.filter(([method]) => method === "SubmitTelegramToken")).toHaveLength(1);
+});
+
+test("group reads require explicit confirmation and removal is a separate action", async () => {
+  const { user, calls } = open(ChatAccountStatus.CONNECTED);
+  await user.click(await button("Payments access, Answer only"));
+  await user.click(screen.getByRole("radio", { name: /Can read/ }));
+  expect(calls).not.toHaveBeenCalledWith("UpdateAllowedGroup");
+  await user.click(await button("Allow reads"));
+  expect(calls).toHaveBeenCalledWith("UpdateAllowedGroup");
 });

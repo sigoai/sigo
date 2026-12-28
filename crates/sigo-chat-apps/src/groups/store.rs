@@ -1,0 +1,251 @@
+use super::{GroupAccess, Inbound, inbound};
+use crate::{Error, Result, store::Store};
+use rusqlite::{OptionalExtension, params};
+use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
+
+#[derive(PartialEq, Copy, Clone)]
+pub(super) enum State {
+    Allowed,
+    Pending,
+    Blocked,
+}
+
+impl State {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Allowed => "allowed",
+            Self::Pending => "pending",
+            Self::Blocked => "blocked",
+        }
+    }
+}
+
+pub(super) struct Group {
+    pub id: String,
+    pub name: String,
+    pub state: State,
+    pub access: GroupAccess,
+    pub question: Option<DecisionCardId>,
+    pub warned: bool,
+    pub paused_at: Option<i64>,
+    pub limited_at: Option<i64>,
+    pub model_blocked: bool,
+    pub turns: u32,
+}
+
+impl Store {
+    pub(super) async fn group(&self, account: &str, chat: i64, now: i64) -> Result<Option<Group>> {
+        let account = account.to_owned();
+        Ok(self.sqlite.read_async(move|db|Ok(db.query_row(
+            "SELECT id,name,state,access,question,warned,paused_at,limited_at,model_blocked,
+                (SELECT COUNT(DISTINCT t.turn) FROM chatapp_group_turns t JOIN chatapp_threads s ON t.thread=s.id
+                 WHERE s.group_id=g.id AND t.created > ?3)
+             FROM chatapp_groups g WHERE account_id=?1 AND chat=?2",
+            params![account,chat,now.saturating_sub(super::HOUR)], |row| Ok(Group{
+                id:row.get(0)?,name:row.get(1)?,
+                state:match row.get::<_,String>(2)?.as_str() {"allowed"=>State::Allowed,"pending"=>State::Pending,_=>State::Blocked},
+                access:if row.get::<_,String>(3)?=="read" {GroupAccess::Read}else{GroupAccess::AnswerOnly},
+                question:row.get::<_,Option<String>>(4)?.map(|s|s.parse().map_err(|_|rusqlite::Error::InvalidQuery)).transpose()?,
+                warned:row.get(5)?,paused_at:row.get(6)?,limited_at:row.get(7)?,model_blocked:row.get(8)?,turns:row.get(9)?,
+            })
+        ).optional()?)).await?)
+    }
+
+    pub(super) async fn join(
+        &self,
+        account: &str,
+        chat: &inbound::Chat,
+        state: State,
+        now: i64,
+    ) -> Result<Group> {
+        let name = inbound::label(chat.title.as_deref().unwrap_or_default(), "Telegram group");
+        let id = chat.id;
+        let key = super::Uuid::new_v4().to_string();
+        let account_id = account.to_owned();
+        self.sqlite.write_async(move |db|{
+            db.execute("INSERT INTO chatapp_groups (id,account_id,chat,name,state) VALUES(?1,?2,?3,?4,?5)
+                ON CONFLICT(account_id,chat) DO UPDATE SET name=excluded.name,state=excluded.state,id=excluded.id,
+                    question=NULL,warned=0
+                WHERE chatapp_groups.state='blocked' AND excluded.state!='blocked'",
+                params![key,account_id,id,name,state.key()])?;
+            Ok(())
+        }).await?;
+        self.group(account, id, now).await?.ok_or(Error::Missing)
+    }
+
+    pub(super) async fn question(&self, group: &str, card: DecisionCardId) -> Result<()> {
+        let group = group.to_owned();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_groups SET question=?2 WHERE id=?1",
+                    params![group, card.as_str()],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn admit(&self, group: &str, state: State) -> Result<()> {
+        let group = group.to_owned();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_groups SET state=?2,question=NULL WHERE id=?1",
+                    params![group, state.key()],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn warn(&self, group: &str, notice: &'static str, now: i64) -> Result<()> {
+        let group = group.to_owned();
+        let sql = match notice {
+            "This Bot is paused." => "UPDATE chatapp_groups SET paused_at=?2 WHERE id=?1",
+            "This group has reached its hourly limit. Try again later." => {
+                "UPDATE chatapp_groups SET limited_at=?2 WHERE id=?1"
+            }
+            "I cannot answer here with my current model." => {
+                "UPDATE chatapp_groups SET model_blocked=1 WHERE id=?1 AND ?2 IS NOT NULL"
+            }
+            _ => "UPDATE chatapp_groups SET warned=1 WHERE id=?1 AND ?2 IS NOT NULL",
+        };
+        self.sqlite
+            .write_async(move |db| Ok(db.execute(sql, params![group, now])?))
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn threads(&self, group: &str) -> Result<Vec<ConversationId>> {
+        let group = group.to_owned();
+        Ok(self
+            .sqlite
+            .read_async(move |db| {
+                let mut query = db.prepare("SELECT id FROM chatapp_threads WHERE group_id=?1")?;
+                Ok(query
+                    .query_map([group], |r| sigo_store::row_id(r, 0))?
+                    .collect::<rusqlite::Result<_>>()?)
+            })
+            .await?)
+    }
+
+    pub(super) async fn revoke(&self, group: &str) -> Result<()> {
+        let group = group.to_owned();
+        self.sqlite.write_async(move |db| {
+            let tx=db.transaction()?;
+            tx.execute("DELETE FROM chatapp_threads WHERE group_id=?1",[&group])?;
+            tx.execute("UPDATE chatapp_groups SET state='blocked', access='answer_only', question=NULL, model_blocked=0 WHERE id=?1",[group])?;
+            tx.commit()?;
+            Ok(())
+        }).await?;
+        Ok(())
+    }
+
+    pub(super) async fn migrate(&self, account: &str, old: i64, new: i64) -> Result<()> {
+        let account = account.to_owned();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_groups SET chat=?3 WHERE account_id=?1 AND chat=?2",
+                    params![account, old, new],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn thread(
+        &self,
+        group: &str,
+        message: &Inbound,
+    ) -> Result<Option<ConversationId>> {
+        let group = group.to_owned();
+        let (topic, reply, chat) = (message.topic, message.reply, message.chat.id);
+        Ok(self.sqlite.read_async(move|db|Ok(db.query_row(
+            "SELECT t.id FROM chatapp_threads t WHERE t.group_id=?1 AND (t.topic=?2 OR (t.topic IS NULL AND ?2 IS NULL AND
+                EXISTS(SELECT 1 FROM chatapp_group_replies r WHERE r.thread=t.id AND r.chat=?3 AND r.message=?4)))",
+            params![group,topic,chat,reply],|r|sigo_store::row_id(r,0)).optional()?)).await?)
+    }
+
+    pub(super) async fn bind(
+        &self,
+        group: &str,
+        thread: &ConversationId,
+        topic: Option<i64>,
+    ) -> Result<()> {
+        let (group, thread) = (group.to_owned(), thread.clone());
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "INSERT INTO chatapp_threads(id,group_id,topic) VALUES (?1,?2,?3)",
+                    params![thread.as_str(), group, topic],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn accept_group(
+        &self,
+        account: &str,
+        thread: &ConversationId,
+        turn: &TurnId,
+        message: &Inbound,
+        id: i64,
+        now: i64,
+    ) -> Result<()> {
+        let (account, thread, turn, chat, message) = (
+            account.to_owned(),
+            thread.clone(),
+            turn.clone(),
+            message.chat.id,
+            message.message,
+        );
+        self.sqlite.write_async(move|db|{
+            let tx=db.transaction()?;
+            tx.execute("INSERT INTO chatapp_updates(account_id,update_id,turn_id) VALUES(?1,?2,?3)",params![account,id,turn.as_str()])?;
+            tx.execute("INSERT INTO chatapp_group_turns(thread,update_id,turn,original_chat,message,created) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![thread.as_str(),id,turn.as_str(),chat,message,now])?;
+            tx.execute("UPDATE chatapp_groups SET model_blocked=0 WHERE id=(SELECT group_id FROM chatapp_threads WHERE id=?1)",[thread.as_str()])?;
+            tx.commit()?;
+            Ok(())
+        }).await?;
+        Ok(())
+    }
+}
+
+impl Store {
+    pub(super) async fn chats(&self, account: &str) -> Result<Vec<i64>> {
+        let account = account.to_owned();
+        Ok(self.sqlite.read_async(move|db|{
+            let mut query=db.prepare("SELECT chat FROM chatapp_groups WHERE account_id=?1 AND state!='blocked' ORDER BY name,id")?;
+            Ok(query.query_map([account],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        }).await?)
+    }
+
+    pub(super) async fn group_bot(
+        &self,
+        account: String,
+        id: String,
+    ) -> Result<sigo_types::id::BotId> {
+        self.sqlite.read_async(move|db|Ok(db.query_row("SELECT a.bot_id FROM chatapp_accounts a JOIN chatapp_groups g ON a.id=g.account_id
+            WHERE a.id=?1 AND g.id=?2 AND g.state='allowed'",params![account,id],|r|sigo_store::row_id(r,0)).optional()?)).await?.ok_or(Error::Missing)
+    }
+
+    pub(super) async fn set_access(&self, id: String, access: GroupAccess) -> Result<()> {
+        let level = match access {
+            GroupAccess::AnswerOnly => "answer_only",
+            GroupAccess::Read => "read",
+        };
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_groups SET access=?2 WHERE id=?1",
+                    params![id, level],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+}

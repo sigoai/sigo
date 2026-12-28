@@ -1,3 +1,4 @@
+mod groups;
 mod notices;
 
 use super::{

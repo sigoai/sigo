@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 #[derive(Clone, Copy)]
 pub(crate) struct Outbound<'a> {
     pub recipient: i64,
+    pub reply: Option<i64>,
+    pub topic: Option<i64>,
     pub text: &'a str,
     pub entities: &'a [crate::format::Entity],
 }

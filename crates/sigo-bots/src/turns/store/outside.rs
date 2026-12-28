@@ -260,7 +260,7 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT l.card_id, l.position, l.kind, l.pr_url
+                    "SELECT l.card_id, l.position, l.kind, l.pr_url, json_extract(c.payload_json,'$.turnId')
                  FROM bot_proposal_lines l JOIN bot_decision_cards c ON c.id = l.card_id
                  WHERE c.scope_id = ?1 AND c.conversation_id = ?2 AND l.acknowledged = 0
                  ORDER BY c.created_at, l.card_id, l.position",
@@ -273,6 +273,7 @@ impl TurnStore {
                     let text = crate::turns::proposals::line_text(&kind, url.as_deref())
                         .ok_or(rusqlite::Error::InvalidQuery)?;
                     Ok(crate::ProposalLine {
+                        turn_id: sigo_store::row_id(row,4)?,
                         id: format!("{card}:{position}"),
                         conversation_id: conversation.clone(),
                         text,

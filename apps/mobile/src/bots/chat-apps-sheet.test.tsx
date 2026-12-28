@@ -36,6 +36,7 @@ test("the sheet pairs Telegram with the Bot using the link displayed on the phon
     username: "iris_example_bot",
     app: "telegram",
     status: ChatAccountStatus.NOT_PAIRED,
+    groups: [],
   };
   let current: (Omit<typeof account, "status"> & { status: ChatAccountStatus }) | undefined;
   const rpc = createFakeRpcClient(({ method }) => {

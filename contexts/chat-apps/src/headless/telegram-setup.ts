@@ -1,7 +1,7 @@
 import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { useEffect, useState } from "react";
 
-import type { ChatAccount, PairingLink } from "../contract.ts";
+import type { AllowedGroup, ChatAccount, PairingLink } from "../contract.ts";
 import type { BotChatAccounts } from "./index.ts";
 
 interface Place {
@@ -12,6 +12,8 @@ interface Place {
 }
 
 type Step =
+  | { name: "group"; account: ChatAccount; group: AllowedGroup; access: AllowedGroup["access"] }
+  | { name: "removeGroup"; account: ChatAccount; group: AllowedGroup }
   | { name: "choose" }
   | { name: "token"; account?: ChatAccount | undefined }
   | { name: "pair"; account: ChatAccount; link: PairingLink }
@@ -26,6 +28,8 @@ interface Dialog {
   destructive?: boolean;
   confirm?: () => void;
   url?: string;
+  choices?: { name: string; detail: string; checked: boolean; choose: () => void }[];
+  removeGroup?: () => void;
   field?: {
     token: string;
     edit: (value: string) => void;
@@ -42,7 +46,7 @@ function tokenProblem(error: unknown) {
     case StatusCode.INVALID_ARGUMENT:
       return "Telegram rejected this token. Paste a new one from BotFather.";
     case StatusCode.FAILED_PRECONDITION:
-      return "Enable group privacy in BotFather and try again.";
+      return "Check the Bot and its pairing status in Chat apps.";
     case StatusCode.ALREADY_EXISTS:
       return "This computer already has a Telegram account for this Bot. Check Chat apps.";
     case StatusCode.UNAVAILABLE:
@@ -68,6 +72,7 @@ export interface TelegramSetup {
   close: () => void;
   add: (() => void) | undefined;
   remove: (() => void) | undefined;
+  editGroup: (group: AllowedGroup) => void;
   busy: boolean;
   problem: string | undefined;
   offline: boolean;
@@ -149,6 +154,24 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
       close();
     } catch {
       setProblem("Could not use Telegram here. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeGroup(
+    target: ChatAccount,
+    group: AllowedGroup,
+    access: AllowedGroup["access"] | "remove",
+  ) {
+    if (offline || busy) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await api.updateGroup(target.id, group.id, access);
+      close();
+    } catch {
+      setProblem("Check the group's current access and try again.");
     } finally {
       setBusy(false);
     }
@@ -244,6 +267,39 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
       confirm: onTryAgain,
     };
     if (offline && step.name !== "token") return reconnect;
+    if (step.name === "group") {
+      return {
+        title: `Access for ${step.group.name}`,
+        lead: `Everyone in the group sees what ${botName} shares. Only you can start a proposed Task in Sigo.`,
+        label: step.access === "read" ? "Allow reads" : "Answer only",
+        disabled: busy || step.group.access === step.access,
+        choices: [
+          {
+            name: "Answer only",
+            detail: `${botName} answers from the messages addressed to it.`,
+            checked: step.access === "answer_only",
+            choose: () => setStep({ ...step, access: "answer_only" }),
+          },
+          {
+            name: "Can read",
+            detail: `${botName} can use all its read permissions for the group. Its memory stays private.`,
+            checked: step.access === "read",
+            choose: () => setStep({ ...step, access: "read" }),
+          },
+        ],
+        confirm: () => void changeGroup(step.account, step.group, step.access),
+        removeGroup: () => start({ name: "removeGroup", account: step.account, group: step.group }),
+      };
+    }
+    if (step.name === "removeGroup") {
+      return {
+        title: `Remove ${step.group.name}?`,
+        lead: `${botName} stops answering this group immediately. You can still read its conversations in Bot home.`,
+        label: "Remove group",
+        destructive: true,
+        confirm: () => void changeGroup(step.account, step.group, "remove"),
+      };
+    }
     if (step.name === "choose") {
       return {
         title: "Add chat app",
@@ -273,6 +329,7 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
           help: problem ?? "Paste the token for your Telegram bot.",
           disclosure: [
             `The token stays on ${computerName}.`,
+            "For group mentions, turn off privacy mode in BotFather. Telegram then sends every group message to this computer. Sigo discards messages that do not address the Bot.",
             "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
             `Anyone with your Telegram account can speak to ${botName} as you, read what ${botName} can read and start work in a new Worktree.`,
           ],
@@ -326,6 +383,10 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
         ? () => start({ name: "choose" })
         : undefined,
     remove: account && !api.accounts.isError ? () => start({ name: "remove", account }) : undefined,
+    editGroup: (group) => {
+      if (account && !offline && !busy && !api.accounts.isError)
+        start({ name: "group", account, group, access: group.access });
+    },
     busy,
     problem,
     offline,

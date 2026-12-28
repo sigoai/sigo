@@ -24,6 +24,10 @@ service ChatAppsService {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  rpc UpdateAllowedGroup(UpdateAllowedGroupRequest) returns (UpdateAllowedGroupResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc RemoveChatAccount(RemoveChatAccountRequest) returns (RemoveChatAccountResponse) {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -48,6 +52,32 @@ message ChatAccount {
   string name = 4;
   string username = 5;
   ChatAccountStatus status = 6;
+  repeated AllowedGroup groups = 7;
+}
+
+enum GroupAccess {
+  GROUP_ACCESS_UNSPECIFIED = 0;
+  GROUP_ACCESS_ANSWER_ONLY = 1;
+  GROUP_ACCESS_READ = 2;
+}
+
+message AllowedGroup {
+  string id = 1;
+  string name = 2;
+  GroupAccess access = 3;
+  bool change_model = 4;
+}
+
+message UpdateAllowedGroupRequest {
+  string account_id = 1;
+  string group_id = 2;
+  oneof change {
+    GroupAccess access = 3;
+    bool remove = 4;
+  }
+}
+
+message UpdateAllowedGroupResponse {
 }
 
 message ListChatAccountsRequest {

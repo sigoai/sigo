@@ -31,7 +31,8 @@ struct Refusal {
 
 #[derive(Deserialize)]
 struct Parameters {
-    retry_after: u32,
+    retry_after: Option<u32>,
+    migrate_to_chat_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -45,13 +46,13 @@ pub(crate) struct Identity {
     pub first_name: String,
     pub username: String,
     is_bot: bool,
-    can_read_all_group_messages: bool,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Update {
     pub update_id: i64,
     pub message: Option<Value>,
+    pub my_chat_member: Option<Value>,
 }
 
 fn transport(error: &reqwest::Error) -> Error {
@@ -120,7 +121,7 @@ impl Telegram {
             .map_err(|error| transport(&error))?;
         let status = response.status().as_u16();
         match status {
-            200 | 429 => {}
+            200 | 400 | 429 => {}
             401 | 404 => return Err(Error::Rejected),
             409 => return Err(Error::Conflict),
             _ => return Err(Error::Http(status)),
@@ -132,17 +133,24 @@ impl Telegram {
             }
             bytes.extend_from_slice(&chunk);
         }
-        if status == 429 {
+        if status == 400 || status == 429 {
             let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
             if !error.ok
-                && error.error_code == 429
+                && error.error_code == status
                 && let Some(parameters) = error.parameters
             {
-                return Err(Error::RateLimited(Duration::from_secs(
-                    parameters.retry_after.into(),
-                )));
+                if status == 400
+                    && let Some(id) = parameters.migrate_to_chat_id.filter(|id| *id < 0)
+                {
+                    return Err(Error::Migrated(id));
+                }
+                if status == 429
+                    && let Some(seconds) = parameters.retry_after
+                {
+                    return Err(Error::RateLimited(Duration::from_secs(seconds.into())));
+                }
             }
-            return Err(Error::Unavailable);
+            return Err(Error::Http(status));
         }
         let reply: Response<T> = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
         if !reply.ok {
@@ -178,9 +186,6 @@ impl Telegram {
                 .all(|c| c.is_ascii_alphanumeric() || c == b'_')
         {
             return Err(Error::Rejected);
-        }
-        if bot.can_read_all_group_messages {
-            return Err(Error::Privacy);
         }
         Ok(bot)
     }
@@ -225,6 +230,12 @@ impl Telegram {
         message: crate::messages::Outbound<'_>,
     ) -> Result<i64> {
         let mut body = json!({"chat_id": message.recipient, "text": message.text});
+        if let Some(message_id) = message.reply {
+            body["reply_parameters"] = json!({"message_id":message_id});
+        }
+        if let Some(topic) = message.topic {
+            body["message_thread_id"] = json!(topic);
+        }
         if !message.entities.is_empty() {
             body.as_object_mut()
                 .ok_or(Error::Storage)?
@@ -239,7 +250,7 @@ impl Telegram {
         token: &SecretString,
         offset: Option<i64>,
     ) -> Result<Vec<Update>> {
-        let mut body = json!({"timeout": 30, "allowed_updates": ["message"]});
+        let mut body = json!({"timeout": 30, "allowed_updates": ["message", "my_chat_member"]});
         if let Some(offset) = offset {
             body.as_object_mut()
                 .ok_or(Error::Storage)?

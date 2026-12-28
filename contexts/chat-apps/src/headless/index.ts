@@ -8,8 +8,9 @@ import {
   getPairingLink,
   removeChatAccount,
   activateHere,
+  updateAllowedGroup,
 } from "../client.ts";
-import type { ChatAccount, PairingLink } from "../contract.ts";
+import type { AllowedGroup, ChatAccount, PairingLink } from "../contract.ts";
 
 export { useTelegramSetup, type TelegramSetup } from "./telegram-setup.ts";
 
@@ -17,6 +18,11 @@ export interface BotChatAccounts {
   accounts: UseQueryResult<ChatAccount[]>;
   submitToken(token: string): Promise<ChatAccount>;
   pairingLink(accountId: string): Promise<PairingLink>;
+  updateGroup(
+    accountId: string,
+    groupId: string,
+    access: AllowedGroup["access"] | "remove",
+  ): Promise<void>;
   remove(accountId: string): Promise<void>;
   activateHere(accountId: string): Promise<void>;
 }
@@ -57,6 +63,13 @@ export function useBotChatAccounts(
     activateHere: async (accountId) => {
       await activateHere(rpc, accountId);
       await cache.invalidateQueries({ queryKey });
+    },
+    updateGroup: async (accountId, groupId, access) => {
+      try {
+        await updateAllowedGroup(rpc, accountId, groupId, access);
+      } finally {
+        await cache.invalidateQueries({ queryKey });
+      }
     },
     remove: async (accountId) => {
       await removeChatAccount(rpc, accountId);

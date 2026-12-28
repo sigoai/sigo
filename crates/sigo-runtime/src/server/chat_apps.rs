@@ -2,8 +2,13 @@ use super::{
     Arc, BotsServiceState, BotsServices, DomainError, RuntimeActivityTracker, RuntimeHostConfig,
     RuntimeLifecycle, RuntimeStatePublisher, SqliteStore, SystemClock,
 };
-use sigo_chat_apps::{ChatApps, Host, Telegram};
+use sigo_bots::{OutsideAccess, OutsideError, OwnerMessages};
+use sigo_chat_apps::{
+    Admission, ChatApps, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn, Host, Proposal,
+    Telegram,
+};
 use sigo_service_client::RuntimeRelay;
+use sigo_types::id::ConversationId;
 use sigo_types::{
     BoxFuture,
     id::{BotId, DecisionCardId, OperationId, TurnId},
@@ -15,6 +20,212 @@ struct Ports {
     activity: RuntimeActivityTracker,
     publisher: RuntimeStatePublisher,
     relay: Arc<dyn RuntimeRelay>,
+}
+
+impl Ports {
+    fn messages(&self) -> Result<OwnerMessages, Error> {
+        Ok(self
+            .bots
+            .as_ref()
+            .ok_or(Error::Missing)?
+            .turns
+            .owner_messages())
+    }
+}
+
+fn access(level: GroupAccess) -> OutsideAccess {
+    match level {
+        GroupAccess::AnswerOnly => OutsideAccess::AnswerOnly,
+        GroupAccess::Read => OutsideAccess::Read,
+    }
+}
+
+fn outside_error(error: OutsideError) -> Error {
+    match error {
+        OutsideError::ModelNotIsolated => Error::ModelNotIsolated,
+        OutsideError::Rejected(e) if e.code == sigo_types::error::codes::BOT_PAUSED => {
+            Error::Paused
+        }
+        OutsideError::Rejected(e) if e.code == sigo_types::error::codes::MODEL_NOT_READY => {
+            Error::ModelNotIsolated
+        }
+        OutsideError::Rejected(e) => Error::Bot(e.kind),
+    }
+}
+
+impl GroupHost for Ports {
+    fn ask<'a>(
+        &'a self,
+        request: GroupRequest<'a>,
+    ) -> BoxFuture<'a, Result<DecisionCardId, Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            let name = bots
+                .summaries()
+                .await
+                .map_err(|_| Error::Storage)?
+                .into_iter()
+                .find(|s| s.id == *request.bot)
+                .ok_or(Error::Missing)?
+                .name;
+            let payload = serde_json::json!({
+                "title":"Telegram group", "prompt":format!("Allow {name} in {}?",request.name),
+                "answerableOn":"trusted_device","allowFreeText":false,
+                "options":[{"key":"allow","label":"Allow"},{"key":"decline","label":"Decline"}]
+            });
+            let card = bots
+                .turns
+                .open_decision_card(request.bot, "question", request.group, &payload, false)
+                .await
+                .map_err(|_| Error::Storage)?
+                .ok_or(Error::Missing)?;
+            Ok(card.id)
+        })
+    }
+
+    fn admission<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Admission, Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            let card = bots
+                .turns
+                .turn_store()
+                .get_decision_card(card)
+                .await
+                .map_err(|_| Error::Storage)?
+                .filter(|c| c.bot_id == *bot)
+                .ok_or(Error::Missing)?;
+            Ok(match card.status.as_str() {
+                "pending" => Admission::Pending,
+                "answered"
+                    if card.answer.is_some_and(|a| {
+                        a["optionKey"] == "allow" && a["source"]["kind"] == "trusted_device"
+                    }) =>
+                {
+                    Admission::Granted
+                }
+                _ => Admission::Declined,
+            })
+        })
+    }
+
+    fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match self.messages() {
+                Ok(m) => m.isolated_for_outside(bot).await,
+                Err(_) => false,
+            }
+        })
+    }
+
+    fn open_thread<'a>(
+        &'a self,
+        bot: &'a BotId,
+        title: &'a str,
+        level: GroupAccess,
+    ) -> BoxFuture<'a, Result<ConversationId, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .open_outside(bot, title, "Telegram", access(level))
+                .await
+                .map_err(outside_error)
+        })
+    }
+
+    fn set_access<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        level: GroupAccess,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .set_outside_access(bot, thread, access(level))
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn end_thread<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .end_outside(bot, thread)
+                .await
+                .map_err(outside_error)
+        })
+    }
+
+    fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .send_outside(
+                    turn.bot,
+                    turn.conversation,
+                    turn.operation,
+                    turn.speaker,
+                    turn.text,
+                )
+                .await
+                .map_err(outside_error)
+        })
+    }
+
+    fn group_reply<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<Option<String>, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .outside_reply(bot, thread, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn proposals<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+    ) -> BoxFuture<'a, Result<Vec<Proposal>, Error>> {
+        Box::pin(async move {
+            Ok(self
+                .messages()?
+                .proposal_lines(bot, thread)
+                .await
+                .map_err(outside_error)?
+                .into_iter()
+                .map(|line| Proposal {
+                    id: line.id,
+                    turn: line.turn_id,
+                    text: line.text,
+                })
+                .collect())
+        })
+    }
+
+    fn confirm_proposal<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .acknowledge_proposal_line(bot, thread, id)
+                .await
+                .map_err(outside_error)?;
+            Ok(())
+        })
+    }
 }
 
 impl Host for Ports {
@@ -80,12 +291,9 @@ impl Host for Ports {
         card: &'a DecisionCardId,
         version: u32,
         text: &'a str,
-    ) -> BoxFuture<'a, Result<bool, sigo_chat_apps::Error>> {
+    ) -> BoxFuture<'a, Result<bool, Error>> {
         Box::pin(async move {
-            let bots = self
-                .bots
-                .as_ref()
-                .ok_or(sigo_chat_apps::Error::Unavailable)?;
+            let bots = self.bots.as_ref().ok_or(Error::Unavailable)?;
             let result = bots
                 .turns
                 .owner_messages()
@@ -102,7 +310,7 @@ impl Host for Ports {
                 {
                     Ok(false)
                 }
-                Err(_) => Err(sigo_chat_apps::Error::Unavailable),
+                Err(_) => Err(Error::Unavailable),
             }
         })
     }

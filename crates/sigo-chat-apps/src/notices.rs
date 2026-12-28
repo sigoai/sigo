@@ -93,6 +93,8 @@ impl Context {
             self.send(
                 connection,
                 Outbound {
+                    reply: None,
+                    topic: None,
                     recipient: owner,
                     text: &text,
                     entities: &[],
@@ -142,6 +144,8 @@ impl Context {
                 .send(
                     connection,
                     Outbound {
+                        reply: None,
+                        topic: None,
                         recipient: owner,
                         text: &text,
                         entities: &[],

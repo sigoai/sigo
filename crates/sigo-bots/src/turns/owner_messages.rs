@@ -88,6 +88,7 @@ impl DecisionEvents {
 /// One pending line for the opener of an Outside conversation. Its ID survives restarts and moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposalLine {
+    pub turn_id: TurnId,
     pub id: String,
     pub conversation_id: ConversationId,
     pub text: String,
@@ -148,6 +149,13 @@ impl OwnerMessages {
             .map_err(Into::into)
     }
 
+    pub async fn isolated_for_outside(&self, bot: &BotId) -> bool {
+        self.0
+            .resolve_brain_target(bot)
+            .await
+            .is_ok_and(|target| target.isolated_for_outside())
+    }
+
     pub async fn open_outside(
         &self,
         bot_id: &BotId,
@@ -174,6 +182,21 @@ impl OwnerMessages {
         }
         self.0.emit_bots_updated().await;
         Ok(id)
+    }
+
+    pub async fn set_outside_access(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        access: OutsideAccess,
+    ) -> Result<(), DomainError> {
+        let (bot, conversation) = (bot.clone(), conversation.clone());
+        self.0.turn_store().sqlite().write_async(move |db| {
+            let level=match access {OutsideAccess::AnswerOnly=>"answer_only", OutsideAccess::Read=>"read"};
+            db.execute("UPDATE bot_conversations SET access_level=?1 WHERE bot_id=?2 AND id=?3 AND kind='outside' AND ended=0",
+                rusqlite::params![level,bot.as_str(),conversation.as_str()])?;
+            Ok(())
+        }).await.map_err(TurnCommandError::from).map_err(IntoDomainError::into_domain_error)
     }
 
     /// Close admission and keep the transcript available. An active reply is stopped.
@@ -265,6 +288,15 @@ impl OwnerMessages {
         }
     }
 
+    pub async fn outside_reply(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<Option<String>, DomainError> {
+        self.reply_in(bot, conversation, turn).await
+    }
+
     /// A settled turn with no assistant message has an empty reply. Only pending turns
     /// return None, so the caller can retire a delivery without sending an empty message.
     pub async fn settled_reply(
@@ -272,7 +304,16 @@ impl OwnerMessages {
         bot: &BotId,
         turn: &TurnId,
     ) -> Result<Option<String>, DomainError> {
-        let (bot, turn) = (bot.clone(), turn.clone());
+        self.reply_in(bot, &ConversationId::owner(bot), turn).await
+    }
+
+    async fn reply_in(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<Option<String>, DomainError> {
+        let (bot, turn, conversation) = (bot.clone(), turn.clone(), conversation.clone());
         self.0
             .turn_store()
             .sqlite()
@@ -283,9 +324,9 @@ impl OwnerMessages {
                         "SELECT COALESCE(json_extract(i.payload_json, '$.parts[0].text'), '')
                    FROM bot_turns t LEFT JOIN bot_conversation_items i
                      ON i.turn_id = t.id AND i.kind = 'assistant_message'
-                  WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = t.bot_id
+                  WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = ?3
                     AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
-                        rusqlite::params![turn.as_str(), bot.as_str()],
+                        rusqlite::params![turn.as_str(), bot.as_str(), conversation.as_str()],
                         |row| row.get(0),
                     )
                     .optional()?)

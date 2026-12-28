@@ -1,6 +1,6 @@
 import { useBotChatAccounts, useTelegramSetup } from "@sigo/chat-apps/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
-import { Send } from "lucide-react";
+import { ChevronsUpDown, Send } from "lucide-react";
 
 import { Button, Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { QrCode } from "../../ui/qr-code.tsx";
@@ -74,6 +74,51 @@ export function ChatAppsSection({
             )}
           </div>
         )}
+        {account && account.groups.length > 0 && (
+          <div className="mx-2 border-t border-line-hair py-2">
+            <h2 className="text-label font-semibold text-fg-subtle">Allowed groups</h2>
+            {account.groups.map((group) => {
+              const access = group.access === "read" ? "Can read" : "Answer only";
+              return (
+                <div key={group.id}>
+                  <div className="flex items-center gap-2 py-1 text-body text-fg">
+                    <span className="min-w-0 flex-1 break-words">{group.name}</span>
+                    <button
+                      type="button"
+                      className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+                      aria-haspopup="dialog"
+                      aria-label={`${group.name} access, ${access}`}
+                      disabled={offline || flow.busy || api.accounts.isError}
+                      onClick={() => flow.editGroup(group)}
+                    >
+                      {access}
+                      <ChevronsUpDown aria-hidden="true" className="size-3" />
+                    </button>
+                  </div>
+                  {group.changeModel && (
+                    <>
+                      <p className="text-label text-danger">
+                        {bot.name} cannot use this model in groups.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={offline}
+                        className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+                        onClick={() =>
+                          document
+                            .querySelector<HTMLElement>('[data-slot="bot-model-settings"]')
+                            ?.scrollIntoView({ block: "start" })
+                        }
+                      >
+                        Change model
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
         {flow.remove && (
           <div className="mx-2 border-t border-line-hair py-1">
             <button
@@ -120,6 +165,25 @@ export function ChatAppsSection({
           >
             <DialogTitle className="text-title font-semibold">{dialog.title}</DialogTitle>
             <p className="m-0 text-body text-fg-muted">{dialog.lead}</p>
+            {dialog.choices && (
+              <div role="radiogroup" aria-label="Group access">
+                {dialog.choices.map((choice) => (
+                  <label key={choice.name} className="flex gap-3 py-2 text-body text-fg">
+                    <input
+                      type="radio"
+                      name="groupAccess"
+                      checked={choice.checked}
+                      disabled={flow.busy}
+                      onChange={choice.choose}
+                    />
+                    <span>
+                      {choice.name}
+                      <span className="block text-label text-fg-muted">{choice.detail}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
             {dialog.field && (
               <>
                 <a
@@ -165,6 +229,16 @@ export function ChatAppsSection({
               </p>
             )}
             <footer className="flex justify-end gap-2">
+              {dialog.removeGroup && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={flow.busy}
+                  onClick={dialog.removeGroup}
+                >
+                  Remove group...
+                </Button>
+              )}
               <Button variant="ghost" disabled={flow.busy} type="button" onClick={flow.close}>
                 Cancel
               </Button>
