@@ -87,6 +87,7 @@ function AccountRow({
   readonly onClose: () => void;
 }) {
   const { account, row, busy, problem, notice } = flow;
+  const colors = useThemeColors();
   return (
     <>
       <View className="mt-4 rounded-card bg-fill-faint px-3.5">
@@ -125,7 +126,7 @@ function AccountRow({
             {account.groups.map((group) => {
               const access = group.access === "read" ? "Can read" : "Answer only";
               return (
-                <View key={group.id}>
+                <View key={group.id} className="border-b border-line-hair last:border-b-0">
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${group.name} access, ${access}`}
@@ -135,6 +136,12 @@ function AccountRow({
                   >
                     <Text className="min-w-0 flex-1 text-body text-fg">{group.name}</Text>
                     <Text className="text-body text-fg-muted">{access}</Text>
+                    <Icon
+                      accessible={false}
+                      name="chevron-down"
+                      size={12}
+                      color={colors.fgSubtle}
+                    />
                   </Pressable>
                   {group.changeModel && (
                     <View className="items-start">
@@ -209,13 +216,18 @@ function SetupDialog({
               disabled={flow.busy}
               className={
                 choice.checked
-                  ? "rounded-card bg-fill-strong p-3.5"
-                  : "rounded-card bg-fill-faint p-3.5"
+                  ? "flex-row items-center gap-3 rounded-card bg-fill-strong p-3.5"
+                  : "flex-row items-center gap-3 rounded-card p-3.5"
               }
               onPress={choice.choose}
             >
-              <Text className="text-body font-semibold text-fg">{choice.name}</Text>
-              <Text className="text-label text-fg-muted">{choice.detail}</Text>
+              <View className="min-w-0 flex-1">
+                <Text className="text-body font-semibold text-fg">{choice.name}</Text>
+                <Text className="text-label text-fg-muted">{choice.detail}</Text>
+              </View>
+              {choice.checked && (
+                <Icon accessible={false} name="checkmark" size={18} color={colors.fg} />
+              )}
             </Pressable>
           ))}
         </View>
