@@ -1,6 +1,9 @@
-import { taskUpdatesCollectionDescriptor } from "@sigo/tasks/client";
+import {
+  taskCommentsCollectionDescriptor,
+  taskUpdatesCollectionDescriptor,
+} from "@sigo/tasks/client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { NOW, makeComment, makeUpdate } from "../src/features/tasks/task-list-test-fixture.tsx";
@@ -44,7 +47,7 @@ test.each([
   ["a thread", "c-24"],
   ["a reply", "c-25"],
 ])("opens at the first new comment, under a line, when it is %s", async (_, id) => {
-  const { session } = await openTask(TALK, { height: 500, update: update(id) });
+  const { session } = await openTask(TALK, { height: 500, synced: true, update: update(id) });
   const target = article(`Comment number ${id.slice(2)}.`);
   expect(isOnScreen(target)).toBe(true);
   expect(isOnScreen(line())).toBe(true);
@@ -64,35 +67,99 @@ test.each([
 });
 
 test("goes to the comment of a link, and still says where the new ones start", async () => {
-  await openTask(TALK, { height: 500, linked: "c-4", update: update("c-30") });
+  await openTask(TALK, { height: 500, synced: true, linked: "c-4", update: update("c-30") });
   expect(isOnScreen(article("Comment number 4."))).toBe(true);
   await waitFor(() => expect(line()).toBeInTheDocument());
   expect(isOnScreen(line())).toBe(false);
 });
 
 test("stays at the top when only the Task changed, and reads that too", async () => {
-  const { session } = await openTask(TALK, { height: 500, update: update(null) });
+  const { session } = await openTask(TALK, { height: 500, synced: true, update: update(null) });
   await waitFor(() => expect(unread(session)).toEqual([]));
   expect(line()).toBeNull();
   expect(scroller().scrollTop).toBe(0);
 });
 
 test("reads what comes while the page is on the screen, and waits while it is hidden", async () => {
-  const { session } = await openTask(TALK.slice(0, 2), { height: 500 });
+  const { session } = await openTask(TALK.slice(0, 2), { height: 500, synced: true });
   const mutate = vi.spyOn(session, "mutate");
-  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  show("hidden");
   act(() =>
     session
       .getCollection(taskUpdatesCollectionDescriptor)
       .applyOptimisticUpsert("arrived", update("c-1", 9)),
   );
   expect(mutate).not.toHaveBeenCalled();
-  visibility.mockReturnValue("visible");
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  show("visible");
   expect(mutate).toHaveBeenCalledTimes(1);
-  // A row that comes back after a refusal does not make it ask again and again.
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  // Coming back says what is new, and asks once, also if the row should come back after a refusal.
+  expect(line()).toBeInTheDocument();
+  show("hidden");
+  show("visible");
   expect(mutate).toHaveBeenCalledTimes(1);
-  // The page does not move for what comes while it is read.
-  expect(within(scroller()).queryByRole("separator")).toBeNull();
+});
+
+/** A page that opens with what the device has, and the catch-up that then brings a reply to `c-24`. */
+async function openBehind() {
+  const { session, sync } = await openTask(TALK, { height: 500 });
+  return {
+    session,
+    catchUp: () => {
+      act(() => {
+        session
+          .getPartition(TASK.id)
+          .getCollection(taskCommentsCollectionDescriptor)
+          .applyOptimisticUpsert(
+            "late",
+            makeComment({
+              id: "late",
+              threadId: "c-24",
+              body: "Came late.",
+              createdAt: NOW - 1_000,
+            }),
+          );
+        session
+          .getCollection(taskUpdatesCollectionDescriptor)
+          .applyOptimisticUpsert("late-news", update("late"));
+      });
+      // Nothing is read before the device knows all that is new.
+      expect(unread(session)).toHaveLength(1);
+      sync();
+    },
+  };
+}
+const pill = () => screen.queryByRole("button", { name: "1 new comment" });
+
+test("opens at the first new comment also when it comes with the catch-up", async () => {
+  const { session, catchUp } = await openBehind();
+  catchUp();
+  await waitFor(() => expect(isOnScreen(article("Came late."))).toBe(true));
+  expect(isOnScreen(line())).toBe(true);
+  expect(pill()).toBeNull();
+  await waitFor(() => expect(unread(session)).toEqual([]));
+  expect(line()).toBeInTheDocument();
+});
+
+test.each([
+  [
+    "did something",
+    async () => void scroller().dispatchEvent(new WheelEvent("wheel", { bubbles: true })),
+  ],
+  ["looked at it for a while", () => act(() => new Promise((resolve) => setTimeout(resolve, 600)))],
+])("does not move the page for the catch-up once somebody %s", async (_, read) => {
+  const { session, catchUp } = await openBehind();
+  await act(read);
+  const { scrollTop } = scroller();
+  catchUp();
+  await waitFor(() => expect(unread(session)).toEqual([]));
+  expect(scroller().scrollTop).toBe(scrollTop);
+  expect(line()).toBeInTheDocument();
+  expect(isOnScreen(line())).toBe(false);
+  // This leads there instead.
+  expect(pill()).toBeVisible();
 });
