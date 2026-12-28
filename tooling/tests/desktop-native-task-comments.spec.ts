@@ -198,7 +198,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
   const root = mkdtempSync("/tmp/sigo-task-comments-");
   const stops: Stops = [() => rmSync(root, { recursive: true, force: true })];
   try {
-    const { desktop, page, mutate } = await startDesktopTask(root, stops);
+    const { desktop, page, mutate, service } = await startDesktopTask(root, stops);
     const { client } = desktop;
     const say = (id: string, body: string, where: Record<string, string>) =>
       mutate(POST_TASK_COMMENT_MUTATION, { id, body, ...where });
@@ -296,6 +296,45 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       )
       .toBe(true);
     await client.windowScreenshot({ path: test.info().outputPath("task-comment-link.png") });
+
+    // What an agent wrote for its person is new. `Updates` lists it, and the Task opens at it and is read.
+    await mutate(CREATE_TASK_MUTATION, { id: "news", title: "Refund flow" });
+    for (let index = 1; index <= 20; index += 1)
+      await say(`note-${index}`, `Note ${index}.`, { taskId: "news" });
+    await say("fresh", "Partial refunds keep the fee.", { taskId: "news", via: "Codex" });
+    await say("after", "Noted.", { taskId: "news" });
+    const [workspaceRoute] = page.route.split("&");
+    await client.webviewOpenTab({
+      tabId: "updates",
+      route: `${workspaceRoute}&taskView=updates`,
+      title: "Payments",
+    });
+    const rows = `[...document.querySelectorAll('[data-slot="task-row"]')].map((row) => row.querySelector("a").textContent)`;
+    await expect(async () => {
+      expect(await read(rows)).toEqual([
+        expect.stringMatching(/^Refund flow.+ via Codex: Partial refunds keep the fee\.$/),
+      ]);
+    }).toPass({ timeout: 30_000 });
+    await client.windowScreenshot({ path: test.info().outputPath("task-updates.png") });
+    await click(`document.querySelector('[data-slot="task-row"] a')`);
+    await expect(async () => {
+      expect(
+        await read(`(() => {
+          const view = document.querySelector('[data-slot="task-detail-scroll"]').getBoundingClientRect();
+          const line = document.querySelector('[data-slot="task-activity"] [role="separator"]').getBoundingClientRect();
+          const box = ${article("fresh")}.getBoundingClientRect();
+          return line.top >= view.top && line.bottom <= box.top && box.bottom <= view.bottom;
+        })()`),
+      ).toBe(true);
+    }).toPass({ timeout: 10_000 });
+    await client.windowScreenshot({ path: test.info().outputPath("task-comments-unread.png") });
+    await expect
+      .poll(async () => {
+        const pulled = await service.pull({ sinceSeq: 0 });
+        if (pulled.mode !== "snapshot") return undefined;
+        return pulled.collections.find(({ collection }) => collection === "task_updates")?.items;
+      })
+      .toEqual([]);
   } finally {
     await cleanUp(...stops);
   }
