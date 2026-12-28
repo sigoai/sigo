@@ -2,7 +2,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
     BridgeIncoming, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
-    decode_bridge_incoming, encode_bridge_outgoing,
+    WorkspaceInbox, decode_bridge_incoming, encode_bridge_outgoing,
 };
 use sigo_types::{
     BoxFuture,
@@ -43,7 +43,7 @@ pub trait BridgePort: Send + Sync {
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
     fn explainer_summary(&self, available: bool, count: u32, unread: bool);
-    fn waiting_mentions(&self, waiting: bool);
+    fn workspace_inbox(&self, inbox: WorkspaceInbox);
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>);
     fn deliver(&self, frame: String);
 }
@@ -289,7 +289,7 @@ impl BridgeRouter {
                 has_unread,
                 ..
             } => port.explainer_summary(available, count, has_unread),
-            BridgeIncoming::ReportWaitingMentions { waiting } => port.waiting_mentions(waiting),
+            BridgeIncoming::ReportWorkspaceInbox(inbox) => port.workspace_inbox(inbox),
             BridgeIncoming::PaletteSearchResponse { items, .. } => port.palette_results(items),
             BridgeIncoming::Empty { request_id } => {
                 let reply = BASE64_STD.encode(encode_bridge_outgoing(&BridgeOutgoing::Error {

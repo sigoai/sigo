@@ -12,8 +12,10 @@ export interface SidebarAccountRowProps {
   readonly route: Accessor<string>;
   /** This computer needs attention (decision 0152). */
   readonly computerNotice: Accessor<boolean>;
-  /** A device waits for approval on this computer. */
+  /** A new device waits for approval on one of the computers. */
   readonly deviceWaiting: Accessor<boolean>;
+  /** Something waits in Workspaces. */
+  readonly workspaceWaiting: Accessor<boolean>;
   readonly actions: SidebarActions;
   readonly onOpenWorkspaces: () => void;
   readonly skipNativePopup?: boolean;
@@ -36,9 +38,10 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
   );
   const notice = computed(() => props.computerNotice() || deviceNotice());
   const explainers = computed(() => Boolean(props.bots()?.explainer.explainerEntryVisible));
-  const mentionWaits = computed(() => Boolean(props.bots()?.mentionWaiting));
-  // The list is read at sign-in. A mention proves a Workspace that was joined since.
-  const workspaces = computed(() => mentionWaits() || (props.bots()?.workspaces.length ?? 0) > 0);
+  // The list is read at sign-in. What waits proves a Workspace that came since.
+  const workspaces = computed(
+    () => props.workspaceWaiting() || (props.bots()?.workspaces.length ?? 0) > 0,
+  );
 
   const openSettings = () =>
     props.actions.openSettings(
@@ -180,7 +183,7 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
               "/?workspaces",
               "sidebar-workspaces",
               props.onOpenWorkspaces,
-              mentionWaits,
+              props.workspaceWaiting,
             )
           : null
       }

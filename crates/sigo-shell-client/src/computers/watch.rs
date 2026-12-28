@@ -3,6 +3,7 @@ use super::{ComputerListing, ComputersManager};
 use crate::{ShellEnvironmentStreamPort, projection_driver::ProjectionDriver};
 
 mod bots;
+mod devices;
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, EnvironmentStream, EnvironmentStreamEvent,
     WindowDemand, WindowWorkGate,
@@ -117,8 +118,12 @@ impl ComputerWatch {
             self.port.spawn(Box::pin(async move {
                 tokio::select! {
                     () = ended.cancelled() => {}
-                    ((), ()) = async {
-                        tokio::join!(watch.follow(&id, &client), watch.follow_bots(&id, &client))
+                    ((), (), ()) = async {
+                        tokio::join!(
+                            watch.follow(&id, &client),
+                            watch.follow_bots(&id, &client),
+                            watch.follow_devices(&id, &client),
+                        )
                     } => {}
                 }
                 watch.port.release_watch_hub(&client).await;

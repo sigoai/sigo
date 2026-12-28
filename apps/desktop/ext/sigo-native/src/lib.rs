@@ -133,7 +133,7 @@ pub use crate::projection::{
     RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
     SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
     SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm,
-    TerminalTargetVm, WindowChromeSliceVm,
+    TerminalTargetVm, WaitingSliceVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{

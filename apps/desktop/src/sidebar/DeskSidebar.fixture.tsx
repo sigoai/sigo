@@ -168,6 +168,7 @@ const folds = signal<readonly ComputerFoldVm[]>([]);
 const bots = signal(makeFixtureBotsSlice("populated", "solo", true, false, false));
 const layout = signal(makeFixtureLayoutSnapshot(theme, false, true));
 const waiting = signal(false);
+const mentioned = signal(false);
 const lastAction = signal("");
 const actionCount = signal(0);
 let failsOnce = true;
@@ -190,6 +191,7 @@ function DeskSidebarFixture() {
         layout={layout}
         stageMode={() => "workbench"}
         deviceWaiting={waiting}
+        workspaceWaiting={mentioned}
         nowMs={NOW}
         onOpenNewTerminal={log("newTerminal")}
         actions={{
@@ -263,7 +265,7 @@ function DeskSidebarFixture() {
         testID="fixture-mention"
         accessible
         class="absolute top-0 left-2 w-2 h-2"
-        onPress={() => bots.set({ ...bots(), mentionWaiting: !bots().mentionWaiting })}
+        onPress={() => mentioned.set(!mentioned())}
       />
       <QuestionDialog />
     </View>

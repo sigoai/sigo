@@ -25,6 +25,7 @@ import {
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTheme,
+  type DesktopBridgeWorkspaceInboxInput,
   type DesktopBridgeTransport,
 } from "@sigo/desktop-bridge";
 import { readRelayOrigin } from "@sigo/relay/contract";
@@ -96,7 +97,7 @@ export interface DesktopHost {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
-  reportWaitingMentions(waiting: boolean): void;
+  reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
@@ -324,8 +325,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     reportExplainerSummary(input) {
       client.reportExplainerSummary(input);
     },
-    reportWaitingMentions(waiting) {
-      client.reportWaitingMentions(waiting);
+    reportWorkspaceInbox(input) {
+      client.reportWorkspaceInbox(input);
     },
     respondPaletteSearch(input) {
       client.respondPaletteSearch(input);

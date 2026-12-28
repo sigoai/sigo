@@ -32,6 +32,8 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     tab: _tab,
     explainers: _explainers,
     sharedExplainer: _sharedExplainer,
+    // The dialog that Desktop opens for one invitation or request.
+    request: _request,
     ...rest
   } = previous;
   return rest;

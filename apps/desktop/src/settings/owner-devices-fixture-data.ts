@@ -7,8 +7,10 @@ import type {
   OwnerDevices,
   SigoDevicesModule,
   TakePlaceResult,
+  WaitingSliceVm,
 } from "sigo-native";
 
+import { makeFixtureWaiting } from "../shell/fixture-snapshots.ts";
 import type { ComputerActions } from "./ComputersGroup.tsx";
 
 const DAY_MS = 86_400_000;
@@ -176,6 +178,7 @@ export function makeUpdateByFixture(): ComputersSnapshot {
 export interface DevicesFixture {
   readonly source: SigoDevicesModule;
   readonly computers: Accessor<ComputersSnapshot>;
+  readonly waiting: Accessor<WaitingSliceVm>;
   readonly computerActions: ComputerActions;
   readonly calls: Accessor<readonly string[]>;
   /** What the next decision reports: performed, or changed since it was shown. */
@@ -189,6 +192,8 @@ export interface DevicesFixtureOptions {
   readonly revoked?: boolean;
   readonly unreachable?: boolean;
   readonly computers?: ComputersSnapshot;
+  /** A device waits here, and another one on `vps-tokyo`. */
+  readonly elsewhere?: boolean;
   /** How the first removal ends. A second one works. */
   readonly removal?: "failed" | "linkChanged" | "pending" | "removing";
   /** How the first replacement ends. A second one works. */
@@ -248,6 +253,40 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
     revoked: [...state.revoked, { id: `${id}-0123456789abcdef`, revokedAtMs: nowMs }],
   });
 
+  const asks = (environmentId: string, computerName: string, deviceId: string, name: string) => ({
+    key: `device:${environmentId}:${deviceId}`,
+    since: nowMs,
+    place: "terminals" as const,
+    name,
+    agent: "",
+    device: {
+      environmentId,
+      computerName,
+      deviceId,
+      name,
+      kind: "phone",
+      code: "M4TR-9ZKP",
+      expiresAtMs: nowMs + 9 * 60_000,
+    },
+  });
+  const waiting = signal<WaitingSliceVm>({
+    ...makeFixtureWaiting({ terminals: options.elsewhere ? 2 : 0 }),
+    things: options.elsewhere
+      ? [
+          asks("env-local", "MacBook Pro", "pixel", "Pixel 8"),
+          asks("env-tokyo", "vps-tokyo", "ipad", "iPad mini"),
+        ]
+      : [],
+  });
+  const decideOn = (call: string, id: string) => {
+    log(call);
+    if (accepts) {
+      const things = waiting().things.filter(({ device }) => device?.deviceId !== id);
+      waiting.set({ ...waiting(), things });
+    }
+    return Promise.resolve(accepts);
+  };
+
   const computers = signal(options.computers ?? makeComputersFixture());
   let removal = options.removal;
   let { replace } = options;
@@ -267,6 +306,7 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
   return {
     calls,
     computers,
+    waiting,
     accept: (next) => {
       accepts = next;
     },
@@ -290,6 +330,9 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
       approve: (id, code) =>
         decide(`approve:${id}:${code}`, () => ({ ...state, approvals: answered(id) })),
       deny: (id) => decide(`deny:${id}`, () => ({ ...state, approvals: answered(id) })),
+      approveOn: (environmentId, id, code) =>
+        decideOn(`approveOn:${environmentId}:${id}:${code}`, id),
+      denyOn: (environmentId, id) => decideOn(`denyOn:${environmentId}:${id}`, id),
       setAskBeforeConnecting: (ask) =>
         decide(`ask:${ask}`, () => ({ ...state, askBeforeConnecting: ask })),
     },

@@ -6,8 +6,9 @@
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
-    DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, LocalTaskInbox, LocalTaskWait,
-    StreamBotsRequest, StreamBotsResponse,
+    DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse,
+    ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskInbox, LocalTaskWait,
+    StreamBotsRequest, StreamBotsResponse, open_task_decision::Decision,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
@@ -20,6 +21,8 @@ use crate::transport::RpcResponseStreamPort;
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const TASKS_GET_INBOX_PATH: &str =
     sigo_protocol::tasks::v1::tasks_service::methods::GET_BOT_INBOX;
+const TASKS_LIST_PATH: &str = sigo_protocol::tasks::v1::tasks_service::methods::LIST_LOCAL_TASKS;
+const BOTS_GET_PATH: &str = "/sigo.bots.v1.BotsService/GetBot";
 pub(crate) const BOTS_DELETE_PATH: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 
 /// Visual avatar seed and accent tone (`1..=5`) for a Bot dot-matrix avatar.
@@ -91,9 +94,37 @@ pub enum LocalTaskWaitKind {
 #[serde(rename_all = "camelCase")]
 pub struct LocalTaskInboxEntryInfo {
     pub task_id: TaskId,
-    pub bot_id: BotId,
+    /// `None` when the computer owner supervises the Task.
+    pub bot_id: Option<BotId>,
     pub title: String,
     pub waits_for: LocalTaskWaitKind,
+    pub since: i64,
+}
+
+/// One thing that a Local Task asks, as its Task tells it apart from the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskDecisionInfo {
+    pub kind: LocalTaskWaitKind,
+    /// Names it within the Task: `r<revision>`, `request:<id>` or `failure:<attempt>`.
+    pub id: String,
+    pub since: i64,
+    /// Asked in a Lent terminal, so the row of that terminal has it.
+    pub lent: bool,
+}
+
+/// The open decisions of one Local Task (`TasksService/ListLocalTasks`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalTaskDecisionsInfo {
+    pub task_id: TaskId,
+    /// How many are open, also those that this client cannot describe.
+    pub open: usize,
+    pub decisions: Vec<TaskDecisionInfo>,
+}
+
+/// A question of a Bot itself in its conversation (`BotsService/GetBot`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotCardAskInfo {
+    pub id: String,
     pub since: i64,
 }
 
@@ -216,13 +247,113 @@ fn decode_local_tasks(
         .map(|(entry, waits_for)| {
             Ok(LocalTaskInboxEntryInfo {
                 task_id: entry.task_id.parse()?,
-                bot_id: entry.bot_id.parse()?,
+                bot_id: (!entry.bot_id.is_empty())
+                    .then(|| entry.bot_id.parse())
+                    .transpose()?,
                 title: entry.title,
                 waits_for,
                 since: entry.since,
             })
         })
         .collect()
+}
+
+fn decode_task_decisions(task: &LocalTask) -> Result<LocalTaskDecisionsInfo, CallError> {
+    let decisions = task
+        .open_decisions
+        .iter()
+        .filter_map(|open| open.decision.as_ref())
+        .filter_map(|decision| describe_decision(task, decision))
+        .collect();
+    Ok(LocalTaskDecisionsInfo {
+        task_id: task
+            .id
+            .parse()
+            .map_err(|err| CallError::invalid_response(format!("invalid Task ID: {err}")))?,
+        open: task.open_decisions.len(),
+        decisions,
+    })
+}
+
+/// `None` for a decision about something that the Task does not have (any more).
+fn describe_decision(task: &LocalTask, decision: &Decision) -> Option<TaskDecisionInfo> {
+    let attempt = |id: &str| task.attempts.iter().find(|attempt| attempt.id == id);
+    let request = |id: &str, kind| {
+        let request = task
+            .agent_requests
+            .iter()
+            .find(|request| request.id == id)?;
+        Some(TaskDecisionInfo {
+            kind,
+            id: format!("request:{id}"),
+            since: request.asked_at,
+            lent: attempt(&request.attempt_id).is_some_and(|by| by.lent_terminal.is_some()),
+        })
+    };
+    match decision {
+        Decision::QuestionRequestId(id) => request(id, LocalTaskWaitKind::Question),
+        Decision::GuardrailRequestId(id) => request(id, LocalTaskWaitKind::Guardrail),
+        Decision::FailedAttemptId(id) => {
+            let failed = attempt(id)?;
+            Some(TaskDecisionInfo {
+                kind: LocalTaskWaitKind::Failure,
+                id: format!("failure:{id}"),
+                since: failed.ended_at.unwrap_or(failed.created_at),
+                lent: false,
+            })
+        }
+        Decision::ReviewRevision(number) => {
+            let revision = task.revisions.iter().find(|it| it.number == *number)?;
+            Some(TaskDecisionInfo {
+                kind: LocalTaskWaitKind::Review,
+                id: format!("r{number}"),
+                since: revision.presented_at,
+                lent: false,
+            })
+        }
+    }
+}
+
+/// The cards that work waits for. The same rules as `cardAsks` in `@sigo/bots/headless`.
+fn decode_card_asks(response: &GetBotResponse) -> Result<Vec<BotCardAskInfo>, CallError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Card {
+        id: String,
+        kind: String,
+        status: String,
+        created_at: i64,
+        #[serde(default)]
+        payload: Payload,
+    }
+    #[derive(Default, Deserialize)]
+    struct Payload {
+        #[serde(default)]
+        cause: Option<String>,
+    }
+    let answering = !matches!(response.active_turn_json.trim(), "" | "null");
+    let mut asks = Vec::new();
+    for json in &response.decision_cards_json {
+        let card: Card = serde_json::from_str(json).map_err(|err| {
+            CallError::invalid_response(format!("invalid decision card JSON: {err}"))
+        })?;
+        let asks_now = match card.kind.as_str() {
+            // A setting is an offer, and a result is looked at in its Review.
+            "setting" | "delivery" => false,
+            // The Bot answers again, so an older turn without an answer is no longer the next step.
+            "error" => {
+                !answering && matches!(card.payload.cause.as_deref(), Some("model" | "interrupted"))
+            }
+            _ => true,
+        };
+        if asks_now && card.status == "pending" {
+            asks.push(BotCardAskInfo {
+                id: card.id,
+                since: card.created_at,
+            });
+        }
+    }
+    Ok(asks)
 }
 
 pub(crate) fn encode_get_bot_inbox_request() -> Vec<u8> {
@@ -280,6 +411,46 @@ impl EnvironmentClient {
             .unary_rpc_bytes(TASKS_GET_INBOX_PATH, req, true)
             .await?;
         decode_get_bot_inbox_response(&bytes)
+    }
+
+    /// The open decisions of every Local Task of `bot_id` that has one.
+    pub async fn local_task_decisions(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError> {
+        let request = ListLocalTasksRequest {
+            bot_id: bot_id.to_string(),
+        };
+        let bytes = self
+            .unary_rpc_bytes(TASKS_LIST_PATH, request.encode_to_vec(), true)
+            .await?;
+        let response = ListLocalTasksResponse::decode(bytes.as_slice()).map_err(|err| {
+            CallError::invalid_response(format!("invalid ListLocalTasksResponse: {err}"))
+        })?;
+        let asking = response
+            .tasks
+            .iter()
+            .filter(|task| !task.open_decisions.is_empty());
+        Ok(asking
+            .map(decode_task_decisions)
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// What `bot_id` itself asks in its conversation.
+    pub async fn bot_card_asks(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<Vec<BotCardAskInfo>, EnvironmentClientError> {
+        let request = GetBotRequest {
+            bot_id: bot_id.to_string(),
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
+        };
+        let bytes = self
+            .unary_rpc_bytes(BOTS_GET_PATH, request.encode_to_vec(), true)
+            .await?;
+        let response = GetBotResponse::decode(bytes.as_slice())
+            .map_err(|err| CallError::invalid_response(format!("invalid GetBotResponse: {err}")))?;
+        Ok(decode_card_asks(&response)?)
     }
 }
 
@@ -343,7 +514,7 @@ mod tests {
             event.inbox,
             Some(vec![LocalTaskInboxEntryInfo {
                 task_id: TaskId::from_static("local-1"),
-                bot_id: BotId::from_static("bot-1"),
+                bot_id: Some(BotId::from_static("bot-1")),
                 title: "Fix the login page".into(),
                 waits_for: LocalTaskWaitKind::Review,
                 since: 7,
@@ -407,5 +578,111 @@ mod tests {
         assert!(refused("bot_not_found").is_ok());
         assert!(refused("invalid_request").is_err());
         assert!(deleted_bot(Err(CallError::deadline().into())).is_err());
+    }
+
+    #[test]
+    fn a_task_that_its_owner_supervises_has_no_bot_and_does_not_end_the_stream() {
+        let entries = decode_local_tasks(LocalTaskInbox {
+            entries: vec![LocalTaskInboxEntry {
+                task_id: "local-1".into(),
+                waits_for: LocalTaskWait::Question.into(),
+                ..Default::default()
+            }],
+        })
+        .unwrap();
+        assert_eq!(entries[0].bot_id, None);
+    }
+
+    #[test]
+    fn a_task_names_each_thing_it_asks_and_what_is_asked_in_a_lent_terminal() {
+        use sigo_protocol::bots::v1::{
+            AttemptRequest, LentTerminalRef, OpenTaskDecision, TaskAttempt, TaskDeliveryRevision,
+        };
+        let open = |decision| OpenTaskDecision {
+            decision: Some(decision),
+        };
+        let request = |id: &str, attempt: &str, asked_at| AttemptRequest {
+            id: id.into(),
+            attempt_id: attempt.into(),
+            asked_at,
+            ..Default::default()
+        };
+        let task = LocalTask {
+            id: "k1".into(),
+            attempts: vec![
+                TaskAttempt {
+                    id: "x1".into(),
+                    created_at: 3,
+                    ended_at: Some(4),
+                    ..Default::default()
+                },
+                TaskAttempt {
+                    id: "x2".into(),
+                    lent_terminal: Some(LentTerminalRef::default()),
+                    ..Default::default()
+                },
+            ],
+            revisions: vec![TaskDeliveryRevision {
+                number: 2,
+                presented_at: 9,
+                ..Default::default()
+            }],
+            agent_requests: vec![request("q1", "x1", 5), request("g1", "x2", 6)],
+            open_decisions: vec![
+                open(Decision::QuestionRequestId("q1".into())),
+                open(Decision::GuardrailRequestId("g1".into())),
+                open(Decision::FailedAttemptId("x1".into())),
+                open(Decision::ReviewRevision(2)),
+                open(Decision::ReviewRevision(7)),
+            ],
+            ..Default::default()
+        };
+        let read = decode_task_decisions(&task).unwrap();
+        assert_eq!(read.open, 5);
+        let named: Vec<_> = read
+            .decisions
+            .iter()
+            .map(|it| (it.kind, it.id.as_str(), it.since, it.lent))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (LocalTaskWaitKind::Question, "request:q1", 5, false),
+                (LocalTaskWaitKind::Guardrail, "request:g1", 6, true),
+                (LocalTaskWaitKind::Failure, "failure:x1", 4, false),
+                (LocalTaskWaitKind::Review, "r2", 9, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bot_asks_with_its_pending_cards_and_not_with_what_it_offers() {
+        let card = |id: &str, kind: &str, status: &str, cause: Option<&str>| {
+            serde_json::json!({
+                "id": id, "kind": kind, "status": status, "createdAt": 7,
+                "payload": { "cause": cause },
+            })
+            .to_string()
+        };
+        let mut response = GetBotResponse {
+            decision_cards_json: vec![
+                card("ask", "question", "pending", None),
+                card("old", "question", "answered", None),
+                card("offer", "setting", "pending", None),
+                card("result", "delivery", "pending", None),
+                card("turn", "error", "pending", Some("model")),
+                card("task", "error", "pending", Some("attempt")),
+            ],
+            ..Default::default()
+        };
+        let ids = |response: &GetBotResponse| -> Vec<String> {
+            let asks = decode_card_asks(response).unwrap();
+            asks.into_iter().map(|ask| ask.id).collect()
+        };
+        assert_eq!(ids(&response), ["ask", "turn"]);
+        response.active_turn_json = "null".into();
+        assert_eq!(ids(&response), ["ask", "turn"]);
+        response.active_turn_json = r#"{"id":"t"}"#.into();
+        assert_eq!(ids(&response), ["ask"]);
     }
 }

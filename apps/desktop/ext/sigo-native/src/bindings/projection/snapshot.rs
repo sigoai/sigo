@@ -5,11 +5,11 @@ use crate::bindings::labels::{
     MachineStatus, PreferredScheme, ResolvedScheme, WorkspaceKind,
 };
 use crate::bindings::layout::snapshot::PaneSplitVm;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
-    ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
-    TerminalId, WorkspaceEntityId, WorkspaceId,
+    ApprovalRequestId, BotId, CoreId, DeviceId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId,
+    TaskId, TerminalId, WorkspaceEntityId, WorkspaceId,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -313,13 +313,65 @@ pub struct SidebarInboxSliceVm {
     pub connected: bool,
     pub problem: Option<String>,
     pub inbox_collapsed: bool,
-    pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSliceVm>,
     pub groups: Vec<InboxGroupSliceVm>,
     pub entries: Vec<InboxEntrySliceVm>,
     pub approvals: Vec<OperationApprovalSliceVm>,
     pub handoff: Option<InboxHandoffSliceVm>,
+}
+
+/// How many things wait in each Place.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceCountsVm {
+    pub bots: u32,
+    pub terminals: u32,
+    pub workspaces: u32,
+}
+
+/// A new device that waits to be let in to a Computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingDeviceVm {
+    pub environment_id: JsId<EnvironmentId>,
+    pub computer_name: String,
+    pub device_id: JsId<DeviceId>,
+    pub name: String,
+    pub kind: String,
+    pub code: String,
+    pub expires_at_ms: i64,
+}
+
+/// One of the three parts of Sigo that the navigation leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaceVm {
+    Bots,
+    Terminals,
+    Workspaces,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingThingVm {
+    pub key: String,
+    pub since: i64,
+    pub place: PlaceVm,
+    /// Empty for an agent without a title.
+    pub name: String,
+    pub agent: String,
+    pub device: Option<WaitingDeviceVm>,
+}
+
+/// Everything that waits for the person, the longest wait first. TSX shows it and counts nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingSliceVm {
+    pub counts: PlaceCountsVm,
+    pub things: Vec<WaitingThingVm>,
+    /// Key of the thing that `Next that needs you` opened last.
+    pub last: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -505,7 +557,6 @@ pub struct SidebarBotsSliceVm {
     pub paused_bots: Vec<SidebarBotItemSliceVm>,
     pub hidden_bot_ids: Vec<JsId<BotId>>,
     pub new_bot_route: String,
-    pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
     pub footer_attention_dot: bool,
     #[serde(flatten)]

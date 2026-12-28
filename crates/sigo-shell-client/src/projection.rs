@@ -1,7 +1,7 @@
 //! Unified multi-Computer workbench projection engine (`sigo-shell-client`, ADR-0087, SIGO-1116).
 //!
 //! Consumes local and remote Environments' directory streams, layout scenes, Inbox streams, and
-//! Service computer metadata, and publishes 7 fine-grained `PartialEq` view-model slices with
+//! Service computer metadata, and publishes 8 fine-grained `PartialEq` view-model slices with
 //! zero-notification deduplication on unchanged slices.
 
 mod bots;
@@ -12,10 +12,14 @@ mod records;
 mod spaces;
 mod streams;
 mod subscriptions;
+mod waiting;
+pub(crate) use bots::page_route;
 pub use bots::{bot_route, local_task_route};
 use bots::{project_sidebar_bots, shows_bots};
 use chrome::project_active_tab_and_panes;
 use spaces::{chosen_name, non_empty_title, project_computer_spaces, project_remote_machines};
+pub use waiting::BotAsks;
+pub(crate) use waiting::asks_itself;
 mod time;
 
 mod inbox;
@@ -36,7 +40,7 @@ use sigo_layout_client::{
     TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
     tab_display_title,
 };
-use sigo_service_client::AccountEnvironment;
+use sigo_service_client::{AccountEnvironment, WorkspaceInbox};
 use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -57,6 +61,7 @@ use crate::slices::{
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     ThemePreference, WindowChromeSlice,
 };
+use crate::waiting::{DeviceRequest, WaitingCursor, WaitingSlice};
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
 const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex", "opencode", "pi"];
@@ -217,6 +222,10 @@ struct ComputerRecord {
     bots: Vec<BotSummaryInfo>,
     /// Local Tasks that wait for their owner.
     local_tasks: Vec<LocalTaskInboxEntryInfo>,
+    /// What each Bot asks, as far as it was read.
+    bot_asks: BTreeMap<BotId, BotAsks>,
+    /// New devices that wait to be let in.
+    device_requests: Vec<DeviceRequest>,
     /// Features that fail while the Computer is online.
     problems: BTreeMap<Feature, FeatureProblem>,
 }
@@ -247,7 +256,8 @@ struct ProjectionState {
     hidden_bot_ids: BTreeSet<BotId>,
     computer_filter: ComputerFilter,
     workspaces: Vec<SidebarWorkspaceItemSlice>,
-    mention_waiting: bool,
+    workspace_inbox: WorkspaceInbox,
+    waiting_cursor: Option<WaitingCursor>,
     explainer_available: bool,
     explainer_count: u32,
     explainer_has_unread: bool,
@@ -278,7 +288,8 @@ impl Default for ProjectionState {
             hidden_bot_ids: BTreeSet::new(),
             computer_filter: ComputerFilter::default(),
             workspaces: Vec::new(),
-            mention_waiting: false,
+            workspace_inbox: WorkspaceInbox::default(),
+            waiting_cursor: None,
             explainer_available: false,
             explainer_count: 0,
             explainer_has_unread: false,
@@ -290,12 +301,13 @@ impl Default for ProjectionState {
 
 struct ProjectionInner {
     state: Mutex<ProjectionState>,
-    /// The page said whether a mention waits, so an answer of the Service on its way is older.
-    mentions_reported: Notify,
+    /// The page said what waits in Workspaces, so an answer of the Service on its way is older.
+    workspaces_reported: Notify,
     window_chrome: SliceSlot<WindowChromeSlice>,
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
+    waiting: SliceSlot<WaitingSlice>,
     tab_bar: SliceSlot<TabBarSlice>,
     pane_chromes: Mutex<BTreeMap<PaneId, SliceSlot<PaneChromeSlice>>>,
     palette_index: SliceSlot<PaletteIndexSlice>,
@@ -320,11 +332,12 @@ impl WorkbenchProjection {
         Self {
             inner: Arc::new(ProjectionInner {
                 state: Mutex::new(ProjectionState::default()),
-                mentions_reported: Notify::new(),
+                workspaces_reported: Notify::new(),
                 window_chrome: SliceSlot::new(WindowChromeSlice::default()),
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
                 sidebar_inbox: SliceSlot::new(SidebarInboxSlice::default()),
+                waiting: SliceSlot::new(WaitingSlice::default()),
                 tab_bar: SliceSlot::new(TabBarSlice::default()),
                 pane_chromes: Mutex::new(BTreeMap::new()),
                 palette_index: SliceSlot::new(PaletteIndexSlice::default()),
@@ -353,6 +366,7 @@ impl WorkbenchProjection {
             sidebar_spaces_slice,
             sidebar_bots_slice,
             inbox_slice,
+            waiting_slice,
             tab_bar_slice,
             palette_slice,
             pane_slices,
@@ -361,6 +375,7 @@ impl WorkbenchProjection {
         self.inner.sidebar_spaces.publish(sidebar_spaces_slice);
         self.inner.sidebar_bots.publish(sidebar_bots_slice);
         self.inner.sidebar_inbox.publish(inbox_slice);
+        self.inner.waiting.publish(waiting_slice);
         self.inner.tab_bar.publish(tab_bar_slice);
         self.inner.palette_index.publish(palette_slice);
 

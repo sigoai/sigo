@@ -153,7 +153,12 @@ export function isInFront({ key, target }: SidebarRow, front: SidebarFront): boo
     case "space":
       return key === front.space;
     case "bot":
-      return front.route !== "" && front.route === target.bot.route;
+      // Its page may be open at one question.
+      return (
+        front.route !== "" &&
+        (front.route === target.bot.route ||
+          front.route.startsWith(`${target.bot.route}&decision=`))
+      );
     default:
       return false;
   }

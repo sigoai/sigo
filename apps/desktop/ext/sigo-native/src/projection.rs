@@ -11,6 +11,7 @@ use nsh_core::prelude::PropEnum;
 
 use crate::bindings::account::snapshot::AccountSnapshot;
 use crate::state::{PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot};
+use sigo_environment_client::PowerEventStream;
 use sigo_shell_client::projection_driver::{
     PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
@@ -341,7 +342,6 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
             connected: s.connected,
             problem: problem_vm(s.problem),
             inbox_collapsed: s.inbox_collapsed,
-            needs_you_count: s.needs_you_count,
             has_fallback: s.has_fallback,
             fallback: s
                 .fallback
@@ -374,6 +374,53 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
                 left_at: h.left_at,
                 expires_at: h.expires_at,
             }),
+        }
+    }
+}
+
+impl From<sigo_shell_client::WaitingSlice> for WaitingSliceVm {
+    fn from(s: sigo_shell_client::WaitingSlice) -> Self {
+        Self {
+            counts: PlaceCountsVm {
+                bots: s.counts.bots,
+                terminals: s.counts.terminals,
+                workspaces: s.counts.workspaces,
+            },
+            things: s.things.into_iter().map(Into::into).collect(),
+            last: s.last,
+        }
+    }
+}
+
+impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
+    fn from(thing: sigo_shell_client::WaitingThing) -> Self {
+        use sigo_shell_client::{Place, WaitingSubject};
+        Self {
+            place: match thing.subject.place() {
+                Place::Bots => PlaceVm::Bots,
+                Place::Terminals => PlaceVm::Terminals,
+                Place::Workspaces => PlaceVm::Workspaces,
+            },
+            key: thing.key,
+            since: thing.since,
+            name: thing.name,
+            agent: thing.agent,
+            device: match thing.subject {
+                WaitingSubject::Device {
+                    environment_id,
+                    computer_name,
+                    request,
+                } => Some(WaitingDeviceVm {
+                    environment_id: environment_id.into(),
+                    computer_name,
+                    device_id: request.device_id.into(),
+                    name: request.name,
+                    kind: request.kind,
+                    code: request.code,
+                    expires_at_ms: request.expires_at_ms,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -474,7 +521,6 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
-            mention_waiting: s.mention_waiting,
             workspaces: s
                 .workspaces
                 .into_iter()
@@ -664,7 +710,12 @@ impl ShellProjectionController {
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
-    pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
+    pub fn start(
+        &self,
+        runtime: &ShellRuntime,
+        explainers: ExplainerReadyController,
+        power: PowerEventStream,
+    ) {
         let sources = ProjectionSources {
             shell: Box::new(DesktopShell {
                 account: self.account.clone(),
@@ -678,6 +729,7 @@ impl ShellProjectionController {
             front: self.workbench.subscribe_connected_core(),
             environment: self.workbench.subscribe_environment(),
             window: self.workbench.window_demand(),
+            power,
         };
         runtime.spawn_tracked(self.driver.clone().run(sources, runtime.shutdown_token()));
         ComputerWatch {

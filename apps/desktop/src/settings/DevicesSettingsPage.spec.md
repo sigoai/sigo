@@ -10,7 +10,7 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 ## Structure
 
 - Header: `Add phone`, and dots with `Server without a screen…`, the only place with a command.
-- One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint.
+- One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint. A request to another computer names that computer, and its Host takes the answer.
 - Then what is wrong with the place of this computer in the account, if anything (`ComputerConflictNotice.tsx`): one title, one sentence and the only filled button of the page.
 - `Computers` and, when there is one, `Development` (both `ComputersGroup.tsx`), then `Phones and browsers`.
 - `Disconnected` opens a page inside this one, and only shows when there is something in it.
@@ -39,6 +39,7 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 | Board prop        | Component prop                          | Notes                                       |
 | ----------------- | --------------------------------------- | ------------------------------------------- |
 | `requireApproval` | `source.list()`                         | `askBeforeConnecting` drives the switch     |
+| -                 | `waiting().things`                      | New devices of the other computers          |
 | `removal`         | `computerActions.confirmRemoveComputer` | `revokeDevice` is `source.revoke(id, name)` |
 | `replace`         | `computerActions.takeAccountPlace`      | Sends the generation that was agreed to     |
 | `view`            | `computers().conflict`                  | `listedTwice` and `notInAccount`            |

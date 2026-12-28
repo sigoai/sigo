@@ -5,7 +5,6 @@ import {
   SigoComputer,
   SigoComputers,
   SigoExplainerReady,
-  SigoInbox,
   SigoLayout,
   SigoLivePreview,
   SigoProjection,
@@ -45,6 +44,7 @@ const tabBar = await SigoProjection.tabBar();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
+const waiting = await SigoProjection.waiting();
 const paletteIndex = await SigoProjection.paletteIndex();
 const filesRail = await SigoProjection.filesRail();
 const filePeek = await SigoProjection.filePeek();
@@ -169,10 +169,10 @@ mount(() => (
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}
+              waiting={waiting}
               paletteIndex={paletteIndex}
               filesRail={filesRail}
               filePeek={filePeek}
-              loadDeviceApprovals={() => SigoInbox.deviceApprovals()}
               layout={layout}
               account={account}
               computers={computers}
@@ -200,6 +200,7 @@ mount(() => (
       account={account}
       computers={computers}
       sidebarBots={sidebarBots}
+      waiting={waiting}
       updaterSnapshot={updaterSnapshot}
       computerSnapshot={computerSnapshot}
       shortcuts={shortcuts}

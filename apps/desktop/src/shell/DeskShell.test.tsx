@@ -135,7 +135,6 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
 test("DeskShell says on the sidebar button that a mention waits, only while the sidebar is hidden", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
   const dot = "id:workbench-sidebar-toggle-needs-you";
-  await app.press("id:btn-no-agent-waits");
   await app.press("id:workbench-sidebar-toggle");
   await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
   expect(app.shows(dot)).toBe(false);
@@ -144,6 +143,29 @@ test("DeskShell says on the sidebar button that a mention waits, only while the 
   await app.press("id:workbench-sidebar-toggle");
   await app.waitFor("id:sidebar-workspaces-dot");
   expect(app.shows(dot)).toBe(false);
+});
+
+test("DeskShell shows the two answers of an operation that Next stopped at", async () => {
+  const fronts: unknown[] = [];
+  const app = await open("./DeskShell.fixture.tsx", {
+    platform: "macos",
+    modules: {
+      "sigo-native": {
+        "SigoInbox.openNext": async (front: unknown) => {
+          fronts.push(front);
+          return { kind: "operation", environmentId: "local", requestId: "op-9" };
+        },
+      },
+    },
+  });
+  await app.press("id:btn-next");
+  await app.waitUntil(() => fronts.length === 1);
+  expect(app.menu()).toBe(null);
+  // Its row comes a moment after the request.
+  await app.press("id:btn-request");
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((item) => item.label)).toContain("Approve");
+  expect(app.menu()?.map((item) => item.label)).toContain("Decline");
 });
 
 test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {

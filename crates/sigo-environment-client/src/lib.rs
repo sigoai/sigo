@@ -33,8 +33,8 @@ mod window;
 mod worktree;
 
 pub use bots::{
-    BotAvatarInfo, BotInboxInfo, BotSummaryInfo, BotsStreamEvent, BotsStreamPort,
-    LocalTaskInboxEntryInfo, LocalTaskWaitKind,
+    BotAvatarInfo, BotCardAskInfo, BotInboxInfo, BotSummaryInfo, BotsStreamEvent, BotsStreamPort,
+    LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo, LocalTaskWaitKind, TaskDecisionInfo,
 };
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,

@@ -196,7 +196,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         computers.clone(),
     );
     projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-    projection.start(&runtime, explainer_ready.clone());
+    projection.start(&runtime, explainer_ready.clone(), power_events.subscribe());
     let inbox = InboxController::new(
         workbench.clone(),
         layout.clone(),

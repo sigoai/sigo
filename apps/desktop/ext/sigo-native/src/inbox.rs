@@ -1,7 +1,8 @@
 //! Native adapters for the shell client's Inbox actions (ADR-0007, ADR-0087, DP-058).
 
 use crate::bindings::inbox::lending::{LendOutcome, LendableVm};
-pub use crate::bindings::inbox::snapshot::{InboxDeviceApproval, InboxJumpResultVm};
+pub use crate::bindings::inbox::snapshot::InboxJumpResultVm;
+use crate::bindings::inbox::snapshot::{NextNameVm, NextStopVm};
 use crate::computers::{ComputersManager, resolve_device_label_name};
 use crate::layout::{LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget};
 use crate::projection::ShellProjectionController;
@@ -10,9 +11,9 @@ use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use sigo_daemon_client::LocalHost;
-use sigo_environment_client::{EnvironmentClient, EnvironmentClientError, ReachableComputer};
+use sigo_environment_client::{EnvironmentClientError, ReachableComputer};
 use sigo_shell_client::{
-    HandoffSnapshot, InboxTarget, TerminalTarget, WorkbenchProjection,
+    HandoffSnapshot, InFront, InboxTarget, TerminalTarget, WorkbenchProjection,
     inbox_actions::{
         InboxActions, InboxPort, Layout, LocalApprovalHost, Peek, ReviewedDevice, SeenSources,
     },
@@ -80,10 +81,6 @@ impl InboxPort for DesktopPort {
 
     fn computers(&self) -> &sigo_shell_client::computers::ComputersManager {
         &self.computers.client
-    }
-
-    fn local_environment(&self) -> Option<EnvironmentClient> {
-        self.workbench.local_environment()
     }
 
     fn state_dir(&self) -> PathBuf {
@@ -229,16 +226,6 @@ impl InboxController {
         }
     }
 
-    pub async fn read_device_approvals(&self) -> Result<Vec<InboxDeviceApproval>, ShellError> {
-        Ok(self
-            .actions
-            .read_device_approvals()
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect())
-    }
-
     pub async fn approve_device(
         &self,
         environment_id: EnvironmentId,
@@ -254,6 +241,18 @@ impl InboxController {
                 expires_at_ms,
             })
             .await
+    }
+
+    pub async fn open_next(&self, front: InFront) -> Result<NextStopVm, ShellError> {
+        self.actions.open_next(front).await.map(Into::into)
+    }
+
+    pub fn next_waiting(&self, front: &InFront) -> Option<NextNameVm> {
+        let next = self.actions.port().projection().next_waiting(front)?;
+        Some(NextNameVm {
+            name: next.name,
+            agent: next.agent,
+        })
     }
 
     pub fn start_seen_watcher(
@@ -280,6 +279,12 @@ impl InboxController {
     #[must_use]
     pub fn sidebar(&self) -> sigo_shell_client::SidebarInboxSlice {
         self.actions.port().projection().sidebar_inbox()
+    }
+
+    #[cfg(feature = "automation")]
+    #[must_use]
+    pub fn waiting(&self) -> sigo_shell_client::WaitingSlice {
+        self.actions.port().projection().waiting()
     }
 
     pub async fn open_target_async(

@@ -419,7 +419,19 @@ describe("createDesktopBridgeClient", () => {
 
     client.reportExplainerSummary({ available: true, count: 3, hasUnread: true });
     client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
-    client.reportWaitingMentions(true);
+    client.reportWorkspaceInbox({
+      requests: [{ id: "i1", workspaceId: "pay", workspaceName: "Payments", since: 5 }],
+      mentions: [
+        {
+          workspaceId: "pay",
+          workspaceName: "Payments",
+          taskKey: "PAY-1",
+          taskTitle: "Refunds",
+          commentId: "c1",
+          since: 9,
+        },
+      ],
+    });
 
     deliver({
       requestId: "ps-42",
@@ -433,7 +445,7 @@ describe("createDesktopBridgeClient", () => {
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
       "reportExplainerSummary",
-      "reportWaitingMentions",
+      "reportWorkspaceInbox",
       "paletteSearchResponse",
     ]);
     expect(sent[0]?.payload).toMatchObject({
@@ -445,7 +457,12 @@ describe("createDesktopBridgeClient", () => {
       case: "reportExplainerSummary",
       value: { available: false, count: 0, hasUnread: false },
     });
-    expect(sent[2]?.payload).toMatchObject({ value: { waiting: true } });
+    expect(sent[2]?.payload).toMatchObject({
+      value: {
+        requests: [{ id: "i1", workspaceId: "pay", sinceMs: 5n }],
+        mentions: [{ workspaceId: "pay", taskKey: "PAY-1", commentId: "c1", sinceMs: 9n }],
+      },
+    });
     expect(sent[3]).toMatchObject({
       requestId: "ps-42",
       payload: {

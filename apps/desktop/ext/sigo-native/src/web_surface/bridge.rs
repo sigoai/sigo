@@ -2,7 +2,9 @@ use super::{
     AccountStatus, LayoutShellIntent, PreviewRequest, RuntimeSpawner, ShellError,
     WebSurfaceController, WebSurfacePresentation, deliver_b64,
 };
-use sigo_account_client::{BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences};
+use sigo_account_client::{
+    BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences, WorkspaceInbox,
+};
 use sigo_types::{BoxFuture, id::TerminalId};
 use sigo_web_surface_client::{BridgeError, BridgePort, Preview};
 
@@ -132,8 +134,8 @@ impl BridgePort for WebSurfaceController {
             .set_explainer_summary(available, count, unread);
     }
 
-    fn waiting_mentions(&self, waiting: bool) {
-        self.projection.report_waiting_mentions(waiting);
+    fn workspace_inbox(&self, inbox: WorkspaceInbox) {
+        self.projection.report_workspace_inbox(inbox);
     }
 
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
