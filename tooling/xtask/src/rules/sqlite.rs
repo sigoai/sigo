@@ -62,7 +62,7 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
                         | "sigo-explainers"
                         | "sigo-cli"
                         | "sigo-updater"
-                        // Reads the database of OpenCode, which is no store of Sigo (ADR-0119).
+                        // Reads the database of OpenCode, which is no store of Sigo (ADR-0120).
                         | "sigo-conversations"
                 ),
                 "libsqlite3-sys" => false,

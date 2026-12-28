@@ -106,7 +106,7 @@ pub(super) async fn common_dir(directory: &Path) -> Option<PathBuf> {
     read_line(directory, &args).await.map(Into::into)
 }
 
-/// Says what is wrong with a directory before an Attempt is spent on it. [`prepare`] checks again.
+/// Says what is wrong with a directory before an Attempt is spent on it. `prepare` checks again.
 pub async fn check_directory(directory: &WorkDirectory) -> Result<(), DirectoryError> {
     let (WorkDirectory::Named(path) | WorkDirectory::NewWorktree { repository: path }) = directory;
     usable(path).await.map(|_| ())
