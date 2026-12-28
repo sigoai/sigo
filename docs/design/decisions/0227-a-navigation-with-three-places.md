@@ -102,7 +102,7 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 - The phone and iPad.
 - Shortcuts for the three places.
-- The code. Today Desktop hides Bots without an account and does not open their page.
+- The code of the navigation. Desktop already lists and opens the Bots of this computer without an account, in its present sidebar (SIGO-1423).
 
 ## Superseded old decisions
 

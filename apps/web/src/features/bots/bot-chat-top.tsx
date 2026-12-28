@@ -61,7 +61,8 @@ export interface BotChatTopProps {
   readonly onReplaceKey: (credentialId: string) => void;
   readonly onTogglePause: () => void;
   readonly onViewPlans: () => void;
-  readonly onMoveToCloud: () => void;
+  /** Undefined without an account, which the Cloud computer belongs to. */
+  readonly onMoveToCloud: (() => void) | undefined;
   readonly onMoveToLocal: () => void;
 }
 
@@ -114,7 +115,11 @@ export function BotChatTop(props: BotChatTopProps) {
         data-slot="bot-offline-notice"
         title={`${props.computerName} is offline`}
         text={`${bot.name} goes on by itself when it is back.${waits > 0 ? ` ${waits} ${waits === 1 ? "event waits" : "events wait"} for it.` : ""}`}
-        actions={[{ label: "Move to the cloud\u2026", second: true, run: props.onMoveToCloud }]}
+        actions={
+          props.onMoveToCloud
+            ? [{ label: "Move to the cloud\u2026", second: true, run: props.onMoveToCloud }]
+            : []
+        }
       />
     );
   }

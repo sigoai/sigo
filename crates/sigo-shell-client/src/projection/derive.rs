@@ -5,7 +5,7 @@ use super::{
     SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice, TerminalId,
     WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
     project_active_tab_and_panes, project_computer_spaces, project_remote_machines,
-    project_sidebar_bots, project_unified_inbox,
+    project_sidebar_bots, project_unified_inbox, shows_bots,
 };
 
 type SpaceNames = BTreeMap<EnvironmentId, BTreeMap<(CoreId, TerminalId), String>>;
@@ -188,7 +188,7 @@ fn project_inbox(
                 computer_name: record.meta.name.as_str(),
                 offline: !record.meta.online,
                 snapshot: &record.inbox,
-                local_tasks: if state.signed_in {
+                local_tasks: if shows_bots(state, record) {
                     &record.local_tasks
                 } else {
                     &[]

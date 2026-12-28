@@ -44,7 +44,8 @@ const theme = signal<"dark" | "light">(boot.theme);
 const shellSnap = signal(makeFixtureShellSnapshot(true));
 const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal(makeFixtureComputerSnapshot("connected"));
-const accountSnap = signal(makeSettingsAccountSnap(true));
+/** Models belong to this computer, so the page is the same without an account. */
+const accountSnap = signal(makeSettingsAccountSnap(false));
 const botsSnap = signal(makeSettingsSidebarBots());
 
 const isLoading = boot.view === "loading";
@@ -70,7 +71,6 @@ mount(() => (
           pageSlots={{
             models: () => (
               <ModelsSettingsPage
-                account={accountSnap}
                 sidebarBots={botsSnap}
                 {...(entries ? { initialEntries: () => entries } : {})}
                 initialLoading={() => isLoading}

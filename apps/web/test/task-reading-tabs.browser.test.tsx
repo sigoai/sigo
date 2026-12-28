@@ -68,7 +68,11 @@ async function openPool() {
         component: () => (
           <QueryClientProvider client={queryClient}>
             <DesktopHostContext value={desktopHost}>
-              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} accountName="Ada" />
+              <DesktopHostSurface
+                desktopHost={desktopHost}
+                service={SERVICE}
+                account={{ name: "Ada" }}
+              />
             </DesktopHostContext>
           </QueryClientProvider>
         ),

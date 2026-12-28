@@ -367,7 +367,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
           case: "carrierOpenStream",
           value: {
             streamId: 900 + i,
-            environmentId: "",
+            environmentId: created.bot.environmentId,
             priority: 0,
             compressible: false,
             openHeader: encodeOpenHeader({
@@ -639,7 +639,10 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         await session!.client.call("webview.dispatchBridgeFrame", {
           frameBase64: encodeWebToNativeBase64({
             requestId: crypto.randomUUID(),
-            payload: { case: "ownerAccessAction", value: { environmentId: "", action } },
+            payload: {
+              case: "ownerAccessAction",
+              value: { environmentId: target.environmentId, action },
+            },
           }),
         }),
       );

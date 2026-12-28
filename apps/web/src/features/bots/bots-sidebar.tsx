@@ -17,7 +17,6 @@ import {
   type SplitSidebarSection,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { botLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta, UnavailableBots } from "./bots-api.ts";
 
@@ -155,7 +154,7 @@ function BotsUnavailable({ bots }: { readonly bots: UnavailableBots }) {
   );
 }
 
-/** Content inside the sidebar `Bots` section (DeskShell `bots` axis, Decisions 0051 / 0080). */
+/** Content inside the sidebar `Bots` section (DeskShell `bots` axis, Decision 0051). */
 export function BotsSidebarContent({
   bots,
   status,
@@ -163,7 +162,6 @@ export function BotsSidebarContent({
   presenceByEnv,
   unavailable,
   selectedBotId,
-  signedOut = false,
   onNewBot,
 }: {
   bots: readonly BotSummary[];
@@ -174,27 +172,11 @@ export function BotsSidebarContent({
   /** Computers that are online while their Bots are not. */
   unavailable?: readonly UnavailableBots[] | undefined;
   selectedBotId: string | undefined;
-  /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
-  signedOut?: boolean;
   /** Undefined while no computer can make a Bot. */
   onNewBot: (() => void) | undefined;
 }) {
   const [pausedExpanded, setPausedExpanded] = useState(false);
-  const now = useNow(!signedOut && bots.length > 0);
-  const accountSettings = useSettingsLink("account");
-
-  if (signedOut) {
-    return (
-      <Link
-        {...accountSettings}
-        data-slot="bots-signed-out-signin"
-        className="flex h-7.5 w-full items-center gap-2 rounded-row px-2 text-body text-fg-subtle! no-underline transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted! focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        <DashedNewBotIcon />
-        <span>Sign in to create Bots</span>
-      </Link>
-    );
-  }
+  const now = useNow(bots.length > 0);
 
   const notices = (unavailable ?? []).map((item) => (
     <BotsUnavailable key={item.environmentId} bots={item} />
@@ -300,7 +282,6 @@ export function buildBotsSidebarSection({
   presenceByEnv,
   unavailable,
   selectedBotId,
-  signedOut = false,
   open,
   onOpenChange,
   onNewBot,
@@ -314,7 +295,6 @@ export function buildBotsSidebarSection({
   /** Computers that are online while their Bots are not. */
   unavailable?: readonly UnavailableBots[] | undefined;
   selectedBotId: string | undefined;
-  signedOut?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Undefined while no computer can make a Bot. */
@@ -326,30 +306,26 @@ export function buildBotsSidebarSection({
     title: "Bots",
     open,
     onOpenChange,
-    ...(signedOut
-      ? {}
-      : {
-          wrapHeader: (header: React.ReactNode) => (
-            <ContextMenu>
-              {/* The header keeps the hover fill while its menu is open (decision 0166). */}
-              <ContextMenuTrigger asChild className="rounded-row data-[state=open]:bg-fill-hover">
-                {header}
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                {onNewBot && (
-                  <ContextMenuItem onSelect={onNewBot}>
-                    <Plus aria-hidden="true" />
-                    New Bot
-                  </ContextMenuItem>
-                )}
-                <ContextMenuItem onSelect={onHide}>
-                  <EyeOff aria-hidden="true" />
-                  Hide from sidebar
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-          ),
-        }),
+    wrapHeader: (header: React.ReactNode) => (
+      <ContextMenu>
+        {/* The header keeps the hover fill while its menu is open (decision 0166). */}
+        <ContextMenuTrigger asChild className="rounded-row data-[state=open]:bg-fill-hover">
+          {header}
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {onNewBot && (
+            <ContextMenuItem onSelect={onNewBot}>
+              <Plus aria-hidden="true" />
+              New Bot
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onSelect={onHide}>
+            <EyeOff aria-hidden="true" />
+            Hide from sidebar
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    ),
     action: onNewBot && (
       <button
         type="button"
@@ -364,13 +340,12 @@ export function buildBotsSidebarSection({
     ),
     content: (
       <BotsSidebarContent
-        bots={signedOut ? [] : bots}
+        bots={bots}
         status={status}
         onRetry={onRetry}
         presenceByEnv={presenceByEnv}
-        unavailable={signedOut ? undefined : unavailable}
+        unavailable={unavailable}
         selectedBotId={selectedBotId}
-        signedOut={signedOut}
         onNewBot={onNewBot}
       />
     ),

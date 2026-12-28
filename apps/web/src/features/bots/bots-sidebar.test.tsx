@@ -40,30 +40,10 @@ function renderInEnvironment(ui: React.ReactNode) {
   });
 
   render(<RouterProvider router={router} />);
-  return { router };
 }
 
-describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
-  test("signed-out BotsSidebarContent renders no Bots and one Sign in to create Bots link to Settings -> Account", async () => {
-    const { router } = renderInEnvironment(
-      <BotsSidebarContent
-        bots={[]}
-        status="ready"
-        onRetry={() => undefined}
-        selectedBotId={undefined}
-        signedOut
-        onNewBot={() => undefined}
-      />,
-    );
-
-    const link = await screen.findByRole("link", { name: "Sign in to create Bots" });
-    expect(link).toBeVisible();
-    expect(screen.queryByText("New Bot")).toBeNull();
-    fireEvent.click(link);
-    expect(router.state.location.search).toEqual({ settings: "account" });
-  });
-
-  test("local-only BotsSidebarContent keeps New Bot button calling onNewBot", async () => {
+describe("sidebar without Bots", () => {
+  test("New Bot calls onNewBot", async () => {
     const onNewBot = vi.fn();
     renderInEnvironment(
       <BotsSidebarContent

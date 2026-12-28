@@ -57,6 +57,8 @@ export interface BotSettingsPageProps {
   readonly offlineComputer: string | undefined;
   readonly updatingBot: boolean;
   readonly deletingBot: boolean;
+  /** Whether there is an account, which the Cloud computer belongs to. */
+  readonly cloudOffered: boolean;
   readonly cloudUsage: CloudUsageSummary | undefined;
   readonly onOpenMigration: (direction: "to_cloud" | "to_local") => void;
   readonly onTogglePause: () => void;
@@ -82,6 +84,7 @@ export function BotSettingsPage({
   offlineComputer,
   updatingBot,
   deletingBot,
+  cloudOffered,
   cloudUsage,
   onOpenMigration,
   onTogglePause,
@@ -101,6 +104,9 @@ export function BotSettingsPage({
       note: cloudUsage && cloudTimeLeft(cloudUsage),
     },
   ] as const;
+  const offered = places.filter(
+    ({ runtime }) => runtime === "local" || cloudOffered || bot.runtime === "cloud",
+  );
   const row = { environmentId, botId: bot.id, enabled: canReadLive, onOpen };
 
   return (
@@ -118,7 +124,7 @@ export function BotSettingsPage({
               if (next !== bot.runtime) onOpenMigration(next === "cloud" ? "to_cloud" : "to_local");
             }}
           >
-            {places.map(({ runtime, name, note }) => (
+            {offered.map(({ runtime, name, note }) => (
               <DropdownMenuRadioItem key={runtime} value={runtime}>
                 <BotSettingsChoice
                   name={runtime === bot.runtime ? name : `${name}\u2026`}
