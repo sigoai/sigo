@@ -132,6 +132,20 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
   expect(page()?.width).toBe(shell?.width);
 });
 
+test("a page behind the terminals keeps its size, so coming back moves nothing on it", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const sizes = () => app.texts().find((text) => /^\d+x\d+/.test(text));
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  const inFront = sizes();
+  expect(inFront).toMatch(/^\d+x\d+$/);
+  await app.press("id:btn-stage-workbench");
+  await app.waitUntil(() => app.shows("Stage active"));
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  expect(sizes()).toBe(inFront);
+});
+
 test("DeskShell says on the sidebar button that a mention waits, only while the sidebar is hidden", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
   const dot = "id:workbench-sidebar-toggle-needs-you";
