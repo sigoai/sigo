@@ -436,6 +436,7 @@ impl TurnEngine {
             taint_source: None,
             reply_to_card_id: Some(card.id.clone()),
             reply_to_title: Some(title),
+            reply: crate::turns::TurnReply::Always,
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;

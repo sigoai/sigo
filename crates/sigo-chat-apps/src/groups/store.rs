@@ -1,7 +1,7 @@
 use super::GroupAccess;
 use crate::{
     Error, Result,
-    ids::{ChatId, EventId, MessageId, ThreadId},
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{
         GroupMessage, Work,
         store::{finish, receive},
@@ -41,6 +41,13 @@ pub(super) struct Group {
     pub turns: u32,
 }
 
+/// A thread in which somebody has spoken to the Bot.
+pub(super) struct JoinedThread {
+    pub group: String,
+    /// Whether the person asked about has done so too.
+    pub takes_part: bool,
+}
+
 fn thread_ids(db: &Connection, group: &str) -> rusqlite::Result<Vec<ConversationId>> {
     db.prepare("SELECT id FROM chatapp_threads WHERE group_id=?1")?
         .query_map([group], |row| sigo_store::row_id(row, 0))?
@@ -49,6 +56,10 @@ fn thread_ids(db: &Connection, group: &str) -> rusqlite::Result<Vec<Conversation
 
 fn block(db: &Connection, group: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM chatapp_threads WHERE group_id=?1", [group])?;
+    db.execute(
+        "DELETE FROM chatapp_thread_people WHERE group_id=?1",
+        [group],
+    )?;
     db.execute(
         "UPDATE chatapp_groups SET state='blocked', access='answer_only', question=NULL, model_blocked=0
          WHERE id=?1",
@@ -304,6 +315,59 @@ impl Store {
             "SELECT t.id FROM chatapp_threads t WHERE t.group_id=?1 AND (t.chat_thread=?2 OR (t.chat_thread IS NULL AND ?2 IS NULL AND
                 EXISTS(SELECT 1 FROM chatapp_group_replies r WHERE r.thread=t.id AND r.chat=?3 AND r.message=?4)))",
             params![group,thread,chat,reply],|r|sigo_store::row_id(r,0)).optional()?)).await?)
+    }
+
+    /// Remembers that the person spoke to the Bot in this thread, while the group is allowed.
+    pub(super) async fn take_part(
+        &self,
+        group: &str,
+        thread: &ThreadId,
+        person: &PersonId,
+    ) -> Result<()> {
+        let (group, thread, person) = (group.to_owned(), thread.clone(), person.clone());
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "INSERT INTO chatapp_thread_people(group_id,chat_thread,person)
+                     SELECT id,?2,?3 FROM chatapp_groups WHERE id=?1 AND state='allowed'
+                     ON CONFLICT DO NOTHING",
+                    params![group, thread, person],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// `None` when nobody has spoken to the Bot in this thread, or the group is not allowed.
+    pub(super) async fn joined_thread(
+        &self,
+        account: &str,
+        chat: &ChatId,
+        thread: &ThreadId,
+        person: &PersonId,
+    ) -> Result<Option<JoinedThread>> {
+        let account = account.to_owned();
+        let (chat, thread, person) = (chat.clone(), thread.clone(), person.clone());
+        Ok(self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT g.id, MAX(p.person=?4) FROM chatapp_groups g
+                         JOIN chatapp_thread_people p ON p.group_id=g.id
+                         WHERE g.account_id=?1 AND g.chat=?2 AND g.state='allowed' AND p.chat_thread=?3
+                         GROUP BY g.id",
+                        params![account, chat, thread, person],
+                        |row| {
+                            Ok(JoinedThread {
+                                group: row.get(0)?,
+                                takes_part: row.get(1)?,
+                            })
+                        },
+                    )
+                    .optional()?)
+            })
+            .await?)
     }
 
     /// `false` when the Bot left the group in the meantime.

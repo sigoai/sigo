@@ -20,7 +20,9 @@ mod store;
 mod telegram;
 
 pub use account::App;
-pub use groups::{Admission, GroupAccess, GroupHost, GroupRequest, GroupTurn, Proposal};
+pub use groups::{
+    Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
+};
 pub use notices::{DecisionNotice, NoticeSource};
 pub use platform::Clients;
 pub use telegram::Telegram;
@@ -188,6 +190,7 @@ impl Connection {
 struct Context {
     store: Store,
     groups: Mutex<()>,
+    overheard: groups::Buffer,
     clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
@@ -217,6 +220,7 @@ impl ChatApps {
         let context = Arc::new(Context {
             store,
             groups: Mutex::new(()),
+            overheard: groups::Buffer::default(),
             clients,
             clock,
             host,
@@ -468,6 +472,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 8,
                 name: "inbox",
                 sql: include_str!("inbox.sql"),
+            },
+            Migration {
+                version: 9,
+                name: "thread_people",
+                sql: include_str!("thread_people.sql"),
             },
         ],
     }

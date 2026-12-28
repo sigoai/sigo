@@ -1,10 +1,14 @@
 mod delivery;
+mod overheard;
 mod store;
+
+pub(crate) use overheard::Buffer;
+pub use overheard::Overheard;
 
 use crate::{
     App, Connection, Context, Error, Result,
-    ids::{ChatId, EventId, MessageId, ThreadId},
-    inbox::{GroupMessage, Verdict, Work, group_is_fresh, operation},
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
+    inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation},
     platform::Outbound,
 };
 use sigo_types::{
@@ -46,6 +50,23 @@ pub struct GroupTurn<'a> {
     pub operation: OperationId,
     pub speaker: &'a str,
     pub text: &'a str,
+    /// Whether the message was surely for the Bot. The turn of any other one may end in silence.
+    pub mentioned: bool,
+    /// What was written in the thread since its last turn. It must never be saved.
+    pub overheard: &'a [Overheard],
+}
+
+/// How far the reply to a group is.
+pub enum GroupReply {
+    /// The turn may still end without a word, so nothing may show in the group.
+    Undecided,
+    /// The turn is at work and known to reply.
+    Replying,
+    Replied(String),
+    /// The turn is over and has nothing to say.
+    Silent,
+    /// The turn is over without the reply that it owed.
+    Unfinished,
 }
 
 pub struct Proposal {
@@ -101,7 +122,7 @@ pub trait GroupHost {
         bot: &'a BotId,
         thread: &'a ConversationId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>>>;
+    ) -> BoxFuture<'a, Result<GroupReply>>;
     fn proposals<'a>(
         &'a self,
         bot: &'a BotId,
@@ -115,7 +136,8 @@ pub trait GroupHost {
     ) -> BoxFuture<'a, Result<()>>;
 }
 
-const TURNS_PER_HOUR: u32 = 20;
+/// Turns that end in silence count too.
+const TURNS_PER_HOUR: u32 = 60;
 const HOUR: i64 = 3_600_000;
 
 #[derive(Clone, Copy)]
@@ -157,6 +179,10 @@ fn label(value: &str) -> Option<String> {
         .take(80)
         .collect::<String>();
     (!label.trim().is_empty()).then_some(label)
+}
+
+fn speaker(connection: &Connection, message: &GroupMessage) -> String {
+    label(&message.speaker).unwrap_or_else(|| format!("{} member", connection.app.label()))
 }
 
 fn group_name(app: App, name: Option<&str>) -> String {
@@ -206,13 +232,19 @@ impl Context {
         self.store.readdress_group(&connection.id, from, to).await
     }
 
-    /// Only an allowed group has its messages kept. Another one is told once whom to ask.
+    /// Only what is for the Bot is kept, and only in an allowed group. Another group is told once whom
+    /// to ask.
     pub(super) async fn admit_group(
         &self,
         connection: &Connection,
+        from: &PersonId,
+        to: Addressee,
         message: GroupMessage,
         now: i64,
     ) -> Result<Verdict> {
+        if to != Addressee::Bot {
+            return self.follow_thread(connection, from, to, message).await;
+        }
         let mut group =
             if let Some(group) = self.store.group(&connection.id, &message.chat, now).await? {
                 group
@@ -231,9 +263,14 @@ impl Context {
         }
         self.refresh_admission(&connection.bot, &mut group).await?;
         Ok(if group.state == State::Allowed {
+            // Saved before the message is, so that what follows it at once is admitted too.
+            if let Some(thread) = &message.thread {
+                self.store.take_part(&group.id, thread, from).await?;
+            }
             Verdict::work(Work::Group {
                 group: group.id,
                 message,
+                mentioned: true,
             })
         } else if group.warned {
             Verdict::Receipt
@@ -246,6 +283,41 @@ impl Context {
                 sent_at_ms: message.sent_at_ms,
             })
         })
+    }
+
+    /// A message that does not mention the Bot. Whoever has mentioned it in this thread may go on
+    /// there. The rest of the thread is remembered for the next turn, and everything else is dropped.
+    async fn follow_thread(
+        &self,
+        connection: &Connection,
+        from: &PersonId,
+        to: Addressee,
+        message: GroupMessage,
+    ) -> Result<Verdict> {
+        let Some(thread) = &message.thread else {
+            return Ok(Verdict::Nothing);
+        };
+        let Some(joined) = self
+            .store
+            .joined_thread(&connection.id, &message.chat, thread, from)
+            .await?
+        else {
+            return Ok(Verdict::Nothing);
+        };
+        if joined.takes_part && to == Addressee::Nobody {
+            return Ok(Verdict::work(Work::Group {
+                group: joined.group,
+                message,
+                mentioned: false,
+            }));
+        }
+        let line = Overheard {
+            speaker: speaker(connection, &message),
+            text: message.prompt(),
+        };
+        self.overheard
+            .hear(joined.group, thread.clone(), message.message, line);
+        Ok(Verdict::Nothing)
     }
 }
 
@@ -308,7 +380,7 @@ impl Context {
         connection: &Connection,
         event: &EventId,
         group: &str,
-        message: &GroupMessage,
+        (message, mentioned): (&GroupMessage, bool),
         now: i64,
     ) -> Result<()> {
         let _guard = self.groups.lock().await;
@@ -342,7 +414,7 @@ impl Context {
             (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
         } else {
             match self
-                .start_group_turn(connection, &group, opened, message, event, now)
+                .start_group_turn(connection, &group, opened, (message, mentioned), event, now)
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -355,7 +427,8 @@ impl Context {
                 Err(error) => return Err(error),
             }
         };
-        let Some(refusal) = refusal else {
+        // Nobody may have asked the Bot anything, so it does not say why it is silent.
+        let Some(refusal) = refusal.filter(|_| mentioned) else {
             return self
                 .store
                 .finish_refusal(&connection.id, event, &group.id, None, now)
@@ -419,7 +492,7 @@ impl Context {
         connection: &Connection,
         group: &Group,
         opened: Option<ConversationId>,
-        message: &GroupMessage,
+        (message, mentioned): (&GroupMessage, bool),
         event: &EventId,
         now: i64,
     ) -> Result<()> {
@@ -454,22 +527,30 @@ impl Context {
             .store
             .reserve(&connection.id, &thread, event, message, now)
             .await?;
-        let speaker =
-            label(&message.speaker).unwrap_or_else(|| format!("{} member", connection.app.label()));
         #[cfg(feature = "test-support")]
         connection
             .pause(crate::test_support::Boundary::BeforeTurn)
             .await;
-        let turn = self
+        let heard = self.overheard.take(&group.id, message.thread.as_ref());
+        let sent = self
             .host
             .send_group(GroupTurn {
                 bot: &connection.bot,
                 conversation: &thread,
                 operation,
-                speaker: &speaker,
+                speaker: &speaker(connection, message),
                 text: &message.prompt(),
+                mentioned,
+                overheard: &heard.lines(),
             })
-            .await?;
+            .await;
+        let turn = match sent {
+            Ok(turn) => turn,
+            Err(error) => {
+                self.overheard.put_back(heard);
+                return Err(error);
+            }
+        };
         #[cfg(feature = "test-support")]
         connection
             .pause(crate::test_support::Boundary::BotCommitted)
@@ -489,6 +570,7 @@ impl Context {
         self.end_group(bot, &threads, question.as_ref(), self.clock.now().0)
             .await?;
         self.store.revoke(group).await?;
+        self.overheard.forget_group(group);
         self.host.changed();
         Ok(())
     }

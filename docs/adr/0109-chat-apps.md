@@ -63,8 +63,8 @@ Until step 4 the chat account answers nobody. For group mentions, setup asks the
 | Anyone else           | Direct chat   | At most once an hour: `This Bot is private.`                                           |
 | Another bot           | Anywhere      | Nothing, ever                                                                          |
 
-- **Addressed means** a mention of the Bot, a reply to one of its messages, or a command naming it. That holds inside a thread the Bot already answered in too. Nothing else from a group is kept or shown to the model.
-- **What the Bot knows of a group** is the message addressed to it, the message that one replies to, and the Outside conversation's own earlier turns. It reads no group history and keeps no buffer of what others said.
+- **Addressed means** a mention of the Bot, a reply to one of its messages, or a command naming it. In a thread of the chat app, whoever addressed the Bot once can go on without a mention ([ADR-0119](./0119-lark-as-a-chat-app.md)). Nothing else from a group is saved.
+- **What the Bot knows of a group** is the message addressed to it, the message that one replies to, and the Outside conversation's own earlier turns. It reads no group history. In a thread it is in, the last 20 lines that were not for it go with the next turn and are held in memory only (ADR-0119).
 - **One Outside conversation per thread:** a forum topic, or else the chain of replies that starts at the first message the Bot answered. The Bot always answers as a reply, so a follow-up is a reply to it.
 - **A group becomes allowed** at once when the owner adds the Bot to it. When someone else does, the owner gets a `Question`, `Allow Ada in Payments?`
 - **A paused Bot** says so at most once an hour per chat, to people it would have answered.
@@ -146,7 +146,7 @@ Each names what to do next (P1).
 ## What this gives up
 
 - **No answer while the computer is off.** A VPS or a computer that stays on is the way to a Bot that always answers.
-- In a thread, every message to the Bot needs a mention or a reply.
+- Outside a thread of the chat app, every message to the Bot needs a mention or a reply.
 - Work asked for in a group takes one step by the owner, in Sigo.
 - A computer with a chat account keeps its Runtime process running.
 
@@ -179,7 +179,7 @@ Each names what to do next (P1).
 - **Group upgrade.** The new supergroup's service message had `migrate_from_chat_id` and `sender_chat`. The old group's service message had `migrate_to_chat_id`. Both carried `chat`, `date`, `from` and `message_id`. Sending to the old group returned HTTP 400, "Bad Request: group chat was upgraded to a supergroup chat", with `parameters.migrate_to_chat_id`. Replying in the new group with the old message id returned HTTP 400, "Bad Request: message to be replied not found". Telegram for macOS offered no reply to the old message, so there was no such update to inspect. The first new bot message reused the old numeric id. A reply to that new message carried both `reply_to_message.message_id` and `message_thread_id` with that number, even before topics were enabled. Keep the group settings and queued deliveries, start a new conversation when a chain cannot continue, and scope message ids to their original chat. Use the forum flag to distinguish topics from ordinary reply chains (P4).
 
 - **Runtime memory (SIGO-1350).** On macOS, the standalone debug Runtime at `abb90f719` held one connected Telegram account with no active turn. Two `ps` samples at 39 and 51 seconds after startup showed 39,104 and 39,072 KiB of resident memory (38.19 and 38.16 MiB). The isolated run used the migrated account and the Runtime's own process, with the model fixture stopped. These are total process measurements.
-- **Group limit.** The initial limit is 20 turns per group per hour. The first excess turn gets a notice. Later excess messages are silent until the window advances.
+- **Group limit.** The limit is 60 turns per group per hour, raised from 20 by ADR-0119. Turns that end in silence count. The first excess turn gets a notice. Later excess messages are silent until the window advances.
 - **Not confirmed in the documentation:** whether Slack sends again what it could not deliver while no Socket Mode connection was open, and whether Lark outside China offers the long connection.
 - **Later:** answering a `Question` with one choice in the direct chat, which is typing by another means.
 - **Plan limits** on chat accounts, if any ([ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md)).

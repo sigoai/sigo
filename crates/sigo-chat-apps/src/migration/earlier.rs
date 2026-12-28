@@ -148,6 +148,7 @@ impl From<Group> for groups::SavedGroup {
             model_blocked: old.model_blocked,
             paused_at: old.paused_at,
             limited_at: old.limited_at,
+            people: Vec::new(),
             threads: old.threads.into_iter().map(Into::into).collect(),
         }
     }

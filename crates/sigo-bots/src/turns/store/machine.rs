@@ -265,11 +265,11 @@ pub(crate) fn load_conversation_state_conn(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id, model_retry
+                parked_call_id, prompt_text, updated_at, conversation_id, reply, model_retry
          FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
-        Ok(turn_state_from_record(map_turn_row(row)?, row.get(15)?))
+        Ok(turn_state_from_record(map_turn_row(row)?, row.get(16)?))
     })?;
     let mut turns = Vec::new();
     for row in rows {

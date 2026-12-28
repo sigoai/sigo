@@ -57,7 +57,7 @@ async fn owner_adds_group_and_only_addressed_text_creates_an_outside_reply() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-async fn update(
+pub(super) async fn update(
     runtime: &Runtime,
     bot: &str,
     change: sigo_protocol::chat_apps::v1::update_allowed_group_request::Change,
@@ -285,11 +285,11 @@ async fn the_hourly_limit_counts_turns_across_threads_and_drops_expired_messages
             .windows(13)
             .any(|bytes| bytes == b"@ada_bot late")
     );
-    for id in 703..=724 {
+    for id in 703..=764 {
         telegram.push(addressed(id, "@ada_bot new question")).await;
     }
     runtime.settled(&telegram).await;
-    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 20);
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 60);
     assert_eq!(
         telegram
             .sent()
