@@ -17,7 +17,7 @@ export type DecisionCardPlace =
   | {
       /** The deck of `Needs you` on Home. */
       readonly kind: "home";
-      readonly bot: AskingBotView;
+      readonly bot: AskingBotView | undefined;
       readonly computer: TaskComputerView;
       readonly onOpenChat: () => void;
       /** Puts the card at the end of the deck. It is not an answer. */
@@ -60,7 +60,7 @@ export function CardHeader({
 }) {
   return (
     <View className="flex-row items-center gap-2.5">
-      {place.kind === "home" && (
+      {place.kind === "home" && place.bot && (
         <>
           <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} size="sm" />
           <Text className="text-body font-semibold text-fg">{place.bot.name}</Text>
@@ -240,7 +240,7 @@ export function CardWaysOut({
     return (
       <View className="-mb-2 mt-1.5 flex-row justify-between">
         <QuietButton onPress={place.onLater}>Later</QuietButton>
-        <QuietButton onPress={place.onOpenChat}>Open chat</QuietButton>
+        {place.bot && <QuietButton onPress={place.onOpenChat}>Open chat</QuietButton>}
       </View>
     );
   if (offline || !place.onOpenTerminal) return null;

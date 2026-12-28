@@ -77,6 +77,23 @@ pub trait TaskPort: Send + Sync + 'static {
     /// Who supervises the Task when this decision commits.
     fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError>;
 
+    /// Change the Task and its supervision in one commit.
+    fn assign(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        assignee: &LocalAssignee,
+    ) -> Result<(), LocalTaskError>;
+
+    /// An interrupted check uses the exact requirements given to the agent.
+    fn mark_unverified(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        attempt: &AttemptId,
+        version: RequirementsVersion,
+    ) -> Result<(), DomainError>;
+
     /// What the Task asks for now.
     fn requirements(
         &self,
@@ -144,6 +161,37 @@ pub trait TaskPort: Send + Sync + 'static {
 impl TaskPort for LocalTasks {
     fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
         LocalTasks::assignee(conn, task)
+    }
+
+    fn assign(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        assignee: &LocalAssignee,
+    ) -> Result<(), LocalTaskError> {
+        LocalTasks::assign(conn, task, assignee)
+    }
+
+    fn mark_unverified(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        attempt: &AttemptId,
+        version: RequirementsVersion,
+    ) -> Result<(), DomainError> {
+        use sigo_tasks::evidence::{Finding, ItemCheck};
+        let requirements = LocalTasks::requirements(self, conn, task, version)?;
+        let checks: Vec<_> = requirements
+            .description
+            .checklist()
+            .into_iter()
+            .map(|item| ItemCheck {
+                item: item.to_owned(),
+                finding: Finding::NotVerified,
+                note: String::new(),
+            })
+            .collect();
+        Ok(LocalTasks::set_checks(conn, attempt, &checks)?)
     }
 
     fn requirements(

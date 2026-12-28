@@ -56,7 +56,7 @@ enum Op {
     Present,
     RequestChanges,
     AnswerFailure,
-    TakeBack,
+    ReleaseTerminal,
     Accept,
     Cancel,
 }
@@ -90,7 +90,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         3 => Just(Op::Present),
         3 => Just(Op::RequestChanges),
         2 => Just(Op::AnswerFailure),
-        1 => Just(Op::TakeBack),
+        1 => Just(Op::ReleaseTerminal),
         1 => Just(Op::Accept),
         1 => Just(Op::Cancel),
     ];
@@ -540,7 +540,7 @@ impl Sim {
                 attempt: last,
                 text: "Try again.".to_owned(),
             }),
-            Op::TakeBack => Input::Owner(Owner::TakeBack {
+            Op::ReleaseTerminal => Input::Owner(Owner::ReleaseTerminal {
                 terminal: terminal(),
             }),
             Op::Accept => Input::Owner(Owner::Accept { revision }),
@@ -802,8 +802,8 @@ async fn effects_follow_a_commit_that_nobody_waits_for_any_more() {
 fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
     use Op::{
         Accept, Answer, AnswerFailure, Asked, Cancel, Correct, Delivered, Dispatch, GaveUp, Lend,
-        Limit, LimitReset, Lost, OwnerAnswers, Present, Quiet, RequestChanges, Restart, SendBack,
-        TakeBack,
+        Limit, LimitReset, Lost, OwnerAnswers, Present, Quiet, ReleaseTerminal, RequestChanges,
+        Restart, SendBack,
     };
     let whole = [
         (Dispatch, 0),
@@ -850,7 +850,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         (Lost, 0),
         (Lend, 0),
         (Quiet, 0),
-        (TakeBack, 0),
+        (ReleaseTerminal, 0),
         (Cancel, 0),
     ];
     // The terminal is being started when nobody wants it any more.

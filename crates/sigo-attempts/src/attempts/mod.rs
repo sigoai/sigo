@@ -262,6 +262,7 @@ pub trait TransitionObserver: Send + Sync {
         &self,
         tx: &Transaction<'_>,
         task: &TaskId,
+        previous: &LocalAssignee,
         assignee: &LocalAssignee,
         before: &TaskWork,
         after: &TaskWork,
@@ -559,13 +560,17 @@ impl Attempts {
                 (task.as_str(), now_ms),
             )?;
         }
-        let (before, _) = self.read_in(conn, task)?;
+        let (before, records) = self.read_in(conn, task)?;
         let changes = match &input {
             AttemptInput::Owner(OwnerCommand::RequestChanges { revision, .. }) => Some(*revision),
             _ => None,
         };
-        let assignee = self.tasks.assignee(conn, task)?;
-        let supervision = match &assignee {
+        let previous = self.tasks.assignee(conn, task)?;
+        let assignee = match &input {
+            AttemptInput::Owner(OwnerCommand::Assign { assignee }) => assignee.clone(),
+            _ => previous.clone(),
+        };
+        let supervision = match &previous {
             LocalAssignee::Person => Supervision::Person,
             LocalAssignee::Bot(_) => Supervision::Automated,
         };
@@ -581,7 +586,18 @@ impl Attempts {
         if after == before {
             return Ok(after);
         }
+        if previous != assignee {
+            self.tasks.assign(conn, task, &assignee)?;
+        }
         if let Some(revision) = after.revisions.get(before.revisions.len()) {
+            if previous != assignee && assignee == LocalAssignee::Person {
+                let record = records
+                    .iter()
+                    .find(|it| it.id == revision.attempt)
+                    .ok_or(AttemptsError::NotFound)?;
+                self.tasks
+                    .mark_unverified(conn, task, &revision.attempt, record.requirements)?;
+            }
             let presented = self.tasks.present(conn, task, &revision.attempt, now_ms)?;
             if presented != *revision {
                 return Err(AttemptsError::unreadable(
@@ -605,8 +621,12 @@ impl Attempts {
         )?;
         if let Some((attempt, conversation)) = started {
             conn.execute(
-                "UPDATE attempt_history SET conversation_id = ?2 WHERE id = ?1",
-                (attempt.as_str(), conversation.as_str()),
+                "UPDATE attempt_terminals SET conversation_id = ?2, attached_at = ?3,
+                    title = '', directory = '', device_label = '', drafted = 1, agent = 'busy',
+                    given_version = (SELECT requirements_version FROM attempt_history WHERE id = ?1),
+                    given_at = ?3, released_at = NULL
+                 WHERE (task_id, terminal) = (SELECT task_id, terminal FROM attempt_history WHERE id = ?1)",
+                (attempt.as_str(), conversation.as_str(), now_ms),
             )?;
         }
         for (effect, pending) in rows.effects()? {
@@ -619,13 +639,15 @@ impl Attempts {
                     | AttemptEffect::AllowReport { .. }
                     | AttemptEffect::GiveRequirements { .. }
             );
-            if is_moot(&pending, &after) || (assignee == LocalAssignee::Person && delegated) {
+            if is_moot(&pending, &after)
+                || (delegated && (previous != assignee || assignee == LocalAssignee::Person))
+            {
                 rows.remove_effect(effect)?;
             }
         }
         rows.add_effects(&effects, now_ms)?;
         if let Some(observer) = &self.observer {
-            observer.changed(conn, task, &assignee, &before, &after)?;
+            observer.changed(conn, task, &previous, &assignee, &before, &after)?;
         }
         Ok(after)
     }
@@ -814,7 +836,10 @@ impl Attempts {
                 conn: tx,
                 task: &task,
             };
-            rows.remove_effect(id)?;
+            if !rows.remove_effect(id)? {
+                // A handover removed this effect while the previous supervisor was deciding.
+                return Ok(());
+            }
             let Some(event) = saw else {
                 return Ok(());
             };

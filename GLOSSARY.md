@@ -400,7 +400,7 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Task has at most one **Assignee**, a person or a Bot. No Bot holds a copy of a Task, and the work done on a Task belongs to the Task ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today that work belongs to a Bot). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Task has at most one **Assignee**, a person or a Bot. No Bot holds a copy of a Task, and the work done on a Task belongs to the Task ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
 
 **Local Task**:
@@ -472,7 +472,7 @@ The `- [ ]` items in a Task's description that say how to tell the Task is done.
 _Avoid_: Sub-tasks (for checklist items), acceptance criteria field
 
 **Assignee**:
-Who has a Task: a Workspace member with the `Owner` or `Member` role, or a Bot of such a member, and at most one of them. Guests are never Assignees. The Assignee is also the **Supervisor** of the work on the Task. A Bot has one owner, so an assigned Task always has one person behind it, the member or the Bot's owner, who reviews its results. A Task without an Assignee is unassigned, and no work runs on it. When a member leaves the Workspace or becomes a Guest, their live Tasks and those of their Bots are unassigned. A **Local Task** is always assigned, to the owner of its computer or to one of their Bots there. In UI: `Assign to <name>`, `Assign to me`, `Unassign`, `Unassigned` ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), Workspace Tasks support assignment to members. Bot assignment, Local Task assignment and supervision are planned).
+Who has a Task: a Workspace member with the `Owner` or `Member` role, or a Bot of such a member, and at most one of them. Guests are never Assignees. The Assignee is also the **Supervisor** of the work on the Task. A Bot has one owner, so an assigned Task always has one person behind it, the member or the Bot's owner, who reviews its results. A Task without an Assignee is unassigned, and no work runs on it. When a member leaves the Workspace or becomes a Guest, their live Tasks and those of their Bots are unassigned. A **Local Task** is always assigned, to the owner of its computer or to one of their Bots there. In UI: `Assign to <name>`, `Assign to me`, `Unassign`, `Unassigned` ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), Workspace Tasks support assignment to members. Local Tasks support assignment and supervision by a person or a Bot).
 _Avoid_: Task owner, owner (of a Task: a Workspace, a computer and a Bot have owners), delegate (as a field), responsible
 
 **Description revision**:
@@ -524,7 +524,7 @@ Assigning a Task to a Bot, which then works it for its owner. The UI says `Assig
 _Avoid_: Hand-off, dispatch (that is Bot to agent)
 
 **Supervisor**:
-Who answers the coding agent that works a Task and checks its result before a person reviews it: the **Assignee** of the Task, a Bot or a person. It is a role and not a second field. A **Guardrail** and a **Review request** are a person's, whoever supervises ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet).
+Who answers the coding agent that works a Task and checks its result before a person reviews it: the **Assignee** of the Task, a Bot or a person. It is a role and not a second field. A **Guardrail** and a **Review request** are a person's, whoever supervises ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks).
 _Avoid_: Foreman (in UI), watcher
 
 **Blocked by**:
@@ -684,7 +684,7 @@ Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No 
 _Avoid_: Brain status, provider health
 
 **Attempt**:
-One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see the **Execution state** ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today an Attempt belongs to a Bot).
+One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see the **Execution state** ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks).
 _Avoid_: Run, session, job, execution, worker (the agent working an Attempt is a role, not a thing)
 
 **Dispatch**:
@@ -696,11 +696,11 @@ A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, s
 _Avoid_: Run terminal, worker terminal, hidden terminal
 
 **Lent terminal**:
-A **Terminal** a person started in which a Bot supervises the agent already working there: the Task of its **Attempt** is assigned to that Bot. Lending starts the Attempt and assigns its Task in one step. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it. What is lent is the one conversation in it, so another agent that starts there is not lent.
+A **Terminal** a person started in which a Bot supervises the agent already working there: the Task of its **Attempt** is assigned to that Bot. Lending assigns the Task to the Bot and starts an Attempt if the terminal has none. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it. What is lent is the one conversation in it, so another agent that starts there is not lent.
 _Avoid_: Adopted terminal, borrowed terminal, shared terminal
 
 **Take back**:
-A person ending the loan of a **Lent terminal**. The Task is assigned to the person, the Attempt goes on with them as its **Supervisor**, the terminal and its agent keep running untouched, and the Bot never uses that terminal again unless it is lent again ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today the Attempt is canceled). Distinct from **Take control**, which moves input ownership between devices.
+A person ending the loan of a **Lent terminal**. The Task is assigned to the person, the Attempt goes on with them as its **Supervisor**, the terminal and its agent keep running untouched, and the Bot never uses that terminal again unless it is lent again ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), implemented for Local Tasks). Distinct from **Take control**, which moves input ownership between devices.
 _Avoid_: Revoke, reclaim, detach
 
 **Decision card**:

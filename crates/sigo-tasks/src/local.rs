@@ -250,10 +250,22 @@ impl LocalTasks {
         id: &TaskId,
         bot: &BotId,
     ) -> Result<(), LocalTaskError> {
+        Self::assign(conn, id, &LocalAssignee::Bot(bot.clone()))
+    }
+
+    pub fn assign(
+        conn: &Connection,
+        id: &TaskId,
+        assignee: &LocalAssignee,
+    ) -> Result<(), LocalTaskError> {
         open_row(conn, id)?;
+        let bot = match assignee {
+            LocalAssignee::Bot(bot) => Some(bot.as_str()),
+            LocalAssignee::Person => None,
+        };
         conn.execute(
             "UPDATE task_tasks SET assignee_bot = ?2 WHERE id = ?1",
-            params![id.as_str(), bot.as_str()],
+            params![id.as_str(), bot],
         )?;
         Ok(())
     }

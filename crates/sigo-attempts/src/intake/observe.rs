@@ -334,7 +334,11 @@ impl Step {
             chat_id: chat_id.clone(),
             asked: asked.clone(),
             report: None,
-            again: true,
+            // A handover invalidates the old decision. Classify the live prompt
+            // from scratch under the new Bot, with a fresh request ID.
+            again: !work.request(&known.request).is_some_and(|it| {
+                it.asked_of == crate::AskedOf::Supervisor && it.status == RequestStatus::Expired
+            }),
         }))
     }
 }
@@ -375,7 +379,10 @@ impl Sorter {
                 report,
                 again,
             } => {
-                let request = if again || asked.kind == AskedKind::Screen {
+                let request = if again
+                    || asked.kind == AskedKind::Screen
+                    || records.find(&RequestId::first(&chat_id))?.is_some()
+                {
                     RequestId::again(&chat_id, now_ms)
                 } else {
                     RequestId::first(&chat_id)

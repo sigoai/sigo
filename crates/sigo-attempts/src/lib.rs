@@ -15,7 +15,10 @@ pub mod terminals;
 pub mod watcher;
 pub use attempts::*;
 
-pub const SCHEMA: &str = include_str!("schema.sql");
+pub const SCHEMA: &str = concat!(
+    include_str!("schema_25.sql"),
+    include_str!("terminal_records.sql")
+);
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Attempt work.
 pub type ActivityLease = Box<dyn Send + Sync + 'static>;

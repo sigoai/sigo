@@ -759,9 +759,9 @@ mod tests {
                 .unwrap();
         };
         sql(
-            "INSERT INTO attempt_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
+            "INSERT INTO attempt_terminals (task_id, terminal, hold, title, directory, device_label, attached_at,
                 drafted, agent)
-             VALUES ('t1', '{\"lent\":{\"coreId\":\"main\",\"terminalId\":\"t9\"}}', 'claude',
+             VALUES ('t1', '{\"lent\":{\"coreId\":\"main\",\"terminalId\":\"t9\"}}', 'held', 'claude',
                 '/repo', '', 1, 1, 'busy')",
         );
         let published = publisher.subscribe();
@@ -773,13 +773,13 @@ mod tests {
         let before = shown();
         assert_eq!(before.1, 1);
 
-        sql("UPDATE attempt_terminal_loans SET conversation_id = ''");
+        sql("UPDATE attempt_terminals SET conversation_id = ''");
         state.open_local_tasks().await.unwrap_err();
         state.terminal_loans().await.unwrap_err();
         publisher.publish_now().await;
         assert!(shown() == before);
 
-        sql("DELETE FROM attempt_terminal_loans");
+        sql("DELETE FROM attempt_terminals WHERE attached_at IS NOT NULL");
         publisher.publish_now().await;
         assert_eq!(shown().1, 0);
 

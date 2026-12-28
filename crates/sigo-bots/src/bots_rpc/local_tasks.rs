@@ -56,17 +56,37 @@ impl LocalTaskWork {
         &self,
         request: ListLocalTasksRequest,
     ) -> Result<ListLocalTasksResponse, Trailer> {
-        let bot = BotId::try_from(request.bot_id)
+        let bot = (!request.bot_id.is_empty())
+            .then(|| BotId::try_from(request.bot_id))
+            .transpose()
             .map_err(|_| invalid_request("Choose the Bot whose Tasks to list."))?;
         let work = self.clone();
         self.attempts
             .snapshot(move |_, conn| {
+                // The owner's list serves personal Reviews. The original lending card
+                // remains in its conversation so the owner can lend again or cancel.
+                let mut tasks = Vec::new();
+                let mut proposals = Vec::new();
+                if let Some(bot) = &bot {
+                    tasks = LocalTaskWork::tasks_of(conn, bot)?;
+                    proposals = proposals_in(conn, bot)?;
+                }
+                let personal = conn.prepare_cached(
+                    "SELECT task.id FROM task_tasks task JOIN attempt_work work ON work.task_id = task.id
+                     WHERE task.assignee_bot IS NULL AND (?1 IS NULL OR (
+                         task.created_by_bot = ?1 AND EXISTS (
+                             SELECT 1 FROM attempt_terminals terminal
+                             WHERE terminal.task_id = task.id AND terminal.attached_at IS NOT NULL
+                         )
+                     )) ORDER BY work.created_at DESC, task.id"
+                )?.query_map([bot.as_ref().map(BotId::as_str)], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for id in personal {
+                    tasks.push(TaskId::try_from(id).map_err(|error| AttemptsError::Task(error.into()))?);
+                }
                 Ok(ListLocalTasksResponse {
-                    tasks: LocalTaskWork::tasks_of(conn, &bot)?
-                        .iter()
-                        .map(|task| work.show(conn, task))
-                        .collect::<Result<_, _>>()?,
-                    lend_proposals: proposals_in(conn, &bot)?,
+                    tasks: tasks.iter().map(|task| work.show(conn, task)).collect::<Result<_, _>>()?,
+                    lend_proposals: proposals,
                 })
             })
             .await
@@ -91,11 +111,11 @@ impl LocalTaskWork {
         let edited = RequirementsVersion(request.requirements_version);
         let work = self.clone();
         self.attempts
-            .transaction(move |_, tx, now_ms| {
+            .transaction(move |attempts, tx, now_ms| {
                 work.tasks
                     .edit(tx, &task, edited, &title, &description, now_ms)
                     .map_err(of_task)?;
-                Attempts::words_changed(tx, &task, now_ms)?;
+                attempts.words_changed(tx, &task, now_ms)?;
                 work.show(tx, &task)
             })
             .await
@@ -252,7 +272,7 @@ impl LocalTaskWork {
                     })
                 })
                 .transpose()?,
-            bot_id: match task.assignee {
+            bot_id: match &task.assignee {
                 sigo_tasks::LocalAssignee::Person => String::new(),
                 sigo_tasks::LocalAssignee::Bot(bot) => bot.to_string(),
             },
@@ -339,8 +359,14 @@ impl LocalTaskWork {
             core_unreachable: work
                 .unfinished_attempt()
                 .is_some_and(|it| self.attempts.waits_for_core(&it.id)),
-            lent: Attempts::loan_for(conn, id)?
-                .map(|loan| show_loan(loan, task.requirements.version, work.outcome)),
+            lent: Attempts::loan_for(conn, id)?.map(|loan| {
+                show_loan(
+                    loan,
+                    task.requirements.version,
+                    work.outcome,
+                    &task.assignee,
+                )
+            }),
             // The owner may have removed it since.
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())

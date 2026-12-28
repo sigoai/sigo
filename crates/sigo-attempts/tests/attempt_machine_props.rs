@@ -38,7 +38,7 @@ enum Op {
     CorrectAnswer,
     Accept,
     RequestChanges,
-    TakeBack,
+    ReleaseTerminal,
     CancelTask,
     Started,
     StartFailed,
@@ -85,7 +85,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         ]),
         1 => Just(Op::Accept),
         3 => Just(Op::RequestChanges),
-        2 => Just(Op::TakeBack),
+        2 => Just(Op::ReleaseTerminal),
         1 => prop::strategy::Union::new_weighted(vec![
             (1, Just(Op::CancelTask)),
             (4, Just(Op::WentQuiet)),
@@ -277,7 +277,7 @@ impl Walk {
                 attempt: new(self),
                 feedback: feedback(),
             }),
-            Op::TakeBack => Input::Owner(Owner::TakeBack {
+            Op::ReleaseTerminal => Input::Owner(Owner::ReleaseTerminal {
                 terminal: lent_terminal(target),
             }),
             Op::CancelTask => Input::Owner(Owner::CancelTask),
@@ -439,7 +439,7 @@ impl Ledger {
             Input::Owner(Owner::Lend { terminal, .. }) => {
                 assert!(self.lent.insert(terminal.clone()), "lent twice");
             }
-            Input::Owner(Owner::TakeBack { terminal }) => {
+            Input::Owner(Owner::ReleaseTerminal { terminal }) => {
                 assert!(self.lent.contains(terminal), "took back what is not lent");
             }
             Input::System(System::TerminalLost { attempt }) => {
@@ -749,7 +749,7 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "NothingSent",
         "Accept",
         "RequestChanges",
-        "TakeBack",
+        "ReleaseTerminal",
         "CancelTask",
         "Started",
         "StartFailed",

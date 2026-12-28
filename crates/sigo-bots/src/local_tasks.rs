@@ -29,11 +29,17 @@ impl sigo_attempts::TransitionObserver for BotProjections {
         &self,
         tx: &Transaction<'_>,
         task: &TaskId,
+        previous: &LocalAssignee,
         assignee: &LocalAssignee,
         before: &crate::TaskWork,
         after: &crate::TaskWork,
     ) -> Result<(), AttemptsError> {
         crate::turns::record_proposal_lines(tx, task, before, after)?;
+        if previous != assignee
+            && let LocalAssignee::Bot(bot) = previous
+        {
+            crate::store::sync_bot_task_counts_tx(tx, bot)?;
+        }
         if let LocalAssignee::Bot(bot) = assignee {
             crate::store::sync_bot_task_counts_tx(tx, bot)?;
         }
@@ -85,8 +91,9 @@ impl LocalTaskWork {
     pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<BotId>, AttemptsError> {
         Ok(conn
             .query_row(
-                "SELECT work.assignee_bot FROM attempt_terminal_loans loan JOIN task_tasks work ON work.id = loan.task_id
-                 ORDER BY lent_at DESC LIMIT 1",
+                "SELECT work.assignee_bot FROM attempt_terminals loan JOIN task_tasks work ON work.id = loan.task_id
+                 WHERE loan.attached_at IS NOT NULL AND work.assignee_bot IS NOT NULL
+                 ORDER BY attached_at DESC LIMIT 1",
                 [],
                 |row| sigo_store::row_id(row, 0),
             )

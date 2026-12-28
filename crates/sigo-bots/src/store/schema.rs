@@ -466,9 +466,14 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         version: 25,
         name: "move_attempts",
         sql: concat!(
-            include_str!("../../../sigo-attempts/src/schema.sql"),
+            include_str!("../../../sigo-attempts/src/schema_25.sql"),
             include_str!("move_attempts.sql")
         ),
+    },
+    Migration {
+        version: 26,
+        name: "attempt_terminal_records",
+        sql: include_str!("../../../sigo-attempts/src/terminal_records.sql"),
     },
 ];
 

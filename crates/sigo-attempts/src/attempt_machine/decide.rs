@@ -19,6 +19,11 @@ pub(super) fn decide(
         return Err(AttemptRefused::TaskClosed);
     }
     match input {
+        AttemptInput::Supervisor(SupervisorCommand::Answer { .. })
+            if supervision == Supervision::Person =>
+        {
+            Err(AttemptRefused::StaleRequest)
+        }
         AttemptInput::Supervisor(_) | AttemptInput::Owner(OwnerCommand::Lend { .. })
             if supervision == Supervision::Person =>
         {
@@ -44,6 +49,14 @@ fn decide_supervisor(work: &mut TaskWork, command: SupervisorCommand) -> Decided
             start_terminal(work, attempt, AttemptOrigin::Dispatched, directory)
         }
         SupervisorCommand::Answer { request, answer } => {
+            if work.request(&request).is_some_and(|it| {
+                it.status == RequestStatus::Expired
+                    && work
+                        .unfinished_attempt()
+                        .is_some_and(|attempt| attempt.id == it.attempt)
+            }) {
+                return Err(AttemptRefused::StaleRequest);
+            }
             let request = open_request(work, &request, AskedOf::Supervisor)?;
             Ok(match answer {
                 SupervisorAnswer::Reply(reply) => {
@@ -180,7 +193,23 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
                 text,
             }])
         }
-        OwnerCommand::TakeBack { terminal } => {
+        OwnerCommand::Assign { assignee } => {
+            // A judgment belongs to the turn that saw the request. A new Bot must
+            // see the live prompt again, including its own Guardrails.
+            for request in &mut work.requests {
+                if request.asked_of == AskedOf::Supervisor && is_undecided(request.status) {
+                    request.status = RequestStatus::Expired;
+                }
+            }
+            if assignee == sigo_tasks::LocalAssignee::Person
+                && let Some(result) = work.latest_result().map(|it| it.id.clone())
+                && undecided_result(work, &result).is_ok()
+            {
+                return Ok(vec![present(work, result)]);
+            }
+            Ok(Vec::new())
+        }
+        OwnerCommand::ReleaseTerminal { terminal } => {
             let held = AttemptTerminal::Lent(terminal.clone());
             if !work.holds(&held) {
                 return Err(AttemptRefused::NotLent { terminal });

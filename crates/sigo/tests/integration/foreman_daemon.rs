@@ -10,7 +10,8 @@ use sigo_protocol::bots::v1::{
     CheckLendableResponse, CreateBotRequest, CreateBotResponse, LendTerminalRequest,
     LendTerminalResponse, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
     LocalTask, LocalTaskState, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
-    TakeBackTerminalRequest, TakeBackTerminalResponse, bots_service::methods as bots_methods,
+    TakeBackTerminalRequest, TakeBackTerminalResponse, TaskAttemptState,
+    bots_service::methods as bots_methods,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -649,6 +650,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 Step::Stop,
                 Step::ask("Which browser?", &["Firefox", "Safari"]),
                 Step::Stop,
+                Step::report_done("Tested Safari"),
                 Step::Stop,
             ]);
             let repository = bench.repo("app");
@@ -757,7 +759,11 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 )
                 .await
                 .unwrap();
-            assert_eq!(back.task.unwrap().id, lent.id);
+            let back = back.task.unwrap();
+            assert_eq!(back.id, lent.id);
+            assert!(back.bot_id.is_empty());
+            assert_eq!(back.attempts[0].id, lent.attempts[0].id);
+            assert_eq!(back.attempts[0].state(), TaskAttemptState::Running);
             let entry = listed(&local, "the end of the loan", |entry| entry.loan.is_none()).await;
             assert_ne!(entry.state(), AgentState::NeedsYou);
             // The terminal, its agent and the repository are as they were.
@@ -765,6 +771,27 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
             assert!(repository.join("README.md").exists());
             bench.hc(&["send", &address, "Go on"]);
             assert_eq!(agent.nth_event("message", 2).await["text"], "Go on");
+            let review = eventually("the owner's Review", async || {
+                let inbox: sigo_protocol::bots::v1::GetBotInboxResponse = local
+                    .rpc()
+                    .unary(
+                        bots_methods::GET_BOT_INBOX,
+                        &sigo_protocol::bots::v1::GetBotInboxRequest::default(),
+                        RpcCallOptions::default(),
+                    )
+                    .await
+                    .unwrap();
+                inbox
+                    .local_tasks?
+                    .entries
+                    .into_iter()
+                    .find(|it| it.task_id == lent.id)
+            })
+            .await;
+            assert_eq!(
+                review.waits_for(),
+                sigo_protocol::bots::v1::LocalTaskWait::Review
+            );
             local.close();
             daemon.stop();
         },

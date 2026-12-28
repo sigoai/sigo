@@ -73,9 +73,10 @@ export function LocalTaskDialog({
     if (done) close.current();
   }, [done]);
 
+  const botName = bot?.name ?? "The agent";
   const place: NeedsYouPlace = {
     kind: "needsYou",
-    bot: { name: bot?.name ?? "Bot", avatar: bot?.avatar ?? { seed: 1, tone: 1 } },
+    bot,
     computer,
     onOpenChat,
     onOpenDetails: card && (() => setDetails(true)),
@@ -109,7 +110,7 @@ export function LocalTaskDialog({
         />
       );
     }
-    const line = settledLine(card, place.bot.name);
+    const line = settledLine(card, botName);
     if (line)
       return (
         <DecisionCardNote
@@ -124,10 +125,10 @@ export function LocalTaskDialog({
         key={card.key}
         ref={focusOnce(card.key)}
         card={card}
-        botName={place.bot.name}
+        botName={botName}
         place={place}
         onAnswer={(value) => answer(card, value)}
-        onOpenOutside={onOpenChat}
+        onOpenOutside={bot ? onOpenChat : undefined}
         onOpenChanges={setChanges}
         onShowNewer={showNewer}
       />
@@ -140,7 +141,7 @@ export function LocalTaskDialog({
         open
         beside
         closeOnRouteChange={closeOnRouteChange}
-        label={`${place.bot.name} needs you`}
+        label={bot ? `${bot.name} needs you` : "Review"}
         firstFocus={() => focused.current?.element ?? null}
         onClose={onClose}
       >
@@ -149,7 +150,7 @@ export function LocalTaskDialog({
       <TaskDetailsDialog
         target={tasks.target}
         task={details ? card?.task : undefined}
-        botName={place.bot.name}
+        botName={botName}
         computer={computerName}
         offline={offline}
         closeOnRouteChange={closeOnRouteChange}

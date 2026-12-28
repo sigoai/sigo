@@ -16,7 +16,8 @@ use sigo_attempts::{
 };
 use sigo_store::{SqliteStore, StoreError};
 use sigo_tasks::{
-    LocalTasks, NewLocalTask, RequirementsVersion, TaskAuthor, TaskDescription, TaskTitle,
+    LocalAssignee, LocalTasks, NewLocalTask, RequirementsVersion, TaskAuthor, TaskDescription,
+    TaskTitle,
 };
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId, TerminalRef};
@@ -250,6 +251,67 @@ fn working_executor() -> FakeExecutor<impl Fn(&Effect) -> EffectOutcome + Send +
         }),
         _ => EffectOutcome::Done,
     })
+}
+
+#[tokio::test]
+async fn supervision_survives_restart_and_a_stale_answer_cannot_be_sent() {
+    let bench = Bench::new().await;
+    bench.apply("t1", "start", lend("a1")).await.unwrap();
+    let request = RequestId::try_from("q1".to_owned()).unwrap();
+    bench
+        .apply(
+            "t1",
+            "ask",
+            Input::System(System::Asked {
+                attempt: attempt("a1"),
+                request: request.clone(),
+                class: RequestClass::Judgeable,
+                judge: sigo_attempts::Judge::Supervisor,
+            }),
+        )
+        .await
+        .unwrap();
+    let answer = Input::Supervisor(Bot::Answer {
+        request,
+        answer: sigo_attempts::SupervisorAnswer::Reply(sigo_attempts::AgentReply::Option(0)),
+    });
+    bench.apply("t1", "answer", answer.clone()).await.unwrap();
+    let back = Input::Owner(Owner::Assign {
+        assignee: LocalAssignee::Person,
+    });
+    bench.apply("t1", "back", back.clone()).await.unwrap();
+    let bench = bench.restart().await;
+    let executor = working_executor();
+    bench.carry_out("t1", &executor).await;
+    assert!(executor.effects().is_empty());
+    assert_eq!(
+        bench.attempts.supervisor_for(&task("t1")).await.unwrap(),
+        LocalAssignee::Person
+    );
+    let bot = LocalAssignee::Bot(bot());
+    bench
+        .apply(
+            "t1",
+            "again",
+            Input::Owner(Owner::Assign {
+                assignee: bot.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+    bench.apply("t1", "back", back).await.unwrap();
+    assert_eq!(
+        bench.attempts.supervisor_for(&task("t1")).await.unwrap(),
+        bot
+    );
+    assert!(matches!(
+        bench.apply("t1", "late", answer).await,
+        Err(AttemptsError::Refused(Refused::StaleRequest))
+    ));
+    assert_eq!(
+        bench.work("t1").await.unfinished_attempt().unwrap().id,
+        attempt("a1")
+    );
 }
 
 #[tokio::test]

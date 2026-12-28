@@ -14,7 +14,7 @@ export type DecisionCardPlace =
 /** Over the page, from its row under `Needs you` in `Agents`. */
 export interface NeedsYouPlace {
   readonly kind: "needsYou";
-  readonly bot: AskingBotView;
+  readonly bot: AskingBotView | undefined;
   readonly computer: TaskComputerView;
   readonly onOpenChat: () => void;
   /** Shows the words of the Task, which can be changed there. */
@@ -73,7 +73,7 @@ export function CardHeader({
   const away = place.kind === "needsYou" ? place : undefined;
   return (
     <header data-slot="decision-card-header" className="flex items-center gap-2.5 text-fg-subtle">
-      {away && (
+      {away?.bot && (
         <>
           <BotAvatar
             seed={away.bot.avatar.seed}
@@ -309,7 +309,7 @@ export function CardSmallButton({ className, ...props }: Omit<ComponentProps<"bu
 /** The way to where the work is; never an answer, so it is plain text. */
 export function CardWayOut({ place }: { readonly place: DecisionCardPlace }) {
   const away = place.kind === "needsYou";
-  const open = away ? place.onOpenChat : place.onOpenTerminal;
+  const open = away ? place.bot && place.onOpenChat : place.onOpenTerminal;
   if (!open) return null;
   return <CardQuietButton onClick={open}>{away ? "Open chat" : "Open terminal"}</CardQuietButton>;
 }

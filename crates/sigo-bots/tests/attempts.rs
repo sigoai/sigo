@@ -129,6 +129,24 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
     assert_eq!(review.revisions[0].review, sigo_bots::ReviewStatus::Open);
     let lent = attempts.read(&task("lent")).await.unwrap().0;
     assert_eq!(lent.attempts[0].status, Status::Running);
+    let running = attempts
+        .running()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|it| it.task == task("lent"))
+        .unwrap();
+    assert_eq!(running.conversation.unwrap().as_str(), "conversation-1");
+    let loan = attempts
+        .snapshot(|_, conn| Attempts::loan_for(conn, &task("lent")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(loan.title, "Agent");
+    assert_eq!(loan.directory, std::path::Path::new("/repo"));
+    assert_eq!(loan.given, Some((sigo_tasks::RequirementsVersion(1), 2)));
+    assert!(loan.drafted);
+    assert_eq!(loan.lent_on, "phone");
     assert!(matches!(
         lent.attempts[0].terminal,
         sigo_bots::AttemptTerminal::Lent(_)

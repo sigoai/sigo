@@ -120,6 +120,40 @@ impl LocalTaskWork {
                 .obstacle
                 .map_or(Ok(()), |obstacle| Err(obstacle.refusal()));
             lendable.map_err(AttemptRefused::from)?;
+            if let Some(task) = Attempts::task_of_operation(tx, lend.event.as_str())? {
+                return show(&work, tx, &task);
+            }
+            if let Some(held) = attempts.terminal_at(tx, &lend.terminal)? {
+                if matches!(held.assignee, sigo_tasks::LocalAssignee::Bot(_)) {
+                    return Err(AttemptRefused::from(CannotLend::AlreadyLent).into());
+                }
+                let existing = held.loan;
+                let (state, _) = attempts.read_in(tx, &existing.task)?;
+                let attempt = state
+                    .unfinished_attempt()
+                    .filter(|it| it.terminal == crate::AttemptTerminal::Lent(lend.terminal.clone()))
+                    .ok_or(AttemptsError::TerminalBusy)?;
+                if lend.task.as_ref().is_some_and(|id| *id != existing.task)
+                    || existing.conversation != lend.seen.conversation
+                    || existing.conversation.is_none()
+                {
+                    return Err(AttemptsError::TerminalBusy);
+                }
+                let command = OwnerCommand::Assign {
+                    assignee: sigo_tasks::LocalAssignee::Bot(lend.bot.clone()),
+                };
+                attempts.apply_in(
+                    tx,
+                    &existing.task,
+                    lend.event,
+                    AttemptInput::Owner(command),
+                    now_ms,
+                )?;
+                if !existing.drafted {
+                    Attempts::resume_draft(tx, &existing.task, &attempt.id, now_ms)?;
+                }
+                return show(&work, tx, &existing.task);
+            }
             let (task, needs_draft) = match lend.task {
                 Some(task) => {
                     if LocalTaskWork::bot_of(tx, &task)? != lend.bot {
@@ -133,6 +167,13 @@ impl LocalTaskWork {
                     true,
                 ),
             };
+            let command = AttemptInput::Owner(OwnerCommand::Lend {
+                attempt: new_attempt_id(),
+                terminal: lend.terminal.clone(),
+                lendable,
+                needs_draft,
+            });
+            attempts.apply_in(tx, &task, lend.event, command, now_ms)?;
             Attempts::begin_loan(
                 tx,
                 &NewLoan {
@@ -146,13 +187,6 @@ impl LocalTaskWork {
                 },
                 now_ms,
             )?;
-            let command = AttemptInput::Owner(OwnerCommand::Lend {
-                attempt: new_attempt_id(),
-                terminal: lend.terminal,
-                lendable,
-                needs_draft,
-            });
-            attempts.apply_in(tx, &task, lend.event, command, now_ms)?;
             if let Some(proposal) = lend.proposal {
                 tx.execute(
                     "UPDATE bot_lend_proposals SET state = 'lent', task_id = ?3
@@ -211,7 +245,10 @@ impl LocalTaskWork {
     ) -> Result<bool, AttemptsError> {
         let (tasks, task) = (self.tasks, task.clone());
         let write = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
-            let wanted = Attempts::loan_for(tx, &task)?
+            let wanted = matches!(
+                attempts.supervisor(tx, &task)?,
+                sigo_tasks::LocalAssignee::Bot(_)
+            ) && Attempts::loan_for(tx, &task)?
                 .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
             if !wanted {
                 return Ok(false);
@@ -222,7 +259,7 @@ impl LocalTaskWork {
                     .edit(tx, &task, version, &title, &description, now_ms)
                     .map_err(of_task)?;
             }
-            Attempts::words_changed(tx, &task, now_ms)?;
+            attempts.words_changed(tx, &task, now_ms)?;
             Ok(true)
         };
         self.attempts.transaction(write).await

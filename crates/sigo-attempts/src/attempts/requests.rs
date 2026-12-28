@@ -50,10 +50,10 @@ impl Attempts {
             .read_async(|conn| {
                 let mut statement = conn.prepare_cached(
                     "SELECT attempt.task_id, attempt.id, attempt.terminal,
-                    COALESCE(attempt.conversation_id, loan.conversation_id)
+                    terminal.conversation_id
                  FROM attempt_history attempt
-                 LEFT JOIN attempt_terminal_loans loan
-                    ON loan.task_id = attempt.task_id AND loan.terminal = attempt.terminal
+                 LEFT JOIN attempt_terminals terminal
+                    ON terminal.task_id = attempt.task_id AND terminal.terminal = attempt.terminal
                  WHERE attempt.status = 'running'",
                 )?;
                 let rows = statement.query_map([], |row| {

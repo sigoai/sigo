@@ -282,7 +282,7 @@ impl Rows<'_> {
                 )?;
                 if *hold == TerminalHold::LetGo {
                     self.conn.execute(
-                        "UPDATE attempt_terminal_loans SET ended_at = COALESCE(ended_at, ?3)
+                        "UPDATE attempt_terminals SET released_at = COALESCE(released_at, ?3)
                          WHERE task_id = ?1 AND terminal = ?2",
                         params![task, json(terminal)?, now_ms],
                     )?;
@@ -365,10 +365,11 @@ impl Rows<'_> {
         .collect()
     }
 
-    pub(super) fn remove_effect(&self, id: i64) -> Result<(), AttemptsError> {
-        self.conn
-            .execute("DELETE FROM attempt_effects WHERE id = ?1", [id])?;
-        Ok(())
+    pub(super) fn remove_effect(&self, id: i64) -> Result<bool, AttemptsError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM attempt_effects WHERE id = ?1", [id])?
+            == 1)
     }
 }
 

@@ -33,7 +33,7 @@ export function botListStatus(catalogs: readonly UseQueryResult<BotCatalogRead>[
 
 export interface AccountLocalTask extends LocalTaskInboxEntry {
   readonly environmentId: string;
-  readonly bot: BotSummary;
+  readonly bot: BotSummary | undefined;
 }
 
 export interface AccountBotQueries {
@@ -104,7 +104,7 @@ export function useAccountBotQueries(
       if (!environmentId) return [];
       return (query.data?.localTasks ?? []).flatMap((task) => {
         const bot = bots.get(task.botId);
-        return bot ? [{ ...task, environmentId, bot }] : [];
+        return bot || !task.botId ? [{ ...task, environmentId, bot }] : [];
       });
     })
     .toSorted((a, b) => a.since - b.since);

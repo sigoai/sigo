@@ -136,14 +136,14 @@ function DeckRow({
     <Pressable
       testID={`inbox-local-task-${task.taskId}`}
       accessibilityRole="button"
-      accessibilityLabel={`${task.bot.name}, ${ask}, ${task.title}`}
+      accessibilityLabel={`${task.bot?.name ?? "You"}, ${ask}, ${task.title}`}
       onPress={onPress}
       className="min-h-[60px] flex-row items-center gap-3 px-4 py-2.5"
     >
-      <BotAvatar seed={task.bot.avatar.seed} tone={task.bot.avatar.tone} size="sm" />
+      {task.bot && <BotAvatar seed={task.bot.avatar.seed} tone={task.bot.avatar.tone} size="sm" />}
       <View className="min-w-0 flex-1 gap-0.5">
         <Text numberOfLines={1} className="text-callout font-semibold text-fg">
-          {task.bot.name}
+          {task.bot?.name ?? "You"}
         </Text>
         <Text numberOfLines={1} className="text-body text-fg-muted">
           {`${ask} \u00b7 ${task.title}`}
@@ -261,7 +261,7 @@ function DeckCard({
           <LocalTaskCard
             key={card.key}
             card={card}
-            botName={bot.name}
+            botName={bot?.name ?? "The agent"}
             place={{ kind: "home", bot, computer, onOpenChat, onLater }}
             onAnswer={(value) => {
               Keyboard.dismiss();
@@ -269,7 +269,7 @@ function DeckCard({
               onHold();
             }}
             onOpenChanges={setChanges}
-            onOpenOutside={onOpenChat}
+            onOpenOutside={bot ? onOpenChat : undefined}
             onShowNewer={showNewer}
           />
         ) : settled ? null : (

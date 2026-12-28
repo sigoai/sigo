@@ -166,7 +166,7 @@ function waiting(botId: string, since: number, offline = false): WaitingLocalTas
       title: `Task of ${botId}`,
       waitsFor: "review",
       since,
-      bot: { id: botId, name: botId, avatar: { seed: 1, tone: 1 } },
+      bot: botId ? { id: botId, name: botId, avatar: { seed: 1, tone: 1 } } : undefined,
     } as WaitingLocalTask["task"],
     computer: { kind: "own", name: "Studio" },
     offline,
@@ -262,6 +262,15 @@ const discard = (discardToken: string) => ({
 const refusal = (code: string, words: string) => () => {
   throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, code, words);
 };
+
+it("opens a personal Review without a Bot conversation", async () => {
+  const deck = await home([waiting("", 1)]);
+  expect(deck.cards()).toEqual(["Review r1: Task of "]);
+  expect(deck.text()).not.toContain("Open chat");
+  await deck.press("Accept");
+  await later(5_000);
+  expect(computer.sent).toEqual([accept("")]);
+});
 
 it("shows the longest wait whole, and what cannot be answered now behind the others", async () => {
   const deck = await home([waiting("away", 1, true), waiting("iris", 2), waiting("nova", 3)]);

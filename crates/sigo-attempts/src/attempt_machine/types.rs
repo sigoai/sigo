@@ -185,7 +185,7 @@ pub enum AttemptTerminal {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TerminalHold {
     Held,
-    /// Stopped, gone, returned or taken back.
+    /// Stopped, gone or returned.
     LetGo,
 }
 
@@ -442,7 +442,12 @@ pub enum OwnerCommand {
         attempt: AttemptId,
         feedback: Feedback,
     },
-    TakeBack {
+    /// Change supervision without releasing the terminal or starting another Attempt.
+    Assign {
+        assignee: sigo_tasks::LocalAssignee,
+    },
+    /// End the work on this computer when a Bot moves away.
+    ReleaseTerminal {
         terminal: LentTerminal,
     },
     CancelTask,
@@ -709,6 +714,8 @@ pub enum AttemptRefused {
     AlreadyPresented,
     #[error("The Bot already sent work back {MAX_SEND_BACKS} times. Present the result.")]
     SendBacksUsed,
+    #[error("Stale request. The Task changed hands or the request is no longer open.")]
+    StaleRequest,
     #[error("This decision belongs to someone else.")]
     NotAskedOfYou,
     #[error("This decision is no longer open.")]

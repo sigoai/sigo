@@ -88,6 +88,8 @@ pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<Moved
                 LEFT JOIN bot_task_proposals proposal USING (task_id)
                 WHERE {which} ORDER BY work.rowid"
             )
+        } else if table == "attempt_terminals" {
+            format!("SELECT task_id, terminal, hold FROM {table} WHERE {which} ORDER BY rowid")
         } else {
             format!("SELECT * FROM {table} WHERE {which} ORDER BY rowid")
         };
@@ -151,6 +153,10 @@ pub(super) fn write_moved_rows(
                 && row.remove("bot_id").as_ref().and_then(Value::as_str) != Some(bot_id.as_str())
             {
                 return Err(unknown("Bot"));
+            }
+            if table == "attempt_history" {
+                // A conversation stays on the computer that started its terminal.
+                row.remove("conversation_id");
             }
             if table == "task_tasks" {
                 row.insert("assignee_bot".to_owned(), Value::from(bot_id.as_str()));
@@ -292,7 +298,7 @@ impl LocalTaskWork {
                         AttemptInput::Supervisor(SupervisorCommand::Stop { terminal })
                     }
                     AttemptTerminal::Lent(terminal) => {
-                        AttemptInput::Owner(OwnerCommand::TakeBack { terminal })
+                        AttemptInput::Owner(OwnerCommand::ReleaseTerminal { terminal })
                     }
                 };
                 attempts.apply_in(tx, &task, event, stop, now_ms)?;

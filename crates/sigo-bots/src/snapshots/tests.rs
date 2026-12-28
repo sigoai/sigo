@@ -1130,7 +1130,7 @@ fn seed_running_task(source: &Computer, bot: &BotId) {
                     requirements_version, directory, status, created_at, started_at, placed)
                 VALUES ('a1', 't1', 0, '{{"bot":"a1"}}', '"dispatched"', 1, '{{"named":"/work"}}',
                     'running', 1, 1, 1);
-                INSERT INTO attempt_terminals VALUES ('t1', '{{"bot":"a1"}}', 'held');
+                INSERT INTO attempt_terminals (task_id, terminal, hold) VALUES ('t1', '{{"bot":"a1"}}', 'held');
                 INSERT INTO attempt_launches (attempt_id, core_id, directory)
                     VALUES ('a1', 'core', '/work');
                 INSERT INTO attempt_requests VALUES ('t1', 'r1', 0, 'a1', 'owner_question',

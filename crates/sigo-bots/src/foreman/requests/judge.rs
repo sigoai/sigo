@@ -187,9 +187,6 @@ pub(in crate::foreman) async fn answer_of_bot(
 ) -> Result<Result<Took, BadAnswer>, AttemptsError> {
     let (task, bot) = (task.clone(), bot.clone());
     let decide = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
-        if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot.clone()) {
-            return Err(crate::AttemptRefused::NotAskedOfYou.into());
-        }
         let records = Records {
             conn: tx,
             task: &task,
@@ -197,6 +194,9 @@ pub(in crate::foreman) async fn answer_of_bot(
         let Some(record) = records.find(&request)? else {
             return Ok(Err(BadAnswer::UnknownRequest));
         };
+        if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot.clone()) {
+            return Err(crate::AttemptRefused::StaleRequest.into());
+        }
         let asked = &record.asked;
         if wants == ToBot::Wait {
             if asked.kind != AskedKind::Stopped {

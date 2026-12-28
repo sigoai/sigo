@@ -1,12 +1,9 @@
-//! The loans of terminals (ADR-0104): which terminal a person lent for which Task, and whether its
-//! agent has the Task.
-//!
-//! That a terminal is lent is part of the Attempt state machine. The rows here add what only the
-//! store knows, and one index over all Tasks that keeps a terminal with one Bot at a time.
+//! A person's terminal stays attached to an Attempt across changes of supervisor (ADR-0114).
+//! The loan shown to clients is derived from the terminal's origin and the Task's assignee.
 
 use std::path::PathBuf;
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_tasks::LocalAssignee;
 use sigo_tasks::RequirementsVersion;
@@ -15,8 +12,8 @@ use sigo_types::id::{CliSessionId, TaskId};
 use super::rows::{Rows, json, word};
 use super::{Attempts, AttemptsError, PendingEffect};
 use crate::attempt_machine::{
-    AskedOf, Attempt, AttemptEffect, AttemptId, AttemptOrigin, AttemptRefused, AttemptTerminal,
-    CannotLend, LentTerminal, RequestStatus, TaskWork,
+    AskedOf, Attempt, AttemptEffect, AttemptId, AttemptOrigin, AttemptTerminal, LentTerminal,
+    RequestStatus, TaskWork,
 };
 use crate::evidence::Baseline;
 
@@ -57,7 +54,7 @@ pub enum Giving {
 pub struct Loan {
     pub task: TaskId,
     pub terminal: LentTerminal,
-    /// The title of the terminal when it was lent.
+    /// The title when the terminal was first attached.
     pub title: String,
     /// Where the agent worked then.
     pub directory: PathBuf,
@@ -98,7 +95,7 @@ pub struct NewLoan {
     pub conversation: Option<CliSessionId>,
 }
 
-/// A loan as `Agents` shows it.
+/// A person's attached terminal and its current supervision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldLoan {
     pub loan: Loan,
@@ -110,9 +107,9 @@ pub struct HeldLoan {
 }
 
 const LOANS: &str = "SELECT loan.task_id, loan.terminal, loan.title, loan.directory,
-        loan.lent_on, loan.lent_at, loan.drafted, loan.agent, loan.given_version, loan.given_at,
-        loan.ended_at, loan.conversation_id
-     FROM attempt_terminal_loans loan";
+        loan.device_label, loan.attached_at, loan.drafted, loan.agent, loan.given_version, loan.given_at,
+        loan.released_at, loan.conversation_id
+     FROM attempt_terminals loan";
 
 struct LoanRow {
     task: String,
@@ -193,19 +190,13 @@ fn stored(terminal: &LentTerminal) -> Result<String, AttemptsError> {
 }
 
 impl Attempts {
-    /// Stores the loan that the same transaction begins in the state machine. A terminal that is
-    /// lent anywhere is refused.
+    /// Records the existing terminal and conversation in the same transaction as its first Attempt.
     pub fn begin_loan(conn: &Connection, loan: &NewLoan, now_ms: i64) -> Result<(), AttemptsError> {
-        conn.execute(
-            "INSERT INTO attempt_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
-                drafted, conversation_id, agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'busy')
-             ON CONFLICT (task_id, terminal) DO UPDATE SET title = excluded.title,
-                directory = excluded.directory, lent_on = excluded.lent_on,
-                lent_at = excluded.lent_at, drafted = excluded.drafted,
-                conversation_id = excluded.conversation_id, agent = 'busy',
-                given_version = NULL, given_at = NULL, ended_at = NULL
-             WHERE ended_at IS NOT NULL",
+        let updated = conn.execute(
+            "UPDATE attempt_terminals SET title = ?3, directory = ?4, device_label = ?5,
+                attached_at = ?6, drafted = ?7, conversation_id = ?8, agent = 'busy',
+                given_version = NULL, given_at = NULL, released_at = NULL
+             WHERE task_id = ?1 AND terminal = ?2 AND hold = 'held'",
             params![
                 loan.task.as_str(),
                 stored(&loan.terminal)?,
@@ -216,41 +207,56 @@ impl Attempts {
                 loan.drafted,
                 loan.conversation.as_ref().map(CliSessionId::as_str)
             ],
-        )
-        .map_err(|error| -> AttemptsError {
-            match &error {
-                rusqlite::Error::SqliteFailure(failure, _)
-                    if failure.code == ErrorCode::ConstraintViolation
-                        && failure.extended_code.get()
-                            == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
-                {
-                    AttemptRefused::from(CannotLend::AlreadyLent).into()
-                }
-                _ => error.into(),
-            }
-        })?;
+        )?;
+        if updated != 1 {
+            return Err(AttemptsError::NotFound);
+        }
         Ok(())
     }
 
-    /// The loan of `terminal` that has not ended.
-    pub fn loan_of(
+    /// A person's terminal still attached to work. Only the Task's current assignee
+    /// determines whether this is a loan.
+    pub fn terminal_at(
+        &self,
         conn: &Connection,
         terminal: &LentTerminal,
-    ) -> Result<Option<Loan>, AttemptsError> {
-        conn.query_row(
-            &format!("{LOANS} WHERE loan.terminal = ?1 AND loan.ended_at IS NULL"),
-            [stored(terminal)?],
-            LoanRow::read,
-        )
-        .optional()?
-        .map(LoanRow::parse)
-        .transpose()
+    ) -> Result<Option<HeldLoan>, AttemptsError> {
+        let record = conn
+            .query_row(
+                &format!(
+                    "{LOANS} WHERE loan.terminal = ?1 AND loan.hold = 'held'
+                AND loan.attached_at IS NOT NULL
+                ORDER BY EXISTS (SELECT 1 FROM attempt_history history
+                    WHERE history.task_id = loan.task_id AND history.terminal = loan.terminal
+                    AND history.ended_at IS NULL) DESC, loan.attached_at DESC LIMIT 1"
+                ),
+                [stored(terminal)?],
+                LoanRow::read,
+            )
+            .optional()?;
+        record.map(|row| self.held(conn, row)).transpose()
     }
 
-    /// The last loan for `task`, also after it ended.
+    fn held(&self, conn: &Connection, row: LoanRow) -> Result<HeldLoan, AttemptsError> {
+        let loan = row.parse()?;
+        let (work, _) = self.read_in(conn, &loan.task)?;
+        let terminal = AttemptTerminal::Lent(loan.terminal.clone());
+        let attempt = work
+            .unfinished_attempt()
+            .filter(|it| it.terminal == terminal);
+        let assignee = self.supervisor(conn, &loan.task)?;
+        Ok(HeldLoan {
+            bot_answers: attempt.is_some() && matches!(assignee, LocalAssignee::Bot(_)),
+            asks_person: attempt.is_some_and(|it| asks_person(&work, it)),
+            assignee,
+            loan,
+        })
+    }
+
+    /// The last terminal a person attached to this Task, including its history.
     pub fn loan_for(conn: &Connection, task: &TaskId) -> Result<Option<Loan>, AttemptsError> {
         conn.query_row(
-            &format!("{LOANS} WHERE loan.task_id = ?1 ORDER BY loan.lent_at DESC LIMIT 1"),
+            &format!("{LOANS} WHERE loan.task_id = ?1 AND loan.attached_at IS NOT NULL ORDER BY loan.attached_at DESC LIMIT 1"),
             [task.as_str()],
             LoanRow::read,
         )
@@ -267,9 +273,7 @@ impl Attempts {
     ) -> Result<Option<CliSessionId>, AttemptsError> {
         let id: Option<Option<String>> = conn
             .query_row(
-                "SELECT conversation_id FROM attempt_history WHERE task_id = ?1 AND terminal = ?2 AND conversation_id IS NOT NULL
-                  UNION ALL SELECT conversation_id FROM attempt_terminal_loans WHERE task_id = ?1 AND terminal = ?2
-                  LIMIT 1",
+                "SELECT conversation_id FROM attempt_terminals WHERE task_id = ?1 AND terminal = ?2",
                 [task.as_str(), json(terminal)?.as_str()],
                 |row| row.get(0),
             )
@@ -277,30 +281,35 @@ impl Attempts {
         read_conversation(task, id.flatten())
     }
 
-    /// Every loan that has not ended, oldest first.
+    /// The terminals supervised by Bots, oldest first.
     pub fn held_loans(&self, conn: &Connection) -> Result<Vec<HeldLoan>, AttemptsError> {
         let rows: Vec<LoanRow> = conn
             .prepare_cached(&format!(
-                "{LOANS} WHERE loan.ended_at IS NULL ORDER BY loan.lent_at"
+                "{LOANS} WHERE loan.hold = 'held' AND loan.attached_at IS NOT NULL ORDER BY loan.attached_at"
             ))?
             .query_map([], LoanRow::read)?
             .collect::<Result<_, _>>()?;
         rows.into_iter()
-            .map(|row| {
-                let loan = row.parse()?;
-                let (work, _) = self.read_in(conn, &loan.task)?;
-                let terminal = AttemptTerminal::Lent(loan.terminal.clone());
-                let attempt = work
-                    .unfinished_attempt()
-                    .filter(|attempt| attempt.terminal == terminal);
-                Ok(HeldLoan {
-                    assignee: self.supervisor(conn, &loan.task)?,
-                    bot_answers: attempt.is_some(),
-                    asks_person: attempt.is_some_and(|attempt| asks_person(&work, attempt)),
-                    loan,
-                })
-            })
+            .map(|row| self.held(conn, row))
+            .filter(|held| !matches!(held, Ok(held) if held.assignee == LocalAssignee::Person))
             .collect()
+    }
+
+    pub fn resume_draft(
+        conn: &Connection,
+        task: &TaskId,
+        attempt: &AttemptId,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        Rows { conn, task }.add_effects(
+            &[
+                AttemptEffect::WakeSupervisor(crate::SupervisorWake::Lent(attempt.clone())),
+                AttemptEffect::GiveRequirements {
+                    attempt: attempt.clone(),
+                },
+            ],
+            now_ms,
+        )
     }
 
     /// The Task that a person's click `operation` was applied to already.
@@ -323,14 +332,20 @@ impl Attempts {
     /// The words of `task` changed: they count as its draft, and an agent that works on it in a Lent
     /// terminal gets them when it next waits for a message.
     pub fn words_changed(
+        &self,
         conn: &Connection,
         task: &TaskId,
         now_ms: i64,
     ) -> Result<(), AttemptsError> {
+        if LocalAssignee::Person == self.supervisor(conn, task)? {
+            return Ok(());
+        }
         let terminal: Option<String> = conn
             .query_row(
-                "UPDATE attempt_terminal_loans SET drafted = 1
-                 WHERE task_id = ?1 AND ended_at IS NULL RETURNING terminal",
+                "UPDATE attempt_terminals SET drafted = 1
+                 WHERE task_id = ?1 AND hold = 'held' AND attached_at IS NOT NULL
+                 AND terminal = (SELECT terminal FROM attempt_history WHERE task_id = ?1 AND ended_at IS NULL)
+                 RETURNING terminal",
                 [task.as_str()],
                 |row| row.get(0),
             )
@@ -394,7 +409,7 @@ impl Attempts {
         }
         self.transaction(move |_, tx, _| {
             tx.execute(
-                "UPDATE attempt_terminal_loans SET agent = ?2 WHERE task_id = ?1 AND ended_at IS NULL",
+                "UPDATE attempt_terminals SET agent = ?2 WHERE task_id = ?1 AND hold = 'held' AND attached_at IS NOT NULL",
                 params![task.as_str(), word(&agent)?],
             )?;
             Ok(())
@@ -413,8 +428,8 @@ impl Attempts {
         let (id, task, attempt) = (effect.id, effect.task.clone(), attempt.clone());
         self.store(move |this, tx, now_ms| {
             tx.execute(
-                "UPDATE attempt_terminal_loans SET given_version = ?2, given_at = ?3
-                 WHERE task_id = ?1 AND ended_at IS NULL",
+                "UPDATE attempt_terminals SET given_version = ?2, given_at = ?3
+                 WHERE task_id = ?1 AND hold = 'held' AND attached_at IS NOT NULL",
                 params![task.as_str(), version.0, now_ms],
             )?;
             tx.execute(
@@ -519,11 +534,10 @@ fn asks_person(work: &TaskWork, attempt: &Attempt) -> bool {
 fn began_loan<'a>(work: &'a TaskWork, attempt: &AttemptId) -> Option<&'a Attempt> {
     let place = work.attempts.iter().position(|it| it.id == *attempt)?;
     let terminal = &work.attempts.get(place)?.terminal;
-    work.attempts
-        .iter()
-        .take(place + 1)
-        .rev()
-        .find(|it| it.origin == AttemptOrigin::Lent && it.terminal == *terminal)
+    work.attempts.iter().take(place + 1).rev().find(|it| {
+        matches!(it.origin, AttemptOrigin::Lent | AttemptOrigin::Started)
+            && it.terminal == *terminal
+    })
 }
 
 #[cfg(test)]
@@ -614,7 +628,7 @@ mod tests {
         sqlite
             .write(|conn| {
                 conn.execute_batch(
-                    "UPDATE attempt_terminal_loans SET conversation_id = '' WHERE task_id = 't1'",
+                    "UPDATE attempt_terminals SET conversation_id = '' WHERE task_id = 't1'",
                 )?;
                 Ok(())
             })

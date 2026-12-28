@@ -836,7 +836,9 @@ impl Foreman<'_> {
             (None, None, false, true) => ToBot::Wait,
             _ => return Err(ForemanError::OneAnswer),
         };
-        let task = self.own(&answer.task_id).await?;
+        let task = answer.task_id;
+        // The answer transaction checks the current assignee, including a handover
+        // that happened while the Bot was deciding.
         let (attempts, request) = (&self.work.attempts, answer.request_id.clone());
         let took = answer_of_bot(attempts, self.bot, &task, self.event(), request, wants).await?;
         let text = match took {

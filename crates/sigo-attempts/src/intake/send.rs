@@ -217,13 +217,15 @@ impl AnswerSender {
         attempt: &AttemptId,
         request: &RequestId,
     ) -> Result<Option<(BotsTerminal, Option<Record>)>, AttemptsError> {
-        let bot = effect.bot()?;
-        let bot_name = self
-            .profiles
-            .profile(bot)
-            .await?
-            .map_or_else(String::new, |it| it.name);
-        let (task, bot) = (effect.task.clone(), bot.clone());
+        let bot_name = match &effect.assignee {
+            sigo_tasks::LocalAssignee::Person => String::new(),
+            sigo_tasks::LocalAssignee::Bot(bot) => self
+                .profiles
+                .profile(bot)
+                .await?
+                .map_or_else(String::new, |it| it.name),
+        };
+        let (task, assignee) = (effect.task.clone(), effect.assignee.clone());
         let (attempt, request) = (attempt.clone(), request.clone());
         self.attempts
             .snapshot(move |attempts, conn| {
@@ -235,8 +237,8 @@ impl AnswerSender {
                 else {
                     return Ok(None);
                 };
-                let terminal = BotsTerminal::new(
-                    &bot,
+                let terminal = BotsTerminal::for_assignee(
+                    &assignee,
                     &bot_name,
                     &attempt.terminal,
                     Attempts::lent_conversation(conn, &task, &attempt.terminal)?,

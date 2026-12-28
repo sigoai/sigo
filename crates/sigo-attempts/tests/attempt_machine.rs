@@ -138,9 +138,15 @@ fn lend(id: &str, terminal: &str) -> Owner {
     }
 }
 
-fn take_back(terminal: &str) -> Owner {
-    Owner::TakeBack {
-        terminal: lent_terminal(terminal),
+fn take_back() -> Owner {
+    Owner::Assign {
+        assignee: sigo_tasks::LocalAssignee::Person,
+    }
+}
+
+fn lend_again() -> Owner {
+    Owner::Assign {
+        assignee: sigo_tasks::LocalAssignee::Bot("bot_a".parse().unwrap()),
     }
 }
 
@@ -1021,21 +1027,33 @@ fn a_terminal_that_cannot_be_lent_says_why() {
 fn a_terminal_taken_back_keeps_running_and_can_be_lent_again() {
     let mut driver = Driver::lent();
     driver.system(asked("q1", RequestClass::Guardrail, Judge::Supervisor));
+    driver.system(asked("q2", RequestClass::Judgeable, Judge::Owner));
+    driver.system(asked("q3", RequestClass::Judgeable, Judge::Supervisor));
+    let decisions = driver.work.open_decisions();
+    assert_eq!(driver.owner(take_back()), []);
+    driver.supervision = Supervision::Person;
+    assert_eq!(driver.status("a1"), &Status::Running);
+    assert_eq!(driver.work.open_decisions(), decisions);
     assert_eq!(
-        driver.owner(take_back("t1")),
+        driver.refuse_bot(answer("q3", SupervisorAnswer::Reply(AgentReply::Option(0)))),
+        Refused::StaleRequest
+    );
+    assert_eq!(driver.owner(lend_again()), []);
+    driver.supervision = Supervision::Automated;
+    assert_eq!(driver.work.attempts.len(), 1);
+    assert_eq!(driver.work.open_decisions(), decisions);
+    assert_eq!(
+        driver.refuse_bot(answer("q3", SupervisorAnswer::Reply(AgentReply::Option(0)))),
+        Refused::StaleRequest
+    );
+    assert_eq!(
+        driver.system(asked("q4", RequestClass::Judgeable, Judge::Supervisor)),
+        [Effect::WakeSupervisor(Wake::Asked(request("q4")))]
+    );
+    assert_eq!(
+        driver.owner(Owner::CancelTask),
         [Effect::ReturnTerminal(lent_terminal("t1"))]
     );
-    assert_eq!(driver.status("a1"), &Status::Ended(End::Canceled));
-    assert_eq!(driver.work.open_decisions(), []);
-    assert_eq!(driver.work.display(), TaskDisplay::NobodyWorking);
-    assert_eq!(
-        driver.refuse_owner(take_back("t1")),
-        Refused::NotLent {
-            terminal: lent_terminal("t1")
-        }
-    );
-    driver.owner(lend("a2", "t1"));
-    assert_eq!(driver.work.display(), TaskDisplay::Working);
 }
 
 #[test]
@@ -1154,7 +1172,7 @@ fn a_closed_task_refuses_every_new_input_and_still_ignores_a_repeated_one() {
             decide_guardrail("q1"),
             accept(1),
             request_changes(1, "a9"),
-            take_back("t1"),
+            take_back(),
             Owner::CancelTask,
         ] {
             assert_eq!(driver.refuse_owner(command), Refused::TaskClosed);
@@ -1371,55 +1389,45 @@ fn an_agent_the_bot_stopped_counts_as_a_try() {
 }
 
 #[test]
-fn a_loan_that_the_owner_ended_is_no_try_of_the_bot() {
+fn supervision_changes_keep_the_limits_until_the_owner_requests_changes() {
     let mut driver = Driver::lent();
-    driver.owner(take_back("t1"));
-    driver.bot(dispatch("a2"));
+    for (result, next) in [("a1", "a2"), ("a2", "a3")] {
+        driver.system(done(result));
+        driver.bot(send_back(result, next));
+    }
+    driver.owner(take_back());
+    driver.owner(lend_again());
+    assert_eq!(driver.work.send_backs(), 2);
+    driver.system(done("a3"));
+    assert_eq!(
+        driver.refuse_bot(send_back("a3", "a4")),
+        Refused::SendBacksUsed
+    );
+    driver.owner(take_back());
+    assert_eq!(driver.work.revisions.len(), 1);
+    driver.owner(request_changes(1, "a4"));
+    assert_eq!(driver.work.send_backs(), 0);
+
+    let mut driver = Driver::lent();
+    driver.system(gave_up("a1"));
+    driver.bot(restart("a2"));
+    driver.owner(take_back());
+    driver.owner(lend_again());
+    assert!(driver.work.restart_used());
 }
 
 #[test]
-fn a_loan_can_be_taken_back_after_its_attempt_ended() {
+fn taking_back_a_result_under_review_presents_it_once() {
     let mut driver = Driver::lent();
     driver.system(done("a1"));
     assert_eq!(
-        driver.owner(take_back("t1")),
-        [Effect::ReturnTerminal(lent_terminal("t1"))]
+        driver.owner(take_back()),
+        [Effect::AskOwner(Decision::Review(RevisionNumber(1)))]
     );
     assert_eq!(driver.status("a1"), &delivered("a1"));
-}
-
-#[test]
-fn a_result_from_a_terminal_taken_back_cannot_be_reworked_until_it_is_lent_again() {
-    let not_lent = Refused::NotLent {
-        terminal: lent_terminal("t1"),
-    };
-    let mut driver = Driver::lent();
-    driver.system(done("a1"));
-    driver.owner(take_back("t1"));
-    assert_eq!(driver.refuse_bot(send_back("a1", "a2")), not_lent);
-
-    driver.bot(present("a1"));
-    let before = driver.work.clone();
-    assert_eq!(driver.refuse_owner(request_changes(1, "a2")), not_lent);
-    assert_eq!(driver.work, before, "the review stays open");
-
-    let mut lent_again = Driver {
-        work: driver.work.clone(),
-        events: driver.events,
-        supervision: driver.supervision,
-    };
-    lent_again.owner(lend("a2", "t1"));
-    lent_again.system(gave_up("a2"));
-    assert_eq!(
-        lent_again.owner(request_changes(1, "a3")),
-        [send_feedback("a3")]
-    );
-
-    assert_eq!(
-        driver.owner(Owner::CancelTask),
-        [],
-        "a terminal taken back is left alone"
-    );
+    assert_eq!(driver.refuse_bot(present("a1")), Refused::AlreadyPresented);
+    assert_eq!(driver.owner(take_back()), []);
+    assert_eq!(driver.work.revisions.len(), 1);
 }
 
 #[test]
