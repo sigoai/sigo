@@ -8,7 +8,7 @@ import { openWorkspaceSyncSession, type WorkspaceSyncProgress } from "./workspac
 import { createIndexedDbWorkspaceStorage } from "./workspace-sync-idb.ts";
 
 describe("WorkspaceSyncClient snapshot, multi-tab, and revocation recovery", () => {
-  it("re-fetches streamed full snapshot with open entities before closed and progress callbacks when cursor exceeds 30d retention", async () => {
+  it("shows the rows of a streamed snapshot as they arrive, with progress, when cursor exceeds 30d retention", async () => {
     const harness = createTestHarness({ snapshotChunkSize: 1 });
     const idb = new IDBFactory();
     try {
@@ -61,9 +61,9 @@ describe("WorkspaceSyncClient snapshot, multi-tab, and revocation recovery", () 
       harness.advanceTime(WORKSPACE_CHANGE_LOG_RETENTION_MS + 1_000);
       await harness.kernel.onAlarm();
 
-      // Reopen client with stale cursor seq=1: must automatically fetch streamed snapshot, open before closed!
+      // Reopen with the stale cursor seq=1: the client asks for a whole snapshot by itself.
       const progressEvents: WorkspaceSyncProgress[] = [];
-      const observedDuringOpenPhase: string[] = [];
+      const shownAtSecondRow: string[] = [];
       const session2 = openWorkspaceSyncSession({
         workspaceId: "ws-snap",
         serviceOrigin: "https://api.test",
@@ -73,14 +73,9 @@ describe("WorkspaceSyncClient snapshot, multi-tab, and revocation recovery", () 
         broadcastChannel: null,
         onProgress: (progress) => {
           progressEvents.push(progress);
-          if (progress.phase === "open") {
+          if (progress.loaded === 2) {
             const col = session2.getCollection(itemsDescriptor);
-            observedDuringOpenPhase.push(
-              ...col
-                .list()
-                .filter((i) => !i.closed)
-                .map((i) => i.id),
-            );
+            shownAtSecondRow.push(...col.list().map((i) => i.id));
           }
         },
         connectWebSocket: harness.connectAs("alice"),
@@ -91,12 +86,11 @@ describe("WorkspaceSyncClient snapshot, multi-tab, and revocation recovery", () 
         expect(session2.getSeq()).toBe(3);
         expect(progressEvents).toEqual([
           { loaded: 0, total: 3 },
-          { loaded: 1, total: 3, phase: "open" },
-          { loaded: 2, total: 3, phase: "open" },
-          { loaded: 3, total: 3, phase: "closed" },
+          { loaded: 1, total: 3 },
+          { loaded: 2, total: 3 },
+          { loaded: 3, total: 3 },
         ]);
-        expect(observedDuringOpenPhase).toContain("open-1");
-        expect(observedDuringOpenPhase).toContain("open-2");
+        expect(shownAtSecondRow).toEqual(["closed-1", "open-1"]);
         expect(
           session2
             .getCollection(itemsDescriptor)

@@ -17,6 +17,11 @@ service WorkspaceReplicaService {
   rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
   rpc Mutate(MutateRequest) returns (MutateResponse);
   rpc Forget(ForgetRequest) returns (ForgetResponse);
+  // Changes that an older version of Sigo queued and that were never sent (ADR-0090).
+  rpc ListUnsentChanges(ListUnsentChangesRequest) returns (ListUnsentChangesResponse);
+  rpc DiscardUnsentChanges(DiscardUnsentChangesRequest) returns (DiscardUnsentChangesResponse);
+  // Counts the unsent changes that nobody was told about yet. The next call no longer has them.
+  rpc AnnounceUnsentChanges(AnnounceUnsentChangesRequest) returns (AnnounceUnsentChangesResponse);
 }
 
 message ReplicaScopeCredential {
@@ -100,9 +105,31 @@ message TaskEntry {
 message TaskCommentEntry {
   string id = 1;
   string task_id = 2;
+  // Empty when the comment is deleted.
   string body = 3;
   string author_id = 4;
   int64 created_at = 5 [jstype = JS_NUMBER];
+  optional string author_name = 6;
+  // The coding agent that wrote it for the author. Shown only.
+  optional string via = 7;
+  optional int64 edited_at = 8 [jstype = JS_NUMBER];
+  optional int64 deleted_at = 9 [jstype = JS_NUMBER];
+}
+
+message TaskCommentThreadResolutionEntry {
+  string resolved_by = 1;
+  optional string resolved_by_name = 2;
+  int64 resolved_at = 3 [jstype = JS_NUMBER];
+  optional string conclusion_id = 4;
+}
+
+message TaskCommentThreadEntry {
+  // The id of the comment that opens the thread.
+  string id = 1;
+  string task_id = 2;
+  // Absent while the thread is open.
+  TaskCommentThreadResolutionEntry resolution = 3;
+  repeated TaskCommentEntry comments = 4;
 }
 
 message TaskProjectContextEntry {
@@ -162,10 +189,13 @@ message GetTaskResponse {
   WorkspaceEntry workspace = 1;
   TaskEntry task = 2;
   TaskStatusEntry status = 3;
+  // The comments without their threads, for a CLI from before threads (SIGO-1372). It goes when the
+  // Environment protocol is raised for another reason (ADR-0108).
   repeated TaskCommentEntry comments = 4;
   TaskProjectContextEntry project = 5;
   string content_trust = 6;
   ReplicaCacheInfo cache = 7;
+  repeated TaskCommentThreadEntry comment_threads = 8;
 }
 
 message MutateRequest {
@@ -190,6 +220,40 @@ message ForgetRequest {
 }
 
 message ForgetResponse {}
+
+message UnsentChangeEntry {
+  string mutation_id = 1;
+  string workspace_id = 2;
+  string workspace_key = 3;
+  string workspace_name = 4;
+  string mutation_type = 5;
+  // What the older version was about to send, in the shape of its contract.
+  string payload_json = 6;
+  int64 queued_at = 7 [jstype = JS_NUMBER];
+}
+
+message ListUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message ListUnsentChangesResponse {
+  repeated UnsentChangeEntry changes = 1;
+}
+
+message DiscardUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+  repeated string mutation_ids = 2;
+}
+
+message DiscardUnsentChangesResponse {}
+
+message AnnounceUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message AnnounceUnsentChangesResponse {
+  int64 count = 1 [jstype = JS_NUMBER];
+}
 
 message DocumentListItemEntry {
   string id = 1;

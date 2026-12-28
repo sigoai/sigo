@@ -5,6 +5,7 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
@@ -20,6 +21,7 @@ import {
   parseDesktopWebRoute,
   type MountedWebTab,
 } from "./desktop-web-tab-pool-state.ts";
+import { TabInFrontContext } from "./page-on-screen.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
 
 interface DesktopHostSurfaceProps {
@@ -263,6 +265,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
+      <WaitingMentionsReport desktopHost={desktopHost} />
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"
@@ -291,14 +294,16 @@ export function DesktopHostSurface({
                   : "pointer-events-none invisible absolute inset-0 z-0 overflow-auto"
               }
             >
-              <DesktopWebTabContent
-                desktopHost={desktopHost}
-                tab={tab}
-                active={active}
-                onReplaceRoute={(route) => replaceTabRoute(tab, route)}
-                service={service}
-                accountName={accountName}
-              />
+              <TabInFrontContext value={active}>
+                <DesktopWebTabContent
+                  desktopHost={desktopHost}
+                  tab={tab}
+                  active={active}
+                  onReplaceRoute={(route) => replaceTabRoute(tab, route)}
+                  service={service}
+                  accountName={accountName}
+                />
+              </TabInFrontContext>
             </div>
           );
         })}

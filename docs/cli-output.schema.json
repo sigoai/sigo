@@ -786,6 +786,87 @@
         },
         "type": {
           "type": "string",
+          "const": "workspace_unsent"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mutationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "workspaceId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "workspaceKey": {
+                "type": "string"
+              },
+              "workspaceName": {
+                "type": "string"
+              },
+              "mutationType": {
+                "type": "string",
+                "minLength": 1
+              },
+              "payload": {
+                "description": "What the older version was about to send, in the shape of its own contract."
+              },
+              "queuedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "mutationId",
+              "workspaceId",
+              "workspaceKey",
+              "workspaceName",
+              "mutationType",
+              "payload",
+              "queuedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "changes"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "workspace_unsent_discard"
+        },
+        "mutationIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "mutationIds"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "task_list"
         },
         "workspace": {
@@ -955,6 +1036,13 @@
                 "type": "string",
                 "minLength": 1
               },
+              "labelIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
               "createdBy": {
                 "type": "string"
               },
@@ -1007,6 +1095,7 @@
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
+              "labelIds",
               "createdBy",
               "createdAt",
               "updatedAt",
@@ -1342,6 +1431,13 @@
               "type": "string",
               "minLength": 1
             },
+            "labelIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1395,6 +1491,7 @@
             "parentTaskId",
             "subTaskOrderKey",
             "manualOrderKey",
+            "labelIds",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1526,7 +1623,7 @@
             }
           ]
         },
-        "comments": {
+        "commentThreads": {
           "type": "array",
           "items": {
             "type": "object",
@@ -1541,23 +1638,154 @@
                 "minLength": 1,
                 "maxLength": 64
               },
-              "body": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4000
+              "resolution": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "resolvedBy": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "resolvedByName": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "resolvedAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "conclusionId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["resolvedBy", "resolvedByName", "resolvedAt", "conclusionId"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "authorId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 128
-              },
-              "createdAt": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+              "comments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "taskId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "threadId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "authorId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "authorName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "via": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "editedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "deletedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "taskId",
+                    "threadId",
+                    "body",
+                    "authorId",
+                    "authorName",
+                    "via",
+                    "createdAt",
+                    "editedAt",
+                    "deletedAt"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
-            "required": ["id", "taskId", "body", "authorId", "createdAt"],
+            "required": ["id", "taskId", "resolution", "comments"],
             "additionalProperties": false
           }
         },
@@ -1759,6 +1987,13 @@
               "type": "string",
               "minLength": 1
             },
+            "labelIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1812,6 +2047,7 @@
             "parentTaskId",
             "subTaskOrderKey",
             "manualOrderKey",
+            "labelIds",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1833,23 +2069,88 @@
               "minLength": 1,
               "maxLength": 64
             },
-            "body": {
+            "threadId": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 64
+            },
+            "body": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "authorId": {
               "type": "string",
               "minLength": 1,
               "maxLength": 128
             },
+            "authorName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "via": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "editedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["id", "taskId", "body", "authorId", "createdAt"],
+          "required": [
+            "id",
+            "taskId",
+            "threadId",
+            "body",
+            "authorId",
+            "authorName",
+            "via",
+            "createdAt",
+            "editedAt",
+            "deletedAt"
+          ],
           "additionalProperties": false
         }
       },

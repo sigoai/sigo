@@ -25,7 +25,9 @@ use crate::store::WorkspaceReplicaStore;
 use crate::types::{WorkspaceReplicaScope, is_replica_collection, is_valid_workspace_key};
 
 const SNAPSHOT_CHUNK_BATCH: usize = 250;
-const INITIAL_CAUGHT_UP_DEADLINE: Duration = Duration::from_secs(10);
+/// How long the Service may stay silent before it has caught up. It bounds each step and not the whole
+/// snapshot, because a slow network may take minutes for every comment of a large Workspace.
+const CATCH_UP_SILENCE_LIMIT: Duration = Duration::from_secs(10);
 const INITIAL_RETRY_MS: u64 = 250;
 const MAX_RETRY_MS: u64 = 15_000;
 
@@ -139,16 +141,12 @@ pub(crate) async fn pull_workspace_replica(
         if cancel.is_cancelled() {
             return PullOutcome::Offline;
         }
-        let since_seq = if require_snapshot {
-            0
-        } else {
-            store
-                .checkpoint(&credential.scope, workspace_id)
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or(0)
-        };
+        let based_on = store
+            .checkpoint(&credential.scope, workspace_id)
+            .await
+            .ok()
+            .flatten();
+        let since_seq = based_on.filter(|_| !require_snapshot).unwrap_or(0);
 
         let response = tokio::select! {
             res = client.pull_workspace_streaming(
@@ -170,44 +168,26 @@ pub(crate) async fn pull_workspace_replica(
             Err(_) => return PullOutcome::Offline,
         };
         let pulled = match store
-            .stage_pull(&credential.scope, workspace_id, response, cancel.clone())
+            .apply_pull(
+                &credential.scope,
+                workspace_id,
+                response,
+                based_on,
+                cancel.clone(),
+            )
             .await
         {
             Ok(pulled) => pulled,
             Err(outcome) => return outcome,
         };
         if cancel.is_cancelled() {
-            let _ = store
-                .abort_snapshot_staging(&credential.scope, workspace_id)
-                .await;
             return PullOutcome::Offline;
         }
         match pulled {
-            StreamedPullHeader::Snapshot {
-                seq,
-                workspace_key,
-                role,
-            } => {
-                if !is_valid_workspace_key(&workspace_key) {
-                    let _ = store
-                        .abort_snapshot_staging(&credential.scope, workspace_id)
-                        .await;
-                    return PullOutcome::Offline;
-                }
-                let metadata = WorkspaceSyncMetadata {
-                    key: workspace_key,
-                    role,
-                };
-                return match store
-                    .commit_staged_snapshot(&credential.scope, workspace_id, seq, metadata)
-                    .await
-                {
-                    Ok(SyncResult::Ok) => PullOutcome::Synced {
-                        mode: "snapshot",
-                        seq,
-                    },
-                    Ok(SyncResult::Unavailable) => PullOutcome::Unavailable,
-                    _ => PullOutcome::Offline,
+            StreamedPullHeader::Snapshot { seq, .. } => {
+                return PullOutcome::Synced {
+                    mode: "snapshot",
+                    seq,
                 };
             }
             StreamedPullHeader::Delta {
@@ -383,11 +363,10 @@ where
     F1: Fn(),
     F2: FnMut(),
 {
-    let deadline = tokio::time::Instant::now() + INITIAL_CAUGHT_UP_DEADLINE;
     let connect_fut =
         client.connect_workspace_sync(credential.bearer.expose_secret(), workspace_id, since_seq);
     let mut stream = tokio::select! {
-        res = tokio::time::timeout_at(deadline, connect_fut) => match res {
+        res = tokio::time::timeout(CATCH_UP_SILENCE_LIMIT, connect_fut) => match res {
             Ok(Ok(stream)) => stream,
             Ok(Err(ServiceError::Forbidden { .. } | ServiceError::NotFound)) => {
                 return StreamOutcome::Revoked;
@@ -410,7 +389,7 @@ where
             }
         } else {
             tokio::select! {
-                res = tokio::time::timeout_at(deadline, stream.next_event()) => match res {
+                res = tokio::time::timeout(CATCH_UP_SILENCE_LIMIT, stream.next_event()) => match res {
                     Ok(inner) => inner,
                     Err(_) => break StreamOutcome::Closed,
                 },
@@ -515,6 +494,12 @@ where
                 {
                     break StreamOutcome::Closed;
                 }
+            }
+            WorkspaceSyncEvent::SnapshotDeferred { total_count } => {
+                let Some(ref mut active) = snapshot else {
+                    break StreamOutcome::Closed;
+                };
+                active.expected = active.expected.saturating_add(total_count);
             }
             WorkspaceSyncEvent::SnapshotEnd { seq } => {
                 let Some(ref mut active) = snapshot else {

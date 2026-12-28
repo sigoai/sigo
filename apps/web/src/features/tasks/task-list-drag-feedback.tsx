@@ -3,7 +3,7 @@ import {
   type TaskBoardMovePlan,
   type TaskOrdering,
 } from "@sigo/tasks/contract";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
@@ -36,7 +36,23 @@ export function ListCompletedFooter({
   );
 }
 
-export function ListDragRow({
+type RowPlaceProps = Pick<ComponentProps<"div">, "onPointerMove" | "onMouseEnter"> & {
+  readonly id: string;
+  readonly enabled: boolean;
+  readonly index: number;
+  readonly top: number;
+  readonly children: ReactNode;
+  readonly dimmed: boolean;
+};
+
+export function ListDragRow(props: RowPlaceProps) {
+  const { ref } = useDragItem(props.id, !props.enabled);
+  return <ListRowPlace {...props} ref={ref} />;
+}
+
+/** The place of a row in a list that moves nothing. */
+export function ListRowPlace({
+  ref,
   id,
   enabled,
   index,
@@ -44,15 +60,7 @@ export function ListDragRow({
   children,
   dimmed,
   ...pointerHandlers
-}: Pick<ComponentProps<"div">, "onPointerMove" | "onMouseEnter"> & {
-  id: string;
-  enabled: boolean;
-  index: number;
-  top: number;
-  children: ReactNode;
-  dimmed: boolean;
-}) {
-  const { ref } = useDragItem(id, !enabled);
+}: RowPlaceProps & { readonly ref?: Ref<HTMLDivElement> }) {
   return (
     <div
       ref={ref}
@@ -71,8 +79,21 @@ export function ListDragRow({
   );
 }
 
-export function ListDropCanvas({ height, children }: { height: number; children: ReactNode }) {
+interface ListCanvasProps {
+  readonly height: number;
+  readonly children: ReactNode;
+}
+
+export function ListDropCanvas(props: ListCanvasProps) {
   const { ref } = useDropTarget("task-list");
+  return <ListCanvas {...props} ref={ref} />;
+}
+
+export function ListCanvas({
+  ref,
+  height,
+  children,
+}: ListCanvasProps & { readonly ref?: Ref<HTMLDivElement> }) {
   return (
     <div
       ref={ref}

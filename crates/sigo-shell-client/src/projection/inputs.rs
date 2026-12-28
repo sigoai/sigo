@@ -120,6 +120,23 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
+    /// Whether somebody who mentioned the person waits, as the Service says it.
+    pub(crate) fn set_mention_waiting(&self, waiting: bool) {
+        self.lock_state().mention_waiting = waiting;
+        self.recompute_all();
+    }
+
+    /// The same from the Web surface, which knows the open Workspace before the Service sums it up.
+    pub fn report_waiting_mentions(&self, waiting: bool) {
+        self.set_mention_waiting(waiting);
+        self.inner.mentions_reported.notify_one();
+    }
+
+    /// Resolves once the Web surface reported.
+    pub(crate) async fn mentions_reported(&self) {
+        self.inner.mentions_reported.notified().await;
+    }
+
     /// Updates the Explainers sidebar entry summary pushed from the Web SPA over
     /// `sigo.desktop_bridge.v1`.
     pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
@@ -139,6 +156,7 @@ impl WorkbenchProjection {
             state.explainer_available = false;
             state.explainer_count = 0;
             state.explainer_has_unread = false;
+            state.mention_waiting = false;
             state.web_palette_results.clear();
         }
         self.recompute_all();

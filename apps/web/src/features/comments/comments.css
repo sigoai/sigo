@@ -1,0 +1,128 @@
+/* The text of a comment, in its field and where it is read (TaskActivity board, decision 0215): 14px on 22px lines.
+   Everything else comes from task-collab-editor.css. */
+
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) {
+  min-height: 1.375rem;
+  line-height: 1.375rem;
+}
+
+/* `:nth-child` outweighs the margins that task-collab-editor.css sets for each kind of block. */
+.sigo-comment-text.sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) > *:nth-child(n + 2) {
+  margin-top: 0.5rem;
+}
+
+/* A list follows its sentence without a gap. */
+.sigo-comment-text.sigo-collab-editor
+  :is(.ProseMirror, .sigo-rich-text)
+  > p
+  + :is(ul, ol):nth-child(n + 2) {
+  margin-top: 0;
+}
+
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) ul:not([data-type="taskList"]),
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) ol {
+  gap: 0;
+  padding-left: 1rem;
+}
+
+/* 24px from one checkbox to the next: enough to press the right one. */
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) ul[data-type="taskList"] {
+  gap: 0.125rem;
+}
+
+/* Headings divide a comment. They do not compete with those of the page. */
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) h1 {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+}
+
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) h2 {
+  font-size: var(--text-body-lg);
+  line-height: 1.375rem;
+}
+
+.sigo-comment-text :is(.ProseMirror, .sigo-rich-text) :not(pre) > code {
+  padding: 0 0.25rem;
+}
+
+.sigo-comment-field {
+  box-shadow: inset 0 0 0 1px var(--line-well);
+}
+
+.sigo-comment-field:has([role="textbox"]:focus) {
+  box-shadow: 0 0 0 2px var(--line-focus);
+}
+
+/* The padding belongs to the editor, so that a press anywhere in the field starts to write. */
+.sigo-comment-field .ProseMirror {
+  padding: 0.4375rem 0.75rem;
+}
+
+.sigo-comment-field[data-open="true"] .ProseMirror {
+  padding: 0.5625rem 0.75rem 0;
+}
+
+.sigo-comment-body[data-folded] {
+  max-height: 11rem;
+  overflow: hidden;
+}
+
+.sigo-comment-body[data-folded="cut"] {
+  mask-image: linear-gradient(to bottom, currentColor 70%, transparent);
+}
+
+/* The comment that a link or `new comments` leads to is lit once. Without motion the light only comes and goes. */
+[data-slot="task-comment"][data-lit],
+[data-slot="task-comment-deleted"][data-lit] {
+  background: var(--fill-selected);
+  animation: sigo-comment-light var(--duration-pulse) var(--ease-standard) forwards;
+}
+
+@keyframes sigo-comment-light {
+  0% {
+    background: transparent;
+  }
+  10%,
+  70% {
+    background: var(--fill-selected);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="task-comment"][data-lit],
+  [data-slot="task-comment-deleted"][data-lit] {
+    animation: none;
+  }
+}
+
+/* A person or a Task in a text: the chip of the board. */
+.sigo-comment-text .sigo-comment-mention {
+  padding: 0 0.25rem;
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  color: var(--fg);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.sigo-comment-text a.sigo-comment-mention:hover {
+  background: var(--fill-hover);
+}
+
+.sigo-comment-text a.sigo-comment-mention:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+}
+
+.sigo-comment-text .sigo-comment-mention[data-gone] {
+  color: var(--fg-subtle);
+  font-weight: 400;
+}
+
+.sigo-comment-field .ProseMirror-selectednode .sigo-comment-mention {
+  background: var(--fill-selected);
+}

@@ -8,18 +8,19 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sigo_service_client::WorkspaceRole;
+use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskComment,
-    TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
-    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_status_by_name,
-    parse_task_identifier, resolve_task_status, suggest_task_statuses, task_status_for_role,
-    validate_replica_mutation,
+    CREATE_TASK_MUTATION, CacheInfo, POST_TASK_COMMENT_MUTATION, ReplicaMutation,
+    TASK_COMMENT_LENGTH_RULE, TaskComment, TaskCommentThreadView, TaskFilters, TaskListRow,
+    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
+    UPDATE_TASK_MUTATION, find_task_status_by_name, parse_task_identifier, resolve_task_status,
+    suggest_task_statuses, task_status_for_role, validate_replica_mutation,
 };
 use uuid::Uuid;
 
 use crate::codes::ErrorCode;
-use crate::local_state::cli_state_dir;
+use crate::comment_mentions::link_mentions;
+use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
@@ -77,7 +78,7 @@ struct TaskViewRecord<'a> {
     workspace: &'a Workspace,
     task: &'a TaskRow,
     status: &'a Option<TaskStatusRow>,
-    comments: &'a [TaskComment],
+    comment_threads: &'a [TaskCommentThreadView],
     project: &'a Option<TaskProjectContext>,
     content_trust: &'a str,
     cache: &'a Option<CacheInfo>,
@@ -136,11 +137,11 @@ fn normalized_filter(value: Option<&str>, max: usize) -> Result<Option<String>, 
     Ok(Some(trimmed.to_owned()))
 }
 
-fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
-    if workspace.role == WorkspaceRole::Guest {
+fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), CliError> {
+    if !workspace.role.may_send(mutation_type) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             "sigo task list",
         ));
     }
@@ -461,7 +462,11 @@ async fn write_task(
     if validate_replica_mutation(&mutation).is_err() {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Invalid Task fields. Check the supported values.",
+            if mutation_type == POST_TASK_COMMENT_MUTATION {
+                TASK_COMMENT_LENGTH_RULE
+            } else {
+                "Invalid Task fields. Check the supported values."
+            },
             format!("sigo task {operation} --help"),
         ));
     }
@@ -750,19 +755,9 @@ pub async fn run_view(
         sections.push(format!("\n{desc}\n"));
     }
 
-    if !result.comments.is_empty() {
+    if !result.comment_threads.is_empty() {
         sections.push("Comments".to_owned());
-        for comment in &result.comments {
-            let body = comment
-                .body
-                .split('\n')
-                .map(sanitize_display)
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !body.is_empty() {
-                sections.push(body);
-            }
-        }
+        sections.extend(result.comment_threads.iter().map(comment_thread_text));
     }
     sections.push(cache_text(result.cache));
 
@@ -772,7 +767,7 @@ pub async fn run_view(
             workspace: &result.workspace,
             task: &result.task,
             status: &result.status,
-            comments: &result.comments,
+            comment_threads: &result.comment_threads,
             project: &result.project,
             content_trust: &result.content_trust,
             cache: &result.cache,
@@ -793,7 +788,7 @@ pub async fn run_create(
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
-    assert_can_write(&workspace)?;
+    assert_can_send(&workspace, CREATE_TASK_MUTATION)?;
 
     let id: TaskId = new_id()?;
     let mut payload = resolve_task_fields(
@@ -836,7 +831,7 @@ pub async fn run_edit(
         output.is_json(),
     )
     .await?;
-    assert_can_write(&viewed.workspace)?;
+    assert_can_send(&viewed.workspace, UPDATE_TASK_MUTATION)?;
 
     let mut fields = resolve_task_fields(
         &state_dir,
@@ -883,7 +878,7 @@ pub async fn run_done(
     let state_dir = cli_state_dir();
     let viewed =
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
-    assert_can_write(&viewed.workspace)?;
+    assert_can_send(&viewed.workspace, UPDATE_TASK_MUTATION)?;
 
     let statuses = read_statuses(&state_dir, &viewed.workspace.id).await?;
     let Some(status) = completed_status(&statuses) else {
@@ -912,9 +907,66 @@ pub async fn run_done(
     .await
 }
 
+/// Prints a thread with its replies under it. The id in its first line is what `--thread` takes.
+fn comment_thread_text(view: &TaskCommentThreadView) -> String {
+    let mut text = format!("\nThread {}", view.thread.id);
+    if let Some(resolution) = &view.thread.resolution {
+        let name = resolution
+            .resolved_by_name
+            .as_deref()
+            .unwrap_or(resolution.resolved_by.as_str());
+        let _ = write!(text, " (resolved by {})", sanitize_display(name));
+    }
+    for comment in &view.comments {
+        let is_reply = comment.id != comment.thread_id;
+        let indent = if is_reply { "    " } else { "  " };
+        let _ = write!(text, "\n{indent}{}", comment_byline(comment));
+        match &comment.body {
+            None => {
+                let _ = write!(text, "\n{indent}Comment deleted");
+            }
+            Some(body) => {
+                for line in body.split('\n') {
+                    let _ = write!(text, "\n{indent}{}", sanitize_display(line));
+                }
+            }
+        }
+    }
+    text
+}
+
+fn comment_byline(comment: &TaskComment) -> String {
+    let author = comment
+        .author_name
+        .as_deref()
+        .unwrap_or(comment.author_id.as_str());
+    let mut line = sanitize_display(author);
+    if let Some(via) = &comment.via {
+        let _ = write!(line, " via {}", sanitize_display(via));
+    }
+    let _ = write!(line, ", {}", format_iso_utc_ms(comment.created_at));
+    if comment.edited_at.is_some() {
+        line.push_str(", edited");
+    }
+    line
+}
+
+/// Finds the thread to reply to. The id of any comment in it will do.
+fn find_comment_thread<'a>(
+    threads: &'a [TaskCommentThreadView],
+    reference: &str,
+) -> Option<&'a TaskCommentThreadView> {
+    threads.iter().find(|view| {
+        view.comments
+            .iter()
+            .any(|comment| comment.id.as_str() == reference)
+    })
+}
+
 pub async fn run_comment(
     selector: String,
     body: String,
+    thread: Option<&str>,
     workspace_flag: Option<&str>,
     no_wait: bool,
     output: &mut OutputWriter<'_>,
@@ -922,21 +974,30 @@ pub async fn run_comment(
     let state_dir = cli_state_dir();
     let viewed =
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
-    assert_can_write(&viewed.workspace)?;
+    assert_can_send(&viewed.workspace, POST_TASK_COMMENT_MUTATION)?;
 
+    let body = link_mentions(&state_dir, &viewed.workspace.id, body).await?;
     let id: TaskCommentId = new_id()?;
-    let payload = json!({
-        "id": id,
-        "taskId": viewed.task.id,
-        "body": body,
-    });
+    let payload = match thread {
+        None => json!({ "id": id, "taskId": viewed.task.id, "body": body }),
+        Some(reference) => {
+            let Some(view) = find_comment_thread(&viewed.comment_threads, reference) else {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "No comment thread on this Task matches that ID.",
+                    format!("sigo task view {}", sanitize_display(&selector)),
+                ));
+            };
+            json!({ "id": id, "threadId": view.thread.id, "body": body })
+        }
+    };
     write_task(
         TaskWriteParams {
             state_dir: &state_dir,
             workspace: &viewed.workspace,
             no_wait,
             operation: "comment",
-            mutation_type: COMMENT_TASK_MUTATION,
+            mutation_type: POST_TASK_COMMENT_MUTATION,
             id: WrittenId::Comment(id),
             payload,
         },

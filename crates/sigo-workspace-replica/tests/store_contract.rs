@@ -1,7 +1,7 @@
 //! Black-box storage contract tests for the Workspace replica facade and workspace-replica.sqlite.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_store::{ensure_private_dir, open_query_only_existing};
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, WorkspaceId};
 use sigo_types::time::{FakeClock, UnixMs};
 use sigo_workspace_replica::*;
 use uuid::Uuid;
@@ -226,7 +226,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
                     mutation_id: m3.parse().unwrap(),
-                    mutation_type: COMMENT_TASK_MUTATION.to_owned(),
+                    mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
                     payload: json!({ "id": c1, "taskId": "task-1", "body": "Offline comment" }),
                 }
             )
@@ -241,8 +241,11 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap()
         .unwrap();
     assert_eq!(viewed.task.title, "Updated offline title");
-    assert_eq!(viewed.comments.len(), 1);
-    assert_eq!(viewed.comments[0].body, "Offline comment");
+    assert_eq!(viewed.comment_threads.len(), 1);
+    assert_eq!(
+        viewed.comment_threads[0].comments[0].body.as_deref(),
+        Some("Offline comment")
+    );
 
     let queued_view = store
         .read_task_view(
@@ -890,8 +893,11 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
              ALTER TABLE replica_outbox DROP COLUMN archived;
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
+             ALTER TABLE replica_outbox DROP COLUMN told_at;
              DROP TABLE replica_contract;
              DROP TABLE IF EXISTS replica_snapshot_staging;
+             DROP INDEX replica_comment_threads_by_task;
+             DROP INDEX replica_comments_by_thread;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
         .unwrap();
@@ -1347,5 +1353,475 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         )
         .unwrap();
     assert!(kept.contains("Edited before the update"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn synced_thread(id: &str, task_id: &str) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENT_THREADS_COLLECTION,
+        json!({ "id": id, "taskId": task_id, "resolution": null }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENTS_COLLECTION,
+        json!({
+            "id": id, "taskId": "task-1", "threadId": thread_id, "body": format!("Text of {id}"),
+            "authorId": "acct-bea", "authorName": "Bea", "via": "Codex",
+            "createdAt": created_at, "editedAt": null, "deletedAt": null
+        }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+fn resolved_thread(id: &str, task_id: &str) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENT_THREADS_COLLECTION,
+        json!({
+            "id": id, "taskId": task_id,
+            "resolution": {
+                "resolvedBy": "acct-bea", "resolvedByName": "Bea", "resolvedAt": 30,
+                "conclusionId": null
+            }
+        }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+/// A Guest reads the discussion of one Task, and adds to it offline: a reply to a synced thread, which
+/// opens it again, a thread of their own and a reply to that. Everything else stays closed to them.
+#[tokio::test]
+async fn a_guest_comments_offline_in_threads() {
+    let store = WorkspaceReplicaStore::open_in_memory(test_clock()).unwrap();
+    let scope = WorkspaceReplicaScope {
+        service: "http://127.0.0.1:4000".to_owned(),
+        account_id: acct("acct-gus"),
+        receipt_id: None,
+    };
+    let workspace_id = "ws-pay".parse().unwrap();
+    let workspace = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Guest);
+    assert!(store.save_catalog(&scope, vec![workspace]).await.unwrap());
+    let mut entries = status_entities();
+    entries.extend([
+        sample_task_entity("task-1", 1, "Pay suppliers", "none"),
+        sample_task_entity("task-2", 2, "Another Task", "none"),
+        resolved_thread("later", "task-1"),
+        resolved_thread("first", "task-1"),
+        synced_thread("elsewhere", "task-2"),
+        synced_comment("later", "later", 20),
+        synced_comment("answer", "first", 12),
+        synced_comment("first", "first", 10),
+        synced_comment("elsewhere", "elsewhere", 1),
+    ]);
+    let metadata = WorkspaceSyncMetadata {
+        key: "PAY".to_owned(),
+        role: WorkspaceRole::Guest,
+    };
+    store
+        .apply_snapshot(&scope, &workspace_id, 1, entries, metadata)
+        .await
+        .unwrap();
+
+    let enqueue = async |mutation_type: &str, payload: serde_json::Value| {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: mutation_type.to_owned(),
+            payload,
+        };
+        validate_replica_mutation(&mutation).unwrap();
+        store
+            .enqueue(&scope, &workspace_id, mutation)
+            .await
+            .unwrap()
+    };
+    for payload in [
+        json!({ "id": "reply", "threadId": "first", "body": "Mine" }),
+        json!({ "id": "question", "taskId": "task-1", "body": "When?" }),
+        json!({ "id": "follow-up", "threadId": "question", "body": "Anyone?" }),
+    ] {
+        assert_eq!(
+            enqueue(POST_TASK_COMMENT_MUTATION, payload).await,
+            EnqueueResult::Ok
+        );
+    }
+    assert_eq!(
+        enqueue(
+            UPDATE_TASK_MUTATION,
+            json!({ "id": "task-1", "title": "Mine" })
+        )
+        .await,
+        EnqueueResult::Guest
+    );
+
+    let next = store.next_mutation(&scope).await.unwrap().expect("queued");
+    assert!(store.begin_attempt(&scope, &next).await.unwrap());
+
+    let view = store
+        .read_task_view(&scope, &workspace_id, Some(1), None)
+        .await
+        .unwrap()
+        .unwrap();
+    let ids: Vec<Vec<&str>> = view
+        .comment_threads
+        .iter()
+        .map(|view| view.comments.iter().map(|c| c.id.as_str()).collect())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            vec!["first", "answer", "reply"],
+            vec!["later"],
+            vec!["question", "follow-up"],
+        ]
+    );
+    let resolved: Vec<bool> = view
+        .comment_threads
+        .iter()
+        .map(|view| view.thread.resolution.is_some())
+        .collect();
+    assert_eq!(resolved, [false, true, false]);
+    let first = &view.comment_threads[0].comments[0];
+    assert_eq!(first.author_name.as_deref(), Some("Bea"));
+    assert_eq!(first.via.as_deref(), Some("Codex"));
+}
+
+#[tokio::test]
+async fn unsent_changes_are_told_once_and_stay_until_their_account_discards_them() {
+    let dir = temp_state_dir("unsent-changes");
+    let scope_of = |account: &str| WorkspaceReplicaScope {
+        service: "https://api.example.test".to_owned(),
+        account_id: acct(account),
+        receipt_id: None,
+    };
+    let (leen, mei) = (scope_of("acct_leen"), scope_of("acct_mei"));
+    let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
+    let change = |mutation_type: &str, text: &str| ReplicaMutation {
+        mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+        mutation_type: mutation_type.to_owned(),
+        payload: json!({ "id": "task-1", "text": text }),
+    };
+    let edit = change(UPDATE_TASK_MUTATION, "Leen's edit");
+    let project = change("projects.update", "Leen's Project");
+    let other = change(UPDATE_TASK_MUTATION, "Mei's edit");
+
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    for (scope, queued) in [(&leen, vec![&edit, &project]), (&mei, vec![&other])] {
+        store.save_catalog(scope, vec![ws.clone()]).await.unwrap();
+        for mutation in queued {
+            store
+                .enqueue(scope, &ws.id, mutation.clone())
+                .await
+                .unwrap();
+        }
+    }
+    // They still wait to be sent: nothing to tell, and nothing to discard.
+    assert_eq!(store.announce_unsent(&leen).await.unwrap(), 0);
+    store
+        .discard_unsent(&leen, vec![edit.mutation_id.clone()])
+        .await
+        .unwrap();
+    assert!(store.next_mutation(&leen).await.unwrap().is_some());
+    store.close().await;
+    {
+        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+        conn.execute_batch(
+            "UPDATE replica_contract SET version = version - 1;
+             UPDATE replica_outbox SET contract_version = contract_version - 1;",
+        )
+        .unwrap();
+    }
+
+    let updated = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    let mutations = async |scope: &WorkspaceReplicaScope| -> Vec<ReplicaMutation> {
+        updated
+            .unsent_changes(scope)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|unsent| unsent.mutation)
+            .collect()
+    };
+    assert_eq!(mutations(&leen).await, [edit.clone(), project.clone()]);
+    assert_eq!(mutations(&mei).await, std::slice::from_ref(&other));
+    assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 2);
+    assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 0);
+    assert_eq!(updated.announce_unsent(&mei).await.unwrap(), 1);
+
+    // Nobody discards what another Account wrote.
+    updated
+        .discard_unsent(
+            &leen,
+            vec![edit.mutation_id.clone(), other.mutation_id.clone()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(mutations(&leen).await, [project]);
+    assert_eq!(mutations(&mei).await, [other]);
+    updated.close().await;
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A store with one Task, for an Account that posts comments from this Computer.
+async fn comment_store() -> (
+    WorkspaceReplicaStore,
+    WorkspaceReplicaScope,
+    WorkspaceId,
+    Arc<FakeClock>,
+    PathBuf,
+) {
+    let clock = test_clock();
+    let dir = temp_state_dir("sigo-comment-text");
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
+        .await
+        .unwrap();
+    let scope = WorkspaceReplicaScope {
+        service: "http://127.0.0.1:4000".to_owned(),
+        account_id: acct("acct-bea"),
+        receipt_id: None,
+    };
+    let workspace_id: WorkspaceId = "ws-pay".parse().unwrap();
+    assert!(store.save_catalog(&scope, vec![pay()]).await.unwrap());
+    comment_snapshot(&store, &scope, &workspace_id, 1, vec![]).await;
+    (store, scope, workspace_id, clock, dir)
+}
+
+fn pay() -> Workspace {
+    sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Member)
+}
+
+async fn comment_snapshot(
+    store: &WorkspaceReplicaStore,
+    scope: &WorkspaceReplicaScope,
+    workspace_id: &WorkspaceId,
+    seq: i64,
+    comments: Vec<ReplicaEntity>,
+) {
+    let mut entries = status_entities();
+    entries.push(sample_task_entity("task-1", 1, "Pay suppliers", "none"));
+    entries.extend(comments);
+    let metadata = WorkspaceSyncMetadata {
+        key: "PAY".to_owned(),
+        role: WorkspaceRole::Member,
+    };
+    store
+        .apply_snapshot(scope, workspace_id, seq, entries, metadata)
+        .await
+        .unwrap();
+}
+
+fn comment_row(id: &str, body: Option<&str>) -> serde_json::Value {
+    json!({
+        "id": id, "taskId": "task-1", "threadId": id, "body": body, "authorId": "acct-bea",
+        "authorName": "Bea", "via": null, "createdAt": 5, "editedAt": null,
+        "deletedAt": if body.is_none() { json!(9) } else { json!(null) }
+    })
+}
+
+fn comment_change(id: &str, body: Option<&str>) -> Option<ReplicaChange> {
+    parse_replica_entity(TASK_COMMENTS_COLLECTION, comment_row(id, body))
+        .unwrap()
+        .map(ReplicaChange::Upsert)
+}
+
+fn posting(id: &str, body: &str) -> ReplicaMutation {
+    ReplicaMutation {
+        mutation_id: format!("m-{id}").parse().unwrap(),
+        mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
+        payload: json!({ "id": id, "taskId": "task-1", "body": body }),
+    }
+}
+
+fn posted(id: &str, body: &str, seq: i64) -> MutationOutcome {
+    MutationOutcome::Confirmed {
+        seq,
+        result: json!({ "comment": comment_row(id, Some(body)) }),
+    }
+}
+
+/// Everything that the outbox still says.
+fn outbox_text(dir: &Path) -> String {
+    Connection::open(dir.join("workspace-replica.sqlite"))
+        .unwrap()
+        .query_row(
+            "SELECT coalesce(group_concat(mutation || coalesce(result, '')), '')
+             FROM replica_outbox",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_text_of_a_posted_comment_goes_when_the_comment_is_deleted_or_edited() {
+    let (store, scope, ws, _clock, dir) = comment_store().await;
+    for (id, body, seq) in [
+        ("gone", "first secret", 2),
+        ("placeholder", "second secret", 3),
+        ("edited", "third secret", 4),
+        ("kept", "stays", 5),
+    ] {
+        store.enqueue(&scope, &ws, posting(id, body)).await.unwrap();
+        let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+        let outcome = posted(id, body, seq);
+        store
+            .finish_mutation(&scope, &entry, outcome)
+            .await
+            .unwrap();
+        store
+            .apply_delta(&scope, &ws, seq, comment_change(id, Some(body)))
+            .await
+            .unwrap();
+    }
+    // This one still waits for the Service.
+    let waiting = posting("waiting", "not sent yet");
+    store.enqueue(&scope, &ws, waiting.clone()).await.unwrap();
+    assert!(outbox_text(&dir).contains("first secret"));
+
+    let deleted = ReplicaChange::Delete {
+        collection: TASK_COMMENTS_COLLECTION.to_owned(),
+        id: "gone".to_owned(),
+    };
+    let edited = "a new wording";
+    for (seq, change) in [
+        (6, Some(deleted)),
+        (7, comment_change("placeholder", None)),
+        (8, comment_change("edited", Some(edited))),
+    ] {
+        store.apply_delta(&scope, &ws, seq, change).await.unwrap();
+    }
+    let text = outbox_text(&dir);
+    assert!(!text.contains("secret"), "{text}");
+    assert!(text.contains("stays") && text.contains("not sent yet"));
+    // Nor is it in what SQLite left behind in its files.
+    for file in ["workspace-replica.sqlite", "workspace-replica.sqlite-wal"] {
+        let bytes = fs::read(dir.join(file)).unwrap_or_default();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains("secret"),
+            "{file}"
+        );
+    }
+
+    // The CLI may still ask how its write ended, or send it again.
+    let ask = async |id: &str| {
+        let mutation_id = format!("m-{id}").parse().unwrap();
+        store.outcome(&scope, &ws, &mutation_id).await.unwrap()
+    };
+    for (id, body, seq) in [("gone", None, 2), ("placeholder", None, 3)] {
+        let Some(MutationOutcome::Confirmed { seq: at, result }) = ask(id).await else {
+            panic!("{id} was posted");
+        };
+        assert_eq!((at, result["comment"]["body"].as_str()), (seq, body));
+        assert!(result["comment"]["deletedAt"].is_i64());
+    }
+    assert_eq!(ask("edited").await, Some(posted("edited", edited, 4)));
+    assert_eq!(ask("kept").await, Some(posted("kept", "stays", 5)));
+    assert_eq!(ask("waiting").await, Some(MutationOutcome::Pending));
+    for (mutation, expected) in [
+        (posting("gone", "first secret"), EnqueueResult::Ok),
+        (posting("kept", "something else"), EnqueueResult::Conflict),
+        (waiting, EnqueueResult::Ok),
+    ] {
+        let result = store.enqueue(&scope, &ws, mutation).await.unwrap();
+        assert_eq!(result, expected);
+    }
+
+    // It is edited once more.
+    let change = comment_change("edited", Some("the last one"));
+    store.apply_delta(&scope, &ws, 9, change).await.unwrap();
+    assert!(!outbox_text(&dir).contains(edited));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The answer to a write can come after the change that deletes what it wrote, and a snapshot says
+/// nothing about what it leaves out.
+#[tokio::test]
+async fn the_text_of_a_posted_comment_goes_in_any_order_of_events() {
+    let (store, scope, ws, _clock, dir) = comment_store().await;
+    store
+        .enqueue(&scope, &ws, posting("late", "first secret"))
+        .await
+        .unwrap();
+    let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+    for (seq, change) in [
+        (2, comment_change("late", Some("first secret"))),
+        (
+            3,
+            Some(ReplicaChange::Delete {
+                collection: TASK_COMMENTS_COLLECTION.to_owned(),
+                id: "late".to_owned(),
+            }),
+        ),
+    ] {
+        store.apply_delta(&scope, &ws, seq, change).await.unwrap();
+    }
+    let outcome = posted("late", "first secret", 2);
+    store
+        .finish_mutation(&scope, &entry, outcome)
+        .await
+        .unwrap();
+    assert!(!outbox_text(&dir).contains("secret"));
+
+    // The replica does not have this one yet, so its text is the only one here.
+    store
+        .enqueue(&scope, &ws, posting("ahead", "second secret"))
+        .await
+        .unwrap();
+    let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+    let outcome = posted("ahead", "second secret", 6);
+    store
+        .finish_mutation(&scope, &entry, outcome)
+        .await
+        .unwrap();
+    comment_snapshot(&store, &scope, &ws, 5, vec![]).await;
+    assert!(outbox_text(&dir).contains("second secret"));
+    comment_snapshot(&store, &scope, &ws, 7, vec![]).await;
+    assert!(!outbox_text(&dir).contains("secret"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn finished_writes_leave_after_a_day_without_a_new_write() {
+    let (store, scope, ws, clock, dir) = comment_store().await;
+    for (id, body) in [("sent", "was sent"), ("refused", "was refused")] {
+        store.enqueue(&scope, &ws, posting(id, body)).await.unwrap();
+        let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+        let outcome = if id == "sent" {
+            posted(id, body, 2)
+        } else {
+            MutationOutcome::Rejected {
+                code: "not_found".to_owned(),
+                message: None,
+            }
+        };
+        store
+            .finish_mutation(&scope, &entry, outcome)
+            .await
+            .unwrap();
+    }
+    store
+        .enqueue(&scope, &ws, posting("waiting", "not sent yet"))
+        .await
+        .unwrap();
+    let sent = comment_change("sent", Some("was sent"));
+    store.apply_delta(&scope, &ws, 2, sent).await.unwrap();
+
+    clock.advance(Duration::from_hours(23));
+    assert!(store.save_catalog(&scope, vec![pay()]).await.unwrap());
+    assert!(outbox_text(&dir).contains("was refused"));
+    clock.advance(Duration::from_hours(2));
+    // The daemon reads the catalog again and again, also when nobody writes.
+    assert!(store.save_catalog(&scope, vec![pay()]).await.unwrap());
+    let text = outbox_text(&dir);
+    assert!(!text.contains("was "), "{text}");
+    assert!(text.contains("not sent yet"));
     let _ = fs::remove_dir_all(&dir);
 }

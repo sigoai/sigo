@@ -7,12 +7,13 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
+  type TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { memo } from "react";
 
 import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
-import { ListDragRow, ListGroupDragNote } from "./task-list-drag-feedback.tsx";
+import { ListDragRow, ListGroupDragNote, ListRowPlace } from "./task-list-drag-feedback.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import { taskOccurrence, virtualItemKey, type VirtualListItem } from "./task-list-items.ts";
 import {
@@ -22,6 +23,7 @@ import {
   type TaskListRowState,
 } from "./task-list-row-state.ts";
 import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
+import { taskNewsText } from "./task-news.tsx";
 import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 
@@ -36,6 +38,7 @@ export interface TaskListRowView {
     readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
     readonly statusById: ReadonlyMap<string, TaskStatusRow>;
     readonly isProjectList: boolean;
+    readonly updates: ReadonlyMap<string, TaskUpdate>;
     readonly resolveActive: (selected: string | null) => ActiveTaskRow | null;
   };
   readonly actions: {
@@ -87,6 +90,7 @@ export function TaskListItemRow({
   const active = useIsActiveTaskRow(rowState, display.resolveActive, occurrence);
   const picker = useTaskRowPicker(rowState, occurrence);
   const source = moves.sources.get(occurrence);
+  const status = resolveTaskStatus(task.statusId, display.statusById);
   const { moveToEdge } = actions;
   const onMoveToEdge =
     moveToEdge && depth === 0
@@ -110,7 +114,15 @@ export function TaskListItemRow({
         progress: display.progressByParent.get(task.id),
       }}
       {...shared}
-      status={resolveTaskStatus(task.statusId, display.statusById)}
+      status={status}
+      hasNews={display.updates.has(task.id)}
+      news={
+        item.update && {
+          text: taskNewsText(item.update.news, shared.memberNameById, status?.name),
+          at: item.update.at,
+          mentionsYou: item.update.mentionedAt !== null,
+        }
+      }
       project={
         display.isProjectList || task.projectId === null
           ? undefined
@@ -197,6 +209,7 @@ function TaskListHeaderRow({
           selection.enabled
             ? selection.groupToggle(
                 item.kind === "project-header" ||
+                  item.kind === "updates-header" ||
                   item.kind === "label-header" ||
                   item.kind === "property-header"
                   ? item.taskIds
@@ -247,8 +260,9 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
     columnId !== undefined &&
     !sortedSource &&
     !moves.plan(moves.dragId, { columnId }).allowed;
+  const Place = move ? ListDragRow : ListRowPlace;
   return (
-    <ListDragRow
+    <Place
       id={id}
       index={index}
       enabled={
@@ -275,6 +289,6 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
           view={view}
         />
       )}
-    </ListDragRow>
+    </Place>
   );
 });

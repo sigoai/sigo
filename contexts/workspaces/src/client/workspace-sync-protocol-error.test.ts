@@ -181,6 +181,7 @@ it("reports damaged IndexedDB rows, keeps the readable ones, and reloads a full 
   await expect(
     storage.saveDelta({
       seq: 2,
+      partition: null,
       change: {
         seq: 2,
         collection: "items",

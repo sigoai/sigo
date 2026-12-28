@@ -15,7 +15,6 @@ import {
 
 export { TASKS_COLLECTION } from "../domain/identifier.ts";
 export const TASK_STATUSES_COLLECTION = "task_statuses";
-export const TASK_COMMENTS_COLLECTION = "task_comments";
 export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
@@ -25,7 +24,6 @@ export const UPDATE_TASK_MUTATION = "tasks.update";
 export const MOVE_TASK_MUTATION = "tasks.move";
 export const DELETE_TASK_MUTATION = "tasks.delete";
 export const RESTORE_TASK_MUTATION = "tasks.restore";
-export const COMMENT_TASK_MUTATION = "tasks.comment";
 
 export const LIST_TASK_EVENTS_QUERY = "tasks.listEvents";
 export const LIST_PROJECT_TASK_COMPLETIONS_QUERY = "tasks.listProjectCompletions";
@@ -295,33 +293,6 @@ export const moveTaskResultSchema: z.ZodObject<{
   tasks: z.array(taskRowSchema),
 });
 export type MoveTaskResult = z.infer<typeof moveTaskResultSchema>;
-
-export const commentTaskInputSchema: z.ZodObject<{
-  id: z.ZodString;
-  taskId: z.ZodString;
-  body: z.ZodString;
-}> = z.object({
-  id: taskIdSchema,
-  taskId: taskIdSchema,
-  body: z.string().trim().min(1).max(4000),
-});
-export type CommentTaskInput = z.infer<typeof commentTaskInputSchema>;
-
-export const taskCommentSchema: z.ZodObject<{
-  id: z.ZodString;
-  taskId: z.ZodString;
-  body: z.ZodString;
-  authorId: z.ZodString;
-  createdAt: z.ZodNumber;
-}> = commentTaskInputSchema.extend({
-  authorId: taskAccountIdSchema,
-  createdAt: z.number().int().nonnegative(),
-});
-export type TaskComment = z.infer<typeof taskCommentSchema>;
-
-export const commentTaskResultSchema: z.ZodObject<{ comment: typeof taskCommentSchema }> = z.object(
-  { comment: taskCommentSchema },
-);
 
 // ID-only callers must explicitly opt in before deletion can include any descendants.
 export const deleteTaskInputSchema: z.ZodObject<{

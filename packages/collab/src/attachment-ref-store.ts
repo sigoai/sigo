@@ -44,6 +44,42 @@ const markdownRowSchema = z.object({ markdown: z.string().nullable() });
 const r2KeyRowSchema = z.object({ r2_key: z.string() });
 const countRowSchema = z.object({ count: z.number().int().nonnegative() });
 
+export interface EntityAttachmentRefs {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly attachmentIds: readonly string[];
+  readonly now: number;
+}
+
+/**
+ * Replaces what an entity refers to, in the transaction of the caller, and takes back the mark of the
+ * sweep from what it refers to now. The sweep never deletes an attachment that is referred to here.
+ */
+export function writeEntityAttachmentRefs(tx: SqliteExecutor, refs: EntityAttachmentRefs): void {
+  const { entityType, entityId, now } = refs;
+  tx.run(
+    "DELETE FROM collab_attachment_entity_refs WHERE entity_type = ? AND entity_id = ?",
+    entityType,
+    entityId,
+  );
+  for (const attachmentId of new Set(refs.attachmentIds)) {
+    tx.run(
+      `INSERT INTO collab_attachment_entity_refs (entity_type, entity_id, attachment_id, updated_at)
+       VALUES (?, ?, ?, ?)`,
+      entityType,
+      entityId,
+      attachmentId,
+      now,
+    );
+    tx.run(
+      `UPDATE collab_attachment_refs
+       SET unreferenced_since = NULL
+       WHERE attachment_id = ? AND unreferenced_since IS NOT NULL`,
+      attachmentId,
+    );
+  }
+}
+
 export class CollabAttachmentRefStore {
   private readonly store: SqliteStore;
   private readonly blobStorage: CollabBlobStoragePort | undefined;
@@ -78,38 +114,9 @@ export class CollabAttachmentRefStore {
     );
   }
 
-  /** Replaces per-entity attachment references on `BodySettled` and clears `unreferenced_since` on active refs. */
-  syncEntityAttachmentRefs(input: {
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly attachmentIds: readonly string[];
-    readonly now: number;
-  }): void {
+  syncEntityAttachmentRefs(input: EntityAttachmentRefs): void {
     this.ensureMigrated(() => input.now);
-    const deduped = [...new Set(input.attachmentIds)];
-    this.store.transaction((tx) => {
-      tx.run(
-        "DELETE FROM collab_attachment_entity_refs WHERE entity_type = ? AND entity_id = ?",
-        input.entityType,
-        input.entityId,
-      );
-      for (const attachmentId of deduped) {
-        tx.run(
-          `INSERT INTO collab_attachment_entity_refs (entity_type, entity_id, attachment_id, updated_at)
-           VALUES (?, ?, ?, ?)`,
-          input.entityType,
-          input.entityId,
-          attachmentId,
-          input.now,
-        );
-        tx.run(
-          `UPDATE collab_attachment_refs
-           SET unreferenced_since = NULL
-           WHERE attachment_id = ? AND unreferenced_since IS NOT NULL`,
-          attachmentId,
-        );
-      }
-    });
+    this.store.transaction((tx) => writeEntityAttachmentRefs(tx, input));
   }
 
   clearEntityAttachmentRefs(entityType: string, entityId: string): void {

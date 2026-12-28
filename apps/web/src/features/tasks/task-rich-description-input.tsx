@@ -13,16 +13,10 @@ import {
   WorkspaceMentionPickerBridge,
   type EditorMentionHandle,
 } from "../documents/document-mention-menu.tsx";
+import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
-import {
-  applySlashBlockItem,
-  filterSlashBlockItems,
-  findActiveSlashCommand,
-  TaskSlashMenu,
-  type ActiveSlashCommand,
-  type SlashBlockItem,
-} from "./task-slash-menu.tsx";
+import { findActiveSlashCommand, TaskSlashMenu } from "./task-slash-menu.tsx";
 
 // Shared Tiptap 3 rich-text description input used by NewTaskDialog (Decision 0075, 0124, SIGO-655).
 // Uses the exact same `createCollabExtensions()` schema, `/` slash menu, and interactive checklists
@@ -58,17 +52,15 @@ export function TaskRichDescriptionInput({
   const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const lastEmittedRef = useRef(value);
   const uploadIdRef = useRef(1);
-  const slashStateRef = useRef<{
-    readonly command: ActiveSlashCommand;
-    readonly items: readonly SlashBlockItem[];
-    readonly selectedIndex: number;
-  } | null>(null);
 
   const [uploads, setUploads] = useState<readonly PendingAttachmentUpload[]>([]);
-  const [slashCommand, setSlashCommand] = useState<ActiveSlashCommand | null>(null);
-  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
 
   const canUpload = Boolean(workspaceId && serviceOrigin && getToken);
+  const slash = useSlashMenu({
+    containerRef,
+    find: findActiveSlashCommand,
+    ...(canUpload && { onPickImage: () => fileInputRef.current?.click() }),
+  });
 
   function resolveToken(): Promise<string> {
     return getToken ? getToken() : Promise.reject(new Error("Upload unavailable"));
@@ -109,47 +101,16 @@ export function TaskRichDescriptionInput({
     }
   }
 
-  function handleSelectSlashItem(
-    editor: Editor,
-    command: ActiveSlashCommand,
-    item: SlashBlockItem,
-  ) {
-    setSlashCommand(null);
-    setSlashSelectedIndex(0);
-    slashStateRef.current = null;
-    applySlashBlockItem(editor, command, item.id, () => {
-      fileInputRef.current?.click();
-    });
-  }
-
   function syncSlashMenu(editor: Editor) {
     mentionHandleRef.current?.sync(editor);
-    const found = findActiveSlashCommand(editor);
-    if (!found) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
-    }
-    const items = filterSlashBlockItems(found.query, { includeImage: canUpload });
-    if (items.length === 0) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
-    }
-    const nextIndex =
-      slashStateRef.current && slashStateRef.current.command.from === found.from
-        ? Math.min(slashStateRef.current.selectedIndex, items.length - 1)
-        : 0;
-    slashStateRef.current = { command: found, items, selectedIndex: nextIndex };
-    setSlashCommand(found);
-    setSlashSelectedIndex(nextIndex);
+    slash.sync(editor);
   }
 
   const editorCallbacksRef = useRef({
     onChange,
     resolveToken,
     startImageUploads,
-    handleSelectSlashItem,
+    handleSlashKeyDown: slash.handleKeyDown,
     syncSlashMenu,
   });
 
@@ -158,7 +119,7 @@ export function TaskRichDescriptionInput({
       onChange,
       resolveToken,
       startImageUploads,
-      handleSelectSlashItem,
+      handleSlashKeyDown: slash.handleKeyDown,
       syncSlashMenu,
     };
   });
@@ -187,38 +148,7 @@ export function TaskRichDescriptionInput({
         if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
           return true;
         }
-        const activeSlash = slashStateRef.current;
-        if (!activeSlash) return false;
-        const { items, selectedIndex, command } = activeSlash;
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          const next = (selectedIndex + 1) % items.length;
-          slashStateRef.current = { command, items, selectedIndex: next };
-          setSlashSelectedIndex(next);
-          return true;
-        }
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          const next = (selectedIndex - 1 + items.length) % items.length;
-          slashStateRef.current = { command, items, selectedIndex: next };
-          setSlashSelectedIndex(next);
-          return true;
-        }
-        if (event.key === "Enter") {
-          event.preventDefault();
-          const chosen = items[selectedIndex];
-          if (chosen && editorRef.current) {
-            editorCallbacksRef.current.handleSelectSlashItem(editorRef.current, command, chosen);
-          }
-          return true;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setSlashCommand(null);
-          slashStateRef.current = null;
-          return true;
-        }
-        return false;
+        return editorCallbacksRef.current.handleSlashKeyDown(event);
       },
       handlePaste(_view, event) {
         if (!canUpload) return false;
@@ -257,10 +187,6 @@ export function TaskRichDescriptionInput({
     editor.commands.setContent(nextContent, { emitUpdate: false });
   }, [editor, resetCounter, value]);
 
-  const slashItems = slashCommand
-    ? filterSlashBlockItems(slashCommand.query, { includeImage: canUpload })
-    : [];
-
   return (
     <div ref={containerRef} className="relative flex flex-col gap-2">
       <div className="sigo-collab-editor" data-compact="true">
@@ -271,24 +197,7 @@ export function TaskRichDescriptionInput({
         <TaskAttachmentUploadCard key={upload.id} upload={upload} />
       ))}
 
-      {slashCommand && slashItems.length > 0 && (
-        <TaskSlashMenu
-          items={slashItems}
-          selectedIndex={Math.min(slashSelectedIndex, slashItems.length - 1)}
-          position={{ top: 28, left: 0 }}
-          onSelectIndex={(index) => {
-            setSlashSelectedIndex(index);
-            if (slashStateRef.current) {
-              slashStateRef.current = { ...slashStateRef.current, selectedIndex: index };
-            }
-          }}
-          onSelectItem={(item) => {
-            if (editor) {
-              handleSelectSlashItem(editor, slashCommand, item);
-            }
-          }}
-        />
-      )}
+      {slash.menuProps && <TaskSlashMenu {...slash.menuProps} position={{ top: 28, left: 0 }} />}
 
       <WorkspaceMentionPickerBridge
         includeExplainers={label === "Description"}

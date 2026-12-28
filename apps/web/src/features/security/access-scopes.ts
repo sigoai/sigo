@@ -42,13 +42,14 @@ import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-
 import { forgetLastComputer } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
-  clearAllNewTaskDrafts,
+  clearAllTaskDrafts,
   clearAllPendingNewTaskCollabIds,
   clearCachedWorkspaces,
   clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   removeCachedWorkspace,
 } from "../tasks/task-draft-storage.ts";
+import { clearKnownMembers } from "../workspaces/known-members.ts";
 import { eraseWebOfflineSnapshots } from "./offline-snapshot-db.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
@@ -80,10 +81,11 @@ function eraseSnapshotKeys(
 
 async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<void> {
   if (scope.kind !== "service") return;
-  clearAllNewTaskDrafts(scope.origin);
+  clearAllTaskDrafts(scope.origin);
   clearAllPendingNewTaskCollabIds(scope.origin);
   clearAllExpandedDocumentIds(scope.origin);
   clearCachedWorkspaces(scope.origin);
+  clearKnownMembers(scope.origin);
   await Promise.allSettled([
     clearAllCollabStorage(),
     eraseAllDocumentSearchIndexes(),
@@ -103,6 +105,7 @@ export async function eraseWorkspaceTaskStorage(
   clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
   clearExpandedDocumentIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);
+  clearKnownMembers(serviceOrigin, workspaceId);
   forgetPaletteFavorites({ kind: "workspace", origin: serviceOrigin, workspaceId });
   await Promise.allSettled([
     eraseWorkspaceSyncReplicas(serviceOrigin, { workspaceId }),

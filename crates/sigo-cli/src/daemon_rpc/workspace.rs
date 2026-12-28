@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use super::{CliDaemonClient, LocalClientError, deadline};
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
-    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
-    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
-    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
+    AnnounceUnsentChangesRequest, AnnounceUnsentChangesResponse, CatalogRequest, CatalogResponse,
+    DiscardUnsentChangesRequest, DiscardUnsentChangesResponse, ForgetRequest, ForgetResponse,
+    GetDocumentRequest, GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest,
+    GetTaskResponse, ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest,
+    ListProjectsResponse, ListTasksRequest, ListTasksResponse, ListUnsentChangesRequest,
+    ListUnsentChangesResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
     SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 
@@ -128,6 +130,42 @@ impl CliDaemonClient {
     ) -> Result<ForgetResponse, LocalClientError> {
         WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .forget(req, deadline(timeout))
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Calls `WorkspaceReplicaService/ListUnsentChanges`.
+    pub async fn workspace_list_unsent(
+        &self,
+        req: &ListUnsentChangesRequest,
+        timeout: Duration,
+    ) -> Result<ListUnsentChangesResponse, LocalClientError> {
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
+            .list_unsent_changes(req, deadline(timeout))
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Calls `WorkspaceReplicaService/DiscardUnsentChanges`.
+    pub async fn workspace_discard_unsent(
+        &self,
+        req: &DiscardUnsentChangesRequest,
+        timeout: Duration,
+    ) -> Result<DiscardUnsentChangesResponse, LocalClientError> {
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
+            .discard_unsent_changes(req, deadline(timeout))
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Calls `WorkspaceReplicaService/AnnounceUnsentChanges`.
+    pub async fn workspace_announce_unsent(
+        &self,
+        req: &AnnounceUnsentChangesRequest,
+        timeout: Duration,
+    ) -> Result<AnnounceUnsentChangesResponse, LocalClientError> {
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
+            .announce_unsent_changes(req, deadline(timeout))
             .await
             .map_err(Into::into)
     }

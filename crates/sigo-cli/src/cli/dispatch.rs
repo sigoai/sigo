@@ -12,6 +12,13 @@ use crate::{
 };
 
 pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> ExitCode {
+    let is_workspace_command = matches!(
+        command,
+        Command::Workspace { .. }
+            | Command::Task { .. }
+            | Command::Document { .. }
+            | Command::Project { .. }
+    );
     let result = match command {
         Command::Login {
             token,
@@ -181,6 +188,9 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
                 workspace::run_view(workspace_arg.as_deref(), workspace.as_deref(), web, output)
                     .await
             }
+            WorkspaceCommand::Unsent { discard, yes } => {
+                workspace::run_unsent(discard, yes, output).await
+            }
         },
         Command::Task { command } => command.run(output).await,
         Command::Document { command } => command.run(output).await,
@@ -208,6 +218,9 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
             ));
         }
     };
+    if is_workspace_command && result.is_ok() {
+        workspace::announce_unsent(output).await;
+    }
     output.finish(result)
 }
 
@@ -299,9 +312,20 @@ impl TaskCommand {
             TaskCommand::Comment {
                 task: selector,
                 text,
+                thread,
                 workspace,
                 no_wait,
-            } => task::run_comment(selector, text, workspace.as_deref(), no_wait, output).await,
+            } => {
+                task::run_comment(
+                    selector,
+                    text,
+                    thread.as_deref(),
+                    workspace.as_deref(),
+                    no_wait,
+                    output,
+                )
+                .await
+            }
         }
     }
 }

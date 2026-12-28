@@ -41,7 +41,7 @@ mod updates;
 mod words;
 mod worker;
 
-pub use adapter::{AdapterPaths, TerminalFacts};
+pub use adapter::{AdapterPaths, TerminalFacts, agent_name};
 pub use attempt_rpc::AttemptTerminals;
 pub use chats::Chats;
 pub use claude::claude_first_prompt;

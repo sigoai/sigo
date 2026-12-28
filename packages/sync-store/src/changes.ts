@@ -30,11 +30,19 @@ export type SyncChangeRecord = z.infer<typeof changeRecordSchema>;
  */
 interface SyncChangeAudience {
   readonly audienceAccountId?: string | undefined;
+  /**
+   * Nobody else ever had the entity, so others are not told which one it is. Without it they get its id,
+   * because a row that was shared before has to leave their replicas.
+   */
+  readonly neverShared?: true | undefined;
 }
 export type SyncChangeInput = Pick<SyncChangeRecord, "collection" | "op" | "entityId" | "payload"> &
   SyncChangeAudience;
 /** A change as the store keeps it. It reaches a client only through `syncChangeFor`. */
 export type SyncStoredChange = SyncChangeRecord & SyncChangeAudience;
+
+/** Stands for the collection and the entity of a change that others may not know about. */
+const WITHHELD = "withheld";
 
 /**
  * The change as `accountId` may see it. Everyone outside the audience gets a deletion with the same
@@ -44,14 +52,21 @@ export function syncChangeFor(
   change: SyncStoredChange,
   accountId: string | undefined,
 ): SyncChangeRecord {
-  const { audienceAccountId, ...record } = change;
+  const { audienceAccountId, neverShared, ...record } = change;
   if (audienceAccountId === undefined || audienceAccountId === accountId) return record;
-  return { ...record, op: "delete", payload: null, actorAccountId: null };
+  return {
+    ...record,
+    ...(neverShared && { collection: WITHHELD, entityId: WITHHELD }),
+    op: "delete",
+    payload: null,
+    actorAccountId: null,
+  };
 }
 
 export interface SyncSnapshotCollection {
   readonly collection: string;
-  readonly phase?: "open" | "closed" | undefined;
+  /** A first view does not need it, so it is sent after the others. The caller orders them. */
+  readonly deferred?: true | undefined;
   readonly items: unknown[];
 }
 
@@ -73,6 +88,7 @@ export interface SyncMutationResult {
 
 const storedChangeSchema = changeRecordSchema.extend({
   audienceAccountId: z.string().min(1).optional(),
+  neverShared: z.literal(true).optional(),
 });
 const changeRowSchema = z.object({
   seq: z.number().int().positive(),
@@ -82,10 +98,16 @@ const changeRowSchema = z.object({
   payload: z.string().nullable(),
   actor_account_id: z.string().nullable(),
   audience_account_id: z.string().nullable(),
+  never_shared: z.number().int(),
   created_at: z.number().int(),
 });
 const mutationRowSchema = z.object({
   seq: z.number().int(),
+  result_json: z.string(),
+  changes_json: z.string(),
+});
+const recordedTextRowSchema = z.object({
+  mutation_id: z.string(),
   result_json: z.string(),
   changes_json: z.string(),
 });
@@ -115,8 +137,8 @@ export function appendChange(
   );
   const payload = change.payload ?? null;
   tx.run(
-    `INSERT INTO ${tables.changes} (seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${tables.changes} (seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, never_shared, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     seq,
     change.collection,
     change.op,
@@ -124,6 +146,7 @@ export function appendChange(
     payload === null ? null : JSON.stringify(payload),
     actorAccountId,
     change.audienceAccountId ?? null,
+    change.neverShared ? 1 : 0,
     now,
   );
   return {
@@ -135,6 +158,7 @@ export function appendChange(
     actorAccountId,
     createdAt: now,
     audienceAccountId: change.audienceAccountId,
+    neverShared: change.neverShared,
   };
 }
 
@@ -156,7 +180,7 @@ export function replayChanges(
 
   return tx
     .all(
-      `SELECT seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, created_at
+      `SELECT seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, never_shared, created_at
      FROM ${table} WHERE seq > ? AND created_at > ? ORDER BY seq ASC`,
       sinceSeq,
       retentionCutoff,
@@ -172,6 +196,7 @@ export function replayChanges(
         actorAccountId: row.actor_account_id,
         createdAt: row.created_at,
         audienceAccountId: row.audience_account_id ?? undefined,
+        neverShared: row.never_shared === 1 ? true : undefined,
       };
     });
 }
@@ -197,14 +222,64 @@ export function readRecordedMutation(
   };
 }
 
-export function sortSnapshotCollections(
-  collections: readonly SyncSnapshotCollection[],
-): SyncSnapshotCollection[] {
-  const open: SyncSnapshotCollection[] = [];
-  const closed: SyncSnapshotCollection[] = [];
-  for (const collection of collections) {
-    if (collection.phase === "closed") closed.push(collection);
-    else open.push(collection);
+export interface SyncEntityRedaction {
+  readonly collection: string;
+  readonly entityId: string;
+  /**
+   * Takes the entity out of a recorded mutation result. The result must stay one that the mutation
+   * could return, because a client that never heard back is still answered with it.
+   */
+  readonly redactResult: (result: unknown) => unknown;
+  /** Rows of this collection may quote the entity. Every version that names its id is removed as well. */
+  readonly quotedIn?: string | undefined;
+}
+
+/**
+ * Removes every retained version of an entity from the change log and from the recorded mutations.
+ * Each change keeps its `seq` and becomes a deletion, so a client that catches up sees no gap.
+ */
+export function redactEntityHistory(
+  tx: SqliteExecutor,
+  tables: { readonly changes: string; readonly mutations: string },
+  { collection, entityId, redactResult, quotedIn }: SyncEntityRedaction,
+): void {
+  tx.run(
+    `UPDATE ${tables.changes} SET op = 'delete', payload = NULL
+     WHERE collection = ? AND entity_id = ? AND op = 'upsert'`,
+    collection,
+    entityId,
+  );
+  // The id as it stands inside JSON finds what names the entity.
+  const needle = JSON.stringify(entityId);
+  if (quotedIn !== undefined) {
+    tx.run(
+      `UPDATE ${tables.changes} SET op = 'delete', payload = NULL
+       WHERE collection = ? AND op = 'upsert' AND instr(payload, ?) > 0`,
+      quotedIn,
+      needle,
+    );
   }
-  return [...open, ...closed];
+  const rows = tx.all(
+    `SELECT mutation_id, result_json, changes_json FROM ${tables.mutations}
+     WHERE instr(result_json, ?) > 0 OR instr(changes_json, ?) > 0`,
+    needle,
+    needle,
+  );
+  for (const raw of rows) {
+    const row = recordedTextRowSchema.parse(raw);
+    const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+    const kept = changes.success ? changes.data : [];
+    for (const change of kept)
+      if (
+        (change.collection === collection && change.entityId === entityId) ||
+        (change.collection === quotedIn && JSON.stringify(change.payload).includes(needle))
+      )
+        Object.assign(change, { op: "delete", payload: null });
+    tx.run(
+      `UPDATE ${tables.mutations} SET result_json = ?, changes_json = ? WHERE mutation_id = ?`,
+      JSON.stringify(redactResult(JSON.parse(row.result_json) as unknown) ?? null),
+      JSON.stringify(kept),
+      row.mutation_id,
+    );
+  }
 }

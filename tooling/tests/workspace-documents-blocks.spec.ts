@@ -417,7 +417,7 @@ test("Documents complete block set, slash menu, Markdown shortcuts, tables, imag
       leenPage.locator('[data-slot="collab-callout"][data-callout-variant="WARNING"]'),
     ).toContainText("Rotate sandbox keys before deploy.");
 
-    // 7. Guest can read & toggle collapsible sections, cannot upload attachments (API 403 + read-only UI).
+    // 7. Guest can read & toggle collapsible sections, and the body stays read-only.
     const guestPage = await openAuthedPage(guest.sessionToken, runbookUrl);
     await expect(guestPage.locator('[data-slot="collab-toggle"] summary')).toContainText(
       "Why we roll back first",
@@ -427,20 +427,6 @@ test("Documents complete block set, slash menu, Markdown shortcuts, tables, imag
       "data-open",
       "false",
     );
-
-    const guestUploadRes = await fetch(
-      `${service.origin.origin}/v1/workspaces/${workspace.id}/attachments`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${guest.sessionToken}`,
-          "Content-Type": "image/png",
-          "X-Filename": "guest.png",
-        },
-        body: new Uint8Array(Buffer.from(SAMPLE_PNG_BASE64, "base64")),
-      },
-    );
-    expect(guestUploadRes.status).toBe(403);
 
     // 8. Verify derived GFM Markdown persisted in `WorkspaceStore` after `BodySettled`!
     const ownerClient = createWorkspaceHttpClient({

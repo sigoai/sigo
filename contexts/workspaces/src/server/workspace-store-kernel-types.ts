@@ -1,8 +1,11 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
-import type { SyncStore, SyncStoredChange } from "@sigo/sync-store";
+import type { SyncEntityRedaction, SyncStore, SyncStoredChange } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
-import type { WorkspaceSyncContractPart } from "../contract/sync-contract-part.ts";
+import type {
+  WorkspaceMutationMinimumRole,
+  WorkspaceSyncContractPart,
+} from "../contract/sync-contract-part.ts";
 import type {
   WorkspaceChangeOp,
   WorkspaceChangeRecord,
@@ -32,6 +35,8 @@ export interface WorkspaceChangeInput {
   readonly payload: unknown;
   /** The one member who may read this change; absent for every member (ADR-0113). */
   readonly audienceAccountId?: string | undefined;
+  /** No other member ever had the entity, so they are not told its collection and id either. */
+  readonly neverShared?: true | undefined;
 }
 
 export interface WorkspaceEntityLifecycleEvent {
@@ -82,6 +87,13 @@ export interface WorkspaceRosterMemberInfo {
   readonly name: string | null;
 }
 
+/** An entity whose Markdown lives in its own module, and what it says now: nothing once it is gone. */
+export interface WorkspaceReferencingText {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly markdown: string;
+}
+
 export interface WorkspaceMutationContext {
   readonly workspaceId: string;
   readonly workspaceKey: string;
@@ -100,6 +112,13 @@ export interface WorkspaceMutationContext {
   nextCounter(name: string): number;
   /** Appends a change log row, bumps `seq`, and queues it for post-commit broadcast. */
   emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
+  /**
+   * Removes every retained version of an entity from the change log and the mutation receipts, for
+   * content that must not reach anybody again. Call it before emitting what is left of the entity.
+   */
+  redactEntityHistory(redaction: SyncEntityRedaction): void;
+  /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
+  syncTextReferences(text: WorkspaceReferencingText): void;
   /** Queues an entity lifecycle hook to fire after the current SQLite transaction commits. */
   emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
   /** Schedules a named alarm persisted in `ws_alarms` (synced with DO alarm after commit). */
@@ -109,6 +128,12 @@ export interface WorkspaceMutationContext {
 }
 
 export type WorkspaceMutationHandler = (ctx: WorkspaceMutationContext, payload: unknown) => unknown;
+
+/** A handler and the role that the sync contract of its module asks for. */
+export interface RegisteredWorkspaceMutation {
+  readonly minimumRole: WorkspaceMutationMinimumRole;
+  readonly handler: WorkspaceMutationHandler;
+}
 
 export interface WorkspaceQueryContext {
   readonly workspaceId: string;
@@ -129,6 +154,8 @@ export interface WorkspaceSystemTxContext {
   nextCounter(name: string): number;
   /** Clears Project associations through the owning modules inside this transaction. */
   clearProjectReferences(projectId: string): void;
+  /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
+  syncTextReferences(text: WorkspaceReferencingText): void;
   /** Replaces retained mutation acknowledgements for a purged logical operation. */
   redactMutationResult(
     mutationType: string,
@@ -250,19 +277,23 @@ export interface WorkspaceEntityBodyAdapter {
   ): void;
 }
 
+export type WorkspaceSnapshotReader = (
+  tx: SqliteExecutor,
+  workspaceKey: string,
+  accountId: string,
+) => readonly Pick<WorkspaceSnapshotCollection, "collection" | "items">[];
+
 export interface WorkspaceContentModule {
   readonly name: string;
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
   readonly migrations?: NamespaceMigrationSet | undefined;
+  /** Needs at least a Member; `minimumRole` in `syncContract` opens a mutation to Guests. */
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
-  readonly readSnapshot?:
-    | ((
-        tx: SqliteExecutor,
-        workspaceKey: string,
-        accountId: string,
-      ) => readonly WorkspaceSnapshotCollection[])
-    | undefined;
+  /** The collections that the first view of a Workspace needs. */
+  readonly readSnapshot?: WorkspaceSnapshotReader | undefined;
+  /** Collections that may arrive after it, such as comments. They are sent last (ADR-0112). */
+  readonly readDeferredSnapshot?: WorkspaceSnapshotReader | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
   readonly onBodySettled?:
@@ -274,6 +305,13 @@ export interface WorkspaceContentModule {
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
+    | undefined;
+  /** Keeps what a text of another module refers to, in the transaction that writes the text. */
+  readonly onSyncTextReferences?:
+    | ((
+        ctx: { readonly tx: SqliteExecutor; readonly workspaceId: string; readonly now: number },
+        text: WorkspaceReferencingText,
+      ) => void)
     | undefined;
   readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
 }
@@ -314,7 +352,7 @@ export interface WorkspaceStoreKernelOptions {
 export interface WorkspaceStoreKernelRuntime {
   readonly store: SqliteStore;
   readonly modules: readonly WorkspaceContentModule[];
-  readonly mutationHandlers: ReadonlyMap<string, WorkspaceMutationHandler>;
+  readonly mutations: ReadonlyMap<string, RegisteredWorkspaceMutation>;
   readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
   readonly now: () => number;
   readonly sync: SyncStore;

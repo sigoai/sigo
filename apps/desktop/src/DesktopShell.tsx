@@ -12,7 +12,7 @@ import {
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
-import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
+import { anyoneWaits, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
@@ -241,7 +241,8 @@ export function DesktopShell(props: DesktopShellProps) {
   // Devices are let in on the Devices page of Settings; the account row leads there.
   const devices = watchDeviceApprovals(props.loadDeviceApprovals);
   const deviceWaiting = computed(() => devices().length > 0);
-  const needsYou = computed(() => deviceWaiting() || countNeedsYou(props.sidebarInbox?.()) > 0);
+  const someoneWaits = () => anyoneWaits(props.sidebarInbox?.(), props.sidebarBots?.());
+  const needsYou = computed(() => deviceWaiting() || someoneWaits());
 
   cleanup(
     registerComponentCommand("next-attention", () => {

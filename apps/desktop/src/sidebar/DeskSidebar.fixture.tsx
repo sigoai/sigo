@@ -259,6 +259,12 @@ function DeskSidebarFixture() {
           finishReconnect();
         }}
       />
+      <View
+        testID="fixture-mention"
+        accessible
+        class="absolute top-0 left-2 w-2 h-2"
+        onPress={() => bots.set({ ...bots(), mentionWaiting: !bots().mentionWaiting })}
+      />
       <QuestionDialog />
     </View>
   );

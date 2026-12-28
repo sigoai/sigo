@@ -4,6 +4,7 @@ import { BookOpen, FolderKanban, LogOut, Settings } from "lucide-react";
 import {
   Alert,
   AlertDescription,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,6 +17,7 @@ import { useSignOut } from "../../account/sign-out.ts";
 import { useExplainerAccess } from "../../explainers/explainer-availability.ts";
 import { explainerLink } from "../../explainers/explainer-links.ts";
 import { useSettingsLink } from "../../settings/use-settings-link.ts";
+import { useAccountWorkspaceInbox } from "../../workspaces/workspace-inbox-items.tsx";
 import { workspacesLink } from "../../workspaces/workspaces-links.ts";
 import { iconButtonClass, ownPageOnly } from "./sidebar-row.ts";
 
@@ -34,6 +36,9 @@ export function AccountRow({
   const leave = useSignOut(service, (unreached) =>
     navigate({ to: "/login", state: signedOutState(unreached) }),
   );
+  const { mentions = [] } = useAccountWorkspaceInbox();
+  // Only a mention waits for the person. What is only new never gets a dot (decision 0215).
+  const workspaces = mentions.length > 0 ? "Workspaces, someone waits for you" : "Workspaces";
   const name = user?.name ?? "Account";
   return (
     <footer aria-label="Account" className="m-0 flex flex-none flex-col gap-2 px-2.5 pt-2 pb-2.5">
@@ -83,13 +88,20 @@ export function AccountRow({
         )}
         <Link
           {...workspacesLink()}
-          aria-label="Workspaces"
-          title="Workspaces"
+          aria-label={workspaces}
+          title={workspaces}
           activeOptions={ownPageOnly}
           aria-current={inFront === "workspaces" ? "page" : undefined}
-          className={iconButtonClass}
+          className={cn(iconButtonClass, "relative")}
         >
           <FolderKanban aria-hidden="true" className="size-4" />
+          {mentions.length > 0 && (
+            <span
+              aria-hidden="true"
+              data-slot="workspaces-needs-you"
+              className="absolute top-1 right-1 size-1.5 rounded-capsule bg-status-attention"
+            />
+          )}
         </Link>
       </div>
     </footer>

@@ -19,17 +19,18 @@ use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
-use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_service_client::{
-    WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
+    GUEST_REFUSAL_MESSAGE, WorkspaceMember, WorkspaceMutateInput, WorkspacePullOutput,
+    WorkspaceQueryInput, WorkspaceRole,
 };
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
-    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_STATUSES_COLLECTION,
-    TASKS_COLLECTION, TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow,
-    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject,
-    effective_task_project_id, matching_workspace_projects, resolve_task_status, select_task_rows,
-    sort_workspace_projects, task_project_progress,
+    CacheInfo, POST_TASK_COMMENT_MUTATION, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskFilters, TaskListRow,
+    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    WorkspaceProject, effective_task_project_id, matching_workspace_projects, resolve_task_status,
+    select_task_rows, sort_workspace_projects, task_project_progress,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -39,12 +40,15 @@ mod defaults;
 mod http;
 mod picker;
 mod selection;
+mod unsent;
 mod web;
 pub use defaults::{forget_workspace_default, read_workspace_default, save_workspace_default};
 use http::read_workspace_http;
+pub(crate) use http::read_workspace_members;
 pub use http::resolve_live_task;
 pub use picker::{PickerOption, can_choose_reference, choose_reference};
 pub use selection::{preferred_workspace_selector, select_workspace};
+pub(crate) use unsent::{announce_unsent, run_unsent};
 pub use web::open_workspace_web;
 pub(crate) use web::resolve_service_web_origin;
 mod identity;
@@ -88,7 +92,7 @@ pub struct TaskViewData {
     pub workspace: Workspace,
     pub task: TaskRow,
     pub status: Option<TaskStatusRow>,
-    pub comments: Vec<TaskComment>,
+    pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,
     pub content_trust: String,
     pub cache: Option<CacheInfo>,
@@ -217,7 +221,7 @@ pub fn sanitize_display(text: &str) -> String {
 
 pub fn workspace_role_text(entry: &Workspace) -> &'static str {
     match entry.role {
-        WorkspaceRole::Guest => "Guest (can view only)",
+        WorkspaceRole::Guest => "Guest (can view and comment)",
         WorkspaceRole::Owner => "Owner",
         WorkspaceRole::Member => "Member",
     }
@@ -256,19 +260,23 @@ fn is_replica_offline(err: &LocalClientError) -> bool {
     )
 }
 
-pub async fn workspace_request(
-    state_dir: &Path,
-    action: WorkspaceOperation,
-) -> Result<WorkspaceReply, CliError> {
+fn replica_credential() -> Result<ReplicaScopeCredential, CliError> {
     let service = read_service_origin()?;
     let token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
-    let credential = ReplicaScopeCredential {
+    Ok(ReplicaScopeCredential {
         service: service.as_str().to_owned(),
         token: token
             .as_ref()
             .map(|token| token.expose_secret().to_owned())
             .unwrap_or_default(),
-    };
+    })
+}
+
+pub async fn workspace_request(
+    state_dir: &Path,
+    action: WorkspaceOperation,
+) -> Result<WorkspaceReply, CliError> {
+    let credential = replica_credential()?;
 
     match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {

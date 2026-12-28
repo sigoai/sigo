@@ -1,15 +1,22 @@
 //! Generated `sigo.workspaces.v1.WorkspaceReplicaService` implementation over the manager.
 
+use std::sync::Arc;
+
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
-    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
-    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
-    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
+    AnnounceUnsentChangesRequest, AnnounceUnsentChangesResponse, CatalogRequest, CatalogResponse,
+    DiscardUnsentChangesRequest, DiscardUnsentChangesResponse, ForgetRequest, ForgetResponse,
+    GetDocumentRequest, GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest,
+    GetTaskResponse, ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest,
+    ListProjectsResponse, ListTasksRequest, ListTasksResponse, ListUnsentChangesRequest,
+    ListUnsentChangesResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
     SelectWorkspaceResponse, WorkspaceReplicaService,
 };
-use sigo_rpc::{RpcAuthorizer, Trailer};
+use sigo_rpc::{RpcAuthorizer, TerminalOwnerCall, Trailer};
 use sigo_types::error::DomainError;
+use sigo_types::peer::PeerCredentials;
 
+use crate::comments::{POST_TASK_COMMENT_MUTATION, is_agent_name};
+use crate::config::CallerAgentPort;
 use crate::error::ReplicaError;
 use crate::manager::{
     WorkspaceReplicaManager,
@@ -17,9 +24,9 @@ use crate::manager::{
 };
 use crate::mutations::{ReplicaMutation, TaskFilters};
 use crate::proto::{
-    cache_to_proto, comment_to_proto, document_list_item_to_proto, document_to_proto,
-    project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
-    task_to_proto, workspace_to_proto,
+    cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
+    document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
+    status_to_proto, task_to_proto, unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -53,17 +60,38 @@ fn into_trailer(err: ReplicaError) -> Trailer {
 /// Generated `WorkspaceReplicaService` implementation over a constructor-injected manager handle.
 pub struct WorkspaceReplicaRpc {
     manager: WorkspaceReplicaManager,
+    caller_agent: Arc<dyn CallerAgentPort>,
 }
 
 impl WorkspaceReplicaRpc {
-    pub fn new(manager: WorkspaceReplicaManager) -> Self {
-        Self { manager }
+    pub fn new(manager: WorkspaceReplicaManager, caller_agent: Arc<dyn CallerAgentPort>) -> Self {
+        Self {
+            manager,
+            caller_agent,
+        }
+    }
+
+    /// Replaces what the caller says about its agent with what this computer knows.
+    async fn attribute(&self, mutation: &mut ReplicaMutation, caller: PeerCredentials) {
+        if mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
+            return;
+        }
+        let Some(payload) = mutation.payload.as_object_mut() else {
+            return;
+        };
+        payload.remove("via");
+        if let Some(agent) = self.caller_agent.agent_name(caller).await
+            && is_agent_name(&agent)
+        {
+            payload.insert("via".to_owned(), agent.into());
+        }
     }
 }
 
 impl<A> WorkspaceReplicaService<A> for WorkspaceReplicaRpc
 where
     A: RpcAuthorizer,
+    A::LocalOwnerCtx: TerminalOwnerCall,
 {
     async fn catalog(
         &self,
@@ -148,7 +176,18 @@ where
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             task: Some(task_to_proto(&snapshot.task)),
             status: snapshot.status.as_ref().map(status_to_proto),
-            comments: snapshot.comments.iter().map(comment_to_proto).collect(),
+            comments: snapshot
+                .comment_threads
+                .iter()
+                .flat_map(|view| &view.comments)
+                .filter(|comment| comment.body.is_some())
+                .map(comment_to_proto)
+                .collect(),
+            comment_threads: snapshot
+                .comment_threads
+                .iter()
+                .map(comment_thread_to_proto)
+                .collect(),
             project: snapshot.project.as_ref().map(project_context_to_proto),
             content_trust: snapshot.content_trust,
             cache: Some(cache_to_proto(snapshot.cache)),
@@ -242,11 +281,11 @@ where
 
     async fn mutate(
         &self,
-        _caller: A::LocalOwnerCtx,
+        caller: A::LocalOwnerCtx,
         request: MutateRequest,
     ) -> Result<MutateResponse, Trailer> {
         let query = query(request.credential, &request.workspace_id)?;
-        let mutation = serde_json::from_str(&request.payload_json)
+        let mut mutation = serde_json::from_str(&request.payload_json)
             .map_err(|_| ReplicaError::usage("Invalid mutation payload JSON."))
             .and_then(|payload| {
                 Ok(ReplicaMutation {
@@ -258,6 +297,9 @@ where
                     payload,
                 })
             });
+        if let Ok(mutation) = &mut mutation {
+            self.attribute(mutation, caller.terminal_peer()).await;
+        }
         let result = self
             .manager
             .handle_mutate(query, mutation, request.wait)
@@ -270,6 +312,52 @@ where
                 serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned())
             }),
         })
+    }
+
+    async fn list_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ListUnsentChangesRequest,
+    ) -> Result<ListUnsentChangesResponse, Trailer> {
+        let changes = self
+            .manager
+            .handle_list_unsent(credential(request.credential))
+            .await
+            .map_err(into_trailer)?;
+        Ok(ListUnsentChangesResponse {
+            changes: changes.iter().map(unsent_change_to_proto).collect(),
+        })
+    }
+
+    async fn discard_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: DiscardUnsentChangesRequest,
+    ) -> Result<DiscardUnsentChangesResponse, Trailer> {
+        let mutation_ids = request
+            .mutation_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| into_trailer(ReplicaError::usage("Invalid mutation ID.")))?;
+        self.manager
+            .handle_discard_unsent(credential(request.credential), mutation_ids)
+            .await
+            .map_err(into_trailer)?;
+        Ok(DiscardUnsentChangesResponse {})
+    }
+
+    async fn announce_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: AnnounceUnsentChangesRequest,
+    ) -> Result<AnnounceUnsentChangesResponse, Trailer> {
+        let count = self
+            .manager
+            .handle_announce_unsent(credential(request.credential))
+            .await
+            .map_err(into_trailer)?;
+        Ok(AnnounceUnsentChangesResponse { count })
     }
 
     async fn forget(

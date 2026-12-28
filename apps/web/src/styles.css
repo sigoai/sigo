@@ -9,6 +9,7 @@
 @import "./ui/code/code-view.css";
 @import "./features/tasks/task-collab-editor.css";
 @import "./features/documents/documents.css";
+@import "./features/comments/comments.css";
 
 /* Tailwind reads every file under apps/web for class names. Tests must not add to the CSS that ships. */
 @source not "./**/*.test.{ts,tsx}";
@@ -632,6 +633,10 @@
   min-height: 0;
   min-width: 0;
   background: var(--surface-ground);
+}
+/* What waits for the person lies over the end of a list, so the list and what else floats there end above it. */
+.workspaces-view:has(> [data-slot="waiting-mentions"][data-floats]) {
+  --waiting-card: 11rem;
 }
 /* The Desktop window draws no frame around a page (decision 0203): the page is one card on the ground, 8px from the edges (rules M1 and M2), and nothing inside is a card again. */
 [data-slot="desktop-page-card"] {

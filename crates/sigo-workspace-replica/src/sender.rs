@@ -4,12 +4,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_service_client::WorkspaceMutateInput;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceMutateInput};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+use crate::comments::POST_TASK_COMMENT_MUTATION;
 use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
 use crate::store::WorkspaceReplicaStore;
@@ -52,8 +53,12 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
                 return None;
             }
             let detail = if code_str == "GUEST_READ_ONLY" {
-                Some("Guests can only view this Workspace.".to_owned())
-            } else if mutation_type.starts_with("projects.") || mutation_type == MOVE_TASK_MUTATION
+                Some(GUEST_REFUSAL_MESSAGE.to_owned())
+            } else if mutation_type.starts_with("projects.")
+                || matches!(
+                    mutation_type,
+                    MOVE_TASK_MUTATION | POST_TASK_COMMENT_MUTATION
+                )
             {
                 message
                     .as_deref()
@@ -178,4 +183,27 @@ where
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_comment_says_why_the_service_refused_it() {
+        let conflict = ServiceError::Status {
+            status: 409,
+            code: Some("CONFLICT".to_owned()),
+            message: Some("PAY-1 was deleted by Bea".to_owned()),
+        };
+        let told = |mutation_type| match classify_rejection(&conflict, mutation_type) {
+            Some(MutationOutcome::Rejected { message, .. }) => message,
+            other => panic!("expected a rejection, not {other:?}"),
+        };
+        assert_eq!(
+            told(POST_TASK_COMMENT_MUTATION).as_deref(),
+            Some("PAY-1 was deleted by Bea")
+        );
+        assert_eq!(told("tasks.update"), None);
+    }
 }

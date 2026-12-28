@@ -237,6 +237,9 @@ pub enum BridgeIncoming {
         environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     },
+    ReportWaitingMentions {
+        waiting: bool,
+    },
     ReportExplainerSummary {
         request_id: Option<OperationId>,
         available: bool,

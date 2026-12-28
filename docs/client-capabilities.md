@@ -19,14 +19,16 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 
 ## Allowed differences
 
-| Capability                       | Web              | Mobile            | Desktop       | Reason                                                |
-| -------------------------------- | ---------------- | ----------------- | ------------- | ----------------------------------------------------- |
-| Spaces, tabs, and splits editing | Yes, wide window | No split editing  | Yes           | A phone shows one terminal at a time.                 |
-| Files rail and file Peek         | Yes              | Not required      | Yes           | These are large-screen tools.                         |
-| Scratch, terminal Peek           | Yes              | Not required      | Yes           | These are large-screen tools.                         |
-| Local use without an account     | No               | No                | Yes           | Only Desktop runs beside the local Host daemon.       |
-| Push notifications               | Not planned      | Yes               | Local notices | Mobile owns push delivery.                            |
-| Shortcuts such as Command-W      | Other keys       | Hardware keyboard | Yes           | A page cannot safely claim keys the browser reserves. |
+| Capability                           | Web              | Mobile            | Desktop           | Reason                                                                                                                                                        |
+| ------------------------------------ | ---------------- | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spaces, tabs, and splits editing     | Yes, wide window | No split editing  | Yes               | A phone shows one terminal at a time.                                                                                                                         |
+| Files rail and file Peek             | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
+| Scratch, terminal Peek               | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
+| Local use without an account         | No               | No                | Yes               | Only Desktop runs beside the local Host daemon.                                                                                                               |
+| Push notifications                   | Not planned      | Yes               | Local notices     | Mobile owns push delivery.                                                                                                                                    |
+| Shortcuts such as Command-W          | Other keys       | Hardware keyboard | Yes               | A page cannot safely claim keys the browser reserves.                                                                                                         |
+| Workspace Tasks and their comments   | Yes              | Not yet           | Yes, the Web page | Mobile has no page for a Workspace Task ([ADR-0112](./adr/0112-task-comments-threads-and-per-person-updates.md)).                                             |
+| Mentions in a Task: red dot and card | Yes              | Not yet           | Yes               | A mention lights `Workspaces` on every page. The card and `Updates` belong to the Workspace pages, which Desktop shows from the Web and Mobile does not have. |
 
 ## Bots
 

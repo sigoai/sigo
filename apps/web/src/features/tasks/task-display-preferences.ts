@@ -57,9 +57,10 @@ function placeKey(place: TaskViewPlace, viewId?: string): string {
   return JSON.stringify([place.accountId, place.workspaceId, place.projectId ?? null, viewId]);
 }
 
-export function useRememberedTaskViewId(place: TaskViewPlace): string | undefined {
-  const key = placeKey(place);
-  return useStore(taskDisplay, (state) => state.openViews[key]);
+/** Without a place there is nothing to look up, so a page whose address names the View draws once. */
+export function useRememberedTaskViewId(place: TaskViewPlace | undefined): string | undefined {
+  const key = place && placeKey(place);
+  return useStore(taskDisplay, (state) => (key === undefined ? undefined : state.openViews[key]));
 }
 
 export function rememberTaskView(place: TaskViewPlace, viewId: string): void {

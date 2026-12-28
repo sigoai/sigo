@@ -90,3 +90,45 @@ test("writes once, replays missed changes, and supplies a snapshot after the cur
     store.close();
   }
 });
+
+test("tells others of a change for one account that something happened, and not what", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const sync = new SyncStore({ store, changeLogRetentionMs: 1_000, mutationRetentionMs: 1_000 });
+    const mutate = (actorAccountId: string) =>
+      sync.mutate({
+        actorAccountId,
+        mutationId: "1",
+        type: "note.add",
+        authorize: () => ({}),
+        apply: ({ emitChange }) => {
+          const change = { op: "upsert", audienceAccountId: "ada" } as const;
+          emitChange({ ...change, collection: "notes", entityId: "shared-before", payload: "a" });
+          emitChange({
+            ...change,
+            collection: "drafts",
+            entityId: "never-shared",
+            payload: "b",
+            neverShared: true,
+          });
+          return null;
+        },
+      });
+    const pull = (accountId: string) =>
+      sync.pull({ sinceSeq: 1, accountId, authorize: () => ({}), readSnapshot: () => [] });
+
+    const withheld = [
+      { seq: 1, collection: "notes", op: "delete", entityId: "shared-before", payload: null },
+      { seq: 2, collection: "withheld", op: "delete", entityId: "withheld", payload: null },
+    ];
+    expect((await mutate("bea")).changes).toMatchObject(withheld);
+    // A replayed receipt, and the change log.
+    expect((await mutate("bea")).changes).toMatchObject(withheld);
+    expect(await pull("bea")).toMatchObject({ mode: "delta", changes: [withheld[1]] });
+    expect(await pull("ada")).toMatchObject({
+      changes: [{ collection: "drafts", op: "upsert", entityId: "never-shared", payload: "b" }],
+    });
+  } finally {
+    store.close();
+  }
+});

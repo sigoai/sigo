@@ -44,6 +44,7 @@ export function TaskKanbanCard({
   onMoveKeyDown,
   onMoveBlur,
   preview,
+  hasNews = false,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -66,6 +67,8 @@ export function TaskKanbanCard({
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
   readonly preview?: boolean;
+  /** This person has not read everything about it. */
+  readonly hasNews?: boolean;
   readonly onMoveToEdge?:
     | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
     | undefined;
@@ -124,7 +127,7 @@ export function TaskKanbanCard({
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
-        aria-label={task.identifier ? `${task.identifier} ${task.title}` : task.title}
+        aria-label={`${task.identifier ? `${task.identifier} ` : ""}${task.title}${hasNews ? ", has updates" : ""}`}
         onClick={(event) => {
           event.preventDefault();
           if (selection && (event.shiftKey || event.metaKey || event.ctrlKey)) {
@@ -188,7 +191,10 @@ export function TaskKanbanCard({
             setLabelsOpen(true);
           }
         }}
-        className="line-clamp-2 text-body font-medium text-fg no-underline outline-none before:absolute before:inset-0 before:rounded-inner before:content-[''] focus-visible:before:ring-2 focus-visible:before:ring-line-focus"
+        className={cn(
+          "line-clamp-2 text-body text-fg no-underline outline-none before:absolute before:inset-0 before:rounded-inner before:content-[''] focus-visible:before:ring-2 focus-visible:before:ring-line-focus",
+          hasNews ? "font-bold" : "font-medium",
+        )}
       >
         {task.title}
       </a>

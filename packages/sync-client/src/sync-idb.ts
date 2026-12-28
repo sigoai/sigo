@@ -1,7 +1,7 @@
 import type { IDBPDatabase } from "idb";
-import { z } from "zod";
 
 import type { SyncChangeRecord, SyncRole } from "./protocol.ts";
+import { createDeferredStorage, readFirstViewRows } from "./sync-idb-deferred.ts";
 import {
   deleteWithFactory,
   openWithFactory,
@@ -12,19 +12,24 @@ import { adoptSupersededOutboxes, type SyncSupersededReplicas } from "./sync-idb
 import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
   META_LEADER_KEY,
-  META_SNAPSHOT_KEY,
   META_STATE_KEY,
   META_STORE,
   OUTBOX_STORE,
   ROWS_STORE,
   extractItemId,
   isPlainRecord,
+  partitionKey,
+  readStoredText,
   recordSchema,
   rowPrimaryKey,
   storedLeaderLeaseSchema,
   storedMetaStateSchema,
   storedRowRecordSchema,
 } from "./sync-idb-schema.ts";
+import { joinSnapshot, readSnapshotRecords, writeSnapshot } from "./sync-idb-snapshot.ts";
+import { removeSupersededRows } from "./sync-idb-superseded.ts";
+import { createReplicaWriter, type SyncReplicaTransaction } from "./sync-idb-writer.ts";
+import type { SyncPartitionStorage } from "./sync-partition-storage.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
 // IndexedDB persistence for the local replica, cursor, outbox, and multi-tab leader lease.
@@ -51,7 +56,15 @@ export interface SyncPersistedState {
   readonly invalidRows?: readonly SyncRowError[] | undefined;
 }
 
+export interface SyncDeltaInput {
+  readonly seq: number;
+  readonly change: SyncChangeRecord;
+  /** The partition of the row. Null for a deletion, and in a collection that has none. */
+  readonly partition: string | null;
+}
+
 export interface SyncIndexedDbStore {
+  readonly partitions: SyncPartitionStorage;
   readonly dbName: string;
   readonly outboxStorage: SyncOutboxStorageAdapter;
   loadInitialState(): Promise<SyncPersistedState | null>;
@@ -61,7 +74,9 @@ export interface SyncIndexedDbStore {
     readonly role?: SyncRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
+  saveDelta(input: SyncDeltaInput): Promise<void>;
+  /** Takes rows that later changes replaced out of the stored snapshot. */
+  removeSuperseded(): Promise<void>;
   saveMetadata(input: {
     readonly scopeKey: string;
     readonly role?: SyncRole | null | undefined;
@@ -87,16 +102,6 @@ export interface CreateIndexedDbSyncStorageOptions extends SyncReplicaOptions {
   readonly now?: (() => number) | undefined;
 }
 
-function readStoredText(raw: unknown, key: string): string | null {
-  const value = isPlainRecord(raw) ? raw[key] : undefined;
-  return typeof value === "string" ? value : null;
-}
-
-function invalidRecord(collection: string | null, id: string | null, raw: unknown): SyncRowError {
-  const { error } = recordSchema.safeParse(raw);
-  return new SyncRowError(collection, id, error ?? new z.ZodError([]));
-}
-
 /** Creates an IndexedDB store for one scope. */
 export function createIndexedDbSyncStorage(
   options: CreateIndexedDbSyncStorageOptions,
@@ -119,6 +124,10 @@ export function createIndexedDbSyncStorage(
       scopeKey: record[metadataFields.key],
     });
   };
+  const storedParts = (state: ReturnType<typeof parseMetaState>["data"]) => ({
+    ...(state?.snapshot && { snapshot: state.snapshot }),
+    ...(state?.deferred && { deferred: state.deferred }),
+  });
   const now = options.now ?? (() => Date.now());
 
   let dbPromise: Promise<IDBPDatabase> | null = null;
@@ -166,7 +175,11 @@ export function createIndexedDbSyncStorage(
     }
   }
 
+  const writer = createReplicaWriter(getDb);
+  const { clear: clearSnapshot, ...partitions } = createDeferredStorage(getDb, writer);
+
   return {
+    partitions,
     dbName,
     outboxStorage: createOutboxStorage(getDb),
     async loadInitialState(): Promise<SyncPersistedState | null> {
@@ -174,14 +187,16 @@ export function createIndexedDbSyncStorage(
       const tx = db.transaction([META_STORE, ROWS_STORE], "readonly");
       const metaStore = tx.objectStore(META_STORE);
       const rowsStore = tx.objectStore(ROWS_STORE);
-      const [rawState, rawSnapshot, rawRows]: [unknown, unknown, unknown[]] = await Promise.all([
-        metaStore.get(META_STATE_KEY),
-        metaStore.get(META_SNAPSHOT_KEY),
-        rowsStore.getAll(),
+      const rawState: unknown = await metaStore.get(META_STATE_KEY);
+      const parsedState = parseMetaState(rawState);
+      const deferred = parsedState.data?.deferred?.collections;
+      const snapshot = parsedState.data?.snapshot ?? { collections: [], chunks: 0 };
+      const [records, rawRows] = await Promise.all([
+        readSnapshotRecords(metaStore, snapshot),
+        readFirstViewRows(rowsStore, deferred && snapshot.collections),
       ]);
       await tx.done;
 
-      const parsedState = parseMetaState(rawState);
       if (!parsedState.success) {
         if (rawState === undefined) return null;
         // Without a readable cursor the whole replica is reloaded from the Service.
@@ -193,31 +208,7 @@ export function createIndexedDbSyncStorage(
         };
       }
 
-      const invalidRows: SyncRowError[] = [];
-
-      const collections: Record<string, Record<string, unknown>[]> = {};
-      if (rawSnapshot && typeof rawSnapshot === "object") {
-        // Fast structural check for bulk snapshot stored by `saveSnapshot` (avoids 10k Zod parses on cached paint).
-        const snapshotCollections: unknown = Reflect.get(rawSnapshot, "collections");
-        if (isPlainRecord(snapshotCollections)) {
-          for (const [collection, rawItems] of Object.entries(snapshotCollections)) {
-            const parsedItems = z.array(z.unknown()).safeParse(rawItems);
-            if (!parsedItems.success) {
-              invalidRows.push(new SyncRowError(collection, null, parsedItems.error));
-              continue;
-            }
-            const list: Record<string, unknown>[] = [];
-            for (const item of parsedItems.data) {
-              if (isPlainRecord(item)) list.push(item);
-              else invalidRows.push(invalidRecord(collection, null, item));
-            }
-            collections[collection] = list;
-          }
-        } else {
-          invalidRows.push(invalidRecord(null, null, snapshotCollections));
-        }
-      }
-
+      const { rows: collections, invalid: invalidRows } = joinSnapshot(snapshot, records);
       const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
       if (rawRows.length > 0) {
@@ -263,7 +254,7 @@ export function createIndexedDbSyncStorage(
 
       return {
         seq: parsedState.data.seq,
-        snapshotCollections,
+        snapshotCollections: [...snapshotCollections, ...(deferred ?? [])],
         scopeKey: parsedState.data.scopeKey,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
         collections,
@@ -272,80 +263,67 @@ export function createIndexedDbSyncStorage(
     },
 
     async saveSnapshot(input): Promise<void> {
-      const db = await getDb();
-      const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
-      const metaStore = tx.objectStore(META_STORE);
-      const rowsStore = tx.objectStore(ROWS_STORE);
-      const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
-      const existing = parseMetaState(existingRaw);
-      const nextRole =
-        input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
+      const save = async (tx: SyncReplicaTransaction) => {
+        const metaStore = tx.objectStore(META_STORE);
+        const rowsStore = tx.objectStore(ROWS_STORE);
+        const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
+        const existing = parseMetaState(existingRaw);
+        const nextRole =
+          input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
 
-      // Clear incremental deltas and store the snapshot as a single bulk record for fast 10k-row persistence & hydration.
-      const snapshotPayload: Record<string, Record<string, unknown>[]> = {};
-      for (const [collection, items] of Object.entries(input.collections)) {
-        snapshotPayload[collection] = [...items];
-      }
-      await Promise.all([
-        rowsStore.clear(),
-        metaStore.put({
-          key: META_SNAPSHOT_KEY,
-          collections: snapshotPayload,
-        }),
-        metaStore.put({
+        await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
+        const { snapshot, written } = writeSnapshot(metaStore, input.collections);
+        await written;
+        await metaStore.put({
           key: META_STATE_KEY,
           ...writeScopeFields(input.scopeKey),
           seq: input.seq,
+          snapshot,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
-        }),
-      ]);
-      await tx.done;
+        });
+      };
+      await writer.write(save, { startsOver: true });
     },
 
-    async saveDelta(input): Promise<void> {
-      const payload =
-        input.change.op === "delete" ? null : recordSchema.safeParse(input.change.payload);
-      if (payload && !payload.success) {
-        throw new SyncRowError(input.change.collection, input.change.entityId, payload.error);
-      }
-      const db = await getDb();
-      const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
-      const metaStore = tx.objectStore(META_STORE);
-      const rowsStore = tx.objectStore(ROWS_STORE);
-      const { change } = input;
-      const pk = rowPrimaryKey(change.collection, change.entityId);
+    removeSuperseded: async () => removeSupersededRows(await getDb()),
 
-      if (payload === null) {
-        // Persist an explicit delete tombstone so deletions override items in the bulk snapshot.
+    saveDelta: (input) =>
+      writer.write(async (tx) => {
+        const payload =
+          input.change.op === "delete" ? null : recordSchema.safeParse(input.change.payload);
+        if (payload && !payload.success) {
+          throw new SyncRowError(input.change.collection, input.change.entityId, payload.error);
+        }
+        const metaStore = tx.objectStore(META_STORE);
+        const rowsStore = tx.objectStore(ROWS_STORE);
+        const { change } = input;
+        const pk = rowPrimaryKey(change.collection, change.entityId);
+
+        // An explicit delete tombstone lets a deletion override the item in the bulk snapshot.
         await rowsStore.put({
           pk,
           collection: change.collection,
           id: change.entityId,
-          op: "delete",
-          item: null,
+          op: payload === null ? "delete" : "upsert",
+          item: payload === null ? null : payload.data,
+          partitions:
+            input.partition === null ? [] : [partitionKey(change.collection, input.partition)],
+          waiting: 1,
         });
-      } else {
-        await rowsStore.put({
-          pk,
-          collection: change.collection,
-          id: change.entityId,
-          op: "upsert",
-          item: payload.data,
-        });
-      }
 
-      const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
-      const existing = parseMetaState(existingRaw);
-      await metaStore.put({
-        key: META_STATE_KEY,
-        ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
-        seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
-        ...(existing.success && existing.data.role !== undefined && { role: existing.data.role }),
-        updatedAt: now(),
-      });
-      await tx.done;
-    },
+        const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
+        const existing = parseMetaState(existingRaw);
+        const storedSeq = existing.data?.seq ?? 0;
+        await metaStore.put({
+          key: META_STATE_KEY,
+          ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
+          seq: writer.isBehind() ? storedSeq : Math.max(storedSeq, input.seq),
+          ...(existing.data?.role !== undefined && { role: existing.data.role }),
+          ...storedParts(existing.data),
+          updatedAt: now(),
+        });
+      }),
 
     async saveMetadata(input): Promise<void> {
       const db = await getDb();
@@ -359,6 +337,7 @@ export function createIndexedDbSyncStorage(
         ...writeScopeFields(input.scopeKey),
         seq: existing.success ? existing.data.seq : 0,
         ...(nextRole !== undefined && { role: nextRole }),
+        ...storedParts(existing.data),
         updatedAt: now(),
       });
       await tx.done;

@@ -11,8 +11,10 @@ import { Unlink, UserX } from "lucide-react";
 import { Fragment } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { PersonMark, hasLeft, type TaskActivityRoster } from "./task-activity-people.tsx";
+import { TaskActivityGlyph, TaskActivityRow } from "./task-activity-row.tsx";
 import { formatShortDueDate } from "./task-glyphs.tsx";
-import { WorkspaceActivityRow } from "./workspace-activity-row.tsx";
+import { TaskMentionedRow } from "./task-mentioned-row.tsx";
 
 type LabelChanges = Extract<TaskEventPayload, { addedLabels: unknown }>;
 
@@ -20,7 +22,7 @@ function LabelNames({ labels }: { readonly labels: LabelChanges["addedLabels"] }
   return labels.map(({ id, name }, index) => (
     <Fragment key={id}>
       {index > 0 && (index === labels.length - 1 ? " and " : ", ")}
-      <span className="text-fg">{name}</span>
+      <span className="text-fg-muted">{name}</span>
     </Fragment>
   ));
 }
@@ -62,7 +64,6 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 interface FormattedActivityLine {
   readonly kind: "person" | "owner-cleared" | "parent-recovered";
   readonly actor: string;
-  readonly actorLetter: string;
   readonly isFormerMember: boolean;
   readonly actionText: string;
   readonly targetFormerMember?: boolean | undefined;
@@ -72,16 +73,14 @@ function formatActivityLine(
   event: TaskEvent,
   options: {
     readonly statusNames: ReadonlyMap<string, string>;
-    readonly memberNames: ReadonlyMap<string, string>;
-    readonly activeMemberIds: ReadonlySet<string>;
-    readonly hasRoster: boolean;
+    readonly roster: TaskActivityRoster;
   },
 ): FormattedActivityLine {
   if (event.kind === "owner_cleared") {
     const rawNote =
       event.note ??
       formatOwnerClearedNote(
-        (event.fromValue ? options.memberNames.get(event.fromValue) : undefined) ??
+        (event.fromValue ? options.roster.get(event.fromValue) : undefined) ??
           event.actorName ??
           "Former member",
       );
@@ -90,7 +89,6 @@ function formatActivityLine(
     return {
       kind: "owner-cleared",
       actor: prefix,
-      actorLetter: "",
       isFormerMember: false,
       actionText: rest,
     };
@@ -100,31 +98,25 @@ function formatActivityLine(
     return {
       kind: "parent-recovered",
       actor: "Parent removed",
-      actorLetter: "",
       isFormerMember: false,
       actionText: event.note,
     };
   }
 
-  const activeName = event.actorAccountId
-    ? options.memberNames.get(event.actorAccountId)
-    : undefined;
+  const activeName = event.actorAccountId ? options.roster.get(event.actorAccountId) : undefined;
   const isFormerMember =
-    options.hasRoster &&
-    event.actorAccountId !== null &&
-    !options.activeMemberIds.has(event.actorAccountId);
+    event.actorAccountId !== null && hasLeft(options.roster, event.actorAccountId);
   const actor = activeName ?? event.actorName ?? "Former member";
-  const actorLetter = actor.trim().slice(0, 1).toLocaleUpperCase() || "?";
 
   const statusLabel = (id: string | null): string =>
     id === null ? "None" : (options.statusNames.get(id) ?? id);
   const memberLabel = (id: string | null, fallbackName?: string | null): string => {
     if (id === null) return "Unassigned";
-    const name = options.memberNames.get(id);
+    const name = options.roster.get(id);
     if (name) return name;
     const savedName = fallbackName?.trim();
     if (savedName) return savedName;
-    return options.hasRoster ? "Former member" : id;
+    return options.roster.size > 0 ? "Former member" : id;
   };
 
   let actionText: string;
@@ -154,7 +146,7 @@ function formatActivityLine(
       if (event.toValue === null) {
         actionText = "cleared the Task owner";
       } else {
-        const isDepartedAssignee = options.hasRoster && !options.activeMemberIds.has(event.toValue);
+        const isDepartedAssignee = hasLeft(options.roster, event.toValue);
         const assigneeName = memberLabel(event.toValue, event.nextOwnerName);
         actionText = `assigned to ${assigneeName}`;
         targetFormerMember = isDepartedAssignee && Boolean(event.nextOwnerName?.trim());
@@ -182,7 +174,7 @@ function formatActivityLine(
     default: {
       const full = formatTaskEventSummary(event, {
         statusNames: options.statusNames,
-        memberNames: options.memberNames,
+        memberNames: options.roster,
       });
       actionText = full.startsWith(`${actor} `) ? full.slice(actor.length + 1) : full;
       break;
@@ -192,7 +184,6 @@ function formatActivityLine(
   return {
     kind: "person",
     actor,
-    actorLetter,
     isFormerMember,
     actionText,
     ...(targetFormerMember && { targetFormerMember: true }),
@@ -202,23 +193,26 @@ function formatActivityLine(
 export function ActivityEventRow({
   event,
   statusNames,
-  memberNames,
-  activeMemberIds,
-  hasRoster,
+  roster,
   now,
 }: {
   readonly event: TaskActivityEvent;
   readonly statusNames: ReadonlyMap<string, string>;
-  readonly memberNames: ReadonlyMap<string, string>;
-  readonly activeMemberIds: ReadonlySet<string>;
-  readonly hasRoster: boolean;
+  readonly roster: TaskActivityRoster;
   readonly now: number;
 }) {
+  if (event.payload && "mentionedIn" in event.payload)
+    return (
+      <TaskMentionedRow
+        event={event}
+        source={event.payload.mentionedIn}
+        roster={roster}
+        now={now}
+      />
+    );
   const line = formatActivityLine(event, {
     statusNames,
-    memberNames,
-    activeMemberIds,
-    hasRoster,
+    roster,
   });
 
   const subTasks = event.payload && "subTasks" in event.payload ? event.payload.subTasks : null;
@@ -229,8 +223,8 @@ export function ActivityEventRow({
   const reasons =
     event.mergedReasons ?? (event.reason ? [{ id: event.id, text: event.reason }] : []);
   const summary = (
-    <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-muted">
-      <strong className="font-semibold text-fg">{line.actor}</strong>
+    <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-subtle">
+      <span className="text-fg-muted">{line.actor}</span>
       {line.isFormerMember && (
         <span
           data-slot="former-member-label"
@@ -242,7 +236,7 @@ export function ActivityEventRow({
       {event.via && (
         <>
           {" via "}
-          <span className="font-medium text-fg">{event.via}</span>
+          <span className="text-fg-muted">{event.via}</span>
         </>
       )}{" "}
       {labels ? <LabelActivity labels={labels} /> : <span>{line.actionText}</span>}
@@ -255,37 +249,27 @@ export function ActivityEventRow({
         </span>
       )}
       {reasons.map(({ id, text }) => (
-        <span key={id} className="mt-2 block text-fg-subtle">
+        <span key={id} className="mt-2 block">
           {text}
         </span>
       ))}
     </span>
   );
   return (
-    <WorkspaceActivityRow
-      slot="task-activity-row"
-      eventKind={event.kind}
-      createdAt={event.createdAt}
+    <TaskActivityRow
+      event={event}
       now={now}
-      marker={
-        line.kind !== "person" ? (
-          <span
-            aria-hidden="true"
-            className="grid size-5 flex-none place-items-center text-fg-subtle"
-          >
+      mark={
+        line.kind === "person" ? (
+          <PersonMark name={line.actor} />
+        ) : (
+          <TaskActivityGlyph>
             {line.kind === "owner-cleared" ? (
               <UserX className="size-3.5" strokeWidth={1.5} />
             ) : (
               <Unlink className="size-3.5" strokeWidth={1.5} />
             )}
-          </span>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="grid size-5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg"
-          >
-            {line.actorLetter}
-          </span>
+          </TaskActivityGlyph>
         )
       }
     >
@@ -314,6 +298,6 @@ export function ActivityEventRow({
       ) : (
         summary
       )}
-    </WorkspaceActivityRow>
+    </TaskActivityRow>
   );
 }

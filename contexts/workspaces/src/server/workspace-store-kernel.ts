@@ -7,6 +7,7 @@ import {
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
   type WorkspaceMutateOutput,
+  type WorkspacePullInput,
   type WorkspacePullOutput,
 } from "../sync-contract.ts";
 import {
@@ -28,7 +29,7 @@ import {
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
-  type WorkspaceMutationHandler,
+  type RegisteredWorkspaceMutation,
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
@@ -61,6 +62,7 @@ export {
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
   type WorkspaceRosterMemberInfo,
+  type WorkspaceSnapshotReader,
   type WorkspaceStoreKernelOptions,
   type WorkspaceSystemTxContext,
 } from "./workspace-store-kernel-types.ts";
@@ -69,7 +71,7 @@ export { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "./workspace-store-kernel-migr
 export class WorkspaceStoreKernel {
   private readonly store: SqliteStore;
   private readonly modules: readonly WorkspaceContentModule[];
-  private readonly mutationHandlers: Map<string, WorkspaceMutationHandler>;
+  private readonly mutations: Map<string, RegisteredWorkspaceMutation>;
   private readonly queryHandlers: Map<string, WorkspaceQueryHandler>;
   private readonly bodyAdapters: Map<string, WorkspaceEntityBodyAdapter>;
   private readonly now: () => number;
@@ -110,16 +112,19 @@ export class WorkspaceStoreKernel {
     this.onBroadcastRosterUpdated = options.onBroadcastRosterUpdated;
     this.onPurgeStorage = options.onPurgeStorage;
 
-    this.mutationHandlers = new Map();
+    this.mutations = new Map();
     this.queryHandlers = new Map();
     this.bodyAdapters = new Map();
     for (const mod of this.modules) {
       if (mod.mutations) {
         for (const [type, handler] of Object.entries(mod.mutations)) {
-          if (this.mutationHandlers.has(type)) {
+          if (this.mutations.has(type)) {
             throw new Error(`Duplicate WorkspaceStore mutation handler: ${type}`);
           }
-          this.mutationHandlers.set(type, handler);
+          this.mutations.set(type, {
+            minimumRole: mod.syncContract?.mutations[type]?.minimumRole ?? "member",
+            handler,
+          });
         }
       }
       if (mod.queries) {
@@ -149,7 +154,7 @@ export class WorkspaceStoreKernel {
     this.runtime = {
       store: this.store,
       modules: this.modules,
-      mutationHandlers: this.mutationHandlers,
+      mutations: this.mutations,
       queryHandlers: this.queryHandlers,
       now: this.now,
       sync: this.sync,
@@ -368,12 +373,9 @@ export class WorkspaceStoreKernel {
   }
 
   /**
-   * Returns deltas since `sinceSeq`, or a full snapshot when `sinceSeq === 0` or older than the retained window.
+   * Returns deltas since `sinceSeq`, or a snapshot when `sinceSeq === 0` or older than the retained window.
    */
-  pull(input: {
-    readonly accountId: string;
-    readonly sinceSeq: number;
-  }): Promise<WorkspacePullOutput> {
+  pull(input: WorkspacePullInput & { readonly accountId: string }): Promise<WorkspacePullOutput> {
     return pullWorkspaceChanges(this.runtime, input);
   }
 

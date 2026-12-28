@@ -5,6 +5,7 @@ use sigo_types::id::WorkspaceId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::sync::MutexExt;
@@ -594,6 +595,40 @@ impl WorkspaceReplicaManager {
             return Err(ReplicaError::sign_in_required());
         }
         Ok(())
+    }
+
+    /// Waits for the collections that a first view does without. A Task shown without its comments
+    /// would look like one that nobody has commented on.
+    pub(crate) async fn wait_for_whole_replica(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+        scope_key: &WorkspaceScopeKey,
+        workspace_id: &WorkspaceId,
+    ) -> Result<(), ReplicaError> {
+        const CHECK_INTERVAL: Duration = Duration::from_millis(20);
+        let deadline = tokio::time::Instant::now() + self.inner.service_deadline;
+        loop {
+            let checkpoint = store
+                .checkpoint(&credential.scope, workspace_id)
+                .await
+                .map_err(|err| ReplicaError::failed(err.to_string()))?;
+            if checkpoint.is_some() {
+                return Ok(());
+            }
+            let streaming = self
+                .inner
+                .state
+                .lock_unpoisoned()
+                .scopes
+                .get(scope_key)
+                .and_then(|scope| scope.live.as_ref())
+                .is_some_and(|live| live.streams.contains_key(workspace_id));
+            if !streaming || tokio::time::Instant::now() >= deadline {
+                return Err(ReplicaError::sync_pending());
+            }
+            tokio::time::sleep(CHECK_INTERVAL).await;
+        }
     }
 
     // ---- RPC Handlers ----

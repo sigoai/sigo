@@ -3,6 +3,7 @@ import type {
   OpenSyncSessionOptions,
   SyncCollection,
   SyncCollectionDescriptor,
+  SyncCollectionEntry,
   SyncHttpClient,
   SyncSession,
   SyncStoragePort,
@@ -19,6 +20,7 @@ import {
   classifySyncMutationRejection,
   createMemoryOutboxStorage,
   createSyncOutboxStore,
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
   type SyncOutboxStore,
@@ -26,6 +28,13 @@ import {
 import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
+import {
+  findPartition,
+  getPartition,
+  releasePartitions,
+  storeDelta,
+} from "./sync-session-partition.ts";
+import { finishRemoval } from "./sync-session-removal.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import {
   DEFAULT_RECONNECT_BASE_MS,
@@ -56,7 +65,12 @@ export type {
   SyncStoragePort,
   SyncWebSocket,
 } from "./sync-client-types.ts";
-export { defineSyncCollection, type InternalCollectionState } from "./sync-collections.ts";
+export {
+  definePartitionedSyncCollection,
+  defineSyncCollection,
+  type InternalCollectionState,
+  type SyncPartitionedCollectionDescriptor,
+} from "./sync-collections.ts";
 export { getInternalTanStackCollection, isSyncCollectionReady } from "./sync-collection-facade.ts";
 
 /**
@@ -137,15 +151,20 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     rejectReady,
   });
 
-  for (const entry of options.collections) {
-    collectionsByName.set(
-      entry.name,
-      createInternalCollection(dbName, entry, (notify) => runtime.notifyCollection(notify)),
+  const createCollection = (entry: SyncCollectionEntry) => {
+    const collection = createInternalCollection(
+      dbName,
+      entry,
+      (notify) => runtime.notifyCollection(notify),
+      (partition) => runtime.partitions.has(partition),
     );
-  }
+    collectionsByName.set(entry.name, collection);
+    return collection;
+  };
+  for (const entry of options.collections) createCollection(entry);
 
   async function start(): Promise<void> {
-    await runtime.hydrateFromStorage();
+    await runtime.hydrateFromStorage(true);
     if (runtime.closed || runtime.revoked) return;
 
     if (idbStore && options.broadcastChannel !== null) {
@@ -252,14 +271,9 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     getCollection<T extends Record<string, unknown>>(
       descriptor: SyncCollectionDescriptor<T>,
     ): SyncCollection<T> {
-      let entry = collectionsByName.get(descriptor.name);
-      if (!entry) {
-        entry = createInternalCollection(dbName, descriptor, (notify) =>
-          runtime.notifyCollection(notify),
-        );
-        collectionsByName.set(descriptor.name, entry);
-      }
-      const target = entry;
+      const target = collectionsByName.get(descriptor.name) ?? createCollection(descriptor);
+      if (target.entry.partitionOf)
+        throw new Error(`Collection "${descriptor.name}" is only read by partition.`);
       const createFacade = () =>
         createTypedFacade(target, descriptor, (error) => {
           // Lists are read while rendering, so report after the current read.
@@ -271,25 +285,23 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         ? descriptor.getCachedFacade(target, createFacade)
         : createFacade();
     },
+    getPartition: (partition) => getPartition(runtime, partition),
+    findPartition: (descriptor, id) => findPartition(runtime, descriptor, id),
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
-        throw new Error("Sync session is closed.");
+        throw new SyncMutationNotQueuedError("Sync session is closed.");
       }
       if (runtime.status === "upgrade-required") throw new SyncUpgradeRequiredError();
       // Honor explicit custom outbox port if provided.
       if (options.outbox) {
         runtime.applyOptimisticOps(input.mutationId, input.optimistic ?? []);
         try {
-          const ack = await options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
+          const queued = options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
+          input.onQueued?.();
+          const ack = await queued;
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
           runtime.applyMutationAck(input.mutationId, changes);
-          for (const change of changes) {
-            if (storage) {
-              await runtime.enqueueStorageWrite(() =>
-                storage.saveDelta({ seq: change.seq, change }),
-              );
-            }
-          }
+          await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
           if (ack.seq > runtime.seq) {
             runtime.seq = ack.seq;
             runtime.notifySession();
@@ -352,6 +364,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       await runtime.handleRevoked("local_purge");
     },
     listArchivedMutations: () => outboxStore.listArchived(),
+    discardArchivedMutation: (mutationId) => outboxStore.discardArchived(mutationId),
     onMutationRejected(listener) {
       runtime.rejectionListeners.add(listener);
       return () => {
@@ -380,6 +393,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       runtime.mutationWaiters.clear();
       for (const resolve of runtime.idleWaiters) resolve();
       runtime.idleWaiters.clear();
+      releasePartitions(runtime);
 
       if (runtime.activeSocket) {
         try {
@@ -392,6 +406,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       }
       const coordinatorToDispose = runtime.tabCoordinator;
       runtime.tabCoordinator = null;
+      finishRemoval(runtime);
       void runtime.storageQueue.finally(async () => {
         if (coordinatorToDispose) {
           await coordinatorToDispose.dispose().catch(() => undefined);
@@ -403,6 +418,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
 }
 
 export {
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
   type SyncMutationRejection,

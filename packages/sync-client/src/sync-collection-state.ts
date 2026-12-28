@@ -3,10 +3,12 @@ import { createCollection } from "@tanstack/db";
 import type { SyncChangeRecord } from "./protocol.ts";
 import {
   stripVirtualProps,
+  type FinishPartitionRead,
   type InternalCollectionState,
   type InternalOptimisticOp,
   type SyncWriter,
   type SyncCollectionEntry,
+  type SyncParsedRow,
 } from "./sync-collections.ts";
 import { applyFieldPatch, matchesPatchConditions } from "./sync-patch.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
@@ -18,6 +20,7 @@ export function createInternalCollection(
   scopeId: string,
   entry: SyncCollectionEntry,
   notifyCollection: (notify: () => void) => void,
+  isPartitionHeld: (partition: string) => boolean,
 ): InternalCollectionState {
   const syncedRows = new Map<string, Record<string, unknown>>();
   const effectiveRows = new Map<string, Record<string, unknown>>();
@@ -30,6 +33,19 @@ export function createInternalCollection(
   let readyFlag = true;
   let cachedList: readonly Record<string, unknown>[] | null = null;
   let cancelBulkMirror: (() => void) | null = null;
+  /** For each partition that is being read, the ids that changed since the read began. */
+  const partitionReads = new Map<string, Set<string>>();
+
+  const belongsTo = (item: Record<string, unknown>, partition: string) =>
+    entry.partitionOf?.(item) === partition;
+
+  /** Keeps a row of the Service in memory, unless its partition is closed. */
+  function holdSynced({ id, item }: SyncParsedRow): boolean {
+    if (entry.partitionOf && !isPartitionHeld(entry.partitionOf(item))) return false;
+    syncedRows.set(id, item);
+    for (const changed of partitionReads.values()) changed.add(id);
+    return true;
+  }
 
   function cancelPendingBulkMirror(): void {
     cancelBulkMirror?.();
@@ -240,7 +256,8 @@ export function createInternalCollection(
     return firstInvalid;
   }
 
-  function upsertSyncedBatch(items: readonly unknown[]): string[] {
+  function upsertSyncedBatch(items: readonly unknown[]): readonly SyncParsedRow[] {
+    const rows: SyncParsedRow[] = [];
     const touchedIds: string[] = [];
     let invalid: SyncRowError | undefined;
     for (let i = 0; i < items.length; i += 1) {
@@ -249,14 +266,52 @@ export function createInternalCollection(
         invalid = new SyncRowError(entry.name, readRowId(items[i]), parsed.error);
         break;
       }
-      syncedRows.set(parsed.id, parsed.item);
-      touchedIds.push(parsed.id);
+      rows.push(parsed);
+      if (holdSynced(parsed)) touchedIds.push(parsed.id);
     }
     if (touchedIds.length > 0) {
       recomputeKeys(touchedIds);
     }
     if (invalid) throw invalid;
-    return touchedIds;
+    return rows;
+  }
+
+  function beginPartitionRead(partition: string): FinishPartitionRead {
+    const changed = new Set<string>();
+    partitionReads.set(partition, changed);
+    return (items, isComplete) => {
+      if (partitionReads.get(partition) !== changed) return undefined;
+      partitionReads.delete(partition);
+      let firstInvalid: SyncRowError | undefined;
+      const stored = new Set<string>();
+      for (const raw of items) {
+        const parsed = entry.parseEntry(raw);
+        if (!parsed.ok) {
+          firstInvalid ??= new SyncRowError(entry.name, readRowId(raw), parsed.error);
+          continue;
+        }
+        if (changed.has(parsed.id) || !belongsTo(parsed.item, partition)) continue;
+        stored.add(parsed.id);
+        syncedRows.set(parsed.id, parsed.item);
+      }
+      const gone = isComplete
+        ? [...syncedRows].flatMap(([id, item]) =>
+            belongsTo(item, partition) && !stored.has(id) && !changed.has(id) ? [id] : [],
+          )
+        : [];
+      for (const id of gone) syncedRows.delete(id);
+      recomputeKeys([...stored, ...gone]);
+      return firstInvalid;
+    };
+  }
+
+  function dropPartition(partition: string): void {
+    partitionReads.delete(partition);
+    const dropped = [...syncedRows].flatMap(([id, item]) =>
+      belongsTo(item, partition) ? [id] : [],
+    );
+    for (const id of dropped) syncedRows.delete(id);
+    recomputeKeys(dropped);
   }
 
   function pruneSyncedExcept(keepIds: ReadonlySet<string>): void {
@@ -277,13 +332,13 @@ export function createInternalCollection(
   function applySyncedChange(change: SyncChangeRecord): void {
     if (change.op === "delete") {
       syncedRows.delete(change.entityId);
+      for (const changed of partitionReads.values()) changed.add(change.entityId);
       recomputeKeys([change.entityId]);
       return;
     }
     const parsed = entry.parseEntry(change.payload);
     if (!parsed.ok) throw new SyncRowError(entry.name, change.entityId, parsed.error);
-    syncedRows.set(parsed.id, parsed.item);
-    recomputeKeys([parsed.id]);
+    if (holdSynced(parsed)) recomputeKeys([parsed.id]);
   }
 
   const applyOptimistic: InternalCollectionState["applyOptimistic"] = (mutationId, op) => {
@@ -318,6 +373,7 @@ export function createInternalCollection(
 
   function clearAll(): void {
     cancelPendingBulkMirror();
+    partitionReads.clear();
     syncedRows.clear();
     effectiveRows.clear();
     optimisticByMutation.clear();
@@ -355,6 +411,8 @@ export function createInternalCollection(
     recomputeKeys,
     replaceAllSynced,
     upsertSyncedBatch,
+    beginPartitionRead,
+    dropPartition,
     pruneSyncedExcept,
     applySyncedChange,
     applyOptimistic,

@@ -59,6 +59,12 @@ pub(crate) fn adapter(app: &str) -> Option<&'static Adapter> {
     ADAPTERS.iter().copied().find(|known| known.app == app)
 }
 
+/// The name people read for the agent that `herdr-core` reports as `app`. `None` for an agent Sigo
+/// does not know.
+pub fn agent_name(app: &str) -> Option<&'static str> {
+    adapter(app).map(|adapter| adapter.name)
+}
+
 /// What `find` says about a terminal.
 pub(crate) enum Found {
     Open(Box<Conversation>),

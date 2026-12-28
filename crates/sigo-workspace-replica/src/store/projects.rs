@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use sigo_service_client::{Workspace, WorkspaceRole};
+use sigo_service_client::Workspace;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 
@@ -123,11 +123,7 @@ impl WorkspaceReplicaStore {
                 };
                 let project = (*project).clone();
 
-                let overlay = if workspace.role == WorkspaceRole::Guest {
-                    Vec::new()
-                } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
-                };
+                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected_tasks =
@@ -210,12 +206,8 @@ pub(super) fn read_projected_project_rows(
         }
     }
 
-    if workspace.role == WorkspaceRole::Guest {
-        return Ok(projected.into_values().collect());
-    }
-
     let workspace_id = &workspace.id;
-    let overlay = read_mutation_overlay(conn, scope_id, workspace_id, seq)?;
+    let overlay = read_mutation_overlay(conn, scope_id, workspace, seq)?;
     if overlay.is_empty() {
         return Ok(projected.into_values().collect());
     }

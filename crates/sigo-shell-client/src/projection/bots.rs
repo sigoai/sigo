@@ -145,7 +145,7 @@ pub(super) fn project_sidebar_bots(
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
         new_bot_route: new_bot_route(state),
-        has_workspaces_entry: state.signed_in && !workspaces.is_empty(),
+        mention_waiting: state.signed_in && state.mention_waiting,
         workspaces,
         explainer_entry_visible: state.explainer_available,
         explainer_count: state.explainer_count,
@@ -218,7 +218,7 @@ mod bots_projection_tests {
         assert!(!out.signed_in);
         assert_eq!(out.active_bots, Vec::<SidebarBotItemSlice>::new());
         assert_eq!(out.paused_bots, Vec::<SidebarBotItemSlice>::new());
-        assert!(!out.has_workspaces_entry);
+        assert_eq!(out.workspaces.len(), 0);
         assert!(!out.explainer_entry_visible);
         assert_eq!(proj.sidebar_inbox().entries, Vec::<InboxEntrySlice>::new());
 
@@ -230,7 +230,7 @@ mod bots_projection_tests {
         assert_eq!(signed.paused_bots.len(), 1);
         assert_eq!(signed.paused_bots[0].bot_id.as_str(), "bot-2");
         assert!(signed.active_bots[1].quota_exhausted);
-        assert!(signed.has_workspaces_entry);
+        assert_eq!(signed.workspaces.len(), 1);
         assert!(!signed.explainer_entry_visible);
 
         // The sidebar row, the palette entry, and New Bot open routes the Web surface parses.

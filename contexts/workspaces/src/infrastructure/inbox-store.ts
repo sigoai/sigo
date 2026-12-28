@@ -13,6 +13,7 @@ import {
 } from "./inbox-items.ts";
 import { listUnreadNotifications } from "./inbox-notifications.ts";
 import type { AccountInboxDeps } from "./inbox-types.ts";
+import { listWaitingMentions } from "./mention-summary-store.ts";
 import { accountNotifications } from "./schema.ts";
 import type { WorkspacesDatabase } from "./workspace-queries.ts";
 
@@ -35,11 +36,12 @@ export async function listAccountWorkspaceInbox(
   now: number,
 ): Promise<WorkspaceInboxOutput> {
   const [caller] = await deps.memberProfiles([accountId]);
-  const [invitations, accessRequests, transfers, notifications] = await Promise.all([
+  const [invitations, accessRequests, transfers, notifications, mentions] = await Promise.all([
     listPendingInvitationsForInbox(db, deps, accountId, caller, now),
     listPendingAccessRequestsForInbox(db, deps.memberProfiles, accountId),
     listPendingTransfersForInbox(db, deps, accountId),
     listUnreadNotifications(db, deps.memberProfiles, accountId),
+    listWaitingMentions(db, deps.memberProfiles, accountId),
   ]);
 
   const items: WorkspaceInboxItem[] = sortInboxItems([
@@ -47,7 +49,7 @@ export async function listAccountWorkspaceInbox(
     ...accessRequests,
     ...transfers,
   ]);
-  return { items, notifications };
+  return { items, notifications, ...(mentions.length > 0 && { mentions }) };
 }
 
 export type MarkNotificationReadResult =

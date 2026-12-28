@@ -27,7 +27,9 @@ export function TaskUndoToast({
       onClose={onDismiss}
       className={cn(
         "pointer-events-auto absolute left-1/2 z-(--z-overlay) -translate-x-1/2",
-        aboveSelection ? "bottom-19" : "bottom-6",
+        aboveSelection
+          ? "bottom-[calc(--spacing(19)+var(--waiting-card,0rem))]"
+          : "bottom-[calc(--spacing(6)+var(--waiting-card,0rem))]",
       )}
     >
       {notice.action && (

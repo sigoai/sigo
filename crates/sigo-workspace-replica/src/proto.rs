@@ -1,16 +1,21 @@
+use crate::comments::{
+    TaskComment, TaskCommentThread, TaskCommentThreadResolution, TaskCommentThreadView,
+};
+use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::types::{
-    TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
+    WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
-    TaskCommentEntry, TaskEntry, TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry,
+    TaskCommentEntry, TaskCommentThreadEntry, TaskCommentThreadResolutionEntry, TaskEntry,
+    TaskProjectContextEntry, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
 };
 use sigo_service_client::{Workspace, WorkspaceRole};
-use sigo_types::id::IdError;
+use sigo_types::id::{IdError, TaskCommentId};
 
 // ---- Protobuf conversions ----
 
@@ -217,23 +222,80 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
     })
 }
 
-pub fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
-    TaskCommentEntry {
-        id: comment.id.to_string(),
-        task_id: comment.task_id.to_string(),
-        body: comment.body.clone(),
-        author_id: comment.author_id.to_string(),
-        created_at: comment.created_at,
+pub fn comment_thread_to_proto(view: &TaskCommentThreadView) -> TaskCommentThreadEntry {
+    TaskCommentThreadEntry {
+        id: view.thread.id.to_string(),
+        task_id: view.thread.task_id.to_string(),
+        resolution: view.thread.resolution.as_ref().map(|resolution| {
+            TaskCommentThreadResolutionEntry {
+                resolved_by: resolution.resolved_by.to_string(),
+                resolved_by_name: resolution.resolved_by_name.clone(),
+                resolved_at: resolution.resolved_at,
+                conclusion_id: resolution.conclusion_id.as_ref().map(ToString::to_string),
+            }
+        }),
+        comments: view.comments.iter().map(comment_to_proto).collect(),
     }
 }
 
-pub fn comment_from_proto(entry: TaskCommentEntry) -> Result<TaskComment, IdError> {
+pub fn comment_thread_from_proto(
+    entry: TaskCommentThreadEntry,
+) -> Result<TaskCommentThreadView, IdError> {
+    let id: TaskCommentId = entry.id.parse()?;
+    let resolution = entry
+        .resolution
+        .map(|resolution| {
+            Ok::<_, IdError>(TaskCommentThreadResolution {
+                resolved_by: resolution.resolved_by.parse()?,
+                resolved_by_name: resolution.resolved_by_name,
+                resolved_at: resolution.resolved_at,
+                conclusion_id: resolution.conclusion_id.map(|id| id.parse()).transpose()?,
+            })
+        })
+        .transpose()?;
+    Ok(TaskCommentThreadView {
+        comments: entry
+            .comments
+            .into_iter()
+            .map(|comment| comment_from_proto(comment, &id))
+            .collect::<Result<_, _>>()?,
+        thread: TaskCommentThread {
+            id,
+            task_id: entry.task_id.parse()?,
+            resolution,
+        },
+    })
+}
+
+pub(crate) fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
+    TaskCommentEntry {
+        id: comment.id.to_string(),
+        task_id: comment.task_id.to_string(),
+        body: comment.body.clone().unwrap_or_default(),
+        author_id: comment.author_id.to_string(),
+        created_at: comment.created_at,
+        author_name: comment.author_name.clone(),
+        via: comment.via.clone(),
+        edited_at: comment.edited_at,
+        deleted_at: comment.deleted_at,
+    }
+}
+
+fn comment_from_proto(
+    entry: TaskCommentEntry,
+    thread_id: &TaskCommentId,
+) -> Result<TaskComment, IdError> {
     Ok(TaskComment {
         id: entry.id.parse()?,
         task_id: entry.task_id.parse()?,
-        body: entry.body,
+        thread_id: thread_id.clone(),
+        body: entry.deleted_at.is_none().then_some(entry.body),
         author_id: entry.author_id.parse()?,
+        author_name: entry.author_name,
+        via: entry.via,
         created_at: entry.created_at,
+        edited_at: entry.edited_at,
+        deleted_at: entry.deleted_at,
     })
 }
 
@@ -592,5 +654,18 @@ pub fn project_progress_from_proto(entry: ProjectProgressEntry) -> ProjectProgre
         completed: entry.completed,
         total: entry.total,
         ratio: entry.has_ratio.then_some(entry.ratio),
+    }
+}
+
+#[must_use]
+pub(crate) fn unsent_change_to_proto(change: &UnsentChange) -> UnsentChangeEntry {
+    UnsentChangeEntry {
+        mutation_id: change.mutation.mutation_id.to_string(),
+        workspace_id: change.workspace.id.to_string(),
+        workspace_key: change.workspace.key.clone(),
+        workspace_name: change.workspace.name.clone(),
+        mutation_type: change.mutation.mutation_type.clone(),
+        payload_json: change.mutation.payload.to_string(),
+        queued_at: change.queued_at,
     }
 }

@@ -9,6 +9,7 @@ mod outbox;
 mod projects;
 mod snapshots;
 mod tasks;
+mod unsent;
 
 use std::path::Path;
 use std::sync::Arc;

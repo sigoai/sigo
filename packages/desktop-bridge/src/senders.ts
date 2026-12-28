@@ -35,6 +35,7 @@ export interface DesktopBridgeWebSurfaceSenders {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  reportWaitingMentions(waiting: boolean): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
 }
 
@@ -153,6 +154,10 @@ export function createWebSurfaceSenders(
           },
         },
       });
+    },
+    reportWaitingMentions(waiting: boolean) {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "reportWaitingMentions", value: { waiting } } });
     },
     respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput) {
       if (isDisposed()) return;

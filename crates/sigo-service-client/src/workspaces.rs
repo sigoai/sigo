@@ -19,12 +19,13 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::error::{ServiceError, ServiceResult};
 pub use crate::sync_contract::{
-    WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
+    WORKSPACE_GUEST_MUTATIONS, WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
 };
 use crate::{ServiceClient, connect_websocket};
 
 pub(crate) const WORKSPACES_PATH: &str = "/v1/workspaces";
+pub(crate) const WORKSPACE_INBOX_PATH: &str = "/v1/workspaces/inbox";
 pub(crate) const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -43,6 +44,27 @@ pub enum WorkspaceRole {
     Owner,
     Member,
     Guest,
+}
+
+/// Tells a Guest why a change was refused. The Service only says so as `GUEST_READ_ONLY`.
+pub const GUEST_REFUSAL_MESSAGE: &str = "Guests can only view and comment in this Workspace.";
+
+impl WorkspaceRole {
+    /// Whether this role may send `mutation_type`, as the sync contract declares it (ADR-0112).
+    pub fn may_send(self, mutation_type: &str) -> bool {
+        self != Self::Guest || WORKSPACE_GUEST_MUTATIONS.contains(&mutation_type)
+    }
+}
+
+/// A person in a Workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMember {
+    pub account_id: AccountId,
+    pub name: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub role: WorkspaceRole,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,18 +123,9 @@ pub struct WorkspaceChangeRecord {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WorkspaceSnapshotPhase {
-    Open,
-    Closed,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceSnapshotCollection {
     pub collection: String,
-    #[serde(default)]
-    pub phase: Option<WorkspaceSnapshotPhase>,
     pub items: Vec<Value>,
 }
 
@@ -195,9 +208,13 @@ pub enum WorkspaceSyncEvent {
     },
     SnapshotChunk {
         collection: String,
-        #[serde(default)]
-        phase: Option<WorkspaceSnapshotPhase>,
         items: Vec<Value>,
+    },
+    /// Everything before this is what a first view needs. `total_count` rows of other collections
+    /// follow, which `SnapshotStart` did not count.
+    #[serde(rename_all = "camelCase")]
+    SnapshotDeferred {
+        total_count: i64,
     },
     SnapshotEnd {
         seq: i64,
@@ -246,6 +263,17 @@ struct OrpcErrorBody {
 #[serde(rename_all = "camelCase")]
 struct PullInput {
     since_seq: i64,
+    without_deferred: bool,
+}
+
+impl PullInput {
+    /// Asks for what a first view needs. The rest, such as every comment, comes over the live stream.
+    fn first_view(since_seq: i64) -> Self {
+        Self {
+            since_seq,
+            without_deferred: true,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -349,28 +377,47 @@ async fn parse_orpc_response<T: for<'de> Deserialize<'de>>(
     Ok(envelope.json)
 }
 
+async fn parse_rest_response<T: for<'de> Deserialize<'de>>(
+    response: reqwest::Response,
+) -> ServiceResult<T> {
+    let status = response.status().as_u16();
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
+    if status == 429 {
+        return Err(ServiceError::RateLimited);
+    }
+    if !(200..300).contains(&status) {
+        return Err(ServiceError::Status {
+            status,
+            code: None,
+            message: None,
+        });
+    }
+    response
+        .json()
+        .await
+        .map_err(ServiceError::invalid_http_response)
+}
+
 impl ServiceClient {
+    /// Whether somebody who mentioned the person waits in a Workspace (`GET /v1/workspaces/inbox`).
+    pub async fn mention_waits(&self, bearer: &str) -> ServiceResult<bool> {
+        #[derive(Deserialize)]
+        struct Inbox {
+            #[serde(default)]
+            mentions: Vec<serde::de::IgnoredAny>,
+        }
+        let url = self.endpoint(WORKSPACE_INBOX_PATH)?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        let inbox: Inbox = parse_rest_response(response).await?;
+        Ok(!inbox.mentions.is_empty())
+    }
+
     pub async fn list_workspaces(&self, bearer: &str) -> ServiceResult<Vec<Workspace>> {
         let url = self.endpoint(WORKSPACES_PATH)?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        let status = response.status().as_u16();
-        if status == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !(200..300).contains(&status) {
-            return Err(ServiceError::Status {
-                status,
-                code: None,
-                message: None,
-            });
-        }
-        response
-            .json::<Vec<Workspace>>()
-            .await
-            .map_err(ServiceError::invalid_http_response)
+        parse_rest_response(response).await
     }
 
     pub async fn get_workspace(
@@ -401,6 +448,29 @@ impl ServiceClient {
             .json::<Workspace>()
             .await
             .map_err(ServiceError::invalid_http_response)
+    }
+
+    pub async fn list_workspace_members(
+        &self,
+        bearer: &str,
+        workspace_id: &WorkspaceId,
+    ) -> ServiceResult<Vec<WorkspaceMember>> {
+        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/members"))?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        match response.status().as_u16() {
+            200..=299 => response
+                .json()
+                .await
+                .map_err(ServiceError::invalid_http_response),
+            401 => Err(ServiceError::Unauthorized),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            }),
+        }
     }
 
     pub async fn create_workspace(
@@ -548,7 +618,12 @@ impl ServiceClient {
         since_seq: i64,
     ) -> ServiceResult<WorkspacePullOutput> {
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
+            .send_sync_rpc(
+                bearer,
+                workspace_id,
+                "pull",
+                &PullInput::first_view(since_seq),
+            )
             .await?;
         parse_orpc_response(response).await
     }
@@ -563,7 +638,12 @@ impl ServiceClient {
         since_seq: i64,
     ) -> ServiceResult<StreamedPull> {
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
+            .send_sync_rpc(
+                bearer,
+                workspace_id,
+                "pull",
+                &PullInput::first_view(since_seq),
+            )
             .await?;
         let status = response.status().as_u16();
         if status == 401 {

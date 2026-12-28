@@ -44,6 +44,24 @@ function taskListRowOrder(items: readonly VirtualListItem[]): TaskListRowOrder {
   return order;
 }
 
+/** What the keyboard needs to know about the rows of a list. */
+export function rowsInOrder(
+  items: readonly VirtualListItem[],
+  firstTask: VirtualListItem | undefined = items.find((item) => item.kind === "task"),
+) {
+  // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
+  const getRowOrder = () => taskListRowOrder(items);
+  /** The selected row while it is in the list, otherwise the first one. */
+  const resolveActive = (selected: string | null): ActiveTaskRow | null => {
+    const taskId = selected && getRowOrder().idsByOccurrence.get(selected);
+    if (selected && taskId) return { occurrence: selected, taskId };
+    return firstTask?.kind === "task"
+      ? { occurrence: taskOccurrence(firstTask), taskId: firstTask.task.id }
+      : null;
+  };
+  return { getRowOrder, resolveActive };
+}
+
 export function useTaskListRows({
   groups,
   grouping,
@@ -92,14 +110,7 @@ export function useTaskListRows({
     projectsById,
   ]);
 
-  // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
-  const getRowOrder = () => taskListRowOrder(flatItems);
-  /** The selected row while it is in the list, otherwise the first one. */
-  const resolveActive = (selected: string | null): ActiveTaskRow | null => {
-    const taskId = selected && getRowOrder().idsByOccurrence.get(selected);
-    if (selected && taskId) return { occurrence: selected, taskId };
-    return firstTask ? { occurrence: taskOccurrence(firstTask), taskId: firstTask.task.id } : null;
-  };
+  const { getRowOrder, resolveActive } = rowsInOrder(flatItems, firstTask);
   const memberNameById = new Map<string, string>();
   for (const member of members) {
     memberNameById.set(member.accountId, member.name);

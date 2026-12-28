@@ -139,19 +139,14 @@ export const workspaceChangeRecordSchema: z.ZodObject<{
 });
 export type WorkspaceChangeRecord = z.infer<typeof workspaceChangeRecordSchema>;
 
-export const workspaceSnapshotPhaseSchema: z.ZodEnum<{ open: "open"; closed: "closed" }> = z.enum([
-  "open",
-  "closed",
-]);
-export type WorkspaceSnapshotPhase = z.infer<typeof workspaceSnapshotPhaseSchema>;
-
 export const workspaceSnapshotCollectionSchema: z.ZodObject<{
   collection: z.ZodString;
-  phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
+  deferred: z.ZodOptional<z.ZodLiteral<true>>;
   items: z.ZodArray<z.ZodUnknown>;
 }> = z.object({
   collection: z.string().min(1),
-  phase: workspaceSnapshotPhaseSchema.optional(),
+  /** Sent after every other collection: a first view does not need it (ADR-0112). */
+  deferred: z.literal(true).optional(),
   items: z.array(z.unknown()),
 });
 export type WorkspaceSnapshotCollection = z.infer<typeof workspaceSnapshotCollectionSchema>;
@@ -175,13 +170,18 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
       type: z.ZodLiteral<"snapshot_start">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
+      role: typeof syncRoleSchema;
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_chunk">;
       collection: z.ZodString;
-      phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
       items: z.ZodArray<z.ZodUnknown>;
+    }>,
+    z.ZodObject<{
+      type: z.ZodLiteral<"snapshot_deferred">;
+      collections: z.ZodArray<z.ZodString>;
+      totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_end">;
@@ -210,13 +210,23 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     type: z.literal("snapshot_start"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
+    /** The first view needs it: it decides what the person may do there. */
+    role: syncRoleSchema,
     totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_chunk"),
     collection: z.string().min(1),
-    phase: workspaceSnapshotPhaseSchema.optional(),
     items: z.array(z.unknown()),
+  }),
+  /**
+   * Everything a first view needs has been sent. The chunks up to `snapshot_end` hold only the named
+   * collections, which `snapshot_start` left out of `totalCount`.
+   */
+  z.object({
+    type: z.literal("snapshot_deferred"),
+    collections: z.array(z.string().min(1)).min(1),
+    totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_end"),
@@ -247,6 +257,15 @@ export const workspaceSyncInputSchema: z.ZodObject<{
   sinceSeq: z.number().int().min(0),
 });
 export type WorkspaceSyncInput = z.infer<typeof workspaceSyncInputSchema>;
+
+export const workspacePullInputSchema: z.ZodObject<{
+  sinceSeq: z.ZodNumber;
+  withoutDeferred: z.ZodOptional<z.ZodLiteral<true>>;
+}> = workspaceSyncInputSchema.extend({
+  /** Leaves the deferred collections out of a snapshot. A replica that asks so is incomplete. */
+  withoutDeferred: z.literal(true).optional(),
+});
+export type WorkspacePullInput = z.infer<typeof workspacePullInputSchema>;
 
 export const workspaceMutateInputSchema: z.ZodObject<{
   mutationId: z.ZodString;
@@ -362,7 +381,7 @@ export type WorkspaceSyncContract = {
     typeof workspaceMutateInputSchema,
     typeof workspaceMutateOutputSchema
   >;
-  readonly pull: SyncProcedure<typeof workspaceSyncInputSchema, typeof workspacePullOutputSchema>;
+  readonly pull: SyncProcedure<typeof workspacePullInputSchema, typeof workspacePullOutputSchema>;
   readonly query: SyncProcedure<
     typeof workspaceQueryInputSchema,
     typeof workspaceQueryOutputSchema
@@ -375,7 +394,7 @@ export const workspaceSyncContract: WorkspaceSyncContract = {
   // events are validated explicitly with `workspaceSyncEventSchema` at both send and receive boundaries.
   sync: syncBase.input(workspaceSyncInputSchema).output(type<WorkspaceSyncStream>()),
   mutate: syncBase.input(workspaceMutateInputSchema).output(workspaceMutateOutputSchema),
-  pull: syncBase.input(workspaceSyncInputSchema).output(workspacePullOutputSchema),
+  pull: syncBase.input(workspacePullInputSchema).output(workspacePullOutputSchema),
   query: syncBase.input(workspaceQueryInputSchema).output(workspaceQueryOutputSchema),
 };
 

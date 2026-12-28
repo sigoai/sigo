@@ -96,11 +96,13 @@ pub use webhooks::{
     SealedWebhookBoxJson, SealedWebhookDeliveryJson,
 };
 pub use workspaces::{
-    CreateWorkspaceInput, SnapshotItemError, StreamedPull, StreamedPullHeader,
-    UpdateWorkspaceInput, WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
+    CreateWorkspaceInput, GUEST_REFUSAL_MESSAGE, SnapshotItemError, StreamedPull,
+    StreamedPullHeader, UpdateWorkspaceInput, WORKSPACE_GUEST_MUTATIONS,
+    WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
-    Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceMutateInput, WorkspacePullOutput,
-    WorkspaceQueryInput, WorkspaceRole, WorkspaceSnapshotCollection, WorkspaceSyncEvent,
+    Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceMember, WorkspaceMutateInput,
+    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole, WorkspaceSnapshotCollection,
+    WorkspaceSyncEvent,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);

@@ -8,6 +8,7 @@ import {
   OVERLAY_SHORTCUT_CLASS,
   overlayContentVariants,
 } from "../../ui/index.ts";
+import type { EditorMenuCommand, EditorMenuPosition } from "./use-editor-menu.ts";
 
 // Full `/` command menu matching DeskWorkspaceDocuments (`slash` state; Decision 0077, ADR-0069).
 // Grouped into Text, Lists, and Blocks with Markdown shortcut badges and one-line descriptions.
@@ -40,11 +41,7 @@ export interface DocumentSlashItem {
   readonly keywords: readonly string[];
 }
 
-export interface ActiveDocumentSlashCommand {
-  readonly from: number;
-  readonly to: number;
-  readonly query: string;
-}
+export type ActiveDocumentSlashCommand = EditorMenuCommand;
 
 export const DOCUMENT_SLASH_GROUPS: readonly DocumentSlashGroup[] = ["Text", "Lists", "Blocks"];
 
@@ -281,7 +278,7 @@ export interface DocumentSlashMenuProps {
   readonly selectedIndex: number;
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: DocumentSlashItem) => void;
-  readonly position?: { readonly top: number; readonly left: number } | undefined;
+  readonly position?: EditorMenuPosition | undefined;
   /** Each item's description under its name (Task detail, decision 0166) instead of one footer for the pointed item. */
   readonly describeItems?: boolean | undefined;
 }
@@ -306,7 +303,7 @@ export function DocumentSlashMenu({
       role="menu"
       aria-label="Insert block"
       data-slot="document-slash-menu"
-      style={position ? { top: position.top, left: position.left } : undefined}
+      style={position}
       className={cn(
         overlayContentVariants(),
         "thin-scroll sigo-doc-slash-menu absolute z-20 box-border w-70 overflow-y-auto",

@@ -157,13 +157,7 @@ export function createItemsModule(): WorkspaceContentModule {
           closed: row["closed"] === 1,
         };
       };
-      const openItems = rows.filter((row) => row["closed"] === 0).map(mapRow);
-      const closedItems = rows.filter((row) => row["closed"] === 1).map(mapRow);
-      return [
-        // Intentionally emit closed before open to prove router/kernel sends open first.
-        { collection: "items", phase: "closed", items: closedItems },
-        { collection: "items", phase: "open", items: openItems },
-      ];
+      return [{ collection: "items", items: rows.map(mapRow) }];
     },
   };
 }

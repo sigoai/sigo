@@ -6,10 +6,10 @@ use crate::manager::handlers::{Credential, WorkspaceQuery};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
 use sigo_service_client::{
-    WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
-    Workspace, WorkspaceRole,
+    ServiceClient, ServiceOrigin, WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL,
+    WORKSPACE_SYNC_REQUIRED_FIELDS, Workspace, WorkspaceRole,
 };
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, WorkspaceId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -52,9 +52,12 @@ fn valid_row(collection: &str) -> Value {
             "color": "label-gray", "category": "unstarted", "position": 0, "roles": [],
             "mergedIntoId": null, "deletedAt": null
         }),
+        "task_comment_threads" => json!({
+            "id": "comment-1", "taskId": "task-1", "resolution": null
+        }),
         "task_comments" => json!({
-            "id": "comment-1", "taskId": "task-1", "body": "Done", "authorId": "acct-1",
-            "createdAt": 1
+            "id": "comment-1", "taskId": "task-1", "threadId": "comment-1", "body": "Done",
+            "authorId": "acct-1", "authorName": "Ada", "via": null, "createdAt": 1, "editedAt": null, "deletedAt": null
         }),
         "documents" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "shortId": "660a1cdcc11b",
@@ -224,6 +227,71 @@ async fn an_unreadable_pull_fails_and_keeps_the_last_valid_rows() {
             "the cursor stays before the unreadable row"
         );
     }
+}
+
+/// The Task list does not wait for the comments (ADR-0112): a pull serves it at once, and the missing
+/// cursor makes the live stream fetch the whole Workspace.
+#[tokio::test]
+async fn a_pulled_snapshot_serves_the_task_list_and_never_replaces_a_newer_whole_one() {
+    let mut newer = valid_row(TASKS_COLLECTION);
+    newer["title"] = json!("From the pull");
+    let snapshot = json!({ "json": {
+        "mode": "snapshot", "seq": 2, "workspaceKey": "PAY", "role": "owner",
+        "collections": [{ "collection": "tasks", "items": [newer] }]
+    }})
+    .to_string();
+    let workspace_id: WorkspaceId = WORKSPACE_ID.parse().unwrap();
+    let title = async |store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope| {
+        let list = store
+            .read_task_list(
+                scope,
+                &workspace_id,
+                &crate::mutations::TaskFilters::default(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        list.tasks[0].title.clone()
+    };
+
+    let (origin, server) = serve_http_once("200 OK", snapshot.clone()).await;
+    let pulling = credential(origin);
+    let store = seeded_store(&pulling.scope).await;
+    assert_eq!(
+        pull(&store, &pulling).await,
+        PullOutcome::Synced {
+            mode: "snapshot",
+            seq: 2
+        }
+    );
+    server.await.unwrap();
+    assert_eq!(title(&store, &pulling.scope).await, "From the pull");
+    let cursor = store.checkpoint(&pulling.scope, &workspace_id).await;
+    assert_eq!(cursor.unwrap(), None);
+
+    // The live stream brought everything while a pull that began without a cursor was on its way.
+    let (origin, server) = serve_http_once("200 OK", snapshot).await;
+    let pulling = credential(origin);
+    let store = seeded_store(&pulling.scope).await;
+    let client = ServiceClient::new(ServiceOrigin::parse(&pulling.scope.service).unwrap()).unwrap();
+    let response = client
+        .pull_workspace_streaming("fixture-bearer", &workspace_id, 0)
+        .await
+        .unwrap();
+    server.await.unwrap();
+    store
+        .apply_pull(
+            &pulling.scope,
+            &workspace_id,
+            response,
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(title(&store, &pulling.scope).await, "Refund export");
+    let cursor = store.checkpoint(&pulling.scope, &workspace_id).await;
+    assert_eq!(cursor.unwrap(), Some(1));
 }
 
 /// Refuses every WebSocket as the Service does, counting the attempts. `frame` is sent before the

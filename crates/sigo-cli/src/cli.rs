@@ -396,6 +396,17 @@ enum WorkspaceCommand {
         #[arg(long)]
         web: bool,
     },
+    /// Show changes that an older version of Sigo queued and never sent, in all your Workspaces.
+    ///
+    /// This version does not send them. Copy what you still need, make the change again, and discard
+    /// the rest.
+    Unsent {
+        /// Discard the changes with these IDs for good. Without an ID, discard all of them.
+        #[arg(long, value_name = "ID", num_args = 0..)]
+        discard: Option<Vec<String>>,
+        #[arg(long, requires = "discard")]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -464,10 +475,19 @@ enum TaskCommand {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Post a comment on a Task.
+    /// Comment on a Task. Starts a thread, or replies to one with `--thread`.
+    ///
+    /// `@Name` or `@email` mentions a member of the Workspace. In code, or as `\\@`, it stays text.
+    ///
+    /// A comment posted from a coding agent's terminal says which agent wrote it. That needs the
+    /// Computer service: without it the comment carries only your name.
     Comment {
         task: String,
+        /// Markdown, up to 65,536 characters.
         text: String,
+        /// Reply to this thread. `sigo task view` shows the ID.
+        #[arg(long, value_name = "THREAD")]
+        thread: Option<String>,
         #[arg(long)]
         workspace: Option<String>,
         #[arg(long)]

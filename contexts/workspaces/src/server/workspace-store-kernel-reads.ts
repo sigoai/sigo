@@ -1,7 +1,7 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 
 import type { WorkspaceRole } from "../contract.ts";
-import type { WorkspacePullOutput } from "../sync-contract.ts";
+import type { WorkspacePullInput, WorkspacePullOutput } from "../sync-contract.ts";
 import { readMeta, rosterRowSchema } from "./workspace-store-kernel-sql.ts";
 import {
   WorkspaceStoreError,
@@ -39,7 +39,7 @@ export function readWorkspaceAccess(
 
 export function pullWorkspaceChanges(
   runtime: WorkspaceStoreKernelRuntime,
-  input: { readonly accountId: string; readonly sinceSeq: number },
+  input: WorkspacePullInput & { readonly accountId: string },
 ): Promise<WorkspacePullOutput> {
   return runtime.sync.pull({
     sinceSeq: input.sinceSeq,
@@ -48,10 +48,16 @@ export function pullWorkspaceChanges(
       const { role, workspaceKey } = readWorkspaceAccess(tx, input.accountId);
       return { role, workspaceKey };
     },
-    readSnapshot: (tx, access) =>
-      runtime.modules.flatMap(
-        (mod) => mod.readSnapshot?.(tx, access.workspaceKey, input.accountId) ?? [],
+    readSnapshot: (tx, { workspaceKey }) => [
+      ...runtime.modules.flatMap(
+        (mod) => mod.readSnapshot?.(tx, workspaceKey, input.accountId) ?? [],
       ),
+      ...(input.withoutDeferred
+        ? []
+        : runtime.modules
+            .flatMap((mod) => mod.readDeferredSnapshot?.(tx, workspaceKey, input.accountId) ?? [])
+            .map(({ collection, items }) => ({ collection, items, deferred: true as const }))),
+    ],
   });
 }
 

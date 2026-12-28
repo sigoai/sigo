@@ -6,6 +6,7 @@
 //! public DTOs and errors, `schema_plan()`, and the generated `WorkspaceReplicaService`
 //! implementation.
 
+mod comments;
 mod completion;
 mod config;
 mod documents;
@@ -27,11 +28,17 @@ mod store;
 mod sync;
 mod types;
 
+pub use comments::{
+    MAX_TASK_COMMENT_LENGTH, POST_TASK_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE,
+    TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION, TaskComment, TaskCommentThread,
+    TaskCommentThreadResolution, TaskCommentThreadView, group_task_comment_threads,
+    optimistic_task_comment_threads,
+};
 pub use completion::{
     CompletionTaskCandidate, completion_receipt_revoked, completion_task_candidates,
 };
 pub use config::{
-    ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
+    ActiveAccountLink, ActiveAccountLinkPort, CallerAgentPort, Config, ReplicaCredentialPort,
     StoredReplicaCredential,
 };
 pub use documents::{create_workspace_document_list_item, queued_documents};
@@ -40,16 +47,14 @@ pub use manager::WorkspaceReplicaManager;
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
     ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,
-    TaskViewSnapshot,
+    TaskViewSnapshot, UnsentChange,
 };
 pub use mutations::{
     CacheInfo, MutationOutcome, OutboxEntry, ReplicaChange, ReplicaEntity, ReplicaMutation,
     ReplicaValidationError, TaskFilters, WorkspaceSyncMetadata, parse_replica_entity,
     validate_replica_mutation,
 };
-pub use optimistic::{
-    effective_task_project_id, optimistic_task_comments, optimistic_task_rows, select_task_rows,
-};
+pub use optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
 pub use project_validation::{
     can_restore_project, create_workspace_project_from_payload, deleted_project_message,
     is_strict_uuid, is_valid_account_id, is_valid_project_icon, is_valid_project_name,
@@ -68,9 +73,9 @@ pub use projects::{
     update_workspace_project,
 };
 pub use proto::{
-    cache_from_proto, cache_to_proto, comment_from_proto, comment_to_proto, document_from_proto,
-    document_list_item_from_proto, document_list_item_to_proto, document_to_proto,
-    project_context_from_proto, project_context_to_proto, project_from_proto,
+    cache_from_proto, cache_to_proto, comment_thread_from_proto, comment_thread_to_proto,
+    document_from_proto, document_list_item_from_proto, document_list_item_to_proto,
+    document_to_proto, project_context_from_proto, project_context_to_proto, project_from_proto,
     project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
     status_to_proto, task_from_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
     workspace_role_to_str, workspace_to_proto,
@@ -87,10 +92,9 @@ pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,
 };
 pub use types::{
-    COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION,
-    GET_DOCUMENT_QUERY, MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION,
-    REPLICA_DATABASE_FILE, StoredProjectProjection, TASK_COMMENTS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow, TaskPriority,
+    CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY,
+    MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE,
+    StoredProjectProjection, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskListRow, TaskPriority,
     TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
     UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
     WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses,

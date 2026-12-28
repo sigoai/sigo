@@ -30,6 +30,7 @@ import {
 import { roleRefusal } from "../domain/workspace-roles.ts";
 import { checkCanOwnWorkspace } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
+import { forgetMentionsOfDeleted } from "./mention-summary-store.ts";
 import { readWorkspaceRosterSnapshot } from "./roster-store.ts";
 import {
   accountNotifications,
@@ -39,6 +40,7 @@ import {
   workspaceKeyAliases,
   workspaceMemberEvents,
   workspaceMemberships,
+  workspaceMentionSummaries,
   workspaceOwnershipTransfers,
   workspaces,
 } from "./schema.ts";
@@ -121,7 +123,7 @@ export async function deleteWorkspace(
 ): Promise<DeleteWorkspaceResult> {
   const before = refusal(await findWorkspace(db, accountId, remove.id), remove);
   if (before) return before;
-  const [written] = await db
+  const markDeleted = db
     .update(workspaces)
     .set({
       deletedAt: now,
@@ -139,6 +141,7 @@ export async function deleteWorkspace(
       ),
     )
     .returning({ id: workspaces.id });
+  const [[written]] = await db.batch([markDeleted, forgetMentionsOfDeleted(db, remove.id)]);
   if (written) {
     const [row] = await deletedView(db, accountId, eq(workspaces.id, remove.id));
     if (row) return { ok: true, workspace: toDeletedWorkspace(row) };
@@ -258,6 +261,7 @@ async function purgeWorkspaces(
     db
       .delete(workspaceOwnershipTransfers)
       .where(or(inArray(workspaceOwnershipTransfers.workspaceId, ids), transferExtra)),
+    db.delete(workspaceMentionSummaries).where(inArray(workspaceMentionSummaries.workspaceId, ids)),
     db.delete(workspaceKeyAliases).where(inArray(workspaceKeyAliases.workspaceId, ids)),
     db.delete(workspaceMemberEvents).where(inArray(workspaceMemberEvents.workspaceId, ids)),
     db.delete(workspaces).where(doomed),
@@ -435,6 +439,7 @@ export async function purgeAccountWorkspaces(
         ),
       ),
     db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
+    db.delete(workspaceMentionSummaries).where(eq(workspaceMentionSummaries.accountId, accountId)),
   ] as const;
   await db.batch([cleanupStatements[0], ...cleanupStatements.slice(1)]);
 

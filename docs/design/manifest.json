@@ -7224,8 +7224,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7250,8 +7250,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7276,8 +7276,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations/Comments sections.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7302,8 +7302,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7328,8 +7328,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations/Comments sections.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7354,8 +7354,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7380,8 +7380,8 @@
             "platform": "desktop",
             "width": "narrow"
           },
-          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, Bot delegation/runs/review cards, and Comments.",
-          "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, Bot delegation/review cards, and Comments past v1.",
+          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, and Bot delegation/runs/review cards.",
+          "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, and Bot delegation/review cards past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7831,7 +7831,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "state": "comments|comment-writing",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7839,12 +7839,101 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments|comment-writing",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "state": "deleted-comment",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comment-arrived",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "`new comments` stands 12px above the end of the page.",
+          "reason": "The board places it on top of the next step card, which the page does not have yet.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments|comment-writing",
         "platform": "web",
         "width": "wide"
       },
@@ -7852,7 +7941,96 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-comments.spec.ts#shows and writes the discussion of a Task as the boards draw it",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments|comment-writing",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted-comment",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-drafts.spec.ts#a Task that is deleted while people write on it gives every text back",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comment-arrived",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-links.spec.ts#new comments wait below without moving the page, and unsent ones have no link",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "`new comments` stands 12px above the end of the page.",
+          "reason": "The board places it on top of the next step card, which the page does not have yet.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8811,9 +8989,32 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+        "component": "apps/web/src/features/tasks/task-updates-view.tsx#TaskUpdatesView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "A row shows no Bot.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Rows are 36px high, as in every other Task list, and not 34px.",
+          "reason": "`Updates` has the row of the other Task lists of the app.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -8824,9 +9025,32 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+        "component": "apps/web/src/features/tasks/task-updates-view.tsx#TaskUpdatesView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "A row shows no Bot.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Rows are 36px high, as in every other Task list, and not 34px.",
+          "reason": "`Updates` has the row of the other Task lists of the app.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10159,7 +10383,297 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
+        "state": "open|empty|offline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "open"
+          },
+          "what": "The emoji of a reaction is in color.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "writing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-writing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "replying"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-replying",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "refused"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-refused",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "resolved|conclusion"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-resolved",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "hover"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "menu"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-menu",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "editing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-editing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "deleted"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-deleted",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The toast is not part of the component.",
+          "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "long"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-long",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The cut text shows eight lines, one more than the picture.",
+          "reason": "Design Decision 0215 cuts after eight lines. The sample text on the board ends after seven."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "linked"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-linked",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "reacting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-reacting",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "The six emoji are in color, and are others than the stand-ins.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-mentioning",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mentioning"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "unread"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "assignments|work"
       },
       "platform": "desktop",
       "target": {
@@ -10170,7 +10684,297 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|assignments|work"
+        "state": "open|empty|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "open"
+          },
+          "what": "The emoji of a reaction is in color.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "writing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-writing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "replying"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-replying",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "refused"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-refused",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "resolved|conclusion"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-resolved",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "hover"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "menu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-menu",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "editing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-editing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "deleted"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-deleted",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The toast is not part of the component.",
+          "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "long"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-long",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The cut text shows eight lines, one more than the picture.",
+          "reason": "Design Decision 0215 cuts after eight lines. The sample text on the board ends after seven."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "linked"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-linked",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "reacting"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-reacting",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "reacting"
+          },
+          "what": "The six emoji are in color, and are others than the stand-ins.",
+          "reason": "The board renderer has no color emoji font yet, so the board draws gray stand-ins. The TaskActivity component spec names the emoji of the app: thumbs up, party, eyes, check, heart, smile.",
+          "ticket": "SIGO-1369"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-mentioning",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mentioning"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "unread"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "assignments|work"
       },
       "platform": "web",
       "target": {
@@ -13970,8 +14774,31 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "desktop"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1384"
+        },
+        {
+          "state": {
+            "state": "mention",
+            "platform": "desktop"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1384"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -13980,8 +14807,31 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "web"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1384"
+        },
+        {
+          "state": {
+            "state": "mention",
+            "platform": "web"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1384"
+        }
+      ]
     },
     {
       "board": "OutsideConversation",

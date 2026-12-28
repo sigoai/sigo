@@ -20,6 +20,8 @@ export interface ProjectTaskKanbanProps {
   readonly tasksById: ReadonlyMap<string, TaskRow>;
   readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
   readonly statuses: readonly TaskStatusRow[];
+  /** What this person has not read, by Task. */
+  readonly updates?: ReadonlyMap<string, unknown> | undefined;
   readonly memberNameById: ReadonlyMap<string, string>;
   readonly canMutate: boolean;
   readonly hasFilters?: boolean;

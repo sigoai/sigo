@@ -7,11 +7,15 @@ import {
 } from "@sigo/state/react";
 import { openSyncSession, syncDbName } from "@sigo/sync-client";
 import { workspaceSyncDbName } from "@sigo/workspaces/client";
+import { workspaceMemberSchema } from "@sigo/workspaces/contract";
+import { renderHook } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { readPaletteMemory, recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
+import { taskCommentDrafts } from "../tasks/task-comment-drafts.ts";
+import { useKnownMembers, writeKnownMembers } from "../workspaces/known-members.ts";
 import {
   authorizeWebEnvironment,
   authorizeWebService,
@@ -243,6 +247,57 @@ test("revocation, membership removal, and sign-out erase the affected Palette me
 
   await clearWebService(origin);
   expect(owners()).toEqual([]);
+});
+
+test("known members go with the Workspace that was left, and all of them on sign-out", async () => {
+  const origin = "https://members.example";
+  const mei = {
+    accountId: "mei",
+    name: "Mei",
+    role: "member",
+    via: "link",
+    joinedAt: 1,
+    you: false,
+  };
+  const known = (workspaceId: string) => {
+    const nothing = { data: undefined };
+    return renderHook(() => useKnownMembers({ origin }, workspaceId, nothing)).result.current;
+  };
+  for (const id of ["ws", "ws:2", "ws_kept"])
+    writeKnownMembers(origin, id, [workspaceMemberSchema.parse(mei)]);
+  expect(known("ws")).toEqual([mei]);
+
+  await eraseWorkspaceTaskStorage(origin, "ws");
+  expect(known("ws")).toEqual([]);
+  expect([known("ws:2"), known("ws_kept")]).toEqual([[mei], [mei]]);
+
+  await clearWebService(origin);
+  expect([known("ws:2"), known("ws_kept")]).toEqual([[], []]);
+});
+
+test("comment drafts go with the Workspace that was left, and all of them on sign-out", async () => {
+  const origin = "https://drafts.example";
+  const draftsOf = (workspaceId: string, serviceOrigin = origin) =>
+    taskCommentDrafts({ serviceOrigin, workspaceId, accountId: "acct" });
+  const left = draftsOf("ws_left");
+  const kept = draftsOf("ws_kept");
+  const elsewhere = draftsOf("ws_left", "https://elsewhere.example");
+  for (const drafts of [left, kept, elsewhere]) drafts.write("task:t", "t", "Half a thought");
+  const stored = () =>
+    Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(
+      (key) => key?.startsWith("sigo:task-comment-drafts:"),
+    ).length;
+  expect(stored()).toBe(3);
+
+  await eraseWorkspaceTaskStorage(origin, "ws_left");
+  expect(left.getState()).toEqual({});
+  expect(kept.getState()["task:t"]?.text).toBe("Half a thought");
+  expect(stored()).toBe(2);
+
+  await clearWebService(origin);
+  expect(kept.getState()).toEqual({});
+  expect(elsewhere.getState()["task:t"]?.text).toBe("Half a thought");
+  expect(stored()).toBe(1);
 });
 
 test("sign-out erases Workspace replicas of every contract version without enumeration", async () => {

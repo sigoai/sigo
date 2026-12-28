@@ -11,11 +11,11 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
-use sigo_service_client::WorkspaceRole;
 use sigo_service_client::{
     ConflictChoice, DocumentBlockConflict, DocumentConflictDecision, DocumentEditErrorCode,
     SaveDocumentEditInput, SaveDocumentEditResult,
 };
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceRole};
 use sigo_service_client::{ServiceClient, ServiceError};
 use sigo_workspace_replica::{
     CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
@@ -427,7 +427,7 @@ pub async fn run_create(
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             "sigo document list",
         ));
     }
@@ -629,7 +629,7 @@ pub async fn run_edit(
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             "sigo document list",
         ));
     }

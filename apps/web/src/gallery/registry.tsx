@@ -8,6 +8,7 @@ import { botFreshStartEntries } from "./entries/bot-fresh-start.tsx";
 import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
+import { commentEntries } from "./entries/comments.tsx";
 import { computerServiceEntries } from "./entries/computer-service.tsx";
 import { connectorCardEntries } from "./entries/connector-card.tsx";
 import { connectorDialogEntries } from "./entries/connector-dialog.tsx";
@@ -24,6 +25,7 @@ import { patternEntries } from "./entries/patterns.tsx";
 import { reviewCardEntries } from "./entries/review-card.tsx";
 import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
+import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import type { GalleryEntry } from "./entry.ts";
@@ -38,6 +40,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...botMaterialsEntries,
   ...botModelSettingsEntries,
   ...chatEntries,
+  ...commentEntries,
   ...computerServiceEntries,
   ...connectorDialogEntries,
   ...connectorEntries,
@@ -55,6 +58,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...connectorCardEntries,
   ...statusPickerEntries,
   ...subTaskEntries,
+  ...taskActivityEntries,
   ...taskListViewEntries,
   ...workspaceShareEntries,
 };

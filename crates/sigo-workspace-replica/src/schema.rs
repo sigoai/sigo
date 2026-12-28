@@ -178,6 +178,32 @@ const MIG_9_RECORD_CONTRACT_VERSION: Migration = Migration {
     ",
 };
 
+// A Task view reads its discussion without scanning every comment of the Workspace. Comments have no
+// number, so they no longer take part in the index of numbers.
+const MIG_10_INDEX_TASK_COMMENTS: Migration = Migration {
+    version: 10,
+    name: "index_task_comments",
+    sql: "
+        DROP INDEX replica_entity_number;
+        CREATE INDEX replica_entity_number
+          ON replica_entities(scope_id, workspace_id, collection, number)
+          WHERE number IS NOT NULL;
+        CREATE INDEX replica_comment_threads_by_task
+          ON replica_entities(scope_id, workspace_id, json_extract(data, '$.taskId'))
+          WHERE collection = 'task_comment_threads';
+        CREATE INDEX replica_comments_by_thread
+          ON replica_entities(scope_id, workspace_id, json_extract(data, '$.threadId'))
+          WHERE collection = 'task_comments';
+    ",
+};
+
+// The CLI tells people once about changes that an older version queued and that were never sent.
+const MIG_11_TELL_UNSENT_CHANGES: Migration = Migration {
+    version: 11,
+    name: "tell_unsent_changes",
+    sql: "ALTER TABLE replica_outbox ADD COLUMN told_at INTEGER;",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -190,5 +216,7 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_7_RENAME_SUB_TASK_ORDER_KEY,
         MIG_8_MANUAL_ORDER,
         MIG_9_RECORD_CONTRACT_VERSION,
+        MIG_10_INDEX_TASK_COMMENTS,
+        MIG_11_TELL_UNSENT_CHANGES,
     ],
 };

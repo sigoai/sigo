@@ -774,25 +774,22 @@ describe("TaskListView", () => {
   });
 
   it("copies the content of queued changes that an older version made and never synced", async () => {
-    const { session } = await createSeededSession({ tasks: [] });
+    const { session, emitRejection } = await createSeededSession({ tasks: [] });
     sessions.push(session);
     const values = { id: "t-41", title: "Keep this input" };
-    renderList({
-      session: {
-        ...session,
-        listArchivedMutations: async () => [
-          {
-            mutationId: "offline-edit",
-            type: "tasks.create",
-            payload: values,
-            code: "INVALID_MUTATION",
-            reason: "Made with an older version",
-          },
-        ],
-      },
-    });
+    const change = {
+      mutationId: "offline-edit",
+      type: "tasks.create",
+      payload: values,
+      code: "INVALID_MUTATION" as const,
+      reason:
+        "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.",
+    };
+    renderList({ session: { ...session, listArchivedMutations: async () => [change] } });
+    // The outbox reports it like any other refusal, whose notice would cover this one for some seconds.
+    act(() => emitRejection(change));
 
-    const copy = await screen.findByRole("button", { name: "Copy" });
+    const copy = await screen.findByRole("button", { name: "Copy" }, { timeout: 2_000 });
     expect(screen.getByText("A change was not synced")).toBeVisible();
     const writeText = vi.fn(async (_text: string) => undefined);
     vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
@@ -805,6 +802,27 @@ describe("TaskListView", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("says on the list that a comment was not posted, and where its text is", async () => {
+    const task = makeTask({ id: "t-41", number: 41, identifier: "PAY-41", title: "Pay click" });
+    const { session, emitRejection } = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+    renderList({ session });
+    act(() => {
+      emitRejection({
+        mutationId: "m-1",
+        type: "tasks.postComment",
+        payload: { id: "c-1", taskId: "t-41", body: "Refused words" },
+        code: "INVALID_MUTATION",
+        reason: "No",
+      });
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Your comment was not postedOpen PAY-41 to post it again. Your text is still there.",
+    );
+    // It is not one of the changes whose raw content is offered.
+    await waitFor(() => expect(screen.queryByText("A change was not synced")).toBeNull());
   });
 
   it("shows non-blocking rejection toast without modal dialogs when the server rejects a mutation", async () => {

@@ -239,12 +239,65 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
 ]);
 export type AccountNotification = z.infer<typeof accountNotificationSchema>;
 
+/** The comment that names the person and has waited longest in one Workspace (ADR-0112). */
+export const waitingMentionSchema: z.ZodObject<{
+  taskNumber: z.ZodNumber;
+  taskTitle: z.ZodString;
+  commentId: z.ZodString;
+  actorId: z.ZodString;
+  via: z.ZodNullable<z.ZodString>;
+  excerpt: z.ZodString;
+  at: z.ZodNumber;
+  since: z.ZodNumber;
+}> = z.object({
+  taskNumber: z.number().int().positive(),
+  taskTitle: z.string(),
+  commentId: z.string().min(1),
+  actorId: accountIdSchema,
+  /** The coding agent that wrote it for them. */
+  via: z.string().nullable(),
+  excerpt: z.string(),
+  at: z.number().int(),
+  /** Since when somebody waits on this Task. The comment may be a later one. */
+  since: z.number().int(),
+});
+export type WaitingMention = z.infer<typeof waitingMentionSchema>;
+
+/** Who waits for the person in one Workspace, whether or not it is open. */
+export const workspaceInboxMentionSchema: z.ZodObject<{
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  taskKey: z.ZodString;
+  taskTitle: z.ZodString;
+  commentId: z.ZodString;
+  actorName: z.ZodNullable<z.ZodString>;
+  via: z.ZodNullable<z.ZodString>;
+  excerpt: z.ZodString;
+  at: z.ZodNumber;
+  since: z.ZodNumber;
+}> = z.object({
+  workspace: workspaceInboxWorkspaceSchema,
+  taskKey: z.string().min(1),
+  taskTitle: z.string(),
+  commentId: z.string().min(1),
+  /** Null once their Account is gone. */
+  actorName: z.string().nullable(),
+  via: z.string().nullable(),
+  excerpt: z.string(),
+  at: z.number().int(),
+  since: z.number().int(),
+});
+export type WorkspaceInboxMention = z.infer<typeof workspaceInboxMentionSchema>;
+
 export const workspaceInboxOutputSchema: z.ZodObject<{
   items: z.ZodArray<typeof workspaceInboxItemSchema>;
   notifications: z.ZodArray<typeof accountNotificationSchema>;
+  mentions: z.ZodOptional<z.ZodArray<typeof workspaceInboxMentionSchema>>;
 }> = z.object({
   items: z.array(workspaceInboxItemSchema),
   notifications: z.array(accountNotificationSchema),
+  // A field of its own: installed clients refuse the whole Inbox for a `kind` that they do not know.
+  /** One for each Workspace where somebody waits, the longest wait first. Absent when nobody does. */
+  mentions: z.array(workspaceInboxMentionSchema).optional(),
 });
 export type WorkspaceInboxOutput = z.infer<typeof workspaceInboxOutputSchema>;
 

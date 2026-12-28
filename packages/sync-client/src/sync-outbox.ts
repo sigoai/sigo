@@ -64,6 +64,8 @@ export { syncPatchConditionSchema, type SyncPatchCondition };
 export interface SyncClientMutateInput extends SyncMutateInput {
   readonly resume?: boolean | undefined;
   readonly optimistic?: readonly SyncOptimisticOp[] | undefined;
+  /** Called once the outbox has the change on this device, so that a stop of the app cannot lose it. */
+  readonly onQueued?: (() => void) | undefined;
 }
 
 export const syncMutationRejectionSchema: z.ZodObject<{
@@ -105,6 +107,14 @@ export class SyncMutationRejectedError<Code extends string = string> extends Non
     if (rejection.data !== undefined) {
       this.data = rejection.data;
     }
+  }
+}
+
+/** The change never reached the outbox, so nothing will send it: its content is only with the caller. */
+export class SyncMutationNotQueuedError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "SyncMutationNotQueuedError";
   }
 }
 
@@ -167,6 +177,8 @@ export interface SyncOutboxStore {
   remove(mutationId: string): Promise<void>;
   archive(rejection: SyncMutationRejection): Promise<void>;
   listArchived(): Promise<SyncMutationRejection[]>;
+  /** Removes an archived change. One that still waits to be sent stays. */
+  discardArchived(mutationId: string): Promise<void>;
   recordRetry(mutationId: string, error: Error): Promise<number>;
   resetRetryDelays(): Promise<void>;
   clear(): Promise<void>;
@@ -320,14 +332,17 @@ export function createSyncOutboxStore(
     },
 
     async listArchived() {
-      const archived: SyncMutationRejection[] = [];
-      for (const tx of await manager.getAll()) {
-        const parsed = outboxMetadataSchema.safeParse(tx.metadata);
-        if (parsed.success && parsed.data.archivedRejection) {
-          archived.push(parsed.data.archivedRejection);
-        }
-      }
-      return archived;
+      return (await manager.getAll())
+        .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .flatMap((tx) => {
+          const rejection = outboxMetadataSchema.safeParse(tx.metadata).data?.archivedRejection;
+          return rejection ? [rejection] : [];
+        });
+    },
+
+    async discardArchived(mutationId) {
+      const existing = await this.find(mutationId);
+      if (existing && "code" in existing) await manager.remove(mutationId);
     },
 
     async recordRetry(mutationId: string, error: Error): Promise<number> {

@@ -28,36 +28,24 @@ export const syncChangeRecordSchema: z.ZodObject<{
 });
 export type SyncChangeRecord = z.infer<typeof syncChangeRecordSchema>;
 
-export const syncSnapshotPhaseSchema: z.ZodEnum<{ open: "open"; closed: "closed" }> = z.enum([
-  "open",
-  "closed",
-]);
-export type SyncSnapshotPhase = z.infer<typeof syncSnapshotPhaseSchema>;
-
-export const syncSnapshotCollectionSchema: z.ZodObject<{
-  collection: z.ZodString;
-  phase: z.ZodOptional<typeof syncSnapshotPhaseSchema>;
-  items: z.ZodArray<z.ZodUnknown>;
-}> = z.object({
-  collection: z.string().min(1),
-  phase: syncSnapshotPhaseSchema.optional(),
-  items: z.array(z.unknown()),
-});
-export type SyncSnapshotCollection = z.infer<typeof syncSnapshotCollectionSchema>;
-
 export const syncEventSchema: z.ZodDiscriminatedUnion<
   readonly [
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_start">;
       seq: z.ZodNumber;
       scopeKey: z.ZodOptional<z.ZodString>;
+      role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_chunk">;
       collection: z.ZodString;
-      phase: z.ZodOptional<typeof syncSnapshotPhaseSchema>;
       items: z.ZodArray<z.ZodUnknown>;
+    }>,
+    z.ZodObject<{
+      type: z.ZodLiteral<"snapshot_deferred">;
+      collections: z.ZodArray<z.ZodString>;
+      totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_end">;
@@ -85,13 +73,18 @@ export const syncEventSchema: z.ZodDiscriminatedUnion<
     type: z.literal("snapshot_start"),
     seq: z.number().int().min(0),
     scopeKey: z.string().optional(),
+    role: syncRoleSchema.nullable().optional(),
     totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_chunk"),
     collection: z.string().min(1),
-    phase: syncSnapshotPhaseSchema.optional(),
     items: z.array(z.unknown()),
+  }),
+  z.object({
+    type: z.literal("snapshot_deferred"),
+    collections: z.array(z.string().min(1)).min(1),
+    totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_end"),

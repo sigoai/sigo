@@ -8,7 +8,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
+import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -34,6 +34,7 @@ import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { TaskPageScroll } from "./task-page-scroll.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
@@ -49,6 +50,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
+  linkedCommentId,
   onCloseTask,
   onOpenTask,
   onOpenProject,
@@ -64,7 +66,6 @@ export function TaskDetailView({
     workspace,
     serviceOrigin,
     session,
-    sessionSeq,
     members,
     currentAccountId,
     getAuthToken,
@@ -73,7 +74,6 @@ export function TaskDetailView({
     queueNewTaskCollabSync,
     canMutate,
     workspaceKey,
-    isOffline,
     toastNotice,
     newTaskOpen,
     openNewTask,
@@ -89,6 +89,7 @@ export function TaskDetailView({
   const statusesQuery = useWorkspaceTaskStatuses(session);
   const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
+  const updates = useTaskUpdates(session);
   const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
   const statuses = statusesQuery.items;
@@ -326,10 +327,7 @@ export function TaskDetailView({
             onClose: () => updateHistoryOpen(false),
           })}
 
-        <section
-          aria-label="Task"
-          className="flex min-w-0 flex-1 justify-center overflow-y-auto px-10 pt-2 pb-16"
-        >
+        <TaskPageScroll hasNotice={toastNotice !== null}>
           <div className="flex w-full max-w-170 flex-none flex-col gap-5">
             <div>
               <TaskDetailTitle
@@ -373,6 +371,7 @@ export function TaskDetailView({
               childrenByParent={childrenByParent}
               progressByParent={progressByParent}
               statuses={statuses}
+              updates={updates}
               projects={projects}
               members={members}
               workspace={workspace}
@@ -397,23 +396,20 @@ export function TaskDetailView({
               getToken={getAuthToken}
             />
 
-            {/* Activity system timeline */}
             <TaskActivityTimeline
-              serviceOrigin={serviceOrigin}
-              workspaceId={workspace.id}
-              taskId={task.id}
-              taskUpdatedAt={task.updatedAt}
-              session={session}
-              sessionSeq={sessionSeq}
+              key={`activity:${task.id}`}
+              task={task}
+              // Without the ones that have no number yet: the Service does not know them, nor their event.
+              subTaskIds={(childrenByParent.get(task.id) ?? [])
+                .flatMap(({ id, number }) => (number === null ? [] : [id]))
+                .join(" ")}
               statuses={statuses}
-              members={members}
-              isOffline={isOffline}
               now={now}
               eventsOverride={eventsOverride}
+              linkedCommentId={linkedCommentId}
             />
           </div>
-        </section>
-
+        </TaskPageScroll>
         {/* Right-hand Properties column or SIGO-655 Description history panel on wide viewports */}
         {!isNarrow &&
           (historyOpen && renderHistoryPanel ? (
@@ -427,7 +423,7 @@ export function TaskDetailView({
           ))}
       </div>
 
-      {toastNotice && (
+      {toastNotice && toastNotice.aboutTaskId !== task.id && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </div>

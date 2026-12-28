@@ -1,4 +1,8 @@
+import { InputRule } from "@tiptap/core";
 import { TaskItem } from "@tiptap/extension-list";
+
+/** `- ` has already made a list by the time `[ ] ` is typed, so this turns that one point into a checklist row. */
+const CHECKBOX_IN_LIST_RE = /^\[([ x]?)\]\s$/u;
 
 /**
  * A converted checklist row keeps its Yjs container and nested blocks. The owned mention replaces
@@ -21,6 +25,33 @@ export const CollabChecklistItem: typeof TaskItem = TaskItem.extend({
   renderMarkdown(node, helpers, context) {
     const result = this.parent?.(node, helpers, context) ?? "";
     return node.attrs?.["converted"] === true ? result.replace(/^- \[[ x]\] /u, "- ") : result;
+  },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: CHECKBOX_IN_LIST_RE,
+        handler: ({ state, range, match }) => {
+          const { $from } = state.selection;
+          const itemDepth = $from.depth - 1;
+          const taskList = state.schema.nodes["taskList"];
+          if (
+            !taskList ||
+            itemDepth < 2 ||
+            $from.node(itemDepth).type.name !== "listItem" ||
+            $from.index(itemDepth) !== 0 ||
+            $from.node(itemDepth - 1).type.name === "orderedList"
+          )
+            return null;
+          state.tr
+            .setNodeMarkup($from.before(itemDepth - 1), taskList)
+            .setNodeMarkup($from.before(itemDepth), this.type, { checked: match[1] === "x" })
+            .delete(range.from, range.to);
+          return undefined;
+        },
+      }),
+      ...(this.parent?.() ?? []),
+    ];
   },
 
   addNodeView() {

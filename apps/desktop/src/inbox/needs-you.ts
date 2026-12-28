@@ -22,6 +22,14 @@ export interface WaitingAgent {
   readonly canOpen: boolean;
 }
 
+/** An agent waits for the person, or somebody who mentioned them in a Workspace. */
+export function anyoneWaits(
+  inbox: SidebarInboxSliceVm | undefined,
+  bots: SidebarBotsSliceVm | undefined,
+): boolean {
+  return countNeedsYou(inbox) > 0 || Boolean(bots?.mentionWaiting);
+}
+
 /** How many things wait for the person. The native projection counts them, for every surface. */
 export function countNeedsYou(inbox: SidebarInboxSliceVm | undefined): number {
   return inbox?.needsYouCount ?? 0;

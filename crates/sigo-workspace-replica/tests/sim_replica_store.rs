@@ -4,7 +4,7 @@
 //! receipt revocation, Guest rejection, and optimistic read overlays with soft-delete tombstones
 //! (ADR-0085 section 2, P0 item 4).
 
-use sigo_types::id::{DocumentId, ProjectId, TaskId};
+use sigo_types::id::{DocumentId, ProjectId, TaskCommentId, TaskId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -370,14 +370,12 @@ impl Model {
             return Vec::new();
         }
         let ws = &self.workspaces[workspace_id];
-        if ws.role == WorkspaceRole::Guest {
-            return Vec::new();
-        }
         let scope_key = Model::scope_for(workspace_id).scope_key();
         let checkpoint = self.checkpoints.get(workspace_id).copied().unwrap_or(0);
         self.outbox
             .iter()
             .filter(|entry| entry.scope_key == scope_key && entry.workspace_id == workspace_id)
+            .filter(|entry| ws.role.may_send(&entry.mutation.mutation_type))
             .filter(|entry| match &entry.outcome {
                 None => true,
                 Some(ModelOutcome::Confirmed { seq, .. }) => *seq > checkpoint,
@@ -561,11 +559,15 @@ impl Model {
         ordered
     }
 
-    fn expected_comments(&self, workspace_id: &str, task_id: &str) -> Vec<TaskComment> {
+    fn expected_comment_threads(
+        &self,
+        workspace_id: &str,
+        task_id: &str,
+    ) -> Vec<TaskCommentThreadView> {
         let account_id = self.account_for(workspace_id);
-        let mut comments = Vec::new();
+        let mut threads: Vec<TaskCommentThreadView> = Vec::new();
         for entry in self.overlay_entries(workspace_id) {
-            if entry.mutation.mutation_type != COMMENT_TASK_MUTATION {
+            if entry.mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
                 continue;
             }
             let Some(obj) = entry.mutation.payload.as_object() else {
@@ -577,25 +579,35 @@ impl Model {
             let Some(id) = obj.get("id").and_then(Value::as_str) else {
                 continue;
             };
-            if comments
-                .iter()
-                .any(|comment: &TaskComment| comment.id.as_str() == id)
-            {
+            if threads.iter().any(|view| view.thread.id.as_str() == id) {
                 continue;
             }
-            comments.push(TaskComment {
-                id: id.parse().unwrap(),
-                task_id: task_id.parse().unwrap(),
-                body: obj
-                    .get("body")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                author_id: account_id.parse().unwrap(),
-                created_at: entry.queued_at,
+            let id: TaskCommentId = id.parse().unwrap();
+            threads.push(TaskCommentThreadView {
+                thread: TaskCommentThread {
+                    id: id.clone(),
+                    task_id: task_id.parse().unwrap(),
+                    resolution: None,
+                },
+                comments: vec![TaskComment {
+                    id: id.clone(),
+                    task_id: task_id.parse().unwrap(),
+                    thread_id: id,
+                    body: obj.get("body").and_then(Value::as_str).map(str::to_owned),
+                    author_id: account_id.parse().unwrap(),
+                    author_name: None,
+                    via: None,
+                    created_at: entry.queued_at,
+                    edited_at: None,
+                    deleted_at: None,
+                }],
             });
         }
-        comments
+        threads.sort_by(|a, b| {
+            (a.comments[0].created_at, a.thread.id.as_str())
+                .cmp(&(b.comments[0].created_at, b.thread.id.as_str()))
+        });
+        threads
     }
 
     fn expected_document_overlay(
@@ -716,8 +728,8 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
                         "task view parity {workspace_id}/{task_id}"
                     );
                     assert_eq!(
-                        snapshot.comments,
-                        model.expected_comments(workspace_id, task_id.as_str())
+                        snapshot.comment_threads,
+                        model.expected_comment_threads(workspace_id, task_id.as_str())
                     );
                     let expected_project = task.project_id.as_ref().and_then(|project_id| {
                         model
@@ -1173,7 +1185,7 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
         },
         2 => ReplicaMutation {
             mutation_id: mutation_id.clone().parse().unwrap(),
-            mutation_type: COMMENT_TASK_MUTATION.to_owned(),
+            mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
             payload: json!({
                 "id": mutation_id,
                 "taskId": TASK_IDS[variant as usize % TASK_IDS.len()],
@@ -1296,7 +1308,7 @@ proptest! {
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         EnqueueResult::Unavailable
-                    } else if model.workspaces[target.workspace_id].role == WorkspaceRole::Guest {
+                    } else if !model.workspaces[target.workspace_id].role.may_send(&mutation.mutation_type) {
                         EnqueueResult::Guest
                     } else if let Some(existing) = model.outbox.iter().find(|entry| {
                         entry.scope_key == scope.scope_key()

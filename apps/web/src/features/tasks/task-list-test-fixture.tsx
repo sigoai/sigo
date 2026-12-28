@@ -3,12 +3,26 @@ import {
   DEFAULT_TASK_STATUSES,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_REACTIONS_COLLECTION,
+  TASK_COMMENT_THREADS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
+  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
+  TASK_LABEL_GROUPS_COLLECTION,
+  TASK_UPDATES_COLLECTION,
   TASK_VIEWS_COLLECTION,
+  type TaskComment,
+  type TaskCommentReaction,
+  type TaskCommentThread,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
+  type TaskNews,
+  type TaskUpdate,
   type TaskViewRow,
+  taskFollowerId,
+  taskUpdateSchema,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -20,13 +34,14 @@ import {
 import { render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
 import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
 export const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 
-const WORKSPACE: Workspace = {
+export const WORKSPACE: Workspace = {
   id: "ws-pay",
   name: "Payments",
   key: "PAY",
@@ -40,7 +55,7 @@ const WORKSPACE: Workspace = {
   updatedAt: NOW - 86_400_000,
 };
 
-const MEMBERS: readonly WorkspaceMember[] = [
+export const MEMBERS: readonly WorkspaceMember[] = [
   {
     accountId: "acc-zio",
     name: "Zio",
@@ -134,11 +149,63 @@ export function makeTask(
   };
 }
 
+/** A comment by Mei that opens a thread. Give it a `threadId` to make it a reply. */
+export function makeComment(
+  overrides: Partial<TaskComment> & { readonly id: string; readonly body: string },
+): TaskComment {
+  return {
+    taskId: "t-1",
+    threadId: overrides.id,
+    authorId: "acc-mei",
+    authorName: "Mei",
+    via: null,
+    createdAt: NOW - 3_600_000,
+    editedAt: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+/** A new comment by Mei on a Task. */
+export function makeUpdate(
+  overrides: Omit<Partial<TaskUpdate>, "news"> & {
+    readonly id: string;
+    readonly news?: Partial<TaskNews>;
+  },
+): TaskUpdate {
+  const { news, ...update } = overrides;
+  return taskUpdateSchema.parse({
+    mentionedAt: null,
+    at: NOW - 12 * 60_000,
+    firstCommentId: null,
+    through: 1,
+    ...update,
+    news: {
+      kind: "comment",
+      actorId: "acc-mei",
+      actorName: "Mei",
+      via: null,
+      commentId: "c-1",
+      excerpt: "Why now?",
+      ...news,
+    },
+  });
+}
+
 export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
+  /** Said about the first Task. */
+  readonly comments?: readonly TaskComment[];
+  /** How threads were resolved, by their id. The others are open. */
+  readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
+  readonly reactions?: readonly TaskCommentReaction[];
+  /** Account ids of who follows the first Task. */
+  readonly followers?: readonly string[];
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
+  /** What is new for the person who looks. */
+  readonly updates?: readonly TaskUpdate[];
   readonly role?: WorkspaceRole;
   readonly connectWebSocket?: OpenWorkspaceSyncSessionOptions["connectWebSocket"];
 }): Promise<{
@@ -151,6 +218,8 @@ export async function createSeededSession(options: {
     serviceOrigin: "https://api.sigo.sh",
     getToken: () => "test-token",
     collections: TASK_SYNC_COLLECTIONS,
+    // As a page that opens on a Task does it.
+    startAt: () => options.tasks[0]?.id,
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
@@ -163,8 +232,26 @@ export async function createSeededSession(options: {
         collections: {
           [TASK_STATUSES_COLLECTION]: options.statuses ?? DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
+          [TASK_COMPLETIONS_COLLECTION]: [],
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
+          [TASK_LABEL_GROUPS_COLLECTION]: [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
+          [TASK_UPDATES_COLLECTION]: options.updates ?? [],
+          [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
+            .filter(({ id, threadId }) => id === threadId)
+            .map(({ id }) => ({
+              id,
+              taskId: options.tasks[0]?.id,
+              resolution: options.resolutions?.[id] ?? null,
+            })),
+          [TASK_COMMENT_REACTIONS_COLLECTION]: options.reactions ?? [],
+          [TASK_COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
+            Object.assign(comment, { taskId: options.tasks[0]?.id }),
+          ),
+          [TASK_FOLLOWERS_COLLECTION]: (options.followers ?? []).map((accountId) => {
+            const taskId = options.tasks[0]?.id ?? "";
+            return { id: taskFollowerId(taskId, accountId), taskId, accountId };
+          }),
         },
       }),
       saveSnapshot: async () => undefined,
@@ -173,8 +260,9 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
-        // A View change stays pending, which keeps showing it as the person made it.
-        if (input.type.startsWith("taskViews.")) return new Promise(() => undefined);
+        // A View change, a comment, a follow or a reading stays pending, which keeps showing it as the person made it.
+        if (/^taskViews\.|Comment|setFollowing|UpdatesRead/.test(input.type))
+          return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
             ? (input.payload as Record<string, unknown>)
@@ -242,8 +330,12 @@ export async function createSeededSession(options: {
   await session.localReady;
 
   const originalOnRejected = session.onMutationRejected.bind(session);
+  // What the outbox keeps of a refused comment until its text is back in the field.
+  const kept = new Map<string, WorkspaceMutationRejection>();
   const patchedSession: WorkspaceSyncSession = {
     ...session,
+    listArchivedMutations: async () => [...kept.values()],
+    discardArchivedMutation: async (mutationId) => void kept.delete(mutationId),
     onMutationRejected: (listener) => {
       rejectionListeners.add(listener);
       const unsub = originalOnRejected(listener);
@@ -257,6 +349,8 @@ export async function createSeededSession(options: {
   return {
     session: patchedSession,
     emitRejection: (rejection) => {
+      if (TASK_COMMENT_TEXT_MUTATIONS.has(rejection.type))
+        kept.set(rejection.mutationId, rejection);
       for (const listener of rejectionListeners) listener(rejection);
     },
   };
