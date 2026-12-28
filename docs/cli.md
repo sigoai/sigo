@@ -100,6 +100,8 @@ Write `@` and the name of a member to mention them: `sigo task comment PAY-41 "@
 
 A comment posted from a coding agent's terminal names that agent, as in `Leen via Codex`. The Host daemon recognizes the agent from the calling process ([ADR-0063](./adr/0063-sigo-cli.md)), and no option or environment variable sets it. This needs the running Host daemon: only it can see who called. When it is stopped, the CLI posts to the Service itself, and the comment carries only your name, also when an agent wrote it. The same happens when the daemon is not sure. The agent's name is for display and never changes what a comment may do.
 
+Whoever comments or is mentioned follows the Task and hears of what comes next. `sigo task view` shows who resolved a thread, and a reply opens it again. Resolving, reactions, `Following`, and `Updates` are in the app only, and reading a Task with `sigo task view` leaves it unread in the app.
+
 List Projects with `sigo project list --json` or open one with `sigo project view "Payments v2"`. Project commands accept the 12-character short ID from the list, a full ID, or the slug and short ID from a Web link. The short ID remains valid after a rename. Project view shows the brief's Markdown snapshot and progress as completed Tasks out of all Tasks except canceled Tasks.
 
 Create a Project with `sigo project create "Payments v2" --status backlog --color tile-3 --repository github.com/acme/pay`. Update it with `sigo project edit "Payments v2" --status in-progress --target-date 2027-01-14`. The first repository is the default. Pass comma-separated Git remotes in host, HTTPS, or SSH form, or use `--repository none` to clear the list. A Project lead must be a Workspace Owner or Member.

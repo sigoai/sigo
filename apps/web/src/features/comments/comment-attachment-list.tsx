@@ -63,7 +63,10 @@ function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url"
       <File aria-hidden="true" className="size-3.5 flex-none text-fg-muted" strokeWidth={2.1} />
       <span className="sr-only">Download</span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
-      <span aria-live="polite" className="flex-none text-fg-subtle tabular-nums">
+      <span
+        aria-live="polite" // On the fill of a comment under the pointer the subtle color is too weak to read.
+        className="flex-none text-fg-subtle tabular-nums group-hover/comment:text-fg-muted"
+      >
         {note}
       </span>
     </button>

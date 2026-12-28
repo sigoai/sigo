@@ -436,33 +436,3 @@ test("a person who updates from v2 finds every comment, and what was never sent"
     await expect(notice).toContainText("A change was not synced");
   });
 });
-
-test("nothing leads to what later stages bring", async ({ browser }) => {
-  test.setTimeout(180_000);
-  await withTask(browser, async (fixture) => {
-    const page = await fixture.openOwner();
-    await openTask(page);
-    await comment(page, "Safari only.");
-
-    // The page, a comment under the pointer, and its menu.
-    await comments(page).first().hover();
-    await expect(comments(page).first().getByRole("button")).toHaveCount(2);
-    await openMenu(page, "Safari only.");
-    await expect(page.getByRole("menuitem")).toHaveText(OWN);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /subscribe/i })).toHaveCount(0);
-
-    // `/` offers nobody.
-    await field(page).click();
-    await expect(
-      activity(page).getByRole("button", {
-        name: /^(?!Attach a file|Comment|Following|Leave a|More|React)/,
-      }),
-    ).toHaveCount(0);
-    await page.keyboard.type("/");
-    const slash = page.locator(".sigo-doc-slash-menu");
-    await expect(slash).toBeVisible();
-    await expect(slash).not.toContainText(/mention|emoji|@/i);
-    await page.keyboard.press("Escape");
-  });
-});

@@ -45,9 +45,9 @@ function viewLabel({ name, saved, newCount }: TaskViewTab): string {
   return saved?.visibility === "private" ? `${name}, only you` : name;
 }
 
-function NewCount({ tab }: { readonly tab: TaskViewTab }) {
-  if (!tab.newCount) return null;
-  return <span className="font-normal text-fg-subtle tabular-nums">{tab.newCount}</span>;
+function NewCount({ count }: { readonly count: number | undefined }) {
+  if (!count) return null;
+  return <span className="font-normal text-fg-subtle tabular-nums">{count}</span>;
 }
 
 function TabName({ tab }: { readonly tab: TaskViewTab }) {
@@ -57,7 +57,7 @@ function TabName({ tab }: { readonly tab: TaskViewTab }) {
         <Lock aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
       )}
       <span className="max-w-48 truncate">{tab.name}</span>
-      <NewCount tab={tab} />
+      <NewCount count={tab.newCount} />
     </>
   );
 }
@@ -109,6 +109,9 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
 
   const shown = shownIds ? tabs.filter(({ id }) => shownIds.includes(id)) : tabs;
   const hidden = shownIds ? tabs.filter(({ id }) => !shownIds.includes(id)) : [];
+  // In a narrow window `Updates` can be behind `More`, which then says how much is new.
+  const newCountOf = (views: readonly TaskViewTab[]) => views.find((tab) => tab.newCount)?.newCount;
+  const hiddenCount = newCountOf(hidden);
   const formProps = {
     workspaceName,
     currentAccountId,
@@ -140,6 +143,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
         ))}
         <span className={TAB_CLASS}>
           More
+          <NewCount count={newCountOf(tabs)} />
           <ChevronDown className="size-2.5" />
         </span>
         <span className="w-7 flex-none" />
@@ -166,8 +170,13 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
       {hidden.length > 0 && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="More Views" className={cn(TAB_CLASS, QUIET_CLASS)}>
+            <button
+              type="button"
+              aria-label={hiddenCount ? `More Views, ${String(hiddenCount)} new` : "More Views"}
+              className={cn(TAB_CLASS, QUIET_CLASS)}
+            >
               More
+              <NewCount count={hiddenCount} />
               <ChevronDown aria-hidden="true" className="size-2.5" />
             </button>
           </DropdownMenuTrigger>
@@ -179,7 +188,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
                 onSelect={() => void view.select(tab.id)}
               >
                 <span className="min-w-0 flex-1 truncate">{tab.name}</span>
-                <NewCount tab={tab} />
+                <NewCount count={tab.newCount} />
                 {tab.saved?.visibility === "private" && (
                   <Lock aria-hidden="true" className="size-3 text-fg-subtle" />
                 )}
