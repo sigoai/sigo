@@ -27,6 +27,8 @@ const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K
 // The two named benchmark labels are assignable. Their merged alias is not.
 const EXTRA_PERFORMANCE_LABELS = 498;
 const PERFORMANCE_COMMENTS = 50_000;
+/** Tasks that the person has not read. A tenth of them mention them. */
+const PERFORMANCE_UPDATES = 1_000;
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
 
 test.use({
@@ -433,6 +435,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           labels: true,
           extraLabels: EXTRA_PERFORMANCE_LABELS,
           comments: PERFORMANCE_COMMENTS,
+          updates: PERFORMANCE_UPDATES,
         }),
       });
       expect(seedRes.status).toBe(200);
@@ -668,6 +671,26 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await taskViewTab(ownerPage, "All tasks").click();
       expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
 
+      // `Updates` over the same Tasks, with enough of them unread to fill many screens.
+      const updatesMs = await ownerPage.evaluate(async () => {
+        const tab = document.querySelector<HTMLElement>(
+          'nav[aria-label="Views"] button[aria-label^="Updates,"]',
+        );
+        if (!tab) throw new Error("Missing Updates tab");
+        const start = performance.now();
+        tab.click();
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return performance.now() - start;
+      });
+      await expect(
+        ownerPage.getByRole("heading", { name: /^Mentions you/, level: 2 }),
+      ).toHaveText(`Mentions you${String(PERFORMANCE_UPDATES / 10)}`);
+      await taskViewTab(ownerPage, "All tasks").click();
+      await expect(ownerPage.getByText("7000 open", { exact: true })).toBeVisible();
+      expect.soft(updatesMs, "Updates opens within 50 ms").toBeLessThanOrEqual(50);
+
       // Measure the actual Label display switch over the same unfiltered 10,000 Tasks.
       await ownerPage.getByRole("button", { name: "Display" }).click();
       const labelGroupOption = ownerPage.getByRole("menuitemradio", { name: "Label", exact: true });
@@ -846,6 +869,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             assignableLabels: EXTRA_PERFORMANCE_LABELS + 2,
             labelGroupMs: Math.round(labelGroupMs * 10) / 10,
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
+            updatesMs: Math.round(updatesMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,
             remoteLabelEditVisibleMs,

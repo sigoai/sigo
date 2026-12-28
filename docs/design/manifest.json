@@ -7896,7 +7896,30 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
+          "ticket": "SIGO-1369"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8005,7 +8028,30 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "No `Attach a file` in the Activity.",
+          "reason": "It arrives with stage 2 of Design Decision 0215 (SIGO-1381).",
+          "ticket": "SIGO-1369"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -8942,9 +8988,32 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+        "component": "apps/web/src/features/tasks/task-updates-view.tsx#TaskUpdatesView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "A row shows no Bot.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Rows are 36px high, as in every other Task list, and not 34px.",
+          "reason": "`Updates` has the row of the other Task lists of the app.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -8955,9 +9024,32 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+        "component": "apps/web/src/features/tasks/task-updates-view.tsx#TaskUpdatesView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "A row shows no Bot.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Rows are 36px high, as in every other Task list, and not 34px.",
+          "reason": "`Updates` has the row of the other Task lists of the app.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10567,7 +10659,20 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "attachments|unread"
+        "state": "unread"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
       },
       "platform": "desktop",
       "target": {
@@ -10875,7 +10980,20 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "attachments|unread"
+        "state": "unread"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-updates.spec.ts#what is new is bold everywhere, stands in Updates, and is read by opening it",
+      "exceptions": []
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "attachments"
       },
       "platform": "web",
       "target": {

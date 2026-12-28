@@ -4,6 +4,7 @@ import type {
   TaskCommentReaction,
   TaskCommentThread,
   TaskEvent,
+  TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -35,6 +36,8 @@ export interface TaskPageProps {
   /** Account ids of who follows the Task. */
   readonly followers?: readonly string[];
   readonly history?: readonly TaskEvent[];
+  /** What is new on the Task for the person who opens it. */
+  readonly update?: TaskUpdate;
   /** The comment that a link leads to. */
   readonly linked?: string;
   /** The device has everything that was said. */
@@ -56,6 +59,7 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
     tasks: [TASK],
     comments,
     ...(initial.followers && { followers: initial.followers }),
+    ...(initial.update && { updates: [initial.update] }),
     ...(initial.role && { role: initial.role }),
     ...(initial.reactions && { reactions: initial.reactions }),
     // Of the thread that the first comment opens.
@@ -109,6 +113,8 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
     });
   return {
     ...session,
+    /** The one that the page uses. */
+    session: override,
     /** Leaves the page and comes back to it. */
     reopen: () => {
       rerender(<div />);

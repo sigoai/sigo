@@ -39,7 +39,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=linked | desktop | partial | 0 |
 | state=reacting | desktop | partial | 1 |
 | state=mentioning | desktop | partial | 2 |
-| state=attachments / unread | desktop | not-started | 0 |
+| state=unread | desktop | partial | 0 |
+| state=attachments | desktop | not-started | 0 |
 | state=open / empty / offline | web | partial | 1 |
 | state=writing | web | partial | 3 |
 | state=replying | web | partial | 2 |
@@ -53,7 +54,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=linked | web | partial | 0 |
 | state=reacting | web | partial | 1 |
 | state=mentioning | web | partial | 2 |
-| state=attachments / unread | web | not-started | 0 |
+| state=unread | web | partial | 0 |
+| state=attachments | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -91,10 +93,10 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=reacting | light | `TaskActivity/state-reacting.light.png` |
 | state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
 | state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
-| state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
-| state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
+| state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
+| state=attachments | light | `TaskActivity/state-attachments.light.png` |
 
 ## Shared components
 

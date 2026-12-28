@@ -79,8 +79,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-tasks-display / swimlanes, platform=web, width=wide | web | not-started | 0 |
 | state=all / board, platform=desktop, width=small | desktop | not-started | 0 |
 | state=all / board, platform=web, width=small | web | not-started | 0 |
-| state=updates / updates-empty, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=updates / updates-empty, platform=web, width=wide | web | not-started | 0 |
+| state=updates / updates-empty, platform=desktop, width=wide | desktop | partial | 2 |
+| state=updates / updates-empty, platform=web, width=wide | web | partial | 2 |
 | state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 0 |
 | state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 0 |
 | state=view-more, platform=desktop, width=narrow | desktop | partial | 0 |

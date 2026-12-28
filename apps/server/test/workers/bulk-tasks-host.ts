@@ -29,6 +29,8 @@ const seedTasksInputSchema = z.object({
   /** Comments on one Task, besides `comments`: `discussionTask` names it. */
   discussionTask: z.number().int().min(1).optional(),
   discussion: z.number().int().min(0).max(5_000).optional(),
+  /** Tasks with a comment that the first owner has not read. Every tenth one mentions them. */
+  updates: z.number().int().min(0).max(20_000).optional(),
 });
 
 const STATUS_CYCLE = [
@@ -108,6 +110,23 @@ function seedBulkComments(
   }
 }
 
+/** Something new on `count` Tasks for one person: the first comment of the first thread of each. */
+function seedBulkUpdates(sql: DurableObjectStorage["sql"], accountId: string, count: number): void {
+  sql.exec(
+    `INSERT INTO task_update_items (account_id, task_id, kind, comment_id, follows, is_mention, at)
+     SELECT ?, task_id, 'comment', min(id), 1, 0, (
+       SELECT created_at FROM task_comments WHERE id = min(task_comment_threads.id)
+     ) FROM task_comment_threads GROUP BY task_id LIMIT ?`,
+    accountId,
+    count,
+  );
+  sql.exec("UPDATE task_update_items SET is_mention = 1 WHERE seq % 10 = 0");
+  sql.exec(`INSERT INTO task_comment_mentions (comment_id, kind, target_id, first_at)
+    SELECT comment_id, 'member', account_id, at FROM task_update_items WHERE is_mention = 1`);
+  sql.exec(`UPDATE task_comments SET excerpt = substr(body, 1, 160)
+    WHERE id IN (SELECT comment_id FROM task_update_items)`);
+}
+
 export class WorkspaceStore extends BaseServerWorkspaceStore {
   async seedBulkTasksForTest(input: {
     readonly workspaceId: string;
@@ -120,6 +139,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly comments?: number | undefined;
     readonly discussion?: number | undefined;
     readonly discussionTask?: number | undefined;
+    readonly updates?: number | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -262,6 +282,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
         UNION SELECT t.task_id, c.author_id, 1
         FROM task_comments c JOIN task_comment_threads t ON t.id = c.thread_id
       `);
+      seedBulkUpdates(sql, primaryOwner, input.updates ?? 0);
 
       sql.exec(
         "INSERT INTO ws_counters (name, value) VALUES ('task_number', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
