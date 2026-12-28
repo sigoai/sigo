@@ -24,13 +24,14 @@ body{margin:0}
 .tree-row:hover+.tree-add,.tree-add:hover,.tree-add:focus-visible{opacity:1}
 .tree-add:hover,.tree-add-on:hover,.tab-x:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 .tree-fold:hover{color:var(--fg)!important}
+.nav-item[aria-current="false"]:hover{background:var(--fill-hover);color:var(--fg)!important}
 </style>
 </helmet>
 <!-- Main window (decision 0168): the window and the sidebar share the ground; the work is raised cards, one for each pane, and each card carries its own title -->
 <div class="{{themeClass}}" style="width: 100%; height: 900px; background: var(--surface-ground)">
 <div style="position: relative; width: {{windowWidth}}; {{windowShadow}} height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
   <sc-if value="{{showTrafficLights}}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; z-index: 7; top: 24px; left: 18px; display: flex; gap: 8px" aria-hidden="true">
+    <div style="position: absolute; z-index: 7; top: 24px; left: {{lightsLeft}}; display: flex; gap: 8px" aria-hidden="true">
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
@@ -41,13 +42,49 @@ body{margin:0}
     <sc-if value="{{toggleDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{needsLabel}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
   </button>
 
+  <sc-if value="{{hasNav}}" hint-placeholder-val="{{ false }}">
+  <!-- Navigation: three places, always in view, also while the list beside it is folded. Each says how many wait for you there, so a place that is not open never hides it. The account is at its foot, with Settings in its menu -->
+  <nav aria-label="Main" style="position: relative; z-index: 6; width: 72px; flex: none; box-sizing: border-box; padding: 56px 14px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px">
+    <sc-for list="{{navItems}}" as="n" hint-placeholder-count="3">
+      <a href="{{n.href}}" class="nav-item" aria-label="{{n.label}}" aria-current="{{n.current}}" style="{{n.style}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.icon}}"></path></svg>
+        <!-- An icon alone has its name in a tooltip (rule M21), at its right so it covers no other place -->
+        <sc-if value="{{n.tip}}" hint-placeholder-val="{{ false }}"><span role="tooltip" style="position: absolute; z-index: 8; top: 10px; left: 50px; height: 24px; box-sizing: border-box; padding: 4px 8px; border-radius: var(--radius-inner); background: var(--surface-tooltip); color: var(--fg-on-tooltip); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none">{{n.tip}}</span></sc-if>
+        <sc-if value="{{n.count}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; top: 2px; left: 27px; min-width: 16px; height: 16px; box-sizing: border-box; padding: 0 4px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-ground); color: var(--fg-on-danger); font-size: 11px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums">{{n.count}}</span></sc-if>
+      </a>
+    </sc-for>
+    <span style="flex: 1"></span>
+    <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><button type="button" class="shell-ib" aria-label="Settings" title="Settings ⌘," style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--fg-muted)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.gear}}"></path></svg></button></sc-if>
+    <button type="button" class="shell-ib" aria-label="{{accountName}}" title="{{accountName}}" aria-haspopup="{{accountPopup}}" style="position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--fg-muted)"><sc-if value="{{hasAccount}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font-size: 12px; font-weight: 600">Z</span></sc-if><sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.user}}"></path></svg></sc-if><sc-if value="{{accountDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></button>
+  </nav>
+  </sc-if>
+
   <sc-if value="{{sidebarOpen}}" hint-placeholder-val="{{ true }}">
   <aside aria-label="Sidebar" style="{{sidebarStyle}}">
     <!-- One strip: window controls, Search and the sidebar button, level with the title rows of the cards -->
     <div style="height: {{stripHeight}}; flex: none; display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; padding: {{stripTop}} 32px 0 0">
       <button type="button" class="shell-ib" aria-label="Search" title="Search ⌘K" style="{{iconBtn}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.search}}"></path></svg></button>
     </div>
-    <nav aria-label="Bots, Spaces and agents" style="{{navStyle}}">
+    <sc-if value="{{navList}}" hint-placeholder-val="{{ false }}">
+    <!-- The list of Bots or of Workspaces. A Bot says in a second line what it asks or does now; a Workspace that is open has its pages under it -->
+    <nav aria-label="{{navList.title}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden">
+      <div style="height: 26px; flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; margin-bottom: 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted)"><span style="flex: 1">{{navList.title}}</span><button type="button" class="shell-ib" aria-label="{{navList.add}}" title="{{navList.add}}" style="width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.plus}}"></path></svg></button></div>
+      <sc-if value="{{navList.says}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 9px 4px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); text-wrap: pretty">{{navList.says}}</p></sc-if>
+      <sc-for list="{{navList.rows}}" as="r" hint-placeholder-count="4">
+        <a href="{{r.href}}" class="tree-row" aria-current="{{r.current}}" aria-expanded="{{r.expanded}}" style="{{r.style}}">
+          <sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{r.dots}}" style="{{r.dotsFill}}"></path></svg></sc-if>
+          <sc-if value="{{r.letter}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{r.tile}}">{{r.letter}}</span></sc-if>
+          <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 2px; color: var(--fg-subtle)"><path d="{{r.icon}}"></path></svg></sc-if>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+            <span style="display: flex; align-items: center; gap: 6px"><span style="{{r.nameStyle}}">{{r.name}}</span><sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: {{r.quiet}}; font-variant-numeric: tabular-nums">{{r.time}}</span></sc-if><sc-if value="{{r.state}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px; margin: 0 1px 0 2px"><dc-import name="StateMark" theme="{{theme}}" state="{{r.state}}" hint-size="8px,14px"></dc-import></span></sc-if><sc-if value="{{r.fold}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{r.fold}}"></path></svg></sc-if></span>
+            <sc-if value="{{r.line}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: {{r.quiet}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.line}}</span></sc-if>
+          </span>
+        </a>
+      </sc-for>
+    </nav>
+    </sc-if>
+    <sc-if value="{{showTree}}" hint-placeholder-val="{{ true }}">
+    <nav aria-label="{{treeLabel}}" style="{{navStyle}}">
       <!-- A row has a tooltip only while its name is cut off, and then it is the name (decision 0197): a title here stands for that -->
       <!-- Two lists, as in herdr-app: above are the places (Bots, Spaces by computer), below is who works there, in groups by state. A place shows the state of its agents only while it hides them. Each list scrolls by itself and fades where it goes on; there is no line between them, and their border still drags -->
       <sc-for list="{{regions}}" as="region" hint-placeholder-count="2">
@@ -88,9 +125,11 @@ body{margin:0}
                   <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="{{r.iconSize}}" height="{{r.iconSize}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.icon}}"></path></svg></sc-if>
                   <sc-if value="{{r.mark}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24"><path d="{{r.mark}}" style="{{r.markFill}}"></path></svg></sc-if>
                 </span>
-                <span style="flex: 1; min-width: 0; height: 18px; display: flex; overflow: hidden">
+                <span style="{{r.textStyle}}">
                   <sc-if value="{{r.lead}}" hint-placeholder-val="{{ false }}"><span style="flex: none; max-width: 104px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.lead}}</span><span aria-hidden="true" style="flex: none; padding: 0 4px; color: var(--fg-subtle)">·</span></sc-if>
                   <span style="{{r.nameStyle}}">{{r.name}}</span>
+                  <!-- With the navigation the list is narrower, so the Space goes under the title and neither is cut short -->
+                  <sc-if value="{{r.under}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.under}}</span></sc-if>
                 </span>
                 <!-- A Lent terminal stays here as the agent it is, with the face of the Bot that looks after it (decision 0209) -->
                 <sc-if value="{{r.lent}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.lentLabel}}" title="{{r.lentLabel}}" style="flex: none; width: 14px; height: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.lent}}" size="14" hint-size="14px,14px"></dc-import></span></sc-if>
@@ -130,8 +169,10 @@ body{margin:0}
       </div>
       </sc-for>
     </nav>
+    </sc-if>
 
     <!-- Account row: Settings, Add phone, Explainers and Sign out are in its menu; Explainers and Workspaces are icons beside it -->
+    <sc-if value="{{noNav}}" hint-placeholder-val="{{ true }}">
     <div style="flex: none; margin-top: 8px; display: flex; align-items: center; gap: 2px">
       <button type="button" class="tree-row" aria-haspopup="{{accountPopup}}" style="flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 9px; border: 0; border-radius: var(--radius-row); background-color: transparent; color: var(--fg); font: inherit; text-align: left">
         <span aria-hidden="true" style="{{avatarStyle}}">
@@ -149,12 +190,13 @@ body{margin:0}
       </sc-if>
       <sc-for list="{{footLinks}}" as="f" hint-placeholder-count="1"><a href="{{f.href}}" class="shell-ib" aria-label="{{f.name}}" title="{{f.name}}" aria-current="{{f.current}}" style="{{f.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{f.icon}}"></path></svg><sc-if value="{{f.waits}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{f.waits}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></a></sc-for>
     </div>
+    </sc-if>
   </aside>
   </sc-if>
 
   <sc-if value="{{sidebarOver}}" hint-placeholder-val="{{ false }}">
     <!-- What lies under the sidebar is veiled: a press there closes the sidebar and does nothing else (rule M15) -->
-    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 8px 8px 8px {{veilLeft}}; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
   </sc-if>
   <main style="{{mainStyle}}">
     <sc-if value="{{hasTabs}}" hint-placeholder-val="{{ true }}">
@@ -303,7 +345,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"nav":{"editor":null},"navHover":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -489,18 +531,18 @@ class Component extends DCLogic {
       const level = o.level ?? 0;
       const kind = snoozed.has(name) ? 'snoozed' : o.kind ?? 'idle';
       const sel = current === name || !!o.selected;
-      const quiet = level > 1 || o.quiet || o.computer;
+      const quiet = level > 1 || (o.quiet && !o.under) || o.computer;
       const tone = o.off || o.computer ? (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') : !quiet && !o.lead ? 'var(--fg)' : sel && !o.lead ? 'var(--fg)' : 'var(--fg-muted)';
             return {
         name, href: o.href ?? '#', tip: o.tip ?? name, ask: o.ask ?? null, current: sel ? 'page' : 'false', expanded: o.computer ? String(!o.shut) : null,
         dots: o.bot ? botDots(o.bot[0], 9) : '', dotsFill: o.bot ? botFill(o.bot[1]) : '', img: o.bot || o.icon ? '' : (agentIcons[o.agent]?.img ?? ''), icon: o.bot || o.mark ? '' : o.icon ?? (o.agent === 'shell' ? icons.shell : ''), iconSize: o.computer ? 14 : 16,
         mark: o.mark ? spaceDots(o.mark[1], o.moving) : '', markFill: o.mark ? 'fill: ' + o.mark[0] + ';' : '',
-        ...(o.tail?.tail ? o.tail : { tail: '' }), lead: o.lead ?? '',
+        ...(o.tail?.tail ? o.tail : { tail: '' }), lead: o.lead ?? '', under: o.under ?? '', textStyle: 'flex: 1; min-width: 0; display: flex; overflow: hidden; ' + (o.under ? 'flex-direction: column;' : 'height: 18px;'),
         // On the fill of the selected row small text needs the stronger gray
         extraStyle: 'font-size: 12px; color: ' + (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';' + (o.bare && !o.off ? ' margin-right: 20px;' : ''),
         iconStyle: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle);' + (o.off && o.bot ? ' filter: saturate(0);' : ''),
         nameStyle: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + tone + ';' + (o.computer ? ' font-size: 11px;' : ''),
-        rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
+        rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : o.under ? 44 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
         lent: inbox.lent?.[name] ?? '', lentLabel: inbox.lent?.[name] ? 'Lent to ' + (inbox.lentTo ?? 'PR acceptance') : '', extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', chevron: !!o.computer && !o.off && !o.bare, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
         state: o.waiting ? 'needs' : o.state ? { needs: 'needs', work: 'working', done: 'done', idle: 'idle' }[kind] ?? '' : '', isSnoozed: kind === 'snoozed',
@@ -546,7 +588,7 @@ class Component extends DCLogic {
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
     // What fits at 132px each; the front one is always among them
-    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
+    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (this.props.nav ? (collapsed ? 146 : 326) : collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
     const shownTabs = openHere.length <= fits ? openHere : openHere.slice(0, fits - 1).some((t) => t.name === front) ? openHere.slice(0, fits) : [...openHere.slice(0, fits - 1), openHere.find((t) => t.name === front)];
     const moreTabs = openHere.filter((t) => !shownTabs.includes(t)).map((t, i) => ({ ...t, state: t.needs ? 'needs' : t.works ? 'working' : t.done ? 'done' : '', img: agentIcons[t.agent]?.img ?? '',
@@ -640,11 +682,11 @@ class Component extends DCLogic {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', [this.props.nav ? 'under' : 'lead']: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';
-    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at));
+    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at) && !(this.props.nav && botDefs.some(([b]) => b === o.at)));
     const waitElsewhere = everyone.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !lists(o.at)).length;
     const parked = ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at));
     const agentNeeds = listed.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name)).length;
@@ -667,8 +709,8 @@ class Component extends DCLogic {
     const regions = [
       { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 12px;' + fade(12), groups: [
         // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
-        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
+        ...(this.props.nav ? [] : [group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') })]),
+        group('Spaces', computerRows, { ...(this.props.nav ? { style: list.replace('12px', '0') } : {}), says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
           // Its native menu is in DeskSidebarMenus. The dot says that somebody waits where the list does not reach
           filter: canFilter ? 'Filter by computer: ' + (only === 'MacBook Pro' ? 'This computer' : only || 'All computers') : '', filterDot: waitElsewhere ? waitElsewhere + (waitElsewhere === 1 ? ' needs you' : ' need you') + ' on other computers' : '' })
       ] },
@@ -683,6 +725,37 @@ class Component extends DCLogic {
         ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', parked]].filter(([label, members]) => members.length || (agentSort !== 'space' && always.includes(label))).map(stateGroup)
       ] }
     ];
+    // nav: the navigation at the left edge, and which place is open: 'bots' | 'terminals' | 'workspaces'. '' = the window without it, as every board that does not ask for it
+    const nav = this.props.nav ?? '';
+    const botNames = new Set(['Iris', 'Sentry on-call', 'PR acceptance']);
+    const waitsFor = (ofBots) => tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && botNames.has(o.at) === ofBots).length;
+    // none = signed in without a Workspace. Signed out, the places stay where they are and their pages lead to signing in
+    const noWorkspaces = !hasAccount || workspacesMode === 'none', noBots = !hasAccount || botsMode === 'empty';
+    const workspaceWaits = noWorkspaces ? 0 : inbox.waiting ?? 1;
+    const navItems = !nav ? [] : [
+      ['bots', 'Bots', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2', 'DeskBotChat.dc.html', waitsFor(true)],
+      ['terminals', 'Terminals', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 8l3 3-3 3M12.500 15h4.500', '#', waitsFor(false)],
+      ['workspaces', 'Workspaces', icons.layers, 'DeskTaskList.dc.html', workspaceWaits]
+    ].filter(([id]) => id !== 'workspaces' || workspacesMode !== 'off').map(([id, name, icon, href, count]) => ({ name, icon, href, count: count ? String(count) : '', label: name + (count ? ', ' + count + (count === 1 ? ' needs you' : ' need you') : ''), tip: this.props.navHover === id ? name : '', current: nav === id ? 'page' : 'false',
+      style: 'position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-card); text-decoration: none; ' + (nav === id ? 'background: var(--fill-selected); color: var(--fg);' : this.props.navHover === id ? 'background: var(--fill-hover); color: var(--fg);' : 'color: var(--fg-muted);') }));
+    const navRow = (name, o) => ({ name, href: o.href ?? '#', time: '', state: '', line: '', dots: '', dotsFill: '', letter: '', tile: '', icon: '', fold: '', expanded: null, ...o, current: o.on ? 'page' : 'false', quiet: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)',
+      nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.line ? ' font-weight: 500;' : ''),
+      style: 'flex: none; min-height: ' + (o.line ? 48 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (o.line ? 10 : 8) + 'px; padding: 0 10px 0 ' + (o.under ? 33 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (o.gap ? ' margin-top: 12px;' : '') });
+    const tile = (tone) => 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); font-size: 11px; font-weight: 700; background: var(--tile-' + tone + '); color: var(--fg-on-tile-' + tone + ');';
+    const navList = nav === 'bots' ? { title: 'Bots', add: hasAccount ? 'New Bot' : 'Sign in to create Bots', says: noBots ? 'They work while you are away.' : '', rows: noBots ? [] : [
+      navRow('Iris', { dots: botDots(1, 9), dotsFill: botFill(1), line: 'Add an index to orders?', time: '9m', state: 'needs', on: (this.props.botSelected ?? 'Iris') === 'Iris' }),
+      navRow('Sentry on-call', { dots: botDots(3, 9), dotsFill: botFill(3), line: 'Checking error 8F21', time: '2m', state: 'working', on: this.props.botSelected === 'Sentry on-call' }),
+      navRow('PR acceptance', { dots: botDots(2, 9), dotsFill: botFill(2), line: 'Nothing to do', on: this.props.botSelected === 'PR acceptance' })
+    ] } : nav === 'workspaces' ? { title: 'Workspaces', add: hasAccount ? 'New Workspace' : 'Sign in to create Workspaces', says: noWorkspaces ? 'Where a team keeps its work.' : '', rows: [...(noWorkspaces ? [] : [
+      navRow('Payments', { letter: 'P', tile: tile(1), fold: icons.chevronDown, expanded: 'true' }),
+      navRow('Tasks', { under: true, on: true }), navRow('Projects', { under: true }), navRow('Documents', { under: true }), navRow('Designs', { under: true }), navRow('Explainers', { under: true }),
+      navRow('Design Crit', { letter: 'D', tile: tile(3), fold: icons.chevron, expanded: 'false', state: workspaceWaits ? 'needs' : '' }),
+      navRow('Side project', { letter: 'S', tile: tile(2), fold: icons.chevron, expanded: 'false' }),
+      navRow('Home lab', { letter: 'H', tile: tile(4), fold: icons.chevron, expanded: 'false' })]),
+      // An Explainer belongs to a person first (ADR-0075): a Workspace lists those shared with it, this row the person's own
+      ...(hasAccount ? [navRow('My Explainers', { icon: icons.page, href: 'DeskExplainerList.dc.html', gap: true })] : [])
+    ] } : null;
+    const listWidth = nav ? 232 : 264;
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
     // Agents lists agents only: an invitation or a review waits on Workspaces, a request on Explainers, each with the red dot on its icon. Explainers shows up for it even when it is hidden otherwise
     const waitsOn = inbox.waiting ? inbox.waitingOn ?? 'Workspaces' : '';
@@ -710,6 +783,7 @@ class Component extends DCLogic {
     const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy, closes: !!this.props.toast,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: ' + (said.detail ? '8px ' + (said.action || this.props.toast ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-panel)' : '4px ' + (said.action || this.props.toast ? 4 : 16) + 'px 4px 16px; border-radius: var(--radius-capsule)') + '; background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
+      hasNav: !!nav, veilLeft: nav ? '72px' : '8px', lightsLeft: nav ? '12px' : '18px', noNav: !nav, navItems, navList, showTree: !navList, treeLabel: nav ? 'Spaces and agents' : 'Bots, Spaces and agents',
       icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
       hasAccount, noAccount: !hasAccount, accountName: hasAccount ? 'zio-314' : 'Sign in', accountPopup: hasAccount ? 'menu' : 'dialog',
       avatarStyle: hasAccount ? 'width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600;' : 'width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
@@ -728,13 +802,13 @@ class Component extends DCLogic {
           lineStyle: (x ? 'width: ' + (d.active ? 3 : 2) + 'px; height: calc(100% - 24px);' : 'height: ' + (d.active ? 3 : 2) + 'px; width: calc(100% - 24px);') + ' border-radius: var(--radius-capsule); background: ' + (d.active ? 'var(--accent)' : 'var(--line-control)') + ';',
           capStyle: 'position: absolute; z-index: 6; ' + d.at + ' transform: translate(-50%, -50%); height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px ' + (d.active ? 'var(--accent)' : 'var(--line-overlay)') + '; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; ' + (d.active ? 'font-weight: 600; color: var(--fg-on-popover);' : 'font-weight: 400; color: var(--fg-muted);') };
       }),
-      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + (collapsed ? 8 : 0) + 'px;',
+      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + (collapsed && !nav ? 8 : 0) + 'px;',
       hasTabs, tabs, tabSpace, createOpen, createMenu, createAt: small || moreTabs.length ? 'right' : 'left', toggleCreate: () => this.setState({ tabCreateOpen: !createOpen }),
       moreTabs, hasMoreTabs: hasTabs && !bare && moreTabs.length > 0, moreTabsCount: String(moreTabs.length), moreTabsLabel: moreTabs.length + ' more tabs' + (moreNeed ? ', ' + moreNeed + (moreNeed === 1 ? ' needs you' : ' need you') : '') + (moreWork ? ', ' + moreWork + ' working' : ''),
       moreTabsTail: moreNeed || moreWork ? tailDots(moreWork > 0, 6) : '', moreTabsTailStyle: 'display: block; color: var(' + (moreNeed ? '--status-attention' : '--status-active') + ')', moreTabsOpen: tabsMode === 'list',
       moreTabsStyle: 'height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (tabsMode === 'list' ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;',
       stripFiles, railTabs,
-      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
+      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights && !nav ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
       sheetStyle: 'flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;' + (blank ? ' border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : ''),
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
       gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
@@ -745,11 +819,11 @@ class Component extends DCLogic {
       showTrafficLights,
       windowShadow: small ? 'box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : '', sidebarOver: over,
       windowWidth: { medium: '1000px', narrow: '720px' }[width] ?? '100%',
-      sidebarStyle: 'width: 264px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: 8px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
+      sidebarStyle: 'width: ' + listWidth + 'px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: ' + (nav ? 72 : 8) + 'px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
       stripHeight: over ? '44px' : '52px', stripTop: over ? '0' : '8px',
       sidebarToggleLabel: collapsed && !over ? 'Show sidebar' : 'Hide sidebar', sidebarToggleTooltip: collapsed && !over ? 'Show sidebar' : 'Hide sidebar',
-      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: 16px; left: ' + (over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
-      sidebarOpen: !collapsed || over, toggleDot: collapsed && !over && needsCount > 0,
+      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: 16px; left: ' + (nav ? (over || !collapsed ? 266 : 86) : over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
+      sidebarOpen: !collapsed || over, toggleDot: collapsed && !over && !nav && needsCount > 0,
       closeTabCreate: () => this.setState({ tabCreateOpen: false }) };
   }
 }

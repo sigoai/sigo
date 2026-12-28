@@ -70,6 +70,8 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`              |
 | `workspaces`       | `SidebarAccountRow`                                                       | Workspaces button beside the account                                            |
 | `workspacesActive` | `SidebarAccountRow`                                                       | Selected while the Web surface shows Workspaces                                 |
+| `nav`              | Pending                                                                   | Proposed navigation, drawn in `DeskNavigation`; not in the code                 |
+| `navHover`         | Pending                                                                   | The place whose tooltip shows in `DeskNavigation`                               |
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
 | `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                       |

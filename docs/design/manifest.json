@@ -759,6 +759,26 @@
       "status": "partial"
     },
     {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "bots|terminals|workspaces",
+        "state": "normal|narrow|empty|signedOut"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "terminals",
+        "state": "folded|tooltip|narrowList"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Navigation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Decision 0227: a navigation at the left edge with Bots, Terminals and Workspaces. The pages are the boards that own them; DeskShell draws the navigation and the list beside it -->
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground)">
+  <sc-if value="{{page.bot}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskBotChat" theme="{{theme}}" state="guardrail" nav="bots" width="{{page.width}}" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{page.shell}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskShell" theme="{{theme}}" nav="{{place}}" nav-hover="{{page.hover}}" bots="{{page.bots}}" workspaces="{{page.workspaces}}" width="{{page.width}}" sidebar-collapsed="{{page.folded}}" sidebar-over="{{page.over}}" panes="{{page.panes}}" work-empty="{{page.empty}}" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{page.tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskTaskList" theme="{{theme}}" state="{{page.tasks}}" nav="workspaces" width="{{page.taskWidth}}" hint-size="100%,900px"></dc-import></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"place":{"editor":"enum","options":["bots","terminals","workspaces"],"default":"terminals"},"state":{"editor":"enum","options":["normal","folded","tooltip","narrow","narrowList","empty","signedOut"],"default":"normal"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light', place = this.props.place ?? 'terminals', state = this.props.state ?? 'normal';
+    // folded: the person folded the list. narrow: a window of 720px folds it by itself; narrowList: its button shows it over the page (rule M15)
+    // empty: nothing here yet. signedOut: only Terminals works without an account; the other two keep their place and lead to signing in
+    const width = state.startsWith('narrow') ? 'narrow' : 'wide', out = state === 'signedOut', none = state === 'empty';
+    const empty = place === 'bots' && (out || none) ? { shape: 'mark', title: 'Work that goes on without you', detail: out ? 'Sign in to create a Bot.' : 'A Bot gives work to agents, and asks you when it needs you.', primary: out ? 'Sign in' : 'New Bot' }
+      : place === 'workspaces' && out ? { shape: 'tasks', title: 'One place for your team\u2019s work', detail: 'Sign in to see your Workspaces.', primary: 'Sign in' }
+      : place === 'terminals' && none ? { shape: 'terminal', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [] } : undefined;
+    const tasks = place === 'workspaces' && !out ? (none ? 'noWorkspaces' : 'all') : '', bot = place === 'bots' && !empty;
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', place,
+      page: { bot, tasks, shell: !bot && !tasks, width, taskWidth: width === 'narrow' ? 'small' : 'wide', hover: state === 'tooltip' ? 'workspaces' : '', folded: state === 'folded', over: state === 'narrowList',
+        bots: out ? 'signedOut' : none && place === 'bots' ? 'empty' : 'populated', workspaces: 'shared', panes: empty ? [] : undefined, empty } };
+  }
+}
+</script>
+</body>
+</html>

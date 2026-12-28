@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:86ce84e007c1c590`
+- Source hash: `sha256:b5ed6b0421e44836`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -21,6 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `panel` | enum | closed / tasks / task / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
+| `nav` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -322,7 +323,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 ## Shared components
 
-- **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected={{bot.name}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
+- **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected={{bot.name}}, nav={{nav}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=18, quiet={{bot.quiet}})
 - **BotBlocks** (theme={{theme}}, platform=desk, bare={{ true }}, block={{talk.begins}})
 - **ReviewCard** (theme={{theme}}, platform=desk, state=resolved, when=20m)

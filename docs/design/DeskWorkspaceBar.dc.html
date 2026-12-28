@@ -18,6 +18,11 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 100%; pointer-events: none; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <!-- Title row of the card (decisions 0076, 0168): 44px, level with the window controls; Workspace switcher, Tasks / Projects / Documents / Designs tabs (decision 0123), the people in it, and one filled button for the selected tab (rule M5). Inviting is in the menu of people, where they are. Shared by DeskTaskList, DeskTaskDetail, DeskWorkspaceDocuments, DeskProjectList and DeskProjectDetail; the host board draws the window ground and the card, whose content starts under this row -->
   <header style="pointer-events: auto; position: absolute; top: 8px; right: 8px; left: {{left}}; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 {{lead}}">
+    <sc-if value="{{pageName}}" hint-placeholder-val="{{ false }}">
+    <!-- With the navigation, the list beside it has the Workspaces and their pages, so the title row only says where this is. While that list is folded the switcher and the tabs are here -->
+    <h1 style="margin: 0; padding-left: 8px; display: flex; gap: 6px; font-size: 14px; line-height: 20px; font-weight: 600"><span style="font-weight: 400; color: var(--fg-muted)">{{workspaceName}}</span><span aria-hidden="true" style="font-weight: 400; color: var(--fg-subtle)">/</span>{{pageName}}</h1>
+    </sc-if>
+    <sc-if value="{{hasSwitcher}}" hint-placeholder-val="{{ true }}">
     <!-- Workspace switcher (decisions 0069 / 0076): opens a menu of every Workspace, Recently deleted (Owners only), New Workspace and Workspace settings -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{switcherExpanded}}" aria-label="{{switcherLabel}}" style="{{switcherBtn}}">
       <span aria-hidden="true" style="{{workspaceTile}}">{{workspaceInitial}}</span>
@@ -29,6 +34,7 @@ body{margin:0}
         <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.name}}</button>
       </sc-for>
     </div>
+    </sc-if>
     <span style="flex: 1"></span>
     <!-- Offline (decision 0124): a quiet label, never a banner; edits keep working against the local replica and the count drops as they sync -->
     <sc-if value="{{isOffline}}" hint-placeholder-val="{{ false }}">
@@ -119,7 +125,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","design-crit"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"explainerTab":{"editor":null},"$preview":{"width":1440,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","design-crit"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"explainerTab":{"editor":null},"nav":{"editor":null},"$preview":{"width":1440,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -163,7 +169,8 @@ class Component extends DCLogic {
 
     return {
       // narrow: the sidebar is folded, and its button and the window controls stand before the switcher (rule M15)
-      left: narrow ? '8px' : '264px', lead: narrow ? (this.props.platform === 'web' ? '46px' : '118px') : '14px', menuLeft: narrow ? '124px' : '276px',
+      pageName: this.props.nav && !narrow ? tab.charAt(0).toUpperCase() + tab.slice(1) : '', hasSwitcher: !this.props.nav || narrow,
+      left: narrow ? (this.props.nav ? '72px' : '8px') : this.props.nav ? '304px' : '264px', lead: narrow ? this.props.nav && this.props.platform !== 'web' ? '54px' : (this.props.platform === 'web' ? '46px' : '118px') : '14px', menuLeft: narrow ? '124px' : '276px',
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       workspaceName: workspace.name,
       switcherOpen, workspaceMenu, showDeleted, deletedMenu,

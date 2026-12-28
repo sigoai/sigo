@@ -46,6 +46,7 @@ The selected tab and the button of an open menu are `fill-selected` with no shad
 | `offline`      | —       | Pending: the Workspace replica is offline; the label counts unsent changes.                           |
 | `pending`      | —       | Pending: online with changes that are not sent yet.                                                   |
 | `explainerTab` | Pending | Selects Explainers after Designs and hides the primary button in `DeskExplainerList` (decision 0146). |
+| `nav`          | Pending | Names the page only; the list beside the navigation has the Workspaces (`DeskNavigation`).            |
 | `guest`        | —       | Pending: the viewer's Workspace role is `Guest`.                                                      |
 | `width`        | —       | Pending: the row leaves room for the window controls below 820px.                                     |
 
