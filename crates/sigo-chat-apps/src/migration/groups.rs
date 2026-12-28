@@ -1,9 +1,15 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
-use crate::ids::{ChatId, EventId, MessageId, PersonId, ThreadId};
+use super::ReplyOf;
+use crate::{
+    GroupReply,
+    account::App,
+    groups::UNFINISHED,
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
+};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,7 +52,12 @@ pub(super) struct Turn {
     pub sent: bool,
 }
 
-pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>, StoreError> {
+pub(super) fn export(
+    conn: &Connection,
+    account: &str,
+    app: App,
+    reply_of: &ReplyOf<'_>,
+) -> Result<Vec<SavedGroup>, StoreError> {
     let mut query = conn.prepare(
         "SELECT id,chat,name,state,access,question,warned,model_blocked,paused_at,limited_at
         FROM chatapp_groups WHERE account_id=?1 ORDER BY id",
@@ -113,14 +124,19 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                 if turn.sent || turn.parts.is_some() || turn.reply.is_some() {
                     continue;
                 }
-                // A transfer retains history, but the destination does not reconstruct settled turn rows.
-                let Some(text)=conn.query_row("SELECT CASE WHEN t.reply IN ('undecided','silent') OR t.status='aborted' THEN ''
-                        ELSE COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'') END
-                    FROM bot_turns t LEFT JOIN bot_conversation_items i ON i.turn_id=t.id AND i.kind='assistant_message'
-                    WHERE t.id=?1 AND t.conversation_id=?2 AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
-                    params![turn.id.as_str(),thread.id.as_str()],|row|row.get::<_,String>(0)).optional()? else {continue;};
-                turn.sent = text.is_empty();
-                turn.reply = Some(text);
+                // A transfer retains history, but the destination does not reconstruct settled turn
+                // rows, so what the group is still to hear goes along.
+                match reply_of(&thread.id, &turn.id)? {
+                    GroupReply::Undecided | GroupReply::Replying => {}
+                    GroupReply::Replied(text) if !text.is_empty() => turn.reply = Some(text),
+                    GroupReply::Unfinished => {
+                        let parts = serde_json::to_string(&[app.plain(UNFINISHED)]);
+                        turn.parts = Some(parts.map_err(|_| rusqlite::Error::InvalidQuery)?);
+                    }
+                    GroupReply::Replied(_) | GroupReply::Silent | GroupReply::Stopped => {
+                        turn.sent = true;
+                    }
+                }
             }
             let mut replies=conn.prepare("SELECT chat,message FROM chatapp_group_replies WHERE thread=?1 ORDER BY chat,message")?;
             thread.replies = replies

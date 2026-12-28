@@ -18,6 +18,13 @@ export type LarkStep =
 /** What Sigo read of a step in Lark: done, not found yet, or nothing it is allowed to read. */
 export type LarkMark = "checked" | "open" | "unseen";
 
+/** A mark in words, for whoever does not see it. */
+export const LARK_MARK_LABELS: Readonly<Record<LarkMark, string>> = {
+  checked: "Checked",
+  open: "Not done yet",
+  unseen: "Sigo cannot check this",
+};
+
 export interface LarkTask {
   readonly name: string;
   readonly mark: LarkMark;

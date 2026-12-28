@@ -9,14 +9,15 @@ use sigo_protocol::chat_apps::v1::{
     CheckLarkSetupRequest, chat_account::App, update_allowed_group_request::Change,
 };
 
-const TEAM: &str = "oc_team";
-const MEI: &str = "ou_mei";
+pub(super) const TEAM: &str = "oc_team";
+pub(super) const MEI: &str = "ou_mei";
 const BOB: &str = "ou_bob";
 const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
-const NOT_ALLOWED: &str = "My owner has to allow this group in Sigo before I can answer here.";
+pub(super) const NOT_ALLOWED: &str =
+    "My owner has to allow this group in Sigo before I can answer here.";
 
 /// Mei says something in the main chat of the team.
-fn mei<'a>(id: &'a str, text: &'a str) -> InGroup<'a> {
+pub(super) fn mei<'a>(id: &'a str, text: &'a str) -> InGroup<'a> {
     InGroup {
         id,
         chat: TEAM,
@@ -38,14 +39,14 @@ fn by<'a>(person: &'a str, said: InGroup<'a>) -> InGroup<'a> {
     InGroup { person, ..said }
 }
 
-struct Team {
+pub(super) struct Team {
     brain: Brain,
-    paired: Paired,
+    pub(super) paired: Paired,
 }
 
 impl Team {
     /// A paired account with every permission, in no group yet.
-    async fn paired(brain: Brain) -> Self {
+    pub(super) async fn paired(brain: Brain) -> Self {
         let mut setup = Setup::new(None).await;
         setup.brain.abort();
         setup.model = Arc::clone(&brain.model);
@@ -59,7 +60,7 @@ impl Team {
     }
 
     /// The same, in a group to which the owner added the Bot.
-    async fn open(brain: Brain) -> Self {
+    pub(super) async fn open(brain: Brain) -> Self {
         let team = Self::paired(brain).await;
         team.paired.lark().join(TEAM, "Payments team", OWNER).await;
         team.quiet().await;
@@ -72,7 +73,7 @@ impl Team {
     }
 
     /// Until no turn works any more.
-    async fn quiet(&self) {
+    pub(super) async fn quiet(&self) {
         self.paired.settled().await;
         tokio::time::timeout(PATIENCE, async {
             while self.conversations().await.iter().any(|c| c.working) {
@@ -89,12 +90,12 @@ impl Team {
     }
 
     /// What groups were sent, once it is this much. The first message of all is about the pairing.
-    async fn heard(&self, count: usize) -> Vec<Sent> {
+    pub(super) async fn heard(&self, count: usize) -> Vec<Sent> {
         let sent = self.paired.lark().wait_until_sent(count + 1).await;
         sent[1..].to_vec()
     }
 
-    async fn restart(self) -> Self {
+    pub(super) async fn restart(self) -> Self {
         let model = Arc::clone(&self.brain.model);
         self.restart_with(Some(model)).await
     }
@@ -157,7 +158,7 @@ impl Team {
         assert!(answered.ok, "{}", answered.reason);
     }
 
-    async fn end(self) {
+    pub(super) async fn end(self) {
         self.brain.task.abort();
         self.paired.end().await;
     }
@@ -247,6 +248,22 @@ async fn another_bot_is_never_answered() {
     assert_eq!(team.brain.requests(), Vec::<Value>::new());
     assert_eq!(team.paired.lark().sent().await.len(), 1);
     assert_eq!(team.paired.lark().reactions().await, []);
+    team.end().await;
+}
+
+#[tokio::test]
+async fn a_group_made_of_topics_is_a_group() {
+    let team = Team::open(Brain::obedient().await).await;
+    let event = json!({
+        "sender": {"sender_id": {"open_id": MEI}, "sender_type": "user"},
+        "message": {"message_id": "om_1", "create_time": "1800000000000", "chat_id": TEAM,
+            "chat_type": "topic_group", "message_type": "text",
+            "content": json!({"text": "@_user_1 hello"}).to_string(),
+            "mentions": [{"key": "@_user_1", "id": {"open_id": "ou_bot"}, "name": "Ada"}]}});
+    team.paired.lark().push(MESSAGE, event).await;
+    let sent = team.heard(1).await;
+    assert_eq!(sent[0].words(), "Hello from Ada.");
+    assert_eq!(sent[0].answers.as_deref(), Some("om_1"));
     team.end().await;
 }
 

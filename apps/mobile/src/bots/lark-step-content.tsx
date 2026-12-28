@@ -1,5 +1,11 @@
 // What is open in each step of the setup of Lark on the phone (board IOSBotChatApps, decision 0226).
-import type { LarkMark, LarkPairing, LarkStepBody, LarkTask } from "@sigo/chat-apps/headless";
+import {
+  LARK_MARK_LABELS,
+  type LarkMark,
+  type LarkPairing,
+  type LarkStepBody,
+  type LarkTask,
+} from "@sigo/chat-apps/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
@@ -112,12 +118,6 @@ function ConnectStep({
   );
 }
 
-const TASK_STATES: Record<LarkMark, string> = {
-  checked: "Checked",
-  open: "Not done yet",
-  unseen: "Sigo cannot check this",
-};
-
 function Task({ task, first }: { readonly task: LarkTask; readonly first: boolean }) {
   return (
     <View className={`flex-row gap-2.5 py-3 ${first ? "" : "border-t border-line-hair"}`}>
@@ -125,7 +125,7 @@ function Task({ task, first }: { readonly task: LarkTask; readonly first: boolea
       <View className="min-w-0 flex-1">
         <View className="flex-row gap-3">
           <Text
-            accessibilityLabel={`${TASK_STATES[task.mark]}: ${task.name}`}
+            accessibilityLabel={`${LARK_MARK_LABELS[task.mark]}: ${task.name}`}
             className="min-w-0 flex-1 text-title text-fg"
           >
             {task.name}

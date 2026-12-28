@@ -157,10 +157,17 @@ pub(super) fn read(payload: &[u8]) -> Option<Event> {
     match header.event_type.as_str() {
         "im.message.receive_v1" => {
             let event: MessageEvent = serde_json::from_value(event).ok()?;
-            if event.message.chat_type == "group" {
-                return Some(Event::Group(Box::new(InGroup(event))));
+            match event.message.chat_type.as_str() {
+                "p2p" => Some(Event::Incoming(Box::new(direct(event)?))),
+                "group" | "topic_group" => Some(Event::Group(Box::new(InGroup(event)))),
+                unknown => {
+                    tracing::warn!(
+                        chat_type = unknown,
+                        "Lark has a kind of chat that is not known"
+                    );
+                    None
+                }
             }
-            Some(Event::Incoming(Box::new(direct(event)?)))
         }
         kind @ ("im.chat.member.bot.added_v1" | "im.chat.member.bot.deleted_v1") => {
             let Membership {
@@ -268,7 +275,7 @@ impl InGroup {
 }
 
 fn direct(event: MessageEvent) -> Option<Received> {
-    if event.message.chat_type != "p2p" || !event.is_by_a_person() {
+    if !event.is_by_a_person() {
         return None;
     }
     let MessageEvent { sender, message } = event;

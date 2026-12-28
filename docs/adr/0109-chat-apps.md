@@ -51,7 +51,7 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 3. Sigo shows `Open in Telegram`, and a code to scan for another device. The link carries a one-time value that is valid for 10 minutes.
 4. The owner presses `Start` in Telegram. The account that sent it, in a private chat and not forwarded, becomes the paired owner.
 
-Until step 4 the chat account answers nobody. For group mentions, setup asks the owner to turn off privacy mode in BotFather and explains that Telegram then sends the computer every group message. The computer discards messages that do not address the Bot before storing them or passing them to a model.
+Until step 4 the chat account answers nobody. For group mentions, setup asks the owner to turn off privacy mode in BotFather and explains that Telegram then sends the computer every group message. The computer discards what neither addresses the Bot nor is in a topic that it is in before storing it or passing it to a model ([ADR-0119](./0119-lark-as-a-chat-app.md) says what happens in such a topic).
 
 ### Who is answered
 

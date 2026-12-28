@@ -132,7 +132,7 @@ impl Session {
             context.set_state(connection, state).await?;
         }
         loop {
-            if !context.host.bot_exists(&connection.bot).await {
+            if context.is_gone(&connection.bot).await {
                 return Ok(());
             }
             context.store.current(connection).await?;
@@ -146,9 +146,6 @@ impl Session {
                     context
                         .set_state(connection, ConnectionState::Connected)
                         .await?;
-                    // What could not be sent without a network can be sent now.
-                    connection.wake.notify_one();
-                    connection.stored.notify_one();
                     let since = Instant::now();
                     config = tokio::select! {
                         config = socket.run(self, context, connection, seen, &mut wake) => config,

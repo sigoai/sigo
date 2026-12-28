@@ -13,10 +13,14 @@ use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
+    groups::Refusal,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     platform::PairingCode,
     store::Owner,
 };
+
+pub(crate) const PAUSED: &str = "This Bot is paused.";
+pub(crate) const TOO_LONG: &str = "This message is too long. Send it in shorter parts.";
 
 /// A message in a direct chat is answered for a day.
 pub(crate) const DIRECT_AGE_MS: i64 = 86_400_000;
@@ -136,8 +140,8 @@ pub(crate) enum Work {
     Group {
         group: String,
         message: GroupMessage,
-        /// Who may stop the answer. A message that was stored before this was kept has nobody.
-        from: Option<PersonId>,
+        /// Who may stop the answer.
+        from: PersonId,
         /// Whether it was surely for the Bot. If not, the Bot may stay silent.
         mentioned: bool,
     },
@@ -149,6 +153,16 @@ pub(crate) enum Work {
         thread: Option<ThreadId>,
         message: MessageId,
         sent_at_ms: i64,
+    },
+    /// Somebody who spoke to the Bot in a group is told why there is no answer. The group's record
+    /// says already that it was, so this is what makes it true.
+    #[serde(rename_all = "camelCase")]
+    NoAnswer {
+        group: String,
+        chat: ChatId,
+        thread: Option<ThreadId>,
+        message: MessageId,
+        because: Refusal,
     },
     /// The owner has to say whether the Bot may answer in this group, or no longer has to.
     #[serde(rename_all = "camelCase")]

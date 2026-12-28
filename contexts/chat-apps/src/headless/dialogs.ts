@@ -218,7 +218,7 @@ function tokenDialog(
       help: problem ?? "Paste the token for your Telegram bot.",
       disclosure: [
         `The token stays on ${computerName}.`,
-        "For group mentions, turn off privacy mode in BotFather. Telegram then sends every group message to this computer. Sigo discards messages that do not address the Bot.",
+        `For group mentions, turn off privacy mode in BotFather. Telegram then sends every group message to this computer. Sigo discards what is neither for ${botName} nor in its topics.`,
         "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
         `Anyone with your Telegram account can speak to ${botName} as you, read what ${botName} can read and start work in a new Worktree.`,
       ],

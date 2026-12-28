@@ -316,6 +316,52 @@ async fn a_failure_is_a_message_of_its_own_with_the_reason_and_what_to_do() {
 }
 
 #[tokio::test]
+async fn removing_the_account_settles_the_card_first_and_never_waits_long_for_it() {
+    for answers in [true, false] {
+        let (_model, paired) = Model::paired().await;
+        let app = paired.lark();
+        app.join("oc_group", "Payments team", OWNER).await;
+        app.say("om_1", OWNER, "Why twice?").await;
+        let direct = app.wait_until_sent(2).await[1].id.clone();
+        app.say_in_group(InGroup {
+            id: "om_mei",
+            chat: "oc_group",
+            thread: None,
+            quotes: None,
+            person: "ou_mei",
+            text: "@Ada which test covers it?",
+        })
+        .await;
+        let group = app.wait_until_sent(3).await[2].id.clone();
+        if !answers {
+            app.hang(&change(&direct)).await;
+            app.hang(&change(&group)).await;
+        }
+        let account_id = paired.runtime.account(&paired.bot).await.id;
+        let started = tokio::time::Instant::now();
+        paired
+            .runtime
+            .chats()
+            .remove_chat_account(
+                &RemoveChatAccountRequest { account_id },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        // The turn goes on in Sigo, and nothing more comes here.
+        let sent = app.sent().await;
+        if answers {
+            assert_eq!(sent[1].status(), ("Not finished", None));
+            assert_eq!(sent[2].status(), ("Stopped in Sigo", None));
+        } else {
+            assert!(started.elapsed() < Duration::from_secs(6));
+        }
+        assert_eq!(sent.len(), 3);
+        paired.end().await;
+    }
+}
+
+#[tokio::test]
 async fn after_a_restart_a_card_says_what_is_true() {
     let (model, paired) = Model::paired().await;
     paired.lark().say("om_1", OWNER, "Why twice?").await;

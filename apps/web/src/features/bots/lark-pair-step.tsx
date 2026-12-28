@@ -6,7 +6,8 @@ import { copyText } from "../../ui/lib/clipboard.ts";
 import { QrCode } from "../../ui/qr-code.tsx";
 
 export const CODE_NOT_COPIED = "Could not copy the code. Select it instead.";
-const HINT = "m-0 text-label text-pretty text-fg-subtle";
+/** Small words that explain something in the setup. */
+export const HINT = "m-0 text-label text-pretty text-fg-subtle";
 
 /** The fourth step: the code to send, and two ways to the chat where it is sent. */
 export function PairStep({ body }: { readonly body: LarkPairing }) {

@@ -13,6 +13,9 @@ use crate::{Connection, Context, notices::Chosen, working::Stop};
 /// The button that answers a Question with one of its choices.
 pub(super) const ANSWER: &str = "answer";
 
+/// The button that stops a turn.
+pub(super) const STOP: &str = "stop";
+
 const GONE: &str = "This button no longer works. Open Sigo.";
 
 /// Deals with one press. `None` for a button that asks for nothing here, such as one that opens a
@@ -26,7 +29,7 @@ pub(super) async fn answer(
     // saved, by `press.operator` and `press.message`.
     Some(match press.value.get("action")?.as_str()? {
         ANSWER => choose(context, connection, press).await,
-        "stop" => toast(stop(context, connection, press).await),
+        STOP => toast(stop(context, connection, press).await),
         _ => toast(GONE),
     })
 }

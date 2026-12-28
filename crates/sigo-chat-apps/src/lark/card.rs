@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 use sigo_types::id::TurnId;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::markdown::{self, Block, Shape};
+use super::{
+    markdown::{self, Block, Shape},
+    press::STOP,
+};
 use crate::working::{Face, StoppedBy};
 
 /// Lark takes 30 KB for the whole request, in which the card is JSON inside of JSON.
@@ -278,7 +281,7 @@ impl Message {
         };
         let status = Element::status(Icon { token, color }, &line);
         let element = if works {
-            let value = json!({"action": "stop", "turn": turn});
+            let value = json!({"action": STOP, "turn": turn});
             let stop = Element::button("Stop", "tiny", Behavior::Callback { value });
             Element::ColumnSet {
                 flex_mode: "none",

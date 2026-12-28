@@ -132,7 +132,7 @@ impl Session {
     }
 
     /// Puts another card in the place of one. [`Error::Refused`] when that will never work again,
-    /// because the message is gone or too old.
+    /// because the message is gone or too old, and [`Error::NotTaken`] when it can be the new card.
     pub(crate) async fn change(&self, message: &MessageId, part: &Part) -> Result<()> {
         // Also the answer while somebody presses a button of the card.
         const CARD_REFUSED: i64 = 230_099;
@@ -141,7 +141,8 @@ impl Session {
         let body = json!({"content": content});
         match self.call(Call::new(Method::PATCH, &path).body(&body)).await {
             Ok(_) => Ok(()),
-            Err(Failure::Refused(code)) if code != CARD_REFUSED => Err(Error::Refused),
+            Err(Failure::Refused(CARD_REFUSED) | Failure::WordsRefused) => Err(Error::NotTaken),
+            Err(Failure::Refused(_)) => Err(Error::Refused),
             Err(failure) => Err(failure.into()),
         }
     }

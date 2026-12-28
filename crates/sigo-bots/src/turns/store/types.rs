@@ -338,7 +338,8 @@ pub enum AnswerCardOutcome {
         bot: BotSummary,
         resume_parked: bool,
         place_question: Option<Box<OpenDecisionCardOutcome>>,
-        queued_answer: bool,
+        /// The turn in which the Bot takes the answer, which is queued.
+        queued_answer: Option<TurnId>,
     },
     Rejected {
         reason: &'static str,

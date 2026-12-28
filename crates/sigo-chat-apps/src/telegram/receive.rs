@@ -7,6 +7,7 @@ use super::{Conflict, Failure, Session, api::Update, inbound};
 use crate::{
     Connection, Context, Error, Result,
     account::{ConnectionState, Problem},
+    backoff::Backoff,
     ids::EventId,
 };
 
@@ -21,16 +22,16 @@ impl Session {
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
         let mut offset = None;
         let mut state = ConnectionState::Connecting(None);
-        let mut retry = FIRST_RETRY;
+        let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
         context.set_state(connection, state).await?;
         loop {
-            if !context.host.bot_exists(&connection.bot).await {
+            if context.is_gone(&connection.bot).await {
                 return Ok(());
             }
             let (next, delay) = match self.poll_once(context, connection, offset).await {
                 Ok(confirmed) => {
                     offset = confirmed;
-                    retry = FIRST_RETRY;
+                    retry.reset();
                     (ConnectionState::Connected, Duration::ZERO)
                 }
                 Err(Failure::Conflict) => {
@@ -41,13 +42,16 @@ impl Session {
                                 .set_state(connection, ConnectionState::Stopped(stopped))
                                 .await;
                         }
-                        Ok(false) => (waits_for(Conflict::Polling), retry),
-                        Err(error) => (ConnectionState::Connecting(None), wait(&error, retry)?),
+                        Ok(false) => (waits_for(Conflict::Polling), retry.wait()),
+                        Err(error) => (
+                            ConnectionState::Connecting(None),
+                            wait(&error, retry.wait())?,
+                        ),
                     }
                 }
                 Err(failure) => (
                     ConnectionState::Connecting(None),
-                    wait(&failure.into(), retry)?,
+                    wait(&failure.into(), retry.wait())?,
                 ),
             };
             if state != next {
@@ -56,7 +60,6 @@ impl Session {
             }
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
-                retry = (retry * 2).min(LONGEST_RETRY);
             }
         }
     }

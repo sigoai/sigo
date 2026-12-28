@@ -98,7 +98,24 @@ export const patternFeedbackSurfaceEntries: readonly GalleryEntry[] = [
   },
   {
     component: "SettingsGroup",
-    states: [{ label: "Group + footer", render: () => <SettingsDemo /> }],
+    states: [
+      { label: "Group + footer", render: () => <SettingsDemo /> },
+      {
+        label: "Caption + note",
+        render: () => (
+          <SettingsGroup
+            caption="Allowed groups"
+            note={
+              <Text className="px-1 pb-4 text-body text-fg-muted">
+                Every message to Iris needs a mention.
+              </Text>
+            }
+          >
+            <SettingsRow label="Payments team" value="Answer only" chevron onPress={noop} />
+          </SettingsGroup>
+        ),
+      },
+    ],
   },
   {
     component: "SettingsRow",

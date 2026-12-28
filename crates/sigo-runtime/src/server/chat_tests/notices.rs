@@ -95,7 +95,9 @@ async fn a_paired_owner_receives_one_plain_question_without_a_link_or_phone() {
     wait_for_replies(&telegram, 1).await;
     assert_eq!(
         telegram.sent().await,
-        [json!({"chat_id":9, "text":"Question: Which color?"})]
+        [
+            json!({"chat_id":9, "text":"Question: Which color?\nReply to this message with your answer."})
+        ]
     );
     telegram.push(reply(701, 8, 1, "Red")).await;
     wait_for_replies(&telegram, 2).await;
@@ -272,7 +274,10 @@ async fn a_reply_after_restart_answers_only_the_quoted_question() {
     )
     .await;
     wait_for_replies(&telegram, 2).await;
-    assert_eq!(telegram.sent().await[1]["text"], "Question: Which size?");
+    assert_eq!(
+        telegram.sent().await[1]["text"],
+        "Question: Which size?\nReply to this message with your answer."
+    );
     telegram.push(reply(701, 9, 1, "Red")).await;
     runtime.settled(&telegram).await;
     let saved = card(&runtime, &bot, &first["id"]).await;
@@ -479,7 +484,7 @@ async fn an_orderly_stop_waits_for_the_answer_to_a_send() {
     assert_eq!(
         said,
         [
-            "Question: Which color?",
+            "Question: Which color?\nReply to this message with your answer.",
             "Hello from Ada.",
             "Hello from Ada."
         ]

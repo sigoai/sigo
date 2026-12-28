@@ -8,7 +8,10 @@
 pub mod test_support;
 
 mod account;
+mod backoff;
+mod error;
 mod groups;
+mod host;
 mod http;
 mod ids;
 mod inbox;
@@ -18,32 +21,32 @@ mod notices;
 mod outbox;
 mod platform;
 mod rpc;
+mod schema;
 mod store;
 mod telegram;
 mod working;
 
 pub use account::App;
-pub use groups::{
-    Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
-    Withdrawn,
+pub use error::Error;
+pub use groups::Overheard;
+pub use host::{
+    Admission, Answer, DirectReply, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest,
+    GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
 };
 pub use lark::Lark;
 pub use notices::{
     DecisionNotice, NoticeKind, NoticeSource, Question, QuestionKind, QuestionState,
 };
 pub use platform::Clients;
+pub use schema::schema_plan;
 pub use telegram::Telegram;
 
 use account::{Account, ConnectionState, Status};
+use error::Result;
 use ids::MessageId;
-use platform::{Credential, Platform, Verified};
-use sigo_store::{Migration, SchemaPlan, SqliteStore};
-use sigo_types::{
-    BoxFuture,
-    error::{DomainError, ErrorKind, codes},
-    id::{BotId, DecisionCardId, OperationId, TurnId},
-    time::Clock,
-};
+use platform::{Credential, Platform, Setup, Verified};
+use sigo_store::SqliteStore;
+use sigo_types::{error::DomainError, id::BotId, time::Clock};
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use store::{SavedAccount, Store};
 use tokio::{
@@ -61,182 +64,6 @@ struct PairingLink {
     /// What the owner sends there, on a chat app whose link cannot carry it.
     code: Option<String>,
     expires_at_ms: i64,
-}
-
-pub trait Host: GroupHost + Send + Sync {
-    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
-    fn acquire_lease(&self) -> Box<dyn Send + Sync>;
-    fn changed(&self);
-    fn answer<'a>(
-        &'a self,
-        bot: &'a BotId,
-        app: App,
-        card: &'a DecisionCardId,
-        version: u32,
-        text: &'a str,
-    ) -> BoxFuture<'a, Result<bool>>;
-    /// The Question behind a decision, as it stands now. `None` when it is no Question.
-    fn question<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Result<Option<Question>>>;
-    fn decision_link<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Option<String>>;
-    fn send<'a>(
-        &'a self,
-        bot: &'a BotId,
-        app: App,
-        operation: OperationId,
-        text: &'a str,
-        forwarded: bool,
-    ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
-    /// `None` for a turn that this computer does not have.
-    fn direct_reply<'a>(
-        &'a self,
-        bot: &'a BotId,
-        turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<DirectReply>>>;
-    /// Stops a turn of the direct chat or of a group. One that is over stays as it is.
-    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<()>>;
-    /// The turn whose failure this decision is about.
-    fn failed_turn<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
-    /// The page of the Bot in Sigo, if this computer can be reached from there.
-    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>>;
-}
-
-/// How far the reply to the owner is.
-pub enum DirectReply {
-    /// At work, with the step in words for the owner.
-    Working {
-        step: &'static str,
-    },
-    /// Over. Without text the turn has nothing to say.
-    Replied(String),
-    /// Somebody stopped it. Nothing follows.
-    Stopped,
-    Failed(TurnFailure),
-}
-
-pub struct TurnFailure {
-    pub cause: FailureCause,
-    /// The decision that tells the owner about it in Sigo.
-    pub card: Option<DecisionCardId>,
-}
-
-pub enum FailureCause {
-    /// The model gave no answer.
-    NoAnswer,
-    /// The model has no quota left, or no longer takes its key.
-    ModelUnavailable,
-    /// Sigo restarted, and what was under way cannot be repeated.
-    Interrupted,
-}
-
-#[derive(Debug)]
-pub enum Error {
-    Storage,
-    Bot(ErrorKind),
-    Transport(&'static str),
-    Http(u16),
-    Unavailable,
-    RateLimited(Duration),
-    /// The chat app will never take this message where it was sent.
-    Refused,
-    ModelNotIsolated,
-    Paused,
-    Rejected,
-    /// The chat app does not let the account in, and its credential is not the reason.
-    TurnedOff,
-    /// Another Bot has this account.
-    Duplicate,
-    /// The Bot has another account of the same chat app.
-    OtherAccount,
-    /// The chat app does not know the account, or no longer.
-    UnknownAccount,
-    Missing,
-}
-
-type Result<T> = std::result::Result<T, Error>;
-
-impl Error {
-    /// Whether the chat app said that this account cannot go on as it is.
-    fn ends_connection(&self) -> bool {
-        matches!(
-            self,
-            Self::Rejected | Self::TurnedOff | Self::UnknownAccount
-        )
-    }
-}
-
-impl From<sigo_store::StoreError> for Error {
-    fn from(error: sigo_store::StoreError) -> Self {
-        if error.is_sqlite_busy() {
-            Self::Unavailable
-        } else {
-            Self::Storage
-        }
-    }
-}
-
-const UNAVAILABLE: &str = "The chat app is unavailable. Try again.";
-
-impl From<Error> for DomainError {
-    fn from(error: Error) -> Self {
-        let (kind, message) = match error {
-            Error::Storage => (
-                ErrorKind::Internal,
-                "Check the computer's chat account storage.",
-            ),
-            Error::Bot(kind) => (kind, "Check the Bot on this computer."),
-            Error::Transport(cause) => {
-                return Self::new(ErrorKind::Unavailable, "", UNAVAILABLE)
-                    .with_detail("transport", cause);
-            }
-            Error::Http(status) => {
-                return Self::new(ErrorKind::Unavailable, "", UNAVAILABLE)
-                    .with_detail("http_status", status.to_string());
-            }
-            Error::Unavailable | Error::RateLimited(_) | Error::Refused => {
-                (ErrorKind::Unavailable, UNAVAILABLE)
-            }
-            Error::Paused | Error::ModelNotIsolated => (
-                ErrorKind::FailedPrecondition,
-                "Check the Bot's model and status.",
-            ),
-            Error::Rejected | Error::UnknownAccount => (
-                ErrorKind::InvalidArgument,
-                "The chat app refused this credential. Copy it again.",
-            ),
-            Error::TurnedOff => (
-                ErrorKind::PermissionDenied,
-                "The chat app does not let this account in. Check there that it is turned on.",
-            ),
-            Error::Duplicate => (
-                ErrorKind::AlreadyExists,
-                "Remove the existing chat account first.",
-            ),
-            Error::OtherAccount => {
-                return Self::new(
-                    ErrorKind::AlreadyExists,
-                    codes::ACCOUNT_MISMATCH,
-                    "This credential belongs to another account of the chat app. Enter the one of the connected account.",
-                );
-            }
-            Error::Missing => (
-                ErrorKind::FailedPrecondition,
-                "Check the Bot and its pairing status.",
-            ),
-        };
-        Self::new(kind, "", message)
-    }
 }
 
 pub struct Lifecycle {
@@ -260,6 +87,8 @@ struct Connection {
     platform: Platform,
     /// The sealed credential. Work stops once the account has another one.
     sealed: String,
+    /// When this computer began to work for the account.
+    since_ms: i64,
     /// An event is stored for the Bot.
     stored: Notify,
     /// Something is there to deliver.
@@ -291,8 +120,8 @@ struct Context {
     store: Store,
     groups: Mutex<()>,
     overheard: groups::Buffer,
-    /// What the last check of each Lark account found, as long as it is connected here.
-    setups: std::sync::Mutex<HashMap<String, lark::Setup>>,
+    /// What the last check of each account found, as long as it is connected here.
+    setups: std::sync::Mutex<HashMap<String, Setup>>,
     clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
@@ -346,17 +175,24 @@ impl ChatApps {
         })
     }
 
-    async fn stop_worker(&self, workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
+    /// Returns the connection that the worker had.
+    async fn stop_worker(
+        &self,
+        workers: &mut HashMap<String, Worker>,
+        id: &str,
+    ) -> Result<Option<Arc<Connection>>> {
+        let mut connection = None;
         if let Some(worker) = workers.remove(id) {
             worker.cancel.cancel();
             worker.task.await.map_err(|_| Error::Storage)?;
+            connection = Some(worker.connection);
         }
         self.context.keep_setup(id, None);
-        Ok(())
+        Ok(connection)
     }
 
     async fn connect(&self, bot: BotId, credential: Credential) -> Result<Account> {
-        if !self.context.host.bot_exists(&bot).await {
+        if !self.context.host.bot_exists(&bot).await? {
             return Err(Error::Missing);
         }
         if let Some((app, account)) = credential.names() {
@@ -377,8 +213,8 @@ impl ChatApps {
         self.stop_worker(&mut workers, &account.id).await?;
         if account.paired || connects {
             let connection = self.context.connect(saved)?;
-            if let (Platform::Lark(session), Some(socket)) = (&connection.platform, socket) {
-                session.adopt(socket).await;
+            if let Some(socket) = socket {
+                connection.platform.adopt(socket).await;
                 let state = ConnectionState::Connected;
                 self.context.set_state(&connection, state).await?;
                 account.status = Status::of(connection.app, true, state, account.paired);
@@ -394,7 +230,7 @@ impl ChatApps {
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.stopped(id.clone()).await?;
         let connection = self.context.connect(saved)?;
-        if !self.context.host.bot_exists(&connection.bot).await {
+        if !self.context.host.bot_exists(&connection.bot).await? {
             return Err(Error::Missing);
         }
         self.stop_worker(&mut workers, &id).await?;
@@ -448,8 +284,8 @@ impl ChatApps {
         })
     }
 
-    /// Reads the setup of a Lark account again, if it is connected.
-    async fn check_lark_setup(&self, id: uuid::Uuid) -> Result<Account> {
+    /// Reads the setup of an account again, if it is connected.
+    async fn check_account_setup(&self, id: uuid::Uuid) -> Result<Account> {
         let id = id.to_string();
         let connection = {
             let workers = self.workers.lock().await;
@@ -465,8 +301,12 @@ impl ChatApps {
     async fn remove(&self, id: uuid::Uuid) -> Result<()> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        self.stop_worker(&mut workers, &id).await?;
+        let connection = self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
+        if let Some(connection) = connection {
+            // Nobody can change a card without the credential.
+            self.context.settle_cards(&connection).await;
+        }
         self.context.store.remove(id).await?;
         self.context.moved.send_replace(());
         self.context.host.changed();
@@ -484,6 +324,7 @@ impl Context {
             app,
             platform,
             sealed: saved.sealed,
+            since_ms: self.clock.now().0,
             stored: Notify::new(),
             wake: Notify::new(),
             began: Notify::new(),
@@ -493,12 +334,12 @@ impl Context {
         })
     }
 
-    fn setup(&self, account: &str) -> Option<lark::Setup> {
+    fn setup(&self, account: &str) -> Option<Setup> {
         self.setups.lock().ok()?.get(account).cloned()
     }
 
     /// Whether this is other than before.
-    fn keep_setup(&self, account: &str, setup: Option<lark::Setup>) -> bool {
+    fn keep_setup(&self, account: &str, setup: Option<Setup>) -> bool {
         let Ok(mut setups) = self.setups.lock() else {
             return false;
         };
@@ -511,11 +352,11 @@ impl Context {
     }
 
     async fn check_setup(&self, connection: &Connection) -> Result<()> {
-        let Platform::Lark(session) = &connection.platform else {
-            return Err(Error::Missing);
-        };
-        let setup = session.check().await;
-        let name = session.learn_name().await;
+        let (setup, name) = connection
+            .platform
+            .check_setup()
+            .await
+            .ok_or(Error::Missing)?;
         // The account can be gone by now, or have another credential.
         self.store.current(connection).await?;
         let mut changed = self.keep_setup(&connection.id, Some(setup));
@@ -600,11 +441,20 @@ impl Context {
         }
     }
 
+    /// Whether the Bot was deleted, which ends the connection for good. When that cannot be read, the
+    /// connection goes on, and whoever asks finds out later.
+    async fn is_gone(&self, bot: &BotId) -> bool {
+        matches!(self.host.bot_exists(bot).await, Ok(false))
+    }
+
     async fn set_state(&self, connection: &Connection, state: ConnectionState) -> Result<()> {
         self.store.state(connection, state).await?;
         self.moved.send_replace(());
         if state == ConnectionState::Connected {
+            // What failed without a network can go now.
             connection.news.notify_waiters();
+            connection.wake.notify_one();
+            connection.stored.notify_one();
         }
         self.host.changed();
         Ok(())
@@ -641,72 +491,4 @@ pub async fn presence(
         Ok(query.query_map([], |row| Ok(AccountPresence { id: row.get(0)?, bot: sigo_store::row_id(row, 1)?, paired_at_ms: row.get(2)?, pairing_expires_ms: row.get(3)?, active: row.get(4)?, app: App::read(row, 5)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }).await
-}
-
-pub fn schema_plan() -> SchemaPlan {
-    SchemaPlan {
-        namespace: "chat-apps",
-        migrations: &[
-            Migration {
-                version: 1,
-                name: "telegram_direct_chat",
-                sql: include_str!("schema.sql"),
-            },
-            Migration {
-                version: 2,
-                name: "telegram_reply_parts",
-                sql: include_str!("outbox.sql"),
-            },
-            Migration {
-                version: 3,
-                name: "telegram_decision_notices",
-                sql: include_str!("notices.sql"),
-            },
-            Migration {
-                version: 4,
-                name: "telegram_connection_state",
-                sql: include_str!("connection.sql"),
-            },
-            Migration {
-                version: 5,
-                name: "telegram_groups",
-                sql: include_str!("groups.sql"),
-            },
-            Migration {
-                version: 6,
-                name: "telegram_group_recovery",
-                sql: include_str!("group_recovery.sql"),
-            },
-            Migration {
-                version: 7,
-                name: "shared_core",
-                sql: include_str!("shared_core.sql"),
-            },
-            Migration {
-                version: 8,
-                name: "inbox",
-                sql: include_str!("inbox.sql"),
-            },
-            Migration {
-                version: 9,
-                name: "thread_people",
-                sql: include_str!("thread_people.sql"),
-            },
-            Migration {
-                version: 10,
-                name: "pairing_guesses",
-                sql: include_str!("pairing.sql"),
-            },
-            Migration {
-                version: 11,
-                name: "working_cards",
-                sql: include_str!("working_cards.sql"),
-            },
-            Migration {
-                version: 12,
-                name: "last_used_chat",
-                sql: include_str!("last_used_chat.sql"),
-            },
-        ],
-    }
 }

@@ -9,7 +9,7 @@ use super::{
     card::{Behavior, Element, titled},
     press::ANSWER,
 };
-use crate::notices::{DecisionNotice, NoticeKind, Question, QuestionKind, QuestionState};
+use crate::notices::{DecisionNotice, NoticeKind, Question, QuestionKind, QuestionState, REPLY};
 
 const ONLY_IN_SIGO: &str = "You can answer this only in Sigo.";
 /// How much of a typed answer the card repeats.
@@ -49,9 +49,9 @@ pub(super) fn question(question: &Question, link: Option<&str>) -> Value {
                 Element::button(label, "medium", Behavior::Callback { value })
             }));
             elements.push(Element::note(if choices.is_empty() {
-                "Type your answer."
+                REPLY
             } else {
-                "Or type your answer."
+                "Or reply to this message with your answer."
             }));
             titled(&title, &question.line, elements)
         }
@@ -120,7 +120,10 @@ mod tests {
         // Lark takes 100 characters on a button.
         let label = elements[2]["text"]["content"].as_str().unwrap();
         assert!(label.chars().count() <= 100, "{label}");
-        assert_eq!(elements[3]["content"], "Or type your answer.");
+        assert_eq!(
+            elements[3]["content"],
+            "Or reply to this message with your answer."
+        );
 
         let answered = QuestionState::Answered("<at id=all>\n**All** of it".to_owned());
         for (state, words) in [
@@ -152,7 +155,10 @@ mod tests {
     fn a_card_that_lark_refuses_still_says_all_as_text() {
         let words = |card: Value| Message::Card(card).words().unwrap().wire().1;
         let open = question(&asked(typed(&["Only Friday"]), QuestionState::Open), None);
-        assert!(words(open).contains("\\n\\n- Only Friday\\n\\nOr type your answer."));
+        assert!(
+            words(open)
+                .contains("\\n\\n- Only Friday\\n\\nOr reply to this message with your answer.")
+        );
         let kind = QuestionKind::TrustedDevice;
         let link = Some("https://bots.example.org/x");
         let decision = question(&asked(kind, QuestionState::Open), link);

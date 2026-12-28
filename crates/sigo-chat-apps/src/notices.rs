@@ -4,14 +4,30 @@
 //! answered from here, by a quoted reply or by a press, and Bots decides whether that counts.
 
 use crate::{
-    App, Connection, Context, Error, Result,
+    Answer, Connection, Context, Error, Result,
     ids::{EventId, MessageId, PersonId},
-    inbox::Words,
+    inbox::{Quote, Words},
     platform::SendKey,
     store::Owner,
 };
 use rusqlite::{Connection as Db, OptionalExtension, Row, params};
 use sigo_types::id::{BotId, DecisionCardId};
+use std::collections::HashMap;
+
+/// How a Question that can be typed is answered in a chat.
+pub(crate) const REPLY: &str = "Reply to this message with your answer.";
+
+/// How long words wait for the message of the notice that they may quote.
+const LOST_MS: i64 = 60_000;
+/// How often a card is changed to what counts before it says less. Lark also refuses a change while
+/// somebody presses a button of the card, so the first refusals say little.
+const IN_FULL: u32 = 4;
+/// How often it is changed at all. After that it keeps its buttons, which settle nothing any more.
+const IN_ALL: u32 = 6;
+
+/// How often the chat app did not take the change of a message.
+#[derive(Default)]
+pub(crate) struct Refusals(HashMap<MessageId, u32>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NoticeSource {
@@ -108,6 +124,24 @@ impl NoticeKind {
     }
 }
 
+impl Quote {
+    /// Whether a message of the Bot begins like a notice, or does not show how it begins.
+    fn may_be_a_notice(&self) -> bool {
+        let kinds = [
+            NoticeKind::Question,
+            NoticeKind::Guardrail,
+            NoticeKind::Review,
+            NoticeKind::Error,
+        ];
+        self.text.as_deref().is_none_or(|text| {
+            kinds.iter().any(|kind| {
+                text.strip_prefix(kind.label())
+                    .is_some_and(|rest| rest.starts_with(": "))
+            })
+        })
+    }
+}
+
 impl Question {
     /// How it stands for a message that was sent for `version` of it.
     fn seen_from(self, version: u32) -> Self {
@@ -176,6 +210,8 @@ impl Context {
             .await?)
     }
 
+    /// Takes a reply that quotes a notice. `false` when it quotes something else, or nothing, and is
+    /// for the Bot.
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
@@ -189,61 +225,113 @@ impl Context {
         let target = self
             .notice_in(connection, &owner.person, &quote.message)
             .await?;
-        // On Lark a message id is one of a kind, so one that is saved here is a notice of the Bot.
-        let verified = quote.by_bot || (connection.app == App::Lark && target.is_some());
-        // A chat app can deliver a notice before its message ID is committed. An older copy
-        // must never become a command, and its text alone cannot authorize an answer.
-        if target.is_none() {
-            let possible_notice = quote.text.as_deref().is_none_or(|text| {
-                [
-                    NoticeKind::Question,
-                    NoticeKind::Guardrail,
-                    NoticeKind::Review,
-                    NoticeKind::Error,
-                ]
-                .iter()
-                .any(|kind| {
-                    text.strip_prefix(kind.label())
-                        .is_some_and(|rest| rest.starts_with(": "))
-                })
-            });
-            if !verified || !possible_notice {
-                return Ok(false);
+        let Some(sent) = target else {
+            // A chat app can deliver a notice before its message ID is committed. An older copy
+            // must never become a command, and its text alone cannot authorize an answer.
+            let lost = if quote.by_bot {
+                quote.may_be_a_notice()
+            } else {
+                self.quotes_a_lost_notice(connection, words, &quote.message, owner)
+                    .await?
+            };
+            if lost {
+                self.point_to_sigo(connection, event, owner, None).await?;
+            }
+            return Ok(lost);
+        };
+        let verified = quote.by_bot || connection.platform.has_unique_messages();
+        let answer = if verified && sent.is_decision() && !words.forwarded {
+            let (card, version) = (&sent.card, sent.version);
+            self.host
+                .answer(&connection.bot, connection.app, card, version, &words.text)
+                .await?
+        } else {
+            Answer::Declined
+        };
+        match answer {
+            // What the Bot says to the answer belongs here too.
+            Answer::Taken { turn: Some(turn) } => {
+                self.store.begun(&connection.id, event, turn).await?;
+            }
+            Answer::Declined if verified => {
+                let link = self.host.decision_link(&connection.bot, &sent.card).await;
+                self.point_to_sigo(connection, event, owner, link).await?;
+            }
+            Answer::Taken { turn: None } | Answer::Declined => {
+                self.store.finish(&connection.id, event).await?;
             }
         }
-        let answered = if let Some(sent) = &target {
-            verified
-                && sent.is_decision()
-                && !words.forwarded
-                && self
-                    .host
-                    .answer(
-                        &connection.bot,
-                        connection.app,
-                        &sent.card,
-                        sent.version,
-                        &words.text,
-                    )
-                    .await?
-        } else {
-            false
-        };
-        if !answered && verified {
-            let link = match target {
-                Some(sent) => self.host.decision_link(&connection.bot, &sent.card).await,
-                None => None,
-            };
-            let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
-            let part = connection.platform.plain(&text);
-            let key = SendKey::line(event);
-            let _sent = self
-                .send_direct(connection, &owner.chat, &part, &key)
-                .await?;
-            self.store.finish(&connection.id, event).await?;
-            return Ok(true);
-        }
-        self.store.finish(&connection.id, event).await?;
         Ok(true)
+    }
+
+    async fn point_to_sigo(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        owner: &Owner,
+        link: Option<String>,
+    ) -> Result<()> {
+        let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
+        let part = connection.platform.plain(&text);
+        let key = SendKey::line(event);
+        let _sent = self
+            .send_direct(connection, &owner.chat, &part, &key)
+            .await?;
+        self.store.finish(&connection.id, event).await
+    }
+
+    /// Whether the words quote a notice of which it was never saved which message it is, as after a
+    /// crash. The notice is sent again with its key, which tells its message, so the words wait for
+    /// that before they count as a quote of nothing that is known.
+    async fn quotes_a_lost_notice(
+        &self,
+        connection: &Connection,
+        words: &Words,
+        quoted: &MessageId,
+        owner: &Owner,
+    ) -> Result<bool> {
+        let (account, person) = (connection.id.clone(), owner.person.clone());
+        let is_one_lost: bool = self
+            .store
+            .sqlite
+            .read_async(move |db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM chatapp_decision_notices
+                         WHERE account_id = ?1 AND owner = ?2 AND message IS NULL)",
+                    params![account, person],
+                    |row| row.get(0),
+                )?)
+            })
+            .await?;
+        if !is_one_lost || connection.platform.wrote(quoted).await == Some(false) {
+            return Ok(false);
+        }
+        let since_ms = words.sent_at_ms.max(connection.since_ms);
+        if self.clock.now().0 < since_ms.saturating_add(LOST_MS) {
+            return Err(Error::Unavailable);
+        }
+        self.forget_lost_notices(connection).await?;
+        Ok(true)
+    }
+
+    /// Forgets the notices that will not be sent again, so that they cast doubt on one quote only.
+    async fn forget_lost_notices(&self, connection: &Connection) -> Result<()> {
+        let account = connection.id.clone();
+        let active = self.active_notices(&connection.bot);
+        let active: Vec<_> = active.into_iter().map(|notice| notice.card).collect();
+        let active = serde_json::to_string(&active).map_err(|_| Error::Storage)?;
+        self.store
+            .sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "DELETE FROM chatapp_decision_notices
+                     WHERE account_id = ?1 AND message IS NULL
+                       AND card_id NOT IN (SELECT value FROM json_each(?2))",
+                    params![account, active],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     /// Answers a Question with one of its choices, as if `person` had typed it. Only the paired owner
@@ -278,15 +366,16 @@ impl Context {
             return Ok(Chosen::NoChoice);
         };
         // Whether it was still open is decided there. Either way the card shows what counts.
-        self.host
-            .answer(
-                &connection.bot,
-                connection.app,
-                &sent.card,
-                sent.version,
-                answer,
-            )
+        let (card, version) = (&sent.card, sent.version);
+        let answer = self
+            .host
+            .answer(&connection.bot, connection.app, card, version, answer)
             .await?;
+        if let Answer::Taken { turn: Some(turn) } = answer {
+            self.store.reply_here(&connection.id, turn).await?;
+            connection.wake.notify_one();
+            connection.began.notify_one();
+        }
         self.store.use_chat(connection, self.clock.now().0).await?;
         match ask().await? {
             Some(question) => Ok(Chosen::Now(question.seen_from(sent.version))),
@@ -316,7 +405,7 @@ impl Context {
         notice: &DecisionNotice,
     ) -> Result<()> {
         if self.is_told_by_a_reply(connection, notice).await?
-            || !self.claim_notice(connection, owner, notice).await?
+            || !self.has_to_tell(connection, notice).await?
         {
             return Ok(());
         }
@@ -338,10 +427,15 @@ impl Context {
             return Ok(());
         }
         let link = link.as_deref();
+        let typed = question
+            .as_ref()
+            .is_some_and(|question| matches!(question.kind, QuestionKind::Typed { .. }));
         let card = question.and_then(|question| connection.platform.question(&question, link));
         let waits = card.is_some();
-        let part = card.unwrap_or_else(|| connection.platform.notice(notice, link));
+        let part = card.unwrap_or_else(|| connection.platform.notice(notice, typed, link));
         let key = SendKey::notice(notice.source.key(), &notice.card, notice.version);
+        // From here on it can be in the chat, whether its message gets saved or not.
+        self.begin_notice(connection, owner, notice).await?;
         let sent = self
             .send_direct(connection, &owner.chat, &part, &key)
             .await?;
@@ -380,25 +474,17 @@ impl Context {
     }
 
     /// Whether this account has to send the notice: it is the one used last, and nobody was told yet.
-    async fn claim_notice(
-        &self,
-        connection: &Connection,
-        owner: &Owner,
-        notice: &DecisionNotice,
-    ) -> Result<bool> {
-        let account = connection.id.clone();
-        let bot = connection.bot.clone();
-        let person = owner.person.clone();
+    async fn has_to_tell(&self, connection: &Connection, notice: &DecisionNotice) -> Result<bool> {
+        let (account, bot) = (connection.id.clone(), connection.bot.clone());
         let (source, card, version) = (notice.source.key(), notice.card.clone(), notice.version);
         Ok(self
             .store
             .sqlite
-            .write_async(move |db| {
-                let tx = db.transaction()?;
-                if !is_used_last(&tx, bot.as_str(), &account)? {
+            .read_async(move |db| {
+                if !is_used_last(db, bot.as_str(), &account)? {
                     return Ok(false);
                 }
-                let told: bool = tx.query_row(
+                let told: bool = db.query_row(
                     "SELECT EXISTS (SELECT 1 FROM chatapp_decision_notices n
                          JOIN chatapp_accounts a ON a.id = n.account_id
                          WHERE a.bot_id = ?1 AND n.source = ?2 AND n.card_id = ?3 AND n.version = ?4
@@ -406,22 +492,39 @@ impl Context {
                     params![bot.as_str(), source, card.as_str(), version],
                     |row| row.get(0),
                 )?;
-                if told {
-                    return Ok(false);
-                }
-                tx.execute(
-                    "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version)
-                     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING",
-                    params![account, person, source, card.as_str(), version],
-                )?;
-                tx.commit()?;
-                Ok(true)
+                Ok(!told)
             })
             .await?)
     }
 
-    /// Takes the buttons from every message whose Question is over, wherever it was answered.
-    pub(super) async fn settle_questions(&self, connection: &Connection) -> Result<()> {
+    async fn begin_notice(
+        &self,
+        connection: &Connection,
+        owner: &Owner,
+        notice: &DecisionNotice,
+    ) -> Result<()> {
+        let (account, person) = (connection.id.clone(), owner.person.clone());
+        let (source, card, version) = (notice.source.key(), notice.card.clone(), notice.version);
+        self.store
+            .sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version)
+                     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING",
+                    params![account, person, source, card.as_str(), version],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Takes the buttons from every message whose Question is over, wherever it was answered. One
+    /// that cannot be changed holds up no other.
+    pub(super) async fn settle_questions(
+        &self,
+        connection: &Connection,
+        Refusals(refused): &mut Refusals,
+    ) -> Result<()> {
         let account = connection.id.clone();
         let waiting: Vec<(Sent, MessageId)> = self
             .store
@@ -436,21 +539,38 @@ impl Context {
                     .collect::<rusqlite::Result<_>>()?)
             })
             .await?;
+        let mut result = Ok(());
         for (sent, message) in waiting {
             let question = self.host.question(&connection.bot, &sent.card).await?;
             let question = question.map(|question| question.seen_from(sent.version));
-            if let Some(question) = question {
+            if let Some(mut question) = question {
                 if question.state == QuestionState::Open {
                     continue;
+                }
+                let times = refused.get(&message).copied().unwrap_or(0);
+                if times >= IN_FULL {
+                    // Without the owner's words, which can be what is not taken.
+                    question.state = QuestionState::Closed;
                 }
                 if let Some(part) = connection.platform.question(&question, None) {
                     match self.change(connection, &message, &part).await {
                         // It is gone, or too old to be changed.
                         Ok(()) | Err(Error::Refused) => {}
+                        Err(Error::NotTaken) if times + 1 >= IN_ALL => {}
+                        Err(Error::NotTaken) => {
+                            refused.insert(message, times + 1);
+                            result = Err(Error::NotTaken);
+                            continue;
+                        }
+                        Err(error @ (Error::Unavailable | Error::Http(_))) => {
+                            result = Err(error);
+                            continue;
+                        }
                         Err(error) => return Err(error),
                     }
                 }
             }
+            refused.remove(&message);
             let account = connection.id.clone();
             self.store
                 .sqlite
@@ -463,6 +583,6 @@ impl Context {
                 })
                 .await?;
         }
-        Ok(())
+        result
     }
 }

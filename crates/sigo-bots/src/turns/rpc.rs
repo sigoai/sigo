@@ -182,7 +182,7 @@ impl TurnEngine {
                     .unwrap_or_default(),
                 bot: None,
             }),
-            CardAnswer::Answered { bot, card } => Ok(AnswerDecisionCardResponse {
+            CardAnswer::Answered { bot, card, .. } => Ok(AnswerDecisionCardResponse {
                 ok: true,
                 reason: String::new(),
                 detail: String::new(),

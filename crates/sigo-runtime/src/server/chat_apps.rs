@@ -7,8 +7,8 @@ use sigo_bots::{
     OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
 };
 use sigo_chat_apps::{
-    Admission, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess, GroupHost,
-    GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
+    Admission, Answer, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess,
+    GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
     QuestionState, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
@@ -64,6 +64,17 @@ fn outside_error(error: OutsideError) -> Error {
             Error::ModelNotIsolated
         }
         OutsideError::Rejected(e) => Error::Bot(e.kind),
+    }
+}
+
+fn group_reply(reply: OutsideReply) -> GroupReply {
+    match reply {
+        OutsideReply::Undecided => GroupReply::Undecided,
+        OutsideReply::Replying => GroupReply::Replying,
+        OutsideReply::Replied(text) => GroupReply::Replied(text),
+        OutsideReply::Silent => GroupReply::Silent,
+        OutsideReply::Stopped => GroupReply::Stopped,
+        OutsideReply::Unfinished => GroupReply::Unfinished,
     }
 }
 
@@ -276,14 +287,7 @@ impl GroupHost for Ports {
                 .outside_reply(bot, thread, turn)
                 .await
                 .map_err(|e| Error::Bot(e.kind))?;
-            Ok(match reply {
-                OutsideReply::Undecided => GroupReply::Undecided,
-                OutsideReply::Replying => GroupReply::Replying,
-                OutsideReply::Replied(text) => GroupReply::Replied(text),
-                OutsideReply::Silent => GroupReply::Silent,
-                OutsideReply::Stopped => GroupReply::Stopped,
-                OutsideReply::Unfinished => GroupReply::Unfinished,
-            })
+            Ok(group_reply(reply))
         })
     }
 
@@ -325,14 +329,13 @@ impl GroupHost for Ports {
 }
 
 impl Host for Ports {
-    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool> {
+    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool, Error>> {
         Box::pin(async move {
             let Some(bots) = self.bots.as_ref() else {
-                return false;
+                return Ok(false);
             };
-            bots.summaries()
-                .await
-                .is_ok_and(|list| list.iter().any(|b| &b.id == bot))
+            let bots = bots.summaries().await?;
+            Ok(bots.iter().any(|b| &b.id == bot))
         })
     }
 
@@ -426,7 +429,7 @@ impl Host for Ports {
         card: &'a DecisionCardId,
         version: u32,
         text: &'a str,
-    ) -> BoxFuture<'a, Result<bool, Error>> {
+    ) -> BoxFuture<'a, Result<Answer, Error>> {
         Box::pin(async move {
             let bots = self.bots.as_ref().ok_or(Error::Unavailable)?;
             let result = bots
@@ -435,7 +438,7 @@ impl Host for Ports {
                 .answer(bot.clone(), card.clone(), version, app.label(), text)
                 .await;
             match result {
-                Ok(()) => Ok(true),
+                Ok(turn) => Ok(Answer::Taken { turn }),
                 Err(error)
                     if matches!(
                         error.kind,
@@ -443,7 +446,7 @@ impl Host for Ports {
                             | sigo_types::error::ErrorKind::InvalidArgument
                     ) =>
                 {
-                    Ok(false)
+                    Ok(Answer::Declined)
                 }
                 Err(_) => Err(Error::Unavailable),
             }
@@ -591,7 +594,10 @@ impl sigo_bots::MigrationPort for Migration {
         conn: &rusqlite::Connection,
         bot: &BotId,
     ) -> Result<Option<serde_json::Value>, sigo_store::StoreError> {
-        sigo_chat_apps::migration::export(conn, bot)?
+        let reply = |conversation: &ConversationId, turn: &TurnId| {
+            OwnerMessages::read_outside_reply(conn, bot, conversation, turn).map(group_reply)
+        };
+        sigo_chat_apps::migration::export(conn, bot, &reply)?
             .map(|accounts| {
                 serde_json::to_value(accounts).map_err(|_| rusqlite::Error::InvalidQuery.into())
             })

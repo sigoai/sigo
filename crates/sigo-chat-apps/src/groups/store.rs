@@ -1,10 +1,10 @@
-use super::GroupAccess;
+use super::Refusal;
 use crate::{
-    Error, Result,
+    Error, GroupAccess, Result,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{
         GroupMessage, Work,
-        store::{finish, receive},
+        store::{finish, receive, replace},
     },
     store::Store,
 };
@@ -65,6 +65,14 @@ fn block(db: &Connection, group: &str) -> rusqlite::Result<()> {
         "UPDATE chatapp_groups SET state='blocked', access='answer_only', question=NULL, model_blocked=0
          WHERE id=?1",
         [group],
+    )?;
+    Ok(())
+}
+
+fn forget_inflight(db: &Connection, account: &str, event: &EventId) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",
+        params![account, event],
     )?;
     Ok(())
 }
@@ -189,43 +197,40 @@ impl Store {
         Ok(())
     }
 
-    pub(super) async fn finish_refusal(
+    /// Remembers that the group is told, together with the line that is still to be sent.
+    pub(super) async fn refuse(
         &self,
         account: &str,
         event: &EventId,
         group: &str,
-        notice: Option<super::Refusal>,
+        because: Refusal,
+        line: Work,
         now: i64,
     ) -> Result<()> {
         let (account, event, group) = (account.to_owned(), event.clone(), group.to_owned());
         self.sqlite
             .write_async(move |db| {
                 let tx = db.transaction()?;
-                finish(&tx, &account, &event, None)?;
-                tx.execute(
-                    "DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",
-                    params![account, event],
-                )?;
-                if let Some(notice) = notice {
-                    match notice {
-                        super::Refusal::Paused => tx.execute(
-                            "UPDATE chatapp_groups SET paused_at=?2 WHERE id=?1",
-                            params![group, now],
-                        )?,
-                        super::Refusal::HourlyLimit => tx.execute(
-                            "UPDATE chatapp_groups SET limited_at=?2 WHERE id=?1",
-                            params![group, now],
-                        )?,
-                        super::Refusal::Model => tx.execute(
-                            "UPDATE chatapp_groups SET model_blocked=1 WHERE id=?1",
-                            [group],
-                        )?,
-                        super::Refusal::OwnerRequired => {
-                            tx.execute("UPDATE chatapp_groups SET warned=1 WHERE id=?1", [group])?
-                        }
-                        super::Refusal::TooLong => 0,
-                    };
-                }
+                replace(&tx, &account, &event, &line)?;
+                forget_inflight(&tx, &account, &event)?;
+                match because {
+                    Refusal::Paused => tx.execute(
+                        "UPDATE chatapp_groups SET paused_at=?2 WHERE id=?1",
+                        params![group, now],
+                    )?,
+                    Refusal::HourlyLimit => tx.execute(
+                        "UPDATE chatapp_groups SET limited_at=?2 WHERE id=?1",
+                        params![group, now],
+                    )?,
+                    Refusal::Model => tx.execute(
+                        "UPDATE chatapp_groups SET model_blocked=1 WHERE id=?1",
+                        [group],
+                    )?,
+                    Refusal::OwnerRequired => {
+                        tx.execute("UPDATE chatapp_groups SET warned=1 WHERE id=?1", [group])?
+                    }
+                    Refusal::TooLong => 0,
+                };
                 tx.commit()?;
                 Ok(())
             })
@@ -411,11 +416,11 @@ impl Store {
         account: &str,
         event: &EventId,
         turn: &TurnId,
-        asker: Option<&PersonId>,
+        asker: &PersonId,
         pending: Inflight,
     ) -> Result<()> {
         let (account, event, turn) = (account.to_owned(), event.clone(), turn.clone());
-        let asker = asker.cloned();
+        let asker = asker.clone();
         let Inflight {
             thread,
             chat,
@@ -425,14 +430,12 @@ impl Store {
         self.sqlite.write_async(move|db|{
             let tx=db.transaction()?;
             finish(&tx,&account,&event,Some(&turn))?;
-            tx.execute("DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",params![account,event])?;
+            forget_inflight(&tx,&account,&event)?;
             tx.execute("INSERT INTO chatapp_group_turns(thread,event,turn,original_chat,message,created)
                 SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM chatapp_group_turns WHERE thread=?1 AND turn=?3)",
                 params![thread.as_str(),event,turn.as_str(),chat,message,now])?;
-            if let Some(asker)=asker {
-                tx.execute("INSERT INTO chatapp_turn_askers(thread,turn,person) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
-                    params![thread.as_str(),turn.as_str(),asker])?;
-            }
+            tx.execute("INSERT INTO chatapp_turn_askers(thread,turn,person) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
+                params![thread.as_str(),turn.as_str(),asker])?;
             tx.execute("UPDATE chatapp_groups SET model_blocked=0 WHERE id=(SELECT group_id FROM chatapp_threads WHERE id=?1)",[thread.as_str()])?;
             tx.commit()?;
             Ok(())
@@ -555,12 +558,7 @@ impl Store {
     pub(super) async fn abandon(&self, account: &str, event: &EventId) -> Result<()> {
         let (account, event) = (account.to_owned(), event.clone());
         self.sqlite
-            .write_async(move |db| {
-                Ok(db.execute(
-                    "DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND event=?2",
-                    params![account, event],
-                )?)
-            })
+            .write_async(move |db| Ok(forget_inflight(db, &account, &event)?))
             .await?;
         Ok(())
     }

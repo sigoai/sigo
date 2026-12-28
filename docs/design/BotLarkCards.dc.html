@@ -142,9 +142,9 @@ class Component extends DCLogic {
         card({ title: 'Iris needs your approval', parts: [{ say: 'Add an index to the orders table?' }], button: 'Open in Sigo', grey: 'You can answer this only in Sigo.' })
       ], 'header, markdown, button (open_url), markdown'],
       question: ['A Question, direct chat', 'A press is the same as typing that answer, and counts only from the paired owner. A group never sees it.', direct, [
-        card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], choices: ['Only Friday', 'The last 30 days'], grey: 'Or type your answer.' })
+        card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], choices: ['Only Friday', 'The last 30 days'], grey: 'Or reply to this message with your answer.' })
       ], 'header, markdown, button (callback) for each choice, markdown'],
-      chosen: ['A Question, answered', 'The buttons are gone, wherever it was answered: here, by typing or in Sigo. A late second press finds nothing to press.', direct, [
+      chosen: ['A Question, answered', 'The buttons are gone, wherever it was answered: with a press, with a reply or in Sigo. A late second press finds nothing to press.', direct, [
         card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], grey: 'You answered: The last 30 days' }),
         card(line('time', 'Reading the receipts of 30 days', { stop: true }))
       ], 'header, markdown, markdown; then ' + status],
