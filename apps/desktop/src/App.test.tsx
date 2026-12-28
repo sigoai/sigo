@@ -41,6 +41,8 @@ test("closing the last window leaves the app root mounted so a reopen restores t
 
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state() === null);
+  // It stays closed: the native side hears of the press later, and its old answer opens nothing.
+  await app.wait(300);
   expect(app.windowIds()).not.toContain("main");
   expect(app.quit()).toBe(false);
 
