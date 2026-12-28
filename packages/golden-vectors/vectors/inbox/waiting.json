@@ -1,0 +1,892 @@
+{
+  "now": 1000000100000,
+  "deviceRequestLifetimeMs": 600000,
+  "scenarios": [
+    {
+      "name": "nothing waits",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "in_progress",
+              "since": 1000000000001,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            },
+            {
+              "core": "core",
+              "terminal": "t2",
+              "state": "done",
+              "since": 1000000000002,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [],
+              "tasks": []
+            }
+          ]
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [],
+          "mentions": [],
+          "updates": []
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 0,
+          "terminals": 0,
+          "workspaces": 0
+        },
+        "next": []
+      }
+    },
+    {
+      "name": "every kind of thing, the longest wait first, whatever its place",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "needs_you",
+              "since": 1000000000040,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            },
+            {
+              "core": "core",
+              "terminal": "t2",
+              "state": "error",
+              "since": 1000000000005,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [
+            {
+              "id": "phone",
+              "expiresAt": 1000000600020
+            }
+          ],
+          "operations": [
+            {
+              "id": "op1",
+              "state": "pending",
+              "since": 1000000000070
+            }
+          ],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [
+                {
+                  "id": "c1",
+                  "kind": "question",
+                  "state": "pending",
+                  "since": 1000000000010
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "k1",
+                  "decisions": [
+                    {
+                      "kind": "review",
+                      "id": "r1",
+                      "since": 1000000000050,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [
+            {
+              "kind": "invitation",
+              "id": "i1",
+              "since": 1000000000030
+            },
+            {
+              "kind": "access_request",
+              "id": "a1",
+              "since": 1000000000080
+            },
+            {
+              "kind": "ownership_transfer",
+              "id": "o1",
+              "since": 1000000000090
+            }
+          ],
+          "mentions": [
+            {
+              "task": "PAY-1",
+              "since": 1000000000060,
+              "read": false
+            }
+          ],
+          "updates": []
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 2,
+          "terminals": 4,
+          "workspaces": 4
+        },
+        "next": [
+          {
+            "thing": "agent/mac/core/t2",
+            "opens": "terminal"
+          },
+          {
+            "thing": "bot_question/mac/iris/c1",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "device/mac/phone",
+            "opens": "approval"
+          },
+          {
+            "thing": "workspace_request/pay/i1",
+            "opens": "request"
+          },
+          {
+            "thing": "agent/mac/core/t1",
+            "opens": "terminal"
+          },
+          {
+            "thing": "bot_review/mac/iris/k1/r1",
+            "opens": "card"
+          },
+          {
+            "thing": "mention/pay/PAY-1",
+            "opens": "task"
+          },
+          {
+            "thing": "operation/mac/op1",
+            "opens": "approval"
+          },
+          {
+            "thing": "workspace_request/pay/a1",
+            "opens": "request"
+          },
+          {
+            "thing": "workspace_request/pay/o1",
+            "opens": "request"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one Bot asks several things, and each of them is counted",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [],
+          "devices": [],
+          "operations": [],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [
+                {
+                  "id": "c1",
+                  "kind": "question",
+                  "state": "pending",
+                  "since": 1000000000010
+                },
+                {
+                  "id": "c2",
+                  "kind": "guardrail",
+                  "state": "pending",
+                  "since": 1000000000060
+                },
+                {
+                  "id": "offer",
+                  "kind": "setting",
+                  "state": "pending",
+                  "since": 1000000000001
+                },
+                {
+                  "id": "old",
+                  "kind": "question",
+                  "state": "answered",
+                  "since": 1000000000002
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "k1",
+                  "decisions": [
+                    {
+                      "kind": "question",
+                      "id": "q1",
+                      "since": 1000000000020,
+                      "lentTerminal": null
+                    },
+                    {
+                      "kind": "question",
+                      "id": "q2",
+                      "since": 1000000000030,
+                      "lentTerminal": null
+                    },
+                    {
+                      "kind": "guardrail",
+                      "id": "g1",
+                      "since": 1000000000035,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                },
+                {
+                  "id": "k2",
+                  "decisions": [
+                    {
+                      "kind": "review",
+                      "id": "r2",
+                      "since": 1000000000040,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                },
+                {
+                  "id": "k3",
+                  "decisions": [
+                    {
+                      "kind": "failure",
+                      "id": "x1",
+                      "since": 1000000000050,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                },
+                {
+                  "id": "k4",
+                  "decisions": [],
+                  "keptWorktreeSince": 1000000000070
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workspaces": [],
+      "expected": {
+        "counts": {
+          "bots": 8,
+          "terminals": 0,
+          "workspaces": 0
+        },
+        "next": [
+          {
+            "thing": "bot_question/mac/iris/c1",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "bot_question/mac/iris/k1/request:q1",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "bot_question/mac/iris/k1/request:q2",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "bot_question/mac/iris/k1/request:g1",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "bot_review/mac/iris/k2/r2",
+            "opens": "card"
+          },
+          {
+            "thing": "bot_question/mac/iris/k3/failure:x1",
+            "opens": "card"
+          },
+          {
+            "thing": "bot_question/mac/iris/c2",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "bot_question/mac/iris/k4/worktree",
+            "opens": "card"
+          }
+        ]
+      }
+    },
+    {
+      "name": "what an agent asks in a terminal lent to a Bot is in Terminals only, and its result is the Bot's",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "lent",
+              "state": "needs_you",
+              "since": 1000000000010,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": "iris"
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [],
+              "tasks": [
+                {
+                  "id": "k1",
+                  "decisions": [
+                    {
+                      "kind": "question",
+                      "id": "q1",
+                      "since": 1000000000010,
+                      "lentTerminal": "lent"
+                    },
+                    {
+                      "kind": "review",
+                      "id": "r1",
+                      "since": 1000000000020,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                },
+                {
+                  "id": "k2",
+                  "decisions": [
+                    {
+                      "kind": "guardrail",
+                      "id": "g1",
+                      "since": 1000000000005,
+                      "lentTerminal": "lent"
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workspaces": [],
+      "expected": {
+        "counts": {
+          "bots": 1,
+          "terminals": 1,
+          "workspaces": 0
+        },
+        "next": [
+          {
+            "thing": "agent/mac/core/lent",
+            "opens": "terminal"
+          },
+          {
+            "thing": "bot_review/mac/iris/k1/r1",
+            "opens": "card"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lent terminal whose Bot is answering needs nobody",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "lent",
+              "state": "in_progress",
+              "since": 1000000000010,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": "iris"
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [],
+              "tasks": []
+            }
+          ]
+        }
+      ],
+      "workspaces": [],
+      "expected": {
+        "counts": {
+          "bots": 0,
+          "terminals": 0,
+          "workspaces": 0
+        },
+        "next": []
+      }
+    },
+    {
+      "name": "a computer that is offline counts for nothing, and the others go on",
+      "computers": [
+        {
+          "id": "attic",
+          "connected": false,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "needs_you",
+              "since": 1000000000001,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [
+            {
+              "id": "phone",
+              "expiresAt": 1000000600002
+            }
+          ],
+          "operations": [
+            {
+              "id": "op1",
+              "state": "pending",
+              "since": 1000000000003
+            }
+          ],
+          "bots": [
+            {
+              "id": "nova",
+              "cards": [
+                {
+                  "id": "c1",
+                  "kind": "question",
+                  "state": "pending",
+                  "since": 1000000000004
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "k1",
+                  "decisions": [
+                    {
+                      "kind": "review",
+                      "id": "r1",
+                      "since": 1000000000005,
+                      "lentTerminal": null
+                    }
+                  ],
+                  "keptWorktreeSince": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "needs_you",
+              "since": 1000000000050,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": []
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [],
+          "mentions": [
+            {
+              "task": "PAY-1",
+              "since": 1000000000060,
+              "read": false
+            }
+          ],
+          "updates": []
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 0,
+          "terminals": 1,
+          "workspaces": 1
+        },
+        "next": [
+          {
+            "thing": "agent/mac/core/t1",
+            "opens": "terminal"
+          },
+          {
+            "thing": "mention/pay/PAY-1",
+            "opens": "task"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mention that was read is over, each unread one counts, and ordinary updates never do",
+      "computers": [],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [],
+          "mentions": [
+            {
+              "task": "PAY-1",
+              "since": 1000000000010,
+              "read": true
+            },
+            {
+              "task": "PAY-2",
+              "since": 1000000000040,
+              "read": false
+            },
+            {
+              "task": "PAY-3",
+              "since": 1000000000020,
+              "read": false
+            }
+          ],
+          "updates": [
+            {
+              "id": "u1",
+              "since": 1000000000001
+            }
+          ]
+        },
+        {
+          "id": "ops",
+          "requests": [],
+          "mentions": [
+            {
+              "task": "OPS-9",
+              "since": 1000000000030,
+              "read": false
+            }
+          ],
+          "updates": [
+            {
+              "id": "u2",
+              "since": 1000000000002
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 0,
+          "terminals": 0,
+          "workspaces": 3
+        },
+        "next": [
+          {
+            "thing": "mention/pay/PAY-3",
+            "opens": "task"
+          },
+          {
+            "thing": "mention/ops/OPS-9",
+            "opens": "task"
+          },
+          {
+            "thing": "mention/pay/PAY-2",
+            "opens": "task"
+          }
+        ]
+      }
+    },
+    {
+      "name": "what was handled on another device is gone, and what is left keeps its order",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "answered",
+              "state": "in_progress",
+              "since": 1000000000001,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            },
+            {
+              "core": "core",
+              "terminal": "t2",
+              "state": "needs_you",
+              "since": 1000000000040,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [
+            {
+              "id": "expired",
+              "expiresAt": 1000000100000
+            }
+          ],
+          "operations": [
+            {
+              "id": "approved",
+              "state": "approved",
+              "since": 1000000000002
+            },
+            {
+              "id": "declined",
+              "state": "declined",
+              "since": 1000000000003
+            },
+            {
+              "id": "running",
+              "state": "executing",
+              "since": 1000000000004
+            },
+            {
+              "id": "op9",
+              "state": "pending",
+              "since": 1000000000030
+            }
+          ],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [
+                {
+                  "id": "c1",
+                  "kind": "question",
+                  "state": "answered",
+                  "since": 1000000000005
+                },
+                {
+                  "id": "c2",
+                  "kind": "question",
+                  "state": "pending",
+                  "since": 1000000000020
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "k1",
+                  "decisions": [],
+                  "keptWorktreeSince": null
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [],
+          "mentions": [
+            {
+              "task": "PAY-1",
+              "since": 1000000000006,
+              "read": true
+            }
+          ],
+          "updates": []
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 1,
+          "terminals": 2,
+          "workspaces": 0
+        },
+        "next": [
+          {
+            "thing": "bot_question/mac/iris/c2",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "operation/mac/op9",
+            "opens": "approval"
+          },
+          {
+            "thing": "agent/mac/core/t2",
+            "opens": "terminal"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an agent to be reminded of later waits for nobody until then, and a muted one still counts",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "later",
+              "state": "needs_you",
+              "since": 1000000000001,
+              "snoozedUntil": 1000003600000,
+              "muted": false,
+              "lentTo": null
+            },
+            {
+              "core": "core",
+              "terminal": "quiet",
+              "state": "needs_you",
+              "since": 1000000000010,
+              "snoozedUntil": null,
+              "muted": true,
+              "lentTo": null
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": []
+        }
+      ],
+      "workspaces": [],
+      "expected": {
+        "counts": {
+          "bots": 0,
+          "terminals": 1,
+          "workspaces": 0
+        },
+        "next": [
+          {
+            "thing": "agent/mac/core/quiet",
+            "opens": "terminal"
+          }
+        ]
+      }
+    },
+    {
+      "name": "things that wait equally long are in the order of their names",
+      "computers": [
+        {
+          "id": "mac",
+          "connected": true,
+          "agents": [
+            {
+              "core": "core",
+              "terminal": "t2",
+              "state": "needs_you",
+              "since": 1000000000010,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            },
+            {
+              "core": "core",
+              "terminal": "t1",
+              "state": "needs_you",
+              "since": 1000000000010,
+              "snoozedUntil": null,
+              "muted": false,
+              "lentTo": null
+            }
+          ],
+          "devices": [],
+          "operations": [],
+          "bots": [
+            {
+              "id": "iris",
+              "cards": [
+                {
+                  "id": "c1",
+                  "kind": "question",
+                  "state": "pending",
+                  "since": 1000000000010
+                }
+              ],
+              "tasks": []
+            }
+          ]
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "pay",
+          "requests": [],
+          "mentions": [
+            {
+              "task": "PAY-1",
+              "since": 1000000000010,
+              "read": false
+            }
+          ],
+          "updates": []
+        }
+      ],
+      "expected": {
+        "counts": {
+          "bots": 1,
+          "terminals": 2,
+          "workspaces": 1
+        },
+        "next": [
+          {
+            "thing": "agent/mac/core/t1",
+            "opens": "terminal"
+          },
+          {
+            "thing": "agent/mac/core/t2",
+            "opens": "terminal"
+          },
+          {
+            "thing": "bot_question/mac/iris/c1",
+            "opens": "bot_chat"
+          },
+          {
+            "thing": "mention/pay/PAY-1",
+            "opens": "task"
+          }
+        ]
+      }
+    }
+  ]
+}

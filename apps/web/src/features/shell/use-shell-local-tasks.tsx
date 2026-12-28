@@ -10,6 +10,9 @@ import {
 } from "../environment/environment-context.ts";
 import { useWebAccessState } from "../security/access-scopes.ts";
 
+/** What names the Task of a card that is open over the page. */
+type OpenedTask = Pick<AccountLocalTask, "environmentId" | "botId" | "taskId">;
+
 /** The Local Tasks under `Needs you`, and the card that a row opens over any page. */
 export function useShellLocalTasks(
   service: URL,
@@ -18,12 +21,13 @@ export function useShellLocalTasks(
 ) {
   const context = useRouteContext({ from: "__root__" });
   const navigate = useNavigate();
-  const [opened, setOpened] = useState<AccountLocalTask>();
+  const [opened, setOpened] = useState<OpenedTask>();
   const session = useWebAccessState(() =>
     opened ? environmentSessionForRoute(context, service, opened.environmentId) : undefined,
   );
   const close = () => setOpened(undefined);
   return {
+    openCard: setOpened,
     rows: {
       tasks,
       // What was said before is part of an answer to an agent, so its card is in the conversation (decision 0208).

@@ -8,6 +8,8 @@ export function useSidebarBots(
   /** Reaches the account's computers; undefined while the account has none. */
   scope: EnvironmentSession | undefined,
   openEnvironmentId: string | undefined,
+  /** Computers whose Inbox answers this browser: asking them for their Bots wakes and asks nobody. */
+  connected: readonly string[],
   /** The account's list, and what became of it. */
   directory: {
     readonly computers: AccountEnvironments["environments"] | undefined;
@@ -21,7 +23,7 @@ export function useSidebarBots(
   if (openEnvironmentId) ids.add(openEnvironmentId);
   const list = useAccountBotsFrom(
     scope,
-    openEnvironmentId,
+    openEnvironmentId ? [openEnvironmentId, ...connected] : connected,
     [...ids],
     computers.map(({ id, name, online, origin }) => ({
       environmentId: id,

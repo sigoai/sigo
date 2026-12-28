@@ -35,6 +35,7 @@ import {
   type AccountInboxView,
 } from "./inbox-view.ts";
 import { createQuestionReader } from "./question-reader.ts";
+import type { WaitingThing } from "./waiting.ts";
 
 // The account's Inbox in the browser workbench. The shell holds it once; the sidebar and the first
 // page read the same one.
@@ -57,8 +58,8 @@ export interface AccountInbox {
   readonly answers: HeldAnswers;
   readonly questions: ReturnType<typeof createQuestionReader>;
   readonly clientFor: (environmentId: string) => EnvironmentClient;
-  /** Agents, operations and devices that need you. */
-  readonly needsYou: number;
+  /** Everything that waits for the person on every computer and in every Workspace, the longest wait first. */
+  readonly waiting: readonly WaitingThing[];
   readonly now: number;
   readonly mark: (entry: InboxEntry, action: ExtendedInboxMarkAction) => void;
   readonly decide: (
@@ -152,7 +153,13 @@ function useHeldAnswerGuards(answers: HeldAnswers) {
   useEffect(() => () => answers.close(), [answers]);
 }
 
-/** The one Inbox of the account, for `AccountInboxContext`. Its owner is mounted once per account. */
+/** What the computers know. The shell adds what the Bots and the Workspaces ask. */
+export interface ComputerInboxes extends Omit<AccountInbox, "waiting"> {
+  /** Agents that need the person, without those that were answered here a moment ago. */
+  readonly unanswered: readonly InboxEntry[];
+}
+
+/** The computers' part of the one Inbox of the account. Its owner is mounted once per account. */
 export function useCreateAccountInbox({
   service,
   computers,
@@ -165,7 +172,7 @@ export function useCreateAccountInbox({
   trusted: readonly string[];
   /** The computer in front, once it has answered this browser. */
   answering: string | undefined;
-}): AccountInbox {
+}): ComputerInboxes {
   const [{ feed, answers, questions }] = useState(() => createInbox(service));
   const now = useNow();
   const cloud = computers?.filter(({ origin }) => origin?.kind === "cloud").map(({ id }) => id);
@@ -207,12 +214,9 @@ export function useCreateAccountInbox({
     const requests = notices[index]?.data?.approvals ?? [];
     return requests.length > 0 ? [{ ...item, requests }] : [];
   });
-  const answered = view.waiting.filter(
-    (entry) =>
-      !entry.mark.muted &&
-      entry.request &&
-      leaving.get(requestKey(entry.request)) === saidOf(entry),
-  ).length;
+  const unanswered = view.waiting.filter(
+    (entry) => !entry.request || leaving.get(requestKey(entry.request)) !== saidOf(entry),
+  );
   return {
     inboxes,
     view,
@@ -220,8 +224,7 @@ export function useCreateAccountInbox({
     answers,
     questions,
     clientFor: (environmentId) => clientFor(service, environmentId),
-    needsYou:
-      view.needsYou - answered + devices.reduce((sum, { requests }) => sum + requests.length, 0),
+    unanswered,
     now,
     mark(entry, action) {
       const { connectedRpc } = clientFor(service, entry.reference.environmentId);

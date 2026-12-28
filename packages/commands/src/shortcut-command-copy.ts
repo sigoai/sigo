@@ -96,7 +96,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "show-changes": ["Show changes", "Current Space", "Requires a folder with changes to show"],
   "toggle-scratch": ["Toggle Scratch", "Current workbench", "Requires an open workbench"],
   "open-scratch-as-pane": ["Open Scratch as pane", "Current Space", "Requires an open Scratch"],
-  "next-attention": ["Next needing you", "All computers", "Requires an agent that needs you"],
+  "next-attention": ["Next that needs you", "All computers", "Nothing needs you"],
   copy: ["Copy terminal selection", "Current terminal", "Requires a selection"],
   paste: ["Paste", "Current terminal", "Requires terminal input and clipboard access"],
   "font-increase": [

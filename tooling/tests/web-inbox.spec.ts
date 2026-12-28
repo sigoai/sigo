@@ -13,10 +13,20 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import {
+  CREATE_TASK_MUTATION,
+  POST_TASK_COMMENT_MUTATION,
+} from "../../contexts/tasks/src/contract.ts";
+import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
+import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { seedPresentedTask } from "./bot-store-seed.ts";
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
@@ -364,4 +374,110 @@ test("a computer that goes offline keeps its last agents and says why they do no
   await attic.restartHostDaemon();
   await expect(row(page, "delta")).toBeVisible({ timeout: 60_000 });
   await page.context().close();
+});
+
+/** The Bot Iris on the first computer, with a result that waits. */
+async function seedReview(title: string) {
+  const state = join(root, "studio", "state");
+  const post = await localOwnerFetch(state, await studio.hostDaemon.origin);
+  const created = await post(BOT_API_PATHS.create, {
+    name: "Iris",
+    preset: "blank",
+    avatar: { seed: 1, tone: 1 },
+  });
+  const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await created.json());
+  seedPresentedTask(state, { botId: bot.id, title, summary: "It works." });
+}
+
+/** Mei mentions the person on two Tasks of a Workspace. */
+async function mentionTwice(titles: readonly [string, string]) {
+  const db = await site.service.d1();
+  const mei = await createTestAccount(db, { name: "Mei", email: "mei@example.test" });
+  const created = await site.service.fetch("/v1/workspaces", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${owner.sessionToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+  });
+  const { id: workspaceId } = workspaceSchema.parse(await created.json());
+  await addWorkspaceMember(db, workspaceId, mei, { invitedBy: owner });
+  const client = createWorkspaceHttpClient({
+    workspaceId,
+    serviceOrigin: site.service.origin.origin,
+    getToken: () => mei.sessionToken,
+  });
+  const send = (type: string, payload: Record<string, unknown>) =>
+    client.mutate({ mutationId: crypto.randomUUID(), type, payload });
+  for (const [index, title] of titles.entries()) {
+    const id = `task-${index}`;
+    await send(CREATE_TASK_MUTATION, { id, title });
+    const body = `[@Ada](sigo://member/${owner.accountId}) can you look?`;
+    await send(POST_TASK_COMMENT_MUTATION, { id: `ask-${index}`, taskId: id, body });
+  }
+}
+
+test("Next that needs you goes through Bots, terminals and Workspaces, and the count follows other devices", async ({
+  browser,
+}) => {
+  const count = (page: Page) => inboxOf(page).getByLabel(/^\d+ items? needs? you$/);
+  const next = async (page: Page) => {
+    await sidebarOf(page)
+      .getByRole("button", { name: /^Search/ })
+      .click();
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("combobox").fill("Next that needs you");
+    await palette.getByRole("option", { name: /Next that needs you/ }).click();
+    await expect(palette).toHaveCount(0);
+  };
+  await seedReview("Fix the login page");
+  tell("delta", "ask");
+  const page = await openBrowser(browser);
+  await expect(card(page, "delta")).toBeVisible({ timeout: 20_000 });
+  await mentionTwice(["Pay suppliers", "Refund flow"]);
+  const other = await openBrowser(browser);
+  for (const each of [page, other]) {
+    await each.evaluate(() => {
+      Reflect.set(window, "__samePage", true);
+      window.dispatchEvent(new Event("focus"));
+    });
+    // One Review, one agent and each of the two mentions of the Workspace.
+    await expect(count(each)).toHaveText("4", { timeout: 20_000 });
+  }
+
+  await next(page);
+  const review = page.getByRole("dialog", { name: "Iris needs you" });
+  await expect(review.getByRole("region", { name: "Review: Fix the login page" })).toBeVisible();
+  await review.getByRole("button", { name: "Close" }).first().click();
+  await next(page);
+  await expect(page).toHaveURL(/layoutTab=delta-tab/);
+  await next(page);
+  await expect(page.getByRole("heading", { name: "Pay suppliers" })).toBeVisible();
+  // Reading a mention settles it, on the other device too.
+  await expect(count(page)).toHaveText("3", { timeout: 20_000 });
+  await next(page);
+  await expect(page.getByRole("heading", { name: "Refund flow" })).toBeVisible();
+  await expect(count(page)).toHaveText("2", { timeout: 20_000 });
+  await next(page);
+  await expect(review).toBeVisible();
+  await review.getByRole("button", { name: "Close" }).first().click();
+
+  // Answered on the other device: nobody touches this page.
+  await inboxOf(other)
+    .getByRole("button", { name: /Fix the login page/ })
+    .click();
+  await other
+    .getByRole("dialog", { name: "Iris needs you" })
+    .getByRole("button", { name: "Accept" })
+    .click();
+  await expect(count(page)).toHaveText("1", { timeout: 20_000 });
+  expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
+
+  // Nobody can say whether the agent still asks once its computer is away.
+  await attic.hostDaemon.stop();
+  await expect(count(page)).toHaveCount(0, { timeout: 60_000 });
+  await expect(inboxOf(page).locator('[data-slot="inbox-away"]')).toContainText("delta");
+  await page.context().close();
+  await other.context().close();
 });

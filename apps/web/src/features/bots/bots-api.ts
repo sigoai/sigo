@@ -122,17 +122,18 @@ export function useAccountBots(
   live = true,
 ) {
   const workbench = useEnvironmentContext();
-  return useAccountBotsFrom(workbench, workbench.environmentId, environmentIds, envMeta, live);
+  return useAccountBotsFrom(workbench, [workbench.environmentId], environmentIds, envMeta, live);
 }
 
 /**
- * Bots of these computers for a page that may have no computer open. Only `openEnvironmentId` gets
+ * Bots of these computers for a page that may have no computer open. Only `reachable` ones get
  * live requests; the others answer from their snapshots, so none is asked for approval.
  */
 export function useAccountBotsFrom(
   /** Reaches the account's computers; undefined while the account has none. */
   workbench: EnvironmentSession | undefined,
-  openEnvironmentId: string | undefined,
+  /** The open computer, and those that this browser is connected to already. */
+  reachable: readonly string[],
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[],
   live = true,
@@ -150,7 +151,7 @@ export function useAccountBotsFrom(
     const cloudState = meta?.cloudState ?? cloud?.state;
     const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
     const avoidWake =
-      (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
+      (live && !reachable.includes(id) && id !== workbench.localEnvironmentId) ||
       Boolean(meta?.offline) ||
       quotaExhausted ||
       (cloudState !== undefined && cloudState !== "running");
@@ -204,6 +205,9 @@ export function useAccountBotsFrom(
     /** By computer without a Bot: the one that a first message makes there. */
     firstBots,
     localTasks,
+    /** Who was asked, and what they said, for a closer look at what waits. */
+    targets,
+    catalogs,
     presenceByEnv,
     unavailable,
     // `unavailable` already speaks for the computers that it names.

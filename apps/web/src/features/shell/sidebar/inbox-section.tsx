@@ -11,6 +11,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouRows,
 } from "../../workspaces/workspace-inbox-items.tsx";
+import type { RevealedRequest } from "../use-next-waiting.ts";
 import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import { spaceRowClass } from "./sidebar-row.ts";
 
@@ -67,13 +68,20 @@ export function useInboxSection(
   /** Terminal of the page in front. */
   current: string | undefined,
   localTasks: ShellLocalTasks,
+  /** The request of a Workspace that `Next that needs you` led to: its group unfolds. */
+  revealed: RevealedRequest | undefined,
 ): SplitSidebarSection {
-  const { view, devices, needsYou, now } = useAccountInbox();
+  const { view, devices, waiting, now } = useAccountInbox();
   const { api, items, notifications } = useAccountWorkspaceInbox(true);
   const [closed, setClosed] = useState<ReadonlySet<InboxListGroup>>(
     () => new Set<InboxListGroup>(["snoozed", "idle"]),
   );
-  const count = needsYou + items.length + localTasks.tasks.length;
+  const [seen, setSeen] = useState(revealed);
+  if (revealed !== seen) {
+    setSeen(revealed);
+    setClosed((previous) => new Set([...previous].filter((group) => group !== "attention")));
+  }
+  const count = waiting.length;
   const operations = view.approvals.filter(({ state }) => state === "pending");
   const requests = devices.flatMap(({ environmentId, computer, requests: list }) =>
     list.map(({ deviceId, name }) => ({

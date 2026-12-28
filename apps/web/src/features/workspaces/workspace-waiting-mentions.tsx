@@ -67,6 +67,12 @@ function OfOpenWorkspace({
   return <OneCard waiting={waiting} openId={id} floats={floats} />;
 }
 
+const sameMentions = (
+  here: readonly WorkspaceInboxMention[],
+  cached: readonly WorkspaceInboxMention[],
+) =>
+  here.length === cached.length && here.every((it) => cached.some((c) => keyOf(c) === keyOf(it)));
+
 /**
  * The replica knows of the open Workspace before the Service has summed it up. The cached Inbox says the
  * same, so the red dot goes with the reading and stays gone when the person leaves the page.
@@ -78,10 +84,8 @@ function useInboxFollowsReplica(
   const origin = useWorkspacesApi()?.origin;
   const queryClient = useQueryClient();
   const { mentions } = useAccountWorkspaceInbox();
-  const longest = here?.[0];
-  const known = here !== undefined;
-  const cached = mentions?.find(({ workspace }) => workspace.id === workspaceId);
-  const differs = known && (longest && keyOf(longest)) !== (cached && keyOf(cached));
+  const cached = (mentions ?? []).filter(({ workspace }) => workspace.id === workspaceId);
+  const differs = here !== undefined && !sameMentions(here, cached);
   useEffect(() => {
     if (!origin || !differs) return;
     queryClient.setQueryData<WorkspaceInboxOutput>(
@@ -90,11 +94,11 @@ function useInboxFollowsReplica(
         ...inbox,
         mentions: [
           ...(inbox.mentions ?? []).filter(({ workspace }) => workspace.id !== workspaceId),
-          ...(longest ? [longest] : []),
+          ...(here ?? []),
         ],
       }),
     );
-  }, [origin, queryClient, workspaceId, differs, longest]);
+  }, [origin, queryClient, workspaceId, differs, here]);
 }
 
 function OneCard({
