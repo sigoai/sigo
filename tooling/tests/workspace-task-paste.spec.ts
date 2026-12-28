@@ -12,6 +12,7 @@ import {
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 function paste(field: Locator, text: string) {
   return field.evaluate((input, source) => {
@@ -39,7 +40,7 @@ async function verifyPaste(browser: Browser, platform: ProjectPlatform) {
       title: "Move invoices to the new PDF renderer",
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const url = new URL(page.url());
     url.searchParams.set("task", "PAY-1");
     await page.goto(url.href);
@@ -169,7 +170,7 @@ test("replays an offline pasted tree when another member deletes its external pa
     await mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments v2" });
     await mutate(CREATE_TASK_MUTATION, { id: parentId, title: "Old parent", projectId });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const url = new URL(page.url());
     url.searchParams.set("task", "PAY-1");
     await page.goto(url.href);
@@ -276,9 +277,7 @@ test("Reconciles two offline members' moves, paste, and deletion without losing 
         page.getByRole("button", { name: new RegExp(`Sub-task of .* ${title}`) }),
       ).toBeVisible();
     }
-    await Promise.all(
-      [owner, member].map((page) => page.getByRole("tab", { name: "Tasks", exact: true }).click()),
-    );
+    await Promise.all([owner, member].map((page) => workspacePageRow(page, "Tasks").click()));
     await Promise.all([open(owner, "First dependency"), open(member, "Second dependency")]);
     await Promise.all([owner, member].map((page) => page.context().setOffline(true)));
     await Promise.all(statuses.map((status) => expect(status).toContainText("Offline")));

@@ -154,7 +154,6 @@ export { TaskUndoToast } from "./task-undo-toast.tsx";
 export {
   WorkspaceNewTaskButton,
   WorkspaceOfflineStatus,
-  WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "./workspace-task-bar-controls.tsx";
 export {

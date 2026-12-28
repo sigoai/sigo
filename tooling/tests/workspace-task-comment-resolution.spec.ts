@@ -6,6 +6,7 @@ import {
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { projectMod, startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // How a discussion ends and goes on (TaskActivity board, `resolved` and `conclusion`; decision 0215).
 
@@ -19,7 +20,7 @@ const texts = (page: Page) => activity(page).getByRole("article").locator(".sigo
 const button = (page: Page, name: string | RegExp) => activity(page).getByRole("button", { name });
 
 async function openTask(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await page.getByRole("link", { name: /Fix Safari pay click/ }).click();
   await expect(texts(page).first()).toBeVisible();
 }

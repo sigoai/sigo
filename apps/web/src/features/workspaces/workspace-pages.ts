@@ -3,8 +3,13 @@ import type { z } from "zod";
 import type { workspaceBrowserSearchSchema } from "./workspaces-links.ts";
 
 /** The pages of a Workspace that are built, in the order of the list. */
-export const WORKSPACE_PAGES = ["Tasks", "Projects", "Documents", "Explainers"] as const;
+const WORKSPACE_PAGES = ["Tasks", "Projects", "Documents", "Explainers"] as const;
 export type WorkspacePage = (typeof WORKSPACE_PAGES)[number];
+
+/** The pages to offer. Not every Service has Explainers. */
+export function workspacePages(explainers: boolean): readonly WorkspacePage[] {
+  return explainers ? WORKSPACE_PAGES : WORKSPACE_PAGES.filter((page) => page !== "Explainers");
+}
 
 /** The page that an address opens, also one that names only the thing on it. */
 export function workspacePage({

@@ -8,6 +8,7 @@ import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function selectColumns(page: Page, name: string) {
   await page.getByRole("button", { name: "Display", exact: true }).click();
@@ -46,7 +47,7 @@ async function verifyGroupings(browser: Browser, platform: ProjectPlatform) {
       labelIds: ["bug"],
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });
     const column = (name: string) => board.getByRole("region", { name, exact: true });

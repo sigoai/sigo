@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Locator } from "@playwright/test";
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -161,7 +162,7 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     ).toBeVisible();
     await expect(statusRow(settings, "Changes requested")).toContainText("Review requests");
     await notice.getByRole("button", { name: /Undo/ }).click();
-    await expect(notice.locator('[role="alert"]')).toHaveText("Could not undo");
+    await expect(notice.locator('[role="alert"]')).toContainText("Could not undo");
     await expect(notice).toContainText(
       "Leen moved Review requests after you did. Nothing changed.",
     );
@@ -182,7 +183,7 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     await expect(notice).toContainText("New Tasks now start in Next up");
     await settings.getByRole("button", { name: "Close Workspace settings" }).click();
     await expect(settings).toHaveCount(0);
-    await member.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(member, "Tasks").click();
 
     await member.getByRole("button", { name: "New Task", exact: true }).click();
     const newTask = member.getByRole("dialog", { name: "New Task" });

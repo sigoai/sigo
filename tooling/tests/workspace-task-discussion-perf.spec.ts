@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 import {
   inspectWorkspaceStorageInPage,
   measureStoredReplica,
@@ -77,7 +78,7 @@ test("opens a Task with 1,000 comments from this device within 100 ms and scroll
 
     const page = await fixture.openOwner();
     await installProbe(page);
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await expect(page.locator('[data-slot="task-row"]').first()).toBeVisible({ timeout: 30_000 });
     const { syncDbNames } = await inspectWorkspaceStorageInPage(page, fixture.workspace.id);
     const replica = await measureStoredReplica(page, syncDbNames[0] ?? "");

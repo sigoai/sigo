@@ -496,19 +496,11 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         `document.querySelector('[data-slot="workspace-top-bar"]')?.getBoundingClientRect().top`,
       ),
     ).toBe(8);
-    for (const label of ["Documents", "Tasks"]) {
-      const tab = `[data-slot="desktop-web-tab"][data-active="true"] [role="tab"]`;
+    expect(
       await session.client.webviewEval(
-        `Array.from(document.querySelectorAll(${JSON.stringify(tab)})).find((tab) => tab.textContent.trim() === ${JSON.stringify(label)})?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`,
-      );
-      await expect
-        .poll(async () =>
-          session!.client.webviewEval(
-            `Array.from(document.querySelectorAll(${JSON.stringify(tab)})).find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent.trim()`,
-          ),
-        )
-        .toBe(label);
-    }
+        `document.querySelector('[data-slot="desktop-web-tab"][data-active="true"] h1')?.textContent`,
+      ),
+    ).toBe("Tasks");
 
     // Seed an editable TipTap-like contenteditable draft + caret + scroll position in Tab A.
     await session.client.webviewEval(
@@ -593,17 +585,19 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       })()`,
     );
 
-    // Capture Tab B's exact scrollTop right before leaving Tab B (after layout settles).
-    const tabBScrollBefore = z.number().parse(
-      await session.client.webviewEval(
-        `(() => {
+    // Capture Tab B's exact scrollTop right before leaving Tab B. The list above it can still move
+    // the content for a moment, so the position has to hold first.
+    const scrollTabB = () =>
+      session!.client.webviewEval(
+        `(async () => {
           const tab = document.querySelector('[data-slot="desktop-web-tab"][data-tab-id="tab-label-tasks"]');
           if (tab) tab.scrollTop = 260;
+          await new Promise((resolve) => setTimeout(resolve, 250));
           return Math.round(tab?.scrollTop ?? -1);
         })()`,
-      ),
-    );
-    expect(tabBScrollBefore).toBeGreaterThanOrEqual(200);
+      );
+    const tabBScrollBefore = 260;
+    await expect.poll(scrollTabB, { timeout: 10_000 }).toBe(tabBScrollBefore);
 
     // OpenTerminalPaneIntent from Web hides Web surface and focuses the native terminal pane.
     const openTermFrame = encodeWebToNativeBase64({

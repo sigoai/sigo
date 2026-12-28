@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { LANES, requirePerfLane } from "./perf-lane.ts";
 import { projectMod, startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function beginDrag(page: Page, card: Locator) {
   await expect(page.locator("[data-dnd-overlay][data-dnd-dragging]")).toHaveCount(0);
@@ -44,7 +45,7 @@ for (const lane of LANES) {
         const page = await fixture.openMember();
         await page.setViewportSize({ width: 1100, height: 900 });
         if (lane.perf) await page.emulateMedia({ reducedMotion: "no-preference" });
-        await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+        await workspacePageRow(page, "Tasks").click();
         await page.getByRole("radio", { name: "Kanban" }).click();
         await page.getByRole("button", { name: "Display", exact: true }).click();
         await page.getByRole("menuitem", { name: /^Ordering/ }).hover();

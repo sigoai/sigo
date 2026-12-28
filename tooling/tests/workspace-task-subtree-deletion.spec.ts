@@ -8,6 +8,7 @@ import {
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifySubtreeDeletion(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -25,7 +26,7 @@ async function verifySubtreeDeletion(browser: Browser, platform: ProjectPlatform
       await client.mutate({ mutationId: crypto.randomUUID(), type: CREATE_TASK_MUTATION, payload });
     }
     const page = await openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const listUrl = page.url();
     const detailUrl = (identifier: string) => {
       const url = new URL(listUrl);
@@ -150,7 +151,7 @@ async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform
     }
 
     const page = await openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const listUrl = page.url();
     for (const task of [
       {

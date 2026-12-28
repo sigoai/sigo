@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | desktop | partial | 4 |
-| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | web | partial | 4 |
+| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | desktop | partial | 3 |
+| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | web | partial | 3 |
 | view=needs-you / no-match | desktop | not-started | 0 |
 | view=needs-you / no-match | web | not-started | 0 |
 
