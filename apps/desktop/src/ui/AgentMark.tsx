@@ -7,15 +7,16 @@ import claudeSvg from "./assets/brands/claude.svg";
 import codexPng from "./assets/brands/codex.png";
 import codexSvg from "./assets/brands/codex.svg";
 import opencodeSvg from "./assets/brands/opencode.svg";
+import piSvg from "./assets/brands/pi.svg";
 import sigoSvg from "./assets/brands/sigo.svg";
 import { getIconAsset } from "./icon-catalog.ts";
 
-export type BrandMarkId = "claude" | "codex" | "opencode" | "antigravity" | "sigo";
+export type BrandMarkId = "claude" | "codex" | "opencode" | "antigravity" | "pi" | "sigo";
 
 export type AgentMarkSize = "sm" | "md" | "lg";
 
 export interface AgentMarkProps {
-  /** Agent identifier (`claude`, `claude-code`, `codex`, `opencode`, `antigravity`, `agy`, `sigo`), or null/undefined for plain terminals. */
+  /** Agent identifier (`claude`, `claude-code`, `codex`, `opencode`, `antigravity`, `agy`, `pi`, `sigo`), or null/undefined for plain terminals. */
   agent?: string | null;
   /** Icon used when `agent` is omitted or empty. */
   fallback?: "shell" | "agent";
@@ -63,6 +64,12 @@ const BRAND_ENTRIES: Readonly<Record<BrandMarkId, ResolvedMark>> = {
     menuAsset: antigravityPng,
     tintClass: null,
   },
+  pi: {
+    id: "pi",
+    label: "Pi",
+    asset: piSvg,
+    tintClass: "tint-fg-muted",
+  },
   sigo: {
     id: "sigo",
     label: "Sigo",
@@ -78,6 +85,7 @@ const ALIAS_MAP: Readonly<Record<string, BrandMarkId>> = {
   opencode: "opencode",
   antigravity: "antigravity",
   agy: "antigravity",
+  pi: "pi",
   sigo: "sigo",
 };
 

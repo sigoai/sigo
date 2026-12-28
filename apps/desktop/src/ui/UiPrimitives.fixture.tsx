@@ -211,6 +211,7 @@ function UiPrimitivesFixture() {
         <AgentMark agent="codex" testID="brand-codex" />
         <AgentMark agent="opencode" testID="brand-opencode" />
         <AgentMark agent="antigravity" testID="brand-antigravity" />
+        <AgentMark agent="pi" testID="brand-pi" />
         <AgentMark agent={null} fallback="shell" testID="brand-shell" />
         <ExternalLink label="Docs" trailingIcon="external-link" testID="external-link" />
       </View>

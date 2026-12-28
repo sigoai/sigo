@@ -9,7 +9,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 ## Structure
 
 - A square of `size` (16 in a Desktop row, 18 on a Desktop card, 24 in a phone row, 26 on a phone card) without a background.
-- Inside it one of: the agent's logo in its own colors, the Bot's dots in its `fg-bot-*` color, a letter on `fill-strong`, or the terminal glyph in `fg-subtle`.
+- Inside it one of: the agent's logo in its own colors (OpenCode and Pi have one color, `fg-muted`), the Bot's dots in its `fg-bot-*` color, a letter on `fill-strong`, or the terminal glyph in `fg-subtle`.
 
 ## Variants
 
@@ -18,7 +18,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 ## States
 
 - `platform`: desk / ios / android
-- `who`: claude / codex / agy / shell / iris / sentry / acceptance / nova / person
+- `who`: claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person
 - `quiet`: true / false
 
 `quiet` is an agent that is not chosen, or a Bot that is offline or paused: no color, half as strong.
@@ -37,7 +37,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 
 - `fg-bot-1`: a Bot's dots, one color per Bot
 - `fill-strong`: behind a person's letter
-- `fg-muted`: a person's letter
+- `fg-muted`: a person's letter, and a logo of one color
 - `fg-subtle`: the terminal glyph
 
 ## Accessibility

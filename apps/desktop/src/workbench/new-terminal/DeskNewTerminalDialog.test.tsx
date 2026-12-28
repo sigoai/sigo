@@ -24,6 +24,24 @@ test("starts what was used last in the Space in front with one key", async () =>
   expect(app.shows("id:desk-new-terminal-dialog")).toBe(false);
 });
 
+test("the agents stand three in a row, and Pi starts with its own command", async () => {
+  const app = await openDialog("ready");
+  const tile = (key: string) => app.layout(`id:desk-new-terminal-program-${key}`);
+  const [claude, opencode, antigravity, last] = ["claude", "opencode", "antigravity", "shell"].map(
+    tile,
+  );
+  expect(opencode?.y).toBe(claude?.y);
+  expect(antigravity?.x).toBe(claude?.x);
+  expect(antigravity?.y).toBeGreaterThan(claude?.y ?? 0);
+  expect(last?.y).toBe(antigravity?.y);
+  expect(last?.x).toBe(opencode?.x);
+  await app.press("id:desk-new-terminal-program-pi");
+  await app.press("id:desk-new-terminal-submit");
+  await app.waitFor(
+    'text:intent:{"type":"createTab","target":{"environmentId":"local","coreId":"core-fixture"},"spaceId":"space-sigo","command":"pi"}',
+  );
+});
+
 test("another place turns the splits off, and a typed command and name are used", async () => {
   const app = await openDialog("ready");
   await app.press("id:desk-new-terminal-program-shell");

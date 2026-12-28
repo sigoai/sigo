@@ -394,22 +394,37 @@ pub(super) enum ParsedAgentPreset {
     Codex,
     OpenCode,
     Antigravity,
+    Pi,
 }
 
 impl ParsedAgentPreset {
+    /// The agent whose program is all of `command`.
+    pub(super) fn of_command(command: &str) -> Option<Self> {
+        [
+            Self::Claude,
+            Self::Codex,
+            Self::OpenCode,
+            Self::Antigravity,
+            Self::Pi,
+        ]
+        .into_iter()
+        .find(|preset| preset.program() == command)
+    }
+
     pub(super) fn program(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::OpenCode => "opencode",
             Self::Antigravity => "agy",
+            Self::Pi => "pi",
         }
     }
 
     /// What comes before the first message on the agent's interactive command line.
     const fn prompt_flag(self) -> &'static str {
         match self {
-            Self::Claude | Self::Codex => "--",
+            Self::Claude | Self::Codex | Self::Pi => "--",
             Self::OpenCode => "--prompt",
             Self::Antigravity => "--prompt-interactive",
         }
@@ -597,6 +612,21 @@ fn is_interactive_shell_argv(argv: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_bare_name_of_an_agent_starts_it_as_that_agent() {
+        assert_eq!(
+            ParsedAgentPreset::of_command("pi"),
+            Some(ParsedAgentPreset::Pi)
+        );
+        assert_eq!(
+            ParsedAgentPreset::of_command("agy"),
+            Some(ParsedAgentPreset::Antigravity)
+        );
+        for own in ["pi --resume", "pip", "/opt/pi", ""] {
+            assert_eq!(ParsedAgentPreset::of_command(own), None, "{own}");
+        }
+    }
 
     #[test]
     fn an_agent_gets_its_first_message_as_one_word_whatever_it_contains() {

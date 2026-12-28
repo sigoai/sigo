@@ -322,6 +322,7 @@ describe("worktrees", () => {
       codex: "missing",
       opencode: "missing",
       antigravity: "missing",
+      pi: "missing",
     });
   });
 });

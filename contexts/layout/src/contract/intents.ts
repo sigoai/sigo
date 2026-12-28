@@ -74,7 +74,7 @@ export const terminalPlacementSchema: TerminalPlacementSchema = z.discriminatedU
 ]);
 export type TerminalPlacement = z.infer<typeof terminalPlacementSchema>;
 
-export const AGENT_PRESETS = ["claude", "codex", "opencode", "antigravity"] as const;
+export const AGENT_PRESETS = ["claude", "codex", "opencode", "antigravity", "pi"] as const;
 export type AgentPreset = (typeof AGENT_PRESETS)[number];
 export const agentPresetSchema: z.ZodEnum<{ [Preset in AgentPreset]: Preset }> =
   z.enum(AGENT_PRESETS);

@@ -165,5 +165,6 @@ export async function getAgentAvailability(
     codex: decodeAvailability(reply.codex),
     opencode: decodeAvailability(reply.opencode),
     antigravity: decodeAvailability(reply.antigravity),
+    pi: decodeAvailability(reply.pi),
   };
 }

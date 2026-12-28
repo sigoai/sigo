@@ -72,7 +72,8 @@ const HOST_RUNTIME_DISCOVERY_COMMAND: &str = concat!(
     "probe claude-code \"auth status\" claude\n",
     "probe codex \"login status\" codex\n",
     "probe antigravity \"login --status\" agy antigravity\n",
-    "probe opencode \"\" opencode",
+    "probe opencode \"\" opencode\n",
+    "probe pi \"\" pi",
     "'",
 );
 
@@ -125,6 +126,7 @@ struct AgentAvailability {
     codex: AgentPresetAvailability,
     opencode: AgentPresetAvailability,
     antigravity: AgentPresetAvailability,
+    pi: AgentPresetAvailability,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -306,6 +306,7 @@ pub struct AgentAvailabilityVm {
     pub codex: String,
     pub opencode: String,
     pub antigravity: String,
+    pub pi: String,
 }
 
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.

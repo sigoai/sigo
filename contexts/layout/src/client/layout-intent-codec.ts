@@ -86,6 +86,8 @@ function encodeAgentPreset(preset: AgentPreset): ProtoAgentPreset {
       return ProtoAgentPreset.OPENCODE;
     case "antigravity":
       return ProtoAgentPreset.ANTIGRAVITY;
+    case "pi":
+      return ProtoAgentPreset.PI;
   }
 }
 

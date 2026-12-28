@@ -4,7 +4,17 @@ import { View } from "react-native";
 import { AgentMark, ConnectorMark, StateMark } from "../../../ui/index.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
-const AGENTS = ["claude", "codex", "agy", "kiro", "cursor", "gemini", "opencode", null] as const;
+const AGENTS = [
+  "claude",
+  "codex",
+  "agy",
+  "kiro",
+  "cursor",
+  "gemini",
+  "opencode",
+  "pi",
+  null,
+] as const;
 
 /** The states of the board, and the `mark` of the catalog. A server that was added by URL has none. */
 const SERVICES = [

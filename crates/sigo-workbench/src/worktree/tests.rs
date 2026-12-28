@@ -171,12 +171,14 @@ fn parses_agent_availability_probe_output() {
         "sigo-host-runtime:codex\t\tnot_found\t\n",
         "sigo-host-runtime:antigravity\t/opt/bin/agy\tsign_in_required\t1.2.0\n",
         "sigo-host-runtime:opencode\trelative/path\tready\t0.1.0\n",
+        "sigo-host-runtime:pi\t/opt/bin/pi\tready\t1.5.2\n",
     );
     let parsed = parse_agent_availability_output(sample);
     assert_eq!(parsed.claude, AgentPresetAvailability::Available);
     assert_eq!(parsed.codex, AgentPresetAvailability::Missing);
     assert_eq!(parsed.antigravity, AgentPresetAvailability::Available);
     assert_eq!(parsed.opencode, AgentPresetAvailability::Missing);
+    assert_eq!(parsed.pi, AgentPresetAvailability::Available);
 }
 
 #[tokio::test]

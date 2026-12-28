@@ -13686,7 +13686,7 @@
       "board": "MarkIcon",
       "state": {
         "platform": "desk",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
+        "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "desktop",
@@ -13697,7 +13697,7 @@
       "board": "MarkIcon",
       "state": {
         "platform": "ios",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
+        "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "ios",
@@ -13708,7 +13708,7 @@
       "board": "MarkIcon",
       "state": {
         "platform": "android",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
+        "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "android",

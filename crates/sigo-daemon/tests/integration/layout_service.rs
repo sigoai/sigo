@@ -2,6 +2,7 @@
 //! over a real `sigo-daemon` local Unix socket and an isolated `herdr-core` (SIGO-841, ADR-0072).
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use serde_json::{Value, json};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
@@ -112,6 +113,31 @@ async fn connect_rpc(socket_path: &Path) -> (MuxSession, RpcClient) {
     (session, rpc)
 }
 
+async fn start_host(core: &IsolatedHc, state_dir: &Path) -> RunningDaemon {
+    match start_daemon(DaemonOptions {
+        state_dir: state_dir.to_path_buf(),
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![core.socket.clone()],
+        },
+        handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+        replica_credential_reader: None,
+        remote_updater: None,
+    })
+    .await
+    {
+        DaemonRestartOutcome::Started(d) => *d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
+            panic!("daemon failed to start ({code}): {message}")
+        }
+    }
+}
+
 #[tokio::test]
 async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core() {
     let Some(hc) = find_hc() else {
@@ -166,28 +192,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         .expect("seed herdr-app");
     assert_eq!(set.version, 1);
 
-    let daemon = match start_daemon(DaemonOptions {
-        state_dir: state_dir.clone(),
-        app_version: "0.1.0".to_owned(),
-        host: "cli".to_owned(),
-        managed: false,
-        core_config: CoreConfig {
-            source: CoreSourceKind::Explicit,
-            sockets: vec![core.socket.clone()],
-        },
-        handoff_path: None,
-        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
-        replica_credential_reader: None,
-        remote_updater: None,
-    })
-    .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        DaemonRestartOutcome::Failed { code, message, .. } => {
-            panic!("daemon failed to start ({code}): {message}")
-        }
-    };
+    let daemon = start_host(&core, &state_dir).await;
 
     let (session, rpc) = connect_rpc(&daemon.socket_path).await;
 
@@ -531,6 +536,92 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
 
     drop(watch1);
     drop(watch2);
+    session.close("test done");
+    core_session.close("test done");
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(&state_dir);
+}
+
+/// The New terminal dialog sends an agent as text. Pi without its report has no Chat.
+#[tokio::test]
+async fn the_plain_name_of_an_agent_starts_it_with_what_its_chat_needs() {
+    let Some(hc) = find_hc() else {
+        return;
+    };
+    let core = IsolatedHc::start(hc);
+    let state_dir = temp_dir("sigo-layout-state");
+    // The login shell of the terminal finds this Pi first, whichever shell it is.
+    let bin = core.root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let pi = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args.part\"\nmv \"$HOME/args.part\" \"$HOME/args\"\nsleep 30\n";
+    fs::write(bin.join("pi"), pi).unwrap();
+    fs::set_permissions(bin.join("pi"), fs::Permissions::from_mode(0o755)).unwrap();
+    for profile in [".profile", ".zprofile"] {
+        fs::write(core.root.join(profile), "export PATH=\"$HOME/bin:$PATH\"\n").unwrap();
+    }
+
+    let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
+        .await
+        .expect("connect core");
+    let folder = core.root.to_string_lossy();
+    let tab = json!({ "id": "tb1", "root": { "id": "p1", "type": "block", "content": { "terminal": "t1" } } });
+    let seed =
+        json!({ "spaces": [{ "id": "sp1", "name": "sigo", "folder": folder, "tabs": [tab] }] });
+    core_session
+        .doc_set("herdr-app", 0, seed)
+        .await
+        .expect("seed herdr-app");
+    let daemon = start_host(&core, &state_dir).await;
+    let (session, rpc) = connect_rpc(&daemon.socket_path).await;
+
+    let request = EditLayoutRequest {
+        core_id: core_session.core_id().to_string(),
+        version: 1,
+        intent: Some(edit_layout_request::Intent::CreateTerminal(
+            CreateTerminalIntent {
+                id: Uuid::new_v4().to_string(),
+                placement: Some(TerminalPlacement {
+                    kind: Some(terminal_placement::Kind::Tab(TabPlacement {
+                        space_id: "sp1".to_owned(),
+                    })),
+                }),
+                run: Some(TerminalLaunch {
+                    kind: Some(terminal_launch::Kind::Command(CommandLaunch {
+                        command: " pi ".to_owned(),
+                    })),
+                }),
+                worktree: None,
+                new_worktree: None,
+                name: None,
+            },
+        )),
+    };
+    let created: EditLayoutResponse = rpc
+        .unary(
+            layout_methods::EDIT_LAYOUT,
+            &request,
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("EditLayout create-terminal");
+    assert!(matches!(
+        created.result,
+        Some(edit_layout_response::Result::TerminalCreated(_))
+    ));
+
+    let written = core.root.join("args");
+    for _ in 0..100 {
+        if written.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let args = fs::read_to_string(&written).expect("Pi started");
+    let (flag, extension) = args.trim_end().split_once('\n').expect("two arguments");
+    assert_eq!(flag, "-e");
+    assert!(Path::new(extension).starts_with(&state_dir), "{extension}");
+    assert!(Path::new(extension).is_file(), "{extension}");
+
     session.close("test done");
     core_session.close("test done");
     daemon.stop().await;

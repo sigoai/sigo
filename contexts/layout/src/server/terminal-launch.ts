@@ -88,6 +88,7 @@ const AGENT_PROGRAMS: Record<AgentPreset, string> = {
   codex: "codex",
   opencode: "opencode",
   antigravity: "agy",
+  pi: "pi",
 };
 
 /**

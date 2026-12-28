@@ -26,6 +26,7 @@ const NAMES: Record<AgentPreset, string> = {
   codex: "Codex",
   opencode: "OpenCode",
   antigravity: "Antigravity",
+  pi: "Pi",
 };
 
 /** The way to Scratch for the pointer, and what runs in it. */

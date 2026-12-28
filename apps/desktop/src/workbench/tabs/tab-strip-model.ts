@@ -11,7 +11,7 @@ export const STRIP_WORDS_MIN_WIDTH = 700;
 const STRIP_TOOLS_WIDTH = 182;
 const STRIP_TOOLS_WORDS_WIDTH = 280;
 
-export type AgentPresetId = "claude" | "codex" | "openCode" | "antigravity";
+export type AgentPresetId = "claude" | "codex" | "openCode" | "antigravity" | "pi";
 
 export interface AgentPreset {
   /** The id the Host knows it by. */
@@ -27,6 +27,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
   { id: "codex", name: "Codex", mark: "codex", availabilityKey: "codex" },
   { id: "openCode", name: "OpenCode", mark: "opencode", availabilityKey: "opencode" },
   { id: "antigravity", name: "Antigravity", mark: "antigravity", availabilityKey: "antigravity" },
+  { id: "pi", name: "Pi", mark: "pi", availabilityKey: "pi" },
 ];
 
 /**

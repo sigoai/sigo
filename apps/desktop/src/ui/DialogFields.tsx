@@ -13,7 +13,7 @@ export interface Choice<T extends string> {
   readonly testID?: string;
 }
 
-/** Up to four choices, all shown at once (rule D7). With a mark they are tiles, else 36px words. */
+/** A few choices, all shown at once (rule D7). With a mark they are tiles, three in a row, else 36px words. */
 export function Choices<T extends string>(props: {
   readonly label: string;
   readonly options: readonly Choice<T>[];
@@ -26,9 +26,10 @@ export function Choices<T extends string>(props: {
     : "h-9 justify-center rounded-(--radius-row)";
   return (
     <RadioGroup
-      axis="horizontal"
+      // Rows of tiles take all four arrow keys.
+      axis={props.mark ? null : "horizontal"}
       accessibilityLabel={props.label}
-      class={`flex-row gap-1 ${props.mark ? "-mx-1" : ""}`}
+      class={`gap-1 ${props.mark ? "grid grid-cols-3 -mx-1" : "flex-row"}`}
     >
       <Each of={props.options} key={(option) => option.value}>
         {(option) => {

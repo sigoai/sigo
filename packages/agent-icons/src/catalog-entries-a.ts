@@ -98,7 +98,8 @@ export const AGENT_ICON_CATALOG_A: readonly AgentIconEntry[] = [
     aliases: [],
     tint: true,
     kind: "shapes",
-    viewBox: "0 0 800 800",
+    // Its own file has a wide margin: at 16px the mark would be smaller than the others.
+    viewBox: "100 100 600 600",
     shapes: [
       {
         tag: "path",
