@@ -267,6 +267,20 @@ test("the owner goes from the choice to a paired account on the phone", async ()
   await page.see("Add Telegram");
 });
 
+// It closes when the step is drawn with the accounts from before the write, as it would be with the
+// accounts read in one component and the page's state held in another.
+test("the setup stays open after Connect and when the accounts are read again", async () => {
+  const page = await toConnect();
+  await page.type("App ID", "cli_sample");
+  await page.type("App Secret", "fixture");
+  await page.press("Connect");
+  await page.see("Finish later");
+  await page.become(lark(ChatAccountStatus.SETUP_UNFINISHED));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(page.words()).toContain("Receive events through persistent connection");
+  expect(page.words()).not.toContain("Continue setup");
+});
+
 test("what was filled in is there after a refusal and a lost connection, and is kept nowhere else", async () => {
   const page = await toConnect();
   await page.type("App ID", "cli_sample");
