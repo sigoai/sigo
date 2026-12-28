@@ -41,6 +41,8 @@ export interface LarkPairing {
   };
   readonly hint: string;
   readonly scan: string;
+  /** The same on a phone, which cannot scan its own screen. */
+  readonly scanOnPhone: string;
 }
 
 export type LarkStepBody =
@@ -91,6 +93,8 @@ export interface LarkSetupButton {
 /** The whole dialog of one step. Web and the phone only draw it. */
 export interface LarkSetupView {
   readonly title: string;
+  /** Said on a phone under the title, while there is work left in Lark's console. */
+  readonly leadOnPhone?: string;
   readonly steps: readonly LarkSetupStep[];
   /** What the owner accepts with the first press of `Connect`. */
   readonly terms?: string;
@@ -133,6 +137,7 @@ export interface LarkSetupActions {
 }
 
 const STEPS = ["Create the app", "Connect", "Finish in Lark", "Pair"] as const;
+const EASIER_ON_COMPUTER = "Lark's console is easier on a computer. You can do this in Sigo there.";
 const PUBLISH_AGAIN = "Then publish a new version.";
 const TICKS_LATER = "Sigo ticks this when the version is published.";
 /** The Bot works without it, but only with a mention in every message of a group. */
@@ -274,6 +279,7 @@ function connectView(state: LarkSetupState, actions: LarkSetupActions): LarkSetu
       : undefined;
   return {
     title: `Connect ${botName} to Lark`,
+    leadOnPhone: EASIER_ON_COMPUTER,
     steps: steps(1, {
       1: {
         kind: "create",
@@ -324,6 +330,7 @@ function finishView(
   const complete = setup && body.tasks.every(({ mark }) => mark !== "open");
   return {
     title: `Connect ${botName} to Lark`,
+    ...(!waiting && { leadOnPhone: EASIER_ON_COMPUTER }),
     steps: steps(3, { 3: body }, account),
     ...(!waiting && !unreadable && !complete && { progress: "Sigo checks every few seconds" }),
     plain: waiting ? go : later,
@@ -349,6 +356,7 @@ function pairView(
     }),
     hint: "Open in Lark copies it too. It changes after 10 minutes.",
     scan: `Scan to open the chat with ${botName} on your phone.`,
+    scanOnPhone: `Scan with another phone to open the chat with ${botName} there.`,
   };
   return {
     title: `Connect ${botName} to Lark`,

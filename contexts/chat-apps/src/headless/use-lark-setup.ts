@@ -35,29 +35,38 @@ function codeLife({ expiresAtMs }: PairingCode): number {
   return Math.min(Math.max(expiresAtMs - Date.now(), CODE_LIFE_MS / 10), CODE_LIFE_MS);
 }
 
+const NO_CODE: LarkPairingCode = { code: undefined, failed: false };
+
 /**
  * A code for the account as long as one is asked for, and a new one in its place when it expires.
+ * A new code ends the one before, which the owner may just be pasting in Lark. So a lost connection
+ * only pauses this, and the code from before still counts afterwards.
  * It is a secret, so it stays out of the query cache.
  */
 export function useLarkPairing(
   api: Pick<BotChatAccounts, "pairingCode">,
   accountId: string | undefined,
+  paused: boolean,
 ): LarkPairingCode {
-  const [found, setFound] = useState<LarkPairingCode & { readonly accountId?: string }>({
-    code: undefined,
-    failed: false,
-  });
+  const [found, setFound] = useState<
+    LarkPairingCode & { readonly accountId?: string; readonly until?: number }
+  >(NO_CODE);
   const read = useEffectEvent((id: string) => api.pairingCode(id));
+  const timeLeft = useEffectEvent((id: string) =>
+    found.accountId === id && found.until !== undefined ? found.until - Date.now() : 0,
+  );
+  useEffect(() => () => setFound(NO_CODE), [accountId]);
   useEffect(() => {
-    if (accountId === undefined) return;
+    if (accountId === undefined || paused) return;
     let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const next = () => {
       read(accountId).then(
         (code) => {
           if (ended) return;
-          setFound({ accountId, code, failed: false });
-          timer = setTimeout(next, codeLife(code));
+          const life = codeLife(code);
+          setFound({ accountId, code, failed: false, until: Date.now() + life });
+          timer = setTimeout(next, life);
         },
         () => {
           if (ended) return;
@@ -67,14 +76,15 @@ export function useLarkPairing(
         },
       );
     };
-    next();
+    const left = timeLeft(accountId);
+    if (left > 0) timer = setTimeout(next, left);
+    else next();
     return () => {
       ended = true;
       clearTimeout(timer);
-      setFound({ code: undefined, failed: false });
     };
-  }, [accountId]);
-  return found.accountId === accountId ? found : { code: undefined, failed: false };
+  }, [accountId, paused]);
+  return found.accountId === accountId ? found : NO_CODE;
 }
 
 /** Connected, not paired, and so with a setup to read. */

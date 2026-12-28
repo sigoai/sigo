@@ -26,13 +26,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | ios | not-started | 1 |
 | platform=ios, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | ios | not-started | 0 |
 | platform=ios, view=access / canRead / answerOnly / model / remove / removed / long | ios | not-started | 2 |
-| platform=ios, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | ios | not-started | 0 |
-| platform=ios, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | ios | not-started | 0 |
+| platform=ios, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | ios | partial | 1 |
+| platform=ios, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | ios | partial | 2 |
 | platform=android, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | android | not-started | 1 |
 | platform=android, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | android | not-started | 0 |
 | platform=android, view=access / canRead / answerOnly / model / remove / removed / long | android | not-started | 2 |
-| platform=android, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | android | not-started | 0 |
-| platform=android, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | android | not-started | 0 |
+| platform=android, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | android | partial | 1 |
+| platform=android, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/export/IOSBotChatApps/`, 2×, not committed):
 

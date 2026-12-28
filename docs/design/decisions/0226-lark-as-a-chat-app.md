@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0226 Lark as a chat app: four steps in one dialog that never locks, and cards that say little
 
-> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds without a working card (SIGO-1414).
+> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds without a working card (SIGO-1414). The phone has the choice, the four steps and the rows of the account as well (SIGO-1419).
 
 ## Background
 
@@ -32,7 +32,7 @@ Telegram needs one token. Lark needs an app made in its console, two values, set
 - **A missing event is named alone**, with one line: publish a new version.
 - **Pairing shows the code, `Open in Lark` and a QR code.** `Open in Lark` copies the code as well. The QR code only opens the chat, on the phone that scans it. A new code replaces an old one in place, so there is no expired state. When the code arrives the dialog closes by itself.
 - **`Cancel` until the app is connected, `Finish later` from then on**, because nothing is lost any more. While a version waits for an administrator `Finish later` is the filled button and `Continue` the plain one.
-- **On the phone it is the same sheet**, with the buttons fixed at the bottom from the third step on. In the first two, `Connect` comes after what the owner accepts, so that nobody presses it without passing those words, and an error is beside the button. One sentence says that the console is easier on a computer.
+- **On the phone it is the same sheet**, with the buttons fixed at the bottom from the third step on. In the first two, `Connect` comes after what the owner accepts, so that nobody presses it without passing those words, and an error is beside the button. One sentence says that the console is easier on a computer. The sheet opens to its full height for the setup, and a code stays the same over a short loss of connection, because the owner may be pasting it in Lark just then.
 
 ### States of the account
 

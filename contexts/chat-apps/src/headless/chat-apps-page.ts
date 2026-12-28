@@ -110,7 +110,8 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
   const inSetup = accounts.find(isInLarkSetup);
   const pairing = useLarkPairing(
     api,
-    !offline && step?.name === "larkPair" ? step.account.id : undefined,
+    step?.name === "larkPair" ? step.account.id : undefined,
+    offline,
   );
   useLarkSetupCheck(api, offline ? undefined : inSetup?.id, step?.name === "larkFinish");
 
