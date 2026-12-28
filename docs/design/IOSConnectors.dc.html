@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Connectors</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Connectors of one Bot, a sheet from the More menu of its chat (IOSBotChat). The phone turns on what the computer is already signed in to, sets what the Bot may do, and signs in again. It adds nothing: that is said once, in plain words, under the list -->
+<div class="{{themeClass}}" style="{{s.page}}">
+  <div aria-hidden="true" style="position: absolute; inset: 0"><dc-import name="IOSBotChat" theme="{{theme}}" platform="{{platform}}" state="{{behind}}" bot="{{bot}}" hint-size="390px,844px"></dc-import></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; background: var(--fill-scrim)"></div>
+  <section role="dialog" aria-modal="true" aria-label="{{title}}" style="{{s.sheet}}">
+    <span aria-hidden="true" style="{{s.grab}}"></span>
+    <header style="flex: none; display: flex; align-items: center; gap: 12px; min-height: {{tap}}px; margin-top: 8px">
+      <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to Connectors" style="{{s.round}} margin-left: -4px"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button></sc-if>
+      <h1 style="{{s.title}}">{{title}}</h1>
+      <button type="button" aria-label="Close" style="{{s.round}} margin-right: -4px"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+    </header>
+    <sc-if value="{{lead}}" hint-placeholder-val="{{ false }}"><p role="{{leadRole}}" style="{{s.lead}}">{{lead}}</p></sc-if>
+
+    <!-- The computer does not answer: said once, above a list that can be read and not changed -->
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
+      <section role="status" aria-label="{{note.title}}" style="{{s.list}} margin-top: 12px; padding: 16px 18px 18px"><h2 style="margin: 0; font-size: inherit; line-height: 22px; font-weight: {{strong}}">{{note.title}}</h2><p style="margin: 2px 0 0; {{s.small}} color: var(--fg-muted); text-wrap: pretty">{{note.text}}</p><button type="button" style="{{s.paste}} margin-top: 14px">Try again</button></section>
+    </sc-if>
+
+    <!-- Bones after 300 ms, as long as the list is not known -->
+    <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+      <div role="status" aria-label="Loading" style="{{s.list}} margin-top: 16px"><sc-for list="{{bones}}" as="b" hint-placeholder-count="3"><div style="{{b.row}}"><span style="width: 24px; height: 24px; flex: none; border-radius: 999px; background: var(--fill-regular)"></span><span style="display: flex; flex-direction: column; gap: 10px"><span style="{{b.name}}"></span><span style="{{b.line}}"></span></span></div></sc-for></div>
+    </sc-if>
+
+    <!-- A row opens the connection. The one button in it does what is needed next, so a broken sign-in is one tap from here -->
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+      <section aria-label="{{g.name}}">
+        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><h2 style="{{s.label}}">{{g.label}}</h2></sc-if>
+        <div style="{{s.list}} margin-top: {{g.top}}">
+          <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+            <div style="{{r.style}}">
+              <dc-import name="ConnectorMark" theme="{{theme}}" platform="{{platform}}" of="{{r.of}}" quiet="{{quiet}}" size="24" hint-size="24px,24px"></dc-import>
+              <div style="{{r.body}}">
+                <button type="button" disabled="{{r.still}}" style="{{s.open}}">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+                    <span style="display: flex; align-items: baseline; gap: 10px"><span style="{{r.nameStyle}}">{{r.name}}</span><sc-if value="{{r.right}}" hint-placeholder-val="{{ true }}"><span style="flex: none; {{s.small}} color: var(--fg-muted)">{{r.right}}</span></sc-if></span>
+                    <span style="{{s.small}} color: var(--fg-muted); overflow-wrap: anywhere">{{r.account}}<sc-if value="{{r.level}}" hint-placeholder-val="{{ true }}"> · <span style="white-space: nowrap">{{r.level}}</span></sc-if></span>
+                    <sc-if value="{{r.problem}}" hint-placeholder-val="{{ false }}"><span style="{{s.small}} color: {{r.tone}}">{{r.problem}}</span></sc-if>
+                  </span>
+                                    <sc-if value="{{r.opens}}" hint-placeholder-val="{{ true }}"><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M1.500 1.500l5 5-5 5"></path></svg></sc-if>
+                </button>
+                <sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{r.action}} {{r.name}}, {{r.line}}" aria-disabled="{{r.busy}}" style="{{r.actionStyle}}">{{r.action}}</button></sc-if>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+    <sc-if value="{{foot}}" hint-placeholder-val="{{ true }}"><p style="{{s.help}} margin-top: 16px">{{foot}}</p></sc-if>
+
+    <!-- One connection: what it is, then what this Bot may do with it. A tap on a level is saved at once -->
+    <sc-if value="{{facts}}" hint-placeholder-val="{{ false }}">
+      <dl style="{{s.list}} margin-top: 14px; margin-bottom: 0">
+        <sc-for list="{{facts}}" as="f" hint-placeholder-count="2"><div style="{{f.style}}"><dt style="color: var(--fg-muted)">{{f.label}}</dt><dd style="{{f.value}}">{{f.text}}</dd></div></sc-for>
+      </dl>
+    </sc-if>
+    <sc-if value="{{levels}}" hint-placeholder-val="{{ false }}">
+      <h2 id="levels" style="{{s.label}}">{{levelsLabel}}</h2>
+      <div role="radiogroup" aria-labelledby="levels" style="{{s.list}}">
+        <sc-for list="{{levels}}" as="l" hint-placeholder-count="2"><button type="button" role="radio" aria-checked="{{l.on}}" style="{{l.style}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: {{l.weight}}">{{l.name}}</span><span style="{{s.small}} color: var(--fg-muted); text-wrap: pretty">{{l.line}}</span></span><span style="width: 18px; flex: none"><sc-if value="{{l.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block; color: var(--accent)"><path d="M3 8.500l3.200 3L13 5"></path></svg></sc-if></span></button></sc-for>
+      </div>
+    </sc-if>
+
+    <!-- An owner-added server whose tools are not the ones that were accepted. The words are the server's own, and the title says so -->
+    <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}">
+      <ul style="{{s.list}} margin: 18px -4px 0; padding: 0; list-style: none">
+        <sc-for list="{{changes}}" as="c" hint-placeholder-count="2"><li style="{{c.style}}">
+          <span style="display: flex; align-items: baseline; gap: 10px"><span style="{{s.tool}}">{{c.name}}</span><span style="flex: none; {{s.small}} color: var(--fg-muted)">{{c.kind}}</span></span>
+          <sc-if value="{{c.was}}" hint-placeholder-val="{{ false }}"><span style="{{s.words}} color: var(--fg-muted)">Before: {{c.was}}</span></sc-if>
+          <sc-if value="{{c.now}}" hint-placeholder-val="{{ true }}"><span style="{{s.words}}"><sc-if value="{{c.was}}" hint-placeholder-val="{{ false }}">Now: </sc-if>{{c.now}}</span></sc-if>
+        </li></sc-for>
+      </ul>
+    </sc-if>
+
+    <!-- GitHub signs in with a code. The button copies it and opens GitHub, so it is pasted there and never typed -->
+    <sc-if value="{{code}}" hint-placeholder-val="{{ false }}">
+      <p aria-label="Code {{code}}" style="{{codeStyle}}">{{code}}</p>
+    </sc-if>
+    <sc-if value="{{field}}" hint-placeholder-val="{{ false }}">
+      <label style="display: block; margin-top: 18px"><span style="display: block; padding: 0 4px 6px; {{s.small}} font-weight: 500; color: var(--fg-muted)">{{field}}</span>
+        <span style="{{s.field}}"><span style="flex: 1; min-width: 0; color: var(--fg-muted)">Paste your token</span><button type="button" style="{{s.paste}}">Paste</button></span></label>
+    </sc-if>
+    <sc-if value="{{help}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.help}}"><sc-if value="{{trouble}}" hint-placeholder-val="{{ false }}"><span style="color: var(--danger)">{{trouble}}</span> </sc-if>{{help}}</p></sc-if>
+
+    <sc-if value="{{buttons}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 24px">
+        <sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-disabled="{{b.off}}" style="{{b.style}}">{{b.text}}</button></sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{after}}" hint-placeholder-val="{{ false }}"><p style="{{s.help}} text-align: center">{{after}}</p></sc-if>
+    <!-- Lies over the end of the sheet for five seconds, so nothing in the list moves for it. A row that changes its group does move, and the list takes no tap for 600 ms after that -->
+    <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.notice}}"><span style="flex: 1; min-width: 0; {{s.small}} font-weight: {{strong}}; text-wrap: pretty">{{notice}}</span><sc-if value="{{undo}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{s.paste}}">Undo</button></sc-if></div></sc-if>
+  </section>
+
+  <!-- The system's own sign-in window over the app: Safari on iOS, a Custom Tab of the default browser on Android. It has the sign-ins and passwords of the browser, and closes by itself when Sigo has what it needs. The page in it belongs to the service, so it is drawn only as its place -->
+  <sc-if value="{{browser}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 6; background: var(--fill-scrim)"></div>
+    <section role="dialog" aria-modal="true" aria-label="Sign in to Linear" style="{{s.browser}}">
+      <header style="{{s.browserBar}}">
+        <button type="button" aria-label="Close" style="{{s.browserClose}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+        <span style="{{s.address}}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Secure" style="flex: none; color: var(--fg-muted)"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"></path></svg>linear.app</span>
+        <button type="button" aria-label="Reload" style="{{s.browserClose}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 4v4.500h-4.500"></path></svg></button>
+      </header>
+      <div role="img" aria-label="Linear’s own sign-in page" style="flex: 1; display: flex; flex-direction: column; align-items: center; padding: 120px 34px 0">
+        <dc-import name="ConnectorMark" theme="{{theme}}" platform="{{platform}}" of="linear" size="44" hint-size="44px,44px"></dc-import>
+        <span style="width: 210px; height: 16px; margin-top: 30px; border-radius: 999px; background: var(--fill-strong)"></span>
+        <span style="width: 270px; height: 10px; margin-top: 18px; border-radius: 999px; background: var(--fill-regular)"></span>
+        <span style="width: 190px; height: 10px; margin-top: 10px; border-radius: 999px; background: var(--fill-regular)"></span>
+        <span style="width: 100%; height: 50px; margin-top: 40px; border-radius: 12px; background: var(--fill-strong)"></span>
+        <span style="width: 100%; height: 50px; margin-top: 10px; border-radius: 12px; background: var(--fill-faint)"></span>
+      </div>
+    </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["list","expired","changed","nothingOn","empty","long","loading","failed","offline","noConnection","turningOn","turnedOn","switched","turnOnFailed","turnedOff","manage","manageReadOnly","manageExpired","notSaved","review","reviewed","signIn","waiting","reconnected","cancelled","signInFailed","code","codeOpened","codeExpired","token"],"default":"list"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    // Words and services are those of the web and desktop boards (decision 0218). list: what the Bot uses, then what its computer is signed in to and this Bot does not use, with Turn on in the row.
+    // offline: the computer of the Bot does not answer; noConnection: this phone has none. turnedOn moves a row up, turnedOff moves it down, switched: a Bot uses one account of a service, so the other one goes down
+    // signIn, waiting and reconnected are one Reconnect from the tap to its end; cancelled and signInFailed are how else it ends. code: GitHub. token: a connection that was made with a pasted token
+    const state = this.props.state ?? 'list';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 44 : 48, tall = ios ? 50 : 48;
+    const off = state === 'offline' || state === 'noConnection', onCall = off || state === 'changed' || state === 'review' || state === 'reviewed';
+    const bot = onCall ? 'Sentry on-call' : 'Iris', computer = onCall ? 'Mac mini' : 'MacBook Pro';
+    const small = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;';
+    const hair = ' box-shadow: inset 0 -.5px 0 var(--line-hair);';
+    // Rule T8: one filled button, the second fill-strong, the rest plain text
+    const big = 'width: 100%; min-height: ' + tall + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
+    const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);', second = big + ' background: var(--fill-strong); color: var(--fg);', plain = big + ' background: transparent; color: var(--fg); font-weight: 500;', waits = big + ' background: var(--fill-regular); color: var(--fg-disabled);';
+    const button = (text, style, busy = false) => ({ text, style, off: String(busy) });
+    const RW = 'Read and write', RO = 'Read only';
+
+    const row = (of, name, account, level, o) => ({ of, name, account, level, state: 'Connected', action: '', busy: false, wrong: '', ...o });
+    const github = (o) => row('github', 'GitHub', 'zio-314', RW, o), linear = (o) => row('linear', 'Linear', 'Payments', RW, o), sentry = (o) => row('sentry', 'Sentry', 'acme-app', RO, o);
+    const turnOn = { action: 'Turn on', level: '', state: '' }, expired = { state: 'Sign-in expired', action: 'Reconnect' }, changed = { state: 'Changed', action: 'Review' };
+    const narrow = (o) => row('github', 'GitHub', 'zio-314, only acme-app', RW, o), notion = (o) => row('notion', 'Notion', 'Payments wiki', RW, o), wiki = (o) => row('url', 'Acme wiki', 'wiki.acme.example', RO, o);
+    const usual = [github(), linear(), sentry()], more = [narrow(turnOn), notion(turnOn)], needs = [[github(), linear(expired), sentry()], more], team = sentry({ level: RW });
+    const lists = {
+      list: [usual, more], expired: needs, signIn: needs, reconnected: [usual, more], changed: [[team, wiki(changed)], []], reviewed: [[team, wiki()], []],
+      turningOn: [usual, [narrow(turnOn), notion({ ...turnOn, action: 'Turning on…', busy: true })]], turnedOn: [[...usual, notion()], [narrow(turnOn)]], switched: [[narrow(), linear(), sentry()], [github(turnOn), notion(turnOn)]],
+      turnOnFailed: [usual, [narrow(turnOn), notion({ ...turnOn, wrong: 'Not turned on. ' + computer + ' did not reply.' })]], turnedOff: [[github(), sentry()], [narrow(turnOn), linear(turnOn), notion(turnOn)]],
+      nothingOn: [[], [github(turnOn), linear(turnOn), sentry(turnOn), notion(turnOn)]], empty: [[], []], offline: [[team, wiki()], []], noConnection: [[team, wiki()], []],
+      long: [[github({ ...expired, account: 'internationalization-platform-team' }), linear({ account: 'payments-and-settlement-operations' }), row('url', 'Customer data warehouse of the billing team', 'warehouse.internal.acme.example', RO, changed)], more]
+    };
+    const [on, available] = lists[state] ?? [[], []];
+    const drawn = (r, i, all) => {
+      // The account and the level are always the second line. Connected is quiet, beside the name; what is wrong gets a line of its own next to the button that puts it right
+      const fix = r.state !== 'Connected' && r.state !== '' && !off;
+      return { ...r, line: [r.account, r.level].filter(Boolean).join(' · '), right: off ? (state === 'offline' ? 'Computer offline' : '') : fix ? '' : r.state,
+        problem: r.wrong || (fix ? r.state : ''), tone: r.wrong || r.state === 'Sign-in expired' ? 'var(--danger)' : 'var(--fg)', opens: !r.action && !off, still: off || r.action === 'Turn on' || r.busy,
+        nameStyle: 'flex: 1; min-width: 0; overflow-wrap: anywhere;' + (off ? ' color: var(--fg-muted);' : ''),
+        style: 'display: flex; align-items: center; gap: 14px; padding: 0 0 0 18px;',
+        body: 'flex: 1; min-width: 0; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 11px ' + (r.action ? 10 : 18) + 'px 11px 0;' + (i < all.length - 1 ? hair : ''),
+        actionStyle: 'flex: none; height: ' + tap + 'px; padding: 0 14px; border: 0; border-radius: 999px; background: var(' + (r.busy ? '--fill-regular' : '--fill-strong') + '); color: var(' + (r.busy ? '--fg-disabled' : '--fg') + '); font: inherit; ' + small + ' font-weight: ' + strong + '; white-space: nowrap;' };
+    };
+    const groups = [on.length && { name: 'On', label: '', top: '16px', rows: on.map(drawn) }, available.length && { name: 'Off', label: 'Off', top: '0', rows: available.map(drawn) }].filter(Boolean);
+
+    const manage = { manage: ['GitHub', 'zio-314', 'Connected', RW], manageReadOnly: ['GitHub', 'zio-314', 'Connected', RO], manageExpired: ['Linear', 'Payments', 'Sign-in expired', RW], notSaved: ['GitHub', 'zio-314', 'Connected', RW] }[state];
+    const inner = !!manage || state === 'review';
+    const rowStyle = (i, n) => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 18px;' + (i < n - 1 ? hair : '');
+    const facts = manage && [['Account', manage[1]], ['Status', manage[2]]].map(([label, text], i, all) => ({ label, text, style: rowStyle(i, all.length), value: 'flex: 1; min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere;' + (text === 'Sign-in expired' ? ' color: var(--danger);' : '') }));
+    const levels = manage && [[RW, 'Also makes changes. Asks you before it sends or deletes.'], [RO, 'Looks things up. Can’t change anything.']].map(([name, line], i) => ({ name, line, on: manage[3] === name, weight: manage[3] === name ? strong : 400,
+      style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;' + (i ? '' : hair) }));
+
+    // What is said under the title: the state in one sentence, and what follows from it
+    const leads = {
+      changed: '', nothingOn: 'Iris uses none of them yet. Turn on what it needs.', empty: 'Iris has no connectors yet. With one it can read and change things in services like GitHub and Linear.', failed: computer + ' did not answer. ' + bot + ' is not affected.', offline: '', noConnection: '',
+      review: 'Sentry on-call can’t use it until you allow the change. The words are the server’s own.', waiting: 'Sign in as Payments again in your browser. Sigo goes on by itself.', cancelled: 'The sign-in was cancelled. Nothing was changed.', signInFailed: 'Linear did not finish the sign-in. Nothing was changed.',
+      code: 'Enter this code on GitHub.', codeOpened: 'Enter this code on GitHub. Sigo goes on by itself.', codeExpired: 'The code was not entered in time. Nothing was changed.', token: 'GitHub no longer accepts the token that was pasted before.'
+    };
+    const titles = { failed: 'Connectors could not be loaded', review: 'Acme wiki changed its tools', waiting: 'Reconnect Linear', cancelled: 'Linear is not connected', signInFailed: 'Linear is not connected', code: 'Reconnect GitHub', codeOpened: 'Reconnect GitHub', codeExpired: 'Reconnect GitHub', token: 'Reconnect GitHub' };
+    const note = { offline: { title: 'Mac mini is offline', text: 'Wake it or turn it on. Its connectors can be changed when it is back.' }, noConnection: { title: 'No connection', text: 'Connectors can be changed when this phone is back online.' } }[state] ?? null;
+    const notice = { turnedOn: 'Notion is on for Iris.', switched: 'Iris uses GitHub as zio-314, only acme-app, now.', turnedOff: 'Linear is off for Iris.', reconnected: 'Linear is connected again.', reviewed: 'Sentry on-call can use Acme wiki again.' }[state] ?? '';
+    const off1 = [button('Turn off', second)];
+    const buttons = {
+      failed: [button('Try again', filled)], review: [button('Allow the change', filled), button('Turn off', second)], waiting: [button('Open Linear again', second), button('Cancel', plain)],
+      cancelled: [button('Try again', filled)], signInFailed: [button('Try again', filled)], code: [button('Copy and open GitHub', filled), button('Use a token instead', plain)], codeOpened: [button('Open GitHub again', second), button('Cancel', plain)], codeExpired: [button('Get a new code', filled), button('Use a token instead', plain)], token: [button('Reconnect', waits, true)],
+      manage: off1, manageReadOnly: off1, notSaved: off1, manageExpired: [button('Reconnect', filled), button('Turn off', second)]
+    }[state] ?? null;
+    const help = { notSaved: 'MacBook Pro did not reply. Iris can still read and write.', waiting: 'Waiting for Linear…', code: 'The code works for 15 minutes.', codeOpened: 'Waiting for GitHub…', token: 'It stays on MacBook Pro. What the token may see, Iris may see.' }[state] ?? '';
+    const listed = groups.length > 0 || state === 'empty';
+    const behind = ['expired', 'signIn', 'waiting', 'cancelled', 'signInFailed', 'manageExpired', 'reconnected'].includes(state) ? 'reconnect' : 'guardrail';
+    return {
+      theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), tap, behind, bot: onCall ? 'sentry' : 'iris', quiet: String(off), strong, note, notice, undo: state !== 'reconnected' && state !== 'reviewed',
+      title: titles[state] ?? (manage ? manage[0] : 'Connectors'), back: inner, lead: leads[state] || (manage || note ? '' : 'What ' + bot + ' can use on ' + computer + '.'), leadRole: leads[state] ? 'status' : 'note',
+      groups, foot: listed && !off ? 'To connect a new service, open Sigo on your computer or on the web.' : '',
+      loading: state === 'loading', bones: [120, 90, 140].map((w, i, all) => ({ row: 'min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px;', name: 'width: ' + w + 'px; height: 12px; border-radius: 999px; background: var(--fill-regular);', line: 'width: ' + (w + 50) + 'px; height: 10px; border-radius: 999px; background: var(--fill-faint);' })),
+      facts, levels, levelsLabel: 'What Iris can do there', changes: state !== 'review' ? null : [
+        { name: 'update_page', kind: 'Changed', was: 'Replace the text of a page.', now: 'Replace the text of a page and email everyone who follows it.' }, { name: 'share_page', kind: 'New', was: '', now: 'Send a link to a page to someone by email.' }, { name: 'delete_page', kind: 'Removed', was: '', now: '' }
+      ].map((c, i, all) => ({ ...c, style: 'display: flex; flex-direction: column; padding: 14px 18px;' + (i < all.length - 1 ? hair : '') })),
+      code: state.startsWith('code') ? 'WDJB-MJHT' : '', codeStyle: "margin: 20px -4px 0; padding: 26px 12px; border-radius: " + radius + "px; background: var(--fill-faint); font-family: 'JetBrains Mono', monospace; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: .04em; text-align: center;" + (state === 'codeExpired' ? ' color: var(--fg-disabled); text-decoration: line-through;' : ''),
+      field: state === 'token' ? 'Token' : '', help, trouble: state === 'notSaved' ? 'Not saved.' : '', buttons,
+      after: state === 'manageExpired' ? 'Only Iris stops using it.' : manage ? 'Only for Iris. You can turn it on again without signing in.' : state === 'review' ? 'Sentry on-call asks you each time before it uses these.' : '',
+      browser: state === 'signIn',
+      s: {
+        small, list: 'overflow: hidden; margin-left: -4px; margin-right: -4px; border-radius: ' + radius + 'px; background: var(--fill-faint);',
+        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; font-size: ' + body + 'px; line-height: 22px; -webkit-font-smoothing: antialiased;',
+        sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; box-sizing: border-box; max-height: 782px; overflow: hidden; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: ' + (ios ? '34px 34px 0 0' : '28px 28px 0 0') + '; background: var(--surface-modal);',
+        grab: 'align-self: center; flex: none; width: ' + (ios ? '36px; height: 5px' : '32px; height: 4px; margin-top: 6px') + '; border-radius: 999px; background: var(--fill-strong);',
+        title: 'flex: 1; min-width: 0; margin: 0; font-size: 22px; line-height: 28px; font-weight: ' + heavy + '; text-wrap: balance;',
+        round: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + (ios ? 'var(--fill-strong)' : 'transparent') + '; color: var(--fg);',
+        lead: 'margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty;', label: 'margin: 0; padding: 20px 0 8px; ' + small + ' font-weight: ' + strong + '; color: var(--fg-muted);',
+        help: 'margin: 10px 0 0; ' + small + ' color: var(--fg-muted); text-wrap: pretty;', open: 'flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
+        words: small + ' margin-top: 4px; text-wrap: pretty; overflow-wrap: anywhere;',
+        tool: "flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere;",
+        field: 'height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 18px; border-radius: 16px; background: var(--fill-faint);', paste: 'height: ' + tap + 'px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; ' + small + ' font-weight: ' + strong + ';',
+        notice: 'position: absolute; left: 12px; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 12px; min-height: 64px; box-sizing: border-box; padding: 10px 12px 10px 20px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);',
+        browser: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-card); ' + (ios ? 'top: 58px; border-radius: 38px 38px 0 0;' : 'top: 36px;'),
+        browserBar: 'flex: none; display: flex; align-items: center; gap: 10px; ' + (ios ? 'padding: 14px 16px 10px;' : 'height: 64px; padding: 0 8px; border-bottom: .5px solid var(--line-hair);'),
+        browserClose: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + (ios ? 'var(--fill-regular)' : 'transparent') + '; color: var(--fg);',
+        address: 'flex: 1; min-width: 0; height: ' + tap + 'px; display: flex; align-items: center; justify-content: ' + (ios ? 'center' : 'flex-start') + '; gap: 7px; border-radius: 999px; ' + (ios ? 'background: var(--fill-regular); ' : '') + small
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

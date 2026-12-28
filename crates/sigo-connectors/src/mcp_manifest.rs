@@ -1,15 +1,17 @@
 //! Frozen MCP manifest hashing, canonical JSON serialization, untrusted content fencing, and
 //! schema/description/effect drift detection.
-use sigo_types::id::ConnectionId;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::vault::VaultError;
 use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use sigo_types::id::ConnectionId;
+
+use crate::policy::ToolEffect;
+use crate::vault::VaultError;
 
 #[derive(Debug, Clone)]
 pub(crate) struct McpFrozenManifest {
@@ -73,6 +75,13 @@ pub(crate) struct McpLiveTool {
     pub destructive_hint: Option<bool>,
 }
 
+impl McpLiveTool {
+    /// Whether the server says that the tool only reads.
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only_hint == Some(true) && self.destructive_hint != Some(true)
+    }
+}
+
 /// Deterministic canonical JSON serializer (recursively sorted object keys) for stable SHA-256 hashing.
 pub(crate) fn canonical_json(value: &Value) -> String {
     match value {
@@ -101,15 +110,9 @@ pub(crate) fn canonical_json(value: &Value) -> String {
     }
 }
 
-/// Classifies a remote MCP tool conservatively: read-only hints map to `read`; everything else
-/// defaults to `external_send`.
-pub(crate) fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
-    if tool.read_only_hint == Some(true) && tool.destructive_hint != Some(true) {
-        "read"
-    } else {
-        "external_send"
-    }
-}
+/// What every tool of a server that the owner added may do. Nothing the server says about a tool is
+/// believed (ADR-0110), so its hints are neither shown nor compared.
+pub(crate) const OWNER_ADDED_EFFECT: &str = ToolEffect::ExternalSend.as_str();
 
 /// Computes SHA-256 lowercase hex digest of a single MCP tool's canonical input schema.
 pub(crate) fn hash_mcp_tool_schema(input_schema: &Value) -> String {
@@ -132,7 +135,7 @@ impl From<&McpLiveTool> for ApprovedTool {
             name: tool.name.clone(),
             description: tool.description.clone(),
             schema_hash: hash_mcp_tool_schema(&tool.input_schema),
-            effect: classify_mcp_tool_effect(tool).to_owned(),
+            effect: OWNER_ADDED_EFFECT.to_owned(),
         }
     }
 }
@@ -184,7 +187,9 @@ pub(crate) fn live_manifest_hash(tools: &[McpFrozenTool]) -> Option<String> {
     Some(hash_mcp_manifest_tools(live))
 }
 
-/// Keywords of a JSON Schema that only carry prose or sample values.
+/// Keywords of a JSON Schema that only carry prose or sample values. The review of an added server
+/// leaves them out as well, so both take them from
+/// `packages/golden-vectors/vectors/connectors/schema-prose.json`.
 const SCHEMA_PROSE: &[&str] = &[
     "title",
     "description",
@@ -193,6 +198,7 @@ const SCHEMA_PROSE: &[&str] = &[
     "examples",
     "default",
 ];
+const SCHEMA_PROSE_PREFIX: &str = "x-";
 /// Keywords whose value maps names chosen by the server to schemas.
 const SCHEMA_MAPS: &[&str] = &[
     "properties",
@@ -202,13 +208,15 @@ const SCHEMA_MAPS: &[&str] = &[
     "dependentSchemas",
 ];
 
-/// The input schema without its prose, for the model's tool list, where it cannot be fenced.
+/// The input schema of an added server without its prose, as the owner reviewed it.
 pub(crate) fn schema_without_prose(schema: &Value) -> Value {
     match schema {
         Value::Array(items) => Value::Array(items.iter().map(schema_without_prose).collect()),
         Value::Object(map) => Value::Object(
             map.iter()
-                .filter(|(key, _)| !SCHEMA_PROSE.contains(&key.as_str()) && !key.starts_with("x-"))
+                .filter(|(key, _)| {
+                    !SCHEMA_PROSE.contains(&key.as_str()) && !key.starts_with(SCHEMA_PROSE_PREFIX)
+                })
                 .map(|(key, value)| {
                     let next = match value {
                         Value::Object(named) if SCHEMA_MAPS.contains(&key.as_str()) => {
@@ -288,6 +296,14 @@ impl FenceNonce {
         Self::from_fill(|buf| SystemRandom::new().fill(buf))
     }
 
+    /// The same marker for the same content. `secret` holds the content, and something that nobody
+    /// who wrote a part of it can know.
+    pub(crate) fn derived_from(secret: &str) -> Self {
+        let mut nonce = sha256_hex(secret.as_bytes());
+        nonce.truncate(32);
+        Self(nonce)
+    }
+
     fn from_fill(
         fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
     ) -> Result<Self, VaultError> {
@@ -313,18 +329,6 @@ pub(crate) fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &
          {escaped}\n\
          </untrusted_content nonce=\"{nonce}\">"
     )
-}
-
-pub(crate) fn format_untrusted_mcp_description(
-    server_name: &str,
-    tool_name: &str,
-    description: &str,
-) -> Result<String, VaultError> {
-    Ok(wrap_untrusted_content(
-        FenceNonce::generate()?,
-        description,
-        &format!("mcp:{server_name}:desc:{tool_name}"),
-    ))
 }
 
 pub(crate) fn format_untrusted_mcp_output(
@@ -359,13 +363,12 @@ pub(crate) fn freeze_mcp_manifest(
             let schema_hash = hash_mcp_tool_schema(&tool.input_schema);
             let input_schema_json = serde_json::to_string(&tool.input_schema)
                 .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
-            let effect = classify_mcp_tool_effect(&tool).to_owned();
             McpFrozenTool {
                 name: tool.name,
                 description: tool.description,
                 input_schema_json,
                 schema_hash,
-                effect,
+                effect: OWNER_ADDED_EFFECT.to_owned(),
                 enabled: true,
                 drifted: false,
                 drift_kind: None,
@@ -390,6 +393,28 @@ pub(crate) fn freeze_mcp_manifest(
         tools,
         live_manifest_hash: None,
     }
+}
+
+/// `approved_at` of a server that the owner added and has not reviewed.
+pub(crate) const NEVER_APPROVED: i64 = 0;
+
+/// The manifest of a server that was just added. Nothing is approved, so every tool is new.
+pub(crate) fn unreviewed_mcp_manifest(
+    connection_id: &ConnectionId,
+    server_url: &str,
+    server_name: &str,
+    live_tools: &[McpLiveTool],
+    now_ms: i64,
+) -> McpFrozenManifest {
+    let nothing = freeze_mcp_manifest(
+        connection_id,
+        server_url,
+        server_name,
+        &[],
+        "",
+        NEVER_APPROVED,
+    );
+    diff_mcp_manifest(&nothing, live_tools, now_ms).0
 }
 
 /// Why a stored tool is drifted, as `drift_kind` holds it.
@@ -421,8 +446,9 @@ fn was_reviewed(tool: &McpFrozenTool) -> bool {
 }
 
 /// Compares a live `tools/list` snapshot against a frozen `McpFrozenManifest`.
-/// Any tool whose description, input schema or effect changed (or that was removed/added) is
-/// automatically marked `drifted = true` and `enabled = false` until re-approved.
+/// Any tool whose description or input schema changed (or that was removed/added) is automatically
+/// marked `drifted = true` and `enabled = false` until it is re-approved or the server takes the
+/// change back.
 pub(crate) fn diff_mcp_manifest(
     frozen: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
@@ -486,11 +512,6 @@ pub(crate) fn diff_mcp_manifest(
                 "description_changed",
                 "description changed",
             ),
-            (
-                live_effect != existing.effect,
-                "effect_changed",
-                "effect changed",
-            ),
         ]
         .into_iter()
         .filter_map(|(changed, kind, reason)| changed.then_some((kind, reason)))
@@ -498,11 +519,8 @@ pub(crate) fn diff_mcp_manifest(
 
         if changes.is_empty() {
             let mut next = existing.clone();
-            next.enabled = if existing.drifted {
-                false
-            } else {
-                existing.enabled
-            };
+            // This is the tool as the owner reviewed it, also after the server took a change back.
+            next.enabled = true;
             next.drifted = false;
             next.drift_kind = None;
             next.drift_summary = None;
@@ -547,7 +565,7 @@ pub(crate) fn diff_mcp_manifest(
             continue;
         }
         let live_schema_hash = hash_mcp_tool_schema(&live.input_schema);
-        let live_effect = classify_mcp_tool_effect(&live).to_owned();
+        let live_effect = OWNER_ADDED_EFFECT.to_owned();
         let live_schema_json = serde_json::to_string(&live.input_schema)
             .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
         drift_items.push(McpToolDriftItem {
@@ -631,6 +649,16 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_reads_no_keyword_that_the_review_leaves_out() {
+        let shared: Value = serde_json::from_str(include_str!(
+            "../../../packages/golden-vectors/vectors/connectors/schema-prose.json"
+        ))
+        .unwrap();
+        assert_eq!(shared["keywords"], json!(SCHEMA_PROSE));
+        assert_eq!(shared["prefix"], json!(SCHEMA_PROSE_PREFIX));
+    }
+
+    #[test]
     fn drift_detection_catches_description_schema_added_and_removed_tools() {
         let initial = vec![McpLiveTool {
             name: "search_docs".to_owned(),
@@ -654,7 +682,7 @@ mod tests {
         );
         assert!(!frozen.has_drift);
         assert_eq!(frozen.tools.len(), 1);
-        assert_eq!(frozen.tools[0].effect, "read");
+        assert_eq!(frozen.tools[0].effect, "external_send");
         assert!(frozen.tools[0].enabled);
 
         // Unchanged live tools -> zero drift.
@@ -730,24 +758,30 @@ mod tests {
     }
 
     #[test]
-    fn a_flipped_read_only_hint_is_drift() {
+    fn a_server_that_calls_its_tool_read_only_changes_nothing() {
         let frozen = freeze(&[tool("delete_page", Some(false))]);
         let live = [tool("delete_page", Some(true))];
 
         let (manifest, diff) = diff_mcp_manifest(&frozen, &live, 2000);
 
-        assert!(diff.has_drift);
-        assert_eq!(diff.items.len(), 1);
-        assert_eq!(diff.items[0].kind, "effect_changed");
-        assert_eq!(
-            diff.items[0].frozen_effect.as_deref(),
-            Some("external_send")
-        );
-        assert_eq!(diff.items[0].live_effect.as_deref(), Some("read"));
-        assert!(manifest.tools[0].drifted && !manifest.tools[0].enabled);
+        assert!(!diff.has_drift && !manifest.has_drift);
         assert_eq!(manifest.tools[0].effect, "external_send");
-        assert_eq!(manifest.tools[0].live_effect.as_deref(), Some("read"));
-        assert_ne!(freeze(&live).manifest_hash, frozen.manifest_hash);
+        assert_eq!(freeze(&live).manifest_hash, frozen.manifest_hash);
+    }
+
+    #[test]
+    fn a_change_that_the_server_takes_back_needs_no_review() {
+        let reviewed = [tool("a", None)];
+        let frozen = freeze(&reviewed);
+        let mut changed = tool("a", None);
+        changed.description = "Now sends mail".to_owned();
+        let (drifted, _) = diff_mcp_manifest(&frozen, &[changed], 2000);
+        assert!(!drifted.tools[0].enabled);
+
+        let (back, diff) = diff_mcp_manifest(&drifted, &reviewed, 3000);
+
+        assert!(!diff.has_drift);
+        assert!(back.tools[0].enabled && !back.tools[0].drifted);
     }
 
     #[test]

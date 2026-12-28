@@ -1,20 +1,22 @@
 //! Connectors wire projections and request parsing.
 
-use crate::ConnectorsError;
-use crate::catalog::{ConnectorManifest, ConnectorToolManifest, get_connector_manifest};
-use crate::http::assert_allowed_connector_url;
-use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem};
-use crate::service::{
-    ApproveMcpDrift, ConnectToken, Connected, ConnectorFailureKind, ConnectorList,
-    ConnectorToolInput, ConnectorToolResult, GrantChange, InspectedMcpTool, McpInspection,
-    OAuthStart, RefreshedMcpServer, SaveMcpServer, SavedMcpServer, StartOAuth,
-    is_valid_grant_level,
-};
-use crate::store::{StoredConnection, StoredGrant};
-use sigo_protocol::connectors::v1 as wire;
-use sigo_types::id::{BotId, ConnectionId, ConnectorId};
+use std::borrow::Cow;
+
+use sigo_protocol::connectors::v2 as wire;
+use sigo_types::id::{ExternalAccountId, IdError};
 use sigo_types::secret::SecretString;
-use url::Url;
+
+use crate::ConnectorsError;
+use crate::catalog::CatalogEntry;
+use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem};
+use crate::policy::GrantLevel;
+use crate::service::{
+    AddMcpServer, ApproveMcpDrift, ConnectToken, ConnectorFailureKind, ConnectorList,
+    ConnectorToolInput, ConnectorToolResult, DeviceSignInProgress, DeviceSignInStart, Disconnected,
+    FinishedPage, GrantChange, ManualRevocation, OAuthStart, RefreshedMcpServer, ServerOutcome,
+    ServerSignIn, StartOAuth, parse_server_address,
+};
+use crate::store::{Connected, SignInRequest, StoredConnection, StoredGrant};
 
 impl From<StoredConnection> for wire::ConnectionView {
     fn from(value: StoredConnection) -> Self {
@@ -24,16 +26,17 @@ impl From<StoredConnection> for wire::ConnectionView {
             connector_id: value.connector_id.into_inner(),
             kind: value.kind,
             display_name: value.display_name,
-            external_account_id: value.external_account_id.into_inner(),
+            external_account_id: value
+                .external_account_id
+                .map(ExternalAccountId::into_inner)
+                .unwrap_or_default(),
             external_account_label: value.external_account_label,
-            api_base_url: value.api_base_url,
             scopes: value.scopes,
             status: value.status,
             last_error: value.last_error,
-            mcp_server_url: value.mcp_server_url,
-            has_authorized_at: value.has_authorized_at,
             authorized_at: value.authorized_at,
             updated_at: value.updated_at,
+            server_url: value.server_url,
             mcp_manifest: value.mcp_manifest.map(Into::into),
         }
     }
@@ -45,40 +48,24 @@ impl From<StoredGrant> for wire::ConnectionGrant {
             bot_id: value.bot_id.into_inner(),
             connection_id: value.connection_id.into_inner(),
             level: value.level,
-            own_write_auto: value.own_write_auto,
             updated_at: value.updated_at,
         }
     }
 }
 
-impl From<ConnectorManifest> for wire::ConnectorManifest {
-    fn from(value: ConnectorManifest) -> Self {
+impl From<&CatalogEntry> for wire::ConnectorCatalogEntry {
+    fn from(entry: &CatalogEntry) -> Self {
+        let owned = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
         Self {
-            id: value.id.into_inner(),
-            name: value.name,
-            short_code: value.short_code,
-            summary: value.summary,
-            kind: value.kind,
-            supports_oauth: value.supports_oauth,
-            supports_token: value.supports_token,
-            default_api_base_url: value.default_api_base_url,
-            oauth_authorize_url: value.oauth_authorize_url,
-            oauth_token_url: value.oauth_token_url,
-            default_scopes: value.default_scopes,
-            tools: value.tools.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<ConnectorToolManifest> for wire::ConnectorToolManifest {
-    fn from(value: ConnectorToolManifest) -> Self {
-        Self {
-            name: value.name,
-            title: value.title,
-            description: value.description,
-            effect: value.effect,
-            provider_action: value.provider_action,
-            input_schema_json: value.input_schema_json,
+            id: entry.id.to_string(),
+            name: entry.name.to_owned(),
+            description: entry.description.to_owned(),
+            category: entry.category.to_owned(),
+            mark: entry.mark.to_owned(),
+            server_url: entry.server_url.clone().into_owned(),
+            sign_in: owned(entry.sign_in),
+            own_write_tools: owned(entry.own_write_tools),
+            access_url: entry.access_url.clone().map(Cow::into_owned),
         }
     }
 }
@@ -144,35 +131,171 @@ impl From<McpToolDriftItem> for wire::McpToolDriftItem {
     }
 }
 
-fn bot_id(raw: &str) -> Result<BotId, ConnectorsError> {
-    raw.parse().map_err(|source| ConnectorsError::InvalidId {
-        message: "Invalid botId.",
-        source,
+/// Parses an identifier of a request, or refuses the request with `message`.
+pub(crate) fn id<T>(raw: &str, message: &'static str) -> Result<T, ConnectorsError>
+where
+    T: for<'a> TryFrom<&'a str, Error = IdError>,
+{
+    T::try_from(raw).map_err(|source| ConnectorsError::InvalidId { message, source })
+}
+
+pub(crate) fn optional_id<T>(
+    raw: Option<&str>,
+    message: &'static str,
+) -> Result<Option<T>, ConnectorsError>
+where
+    T: for<'a> TryFrom<&'a str, Error = IdError>,
+{
+    raw.map(|raw| id(raw, message)).transpose()
+}
+
+pub(crate) const INVALID_BOT: &str = "Invalid botId.";
+pub(crate) const INVALID_CONNECTION: &str = "Invalid connectionId.";
+
+fn grant_level(raw: &str) -> Result<GrantLevel, ConnectorsError> {
+    GrantLevel::parse(raw)
+        .ok_or_else(|| ConnectorsError::InvalidRequest("Invalid grant level.".to_owned()))
+}
+
+/// What the owner asks for when a sign-in to a catalog service starts.
+fn sign_in_request(
+    connector: &str,
+    bot: Option<&str>,
+    level: Option<&str>,
+    reconnect: Option<&str>,
+) -> Result<SignInRequest, ConnectorsError> {
+    Ok(SignInRequest {
+        connector_id: connector.parse().map_err(|_| {
+            // The catalog has no entry with an id of another shape.
+            ConnectorsError::InvalidRequest(format!("Unknown connector \"{connector}\"."))
+        })?,
+        bot_id: optional_id(bot, INVALID_BOT)?,
+        grant_level: level.map(grant_level).transpose()?,
+        reconnect: optional_id(reconnect, INVALID_CONNECTION)?,
     })
 }
 
-pub(crate) fn optional_bot_id(raw: Option<&str>) -> Result<Option<BotId>, ConnectorsError> {
-    raw.map(bot_id).transpose()
+impl TryFrom<wire::StartConnectorOAuthRequest> for StartOAuth {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::StartConnectorOAuthRequest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            request: sign_in_request(
+                &req.connector_id,
+                req.bot_id.as_deref(),
+                req.grant_level.as_deref(),
+                req.reconnect_connection_id.as_deref(),
+            )?,
+            return_to: req.return_to,
+        })
+    }
 }
 
-pub(crate) fn connection_id(raw: &str) -> Result<ConnectionId, ConnectorsError> {
-    raw.parse().map_err(|source| ConnectorsError::InvalidId {
-        message: "Invalid connectionId.",
-        source,
-    })
+impl TryFrom<wire::StartConnectorDeviceSignInRequest> for SignInRequest {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::StartConnectorDeviceSignInRequest) -> Result<Self, Self::Error> {
+        sign_in_request(
+            &req.connector_id,
+            req.bot_id.as_deref(),
+            req.grant_level.as_deref(),
+            req.reconnect_connection_id.as_deref(),
+        )
+    }
+}
+
+impl TryFrom<wire::ConnectConnectorTokenRequest> for ConnectToken {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::ConnectConnectorTokenRequest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            request: sign_in_request(
+                &req.connector_id,
+                req.bot_id.as_deref(),
+                req.grant_level.as_deref(),
+                req.reconnect_connection_id.as_deref(),
+            )?,
+            token: SecretString::new(req.token.trim().to_owned()),
+        })
+    }
+}
+
+impl From<wire::CompleteConnectorOAuthRequest> for FinishedPage {
+    fn from(req: wire::CompleteConnectorOAuthRequest) -> Self {
+        Self {
+            state: req.state,
+            code: req.code,
+            error: req.error,
+            issuer: req.issuer,
+        }
+    }
+}
+
+impl TryFrom<wire::SetConnectionGrantRequest> for GrantChange {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::SetConnectionGrantRequest) -> Result<Self, Self::Error> {
+        let invalid = "Invalid grant request.";
+        Ok(Self {
+            bot_id: id(&req.bot_id, invalid)?,
+            connection_id: id(&req.connection_id, invalid)?,
+            level: grant_level(&req.level)?,
+        })
+    }
+}
+
+impl TryFrom<wire::AddMcpServerRequest> for AddMcpServer {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::AddMcpServerRequest) -> Result<Self, Self::Error> {
+        use wire::add_mcp_server_request::SignIn;
+
+        Ok(Self {
+            address: parse_server_address(&req.server_url)?,
+            bot_id: optional_id(req.bot_id.as_deref(), INVALID_BOT)?,
+            sign_in: match req.sign_in {
+                Some(SignIn::Discover(sign_in)) => ServerSignIn::Discover {
+                    return_to: sign_in.return_to,
+                },
+                Some(SignIn::Token(sign_in)) => {
+                    ServerSignIn::Token(SecretString::new(sign_in.token))
+                }
+                Some(SignIn::None(_)) => ServerSignIn::None,
+                None => {
+                    return Err(ConnectorsError::InvalidRequest(
+                        "Choose how to sign in to the server.".to_owned(),
+                    ));
+                }
+            },
+        })
+    }
+}
+
+impl TryFrom<wire::ApproveMcpDriftRequest> for ApproveMcpDrift {
+    type Error = ConnectorsError;
+
+    fn try_from(req: wire::ApproveMcpDriftRequest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            connection_id: id(&req.connection_id, INVALID_CONNECTION)?,
+            expected_manifest_hash: req.expected_manifest_hash,
+            approved_by: req.approved_by,
+        })
+    }
 }
 
 impl TryFrom<wire::ExecuteConnectorToolRequest> for ConnectorToolInput {
     type Error = ConnectorsError;
 
-    fn try_from(request: wire::ExecuteConnectorToolRequest) -> Result<Self, Self::Error> {
+    fn try_from(req: wire::ExecuteConnectorToolRequest) -> Result<Self, Self::Error> {
+        let invalid = "Invalid execute tool request.";
         Ok(Self {
-            bot_id: bot_id(&request.bot_id)?,
-            connection_id: connection_id(&request.connection_id)?,
-            tool_name: request.tool_name,
-            args_json: request.args_json,
-            tainted: request.tainted.unwrap_or(false),
-            guardrail_approved: request.guardrail_approved.unwrap_or(false),
+            bot_id: id(&req.bot_id, invalid)?,
+            connection_id: id(&req.connection_id, invalid)?,
+            tool_name: req.tool_name,
+            args_json: req.args_json,
+            tainted: req.tainted.unwrap_or(false),
+            guardrail_approved: req.guardrail_approved.unwrap_or(false),
+            approved_rule: None,
         })
     }
 }
@@ -195,7 +318,9 @@ impl From<ConnectorToolResult> for wire::ExecuteConnectorToolResponse {
             },
             ConnectorToolResult::Failure(failure) => {
                 let (outcome, diff) = match failure.kind {
-                    ConnectorFailureKind::Denied => ("denied", None),
+                    ConnectorFailureKind::Denied
+                    | ConnectorFailureKind::SignInEnded
+                    | ConnectorFailureKind::TurnedOff => ("denied", None),
                     ConnectorFailureKind::Error => ("error", None),
                     ConnectorFailureKind::DriftBlocked(diff) => {
                         ("drift_blocked", diff.map(Into::into))
@@ -222,167 +347,20 @@ impl From<ConnectorToolResult> for wire::ExecuteConnectorToolResponse {
     }
 }
 
-fn first_party(raw: &str) -> Result<ConnectorManifest, ConnectorsError> {
-    let id: ConnectorId = raw.parse().map_err(|source| ConnectorsError::InvalidId {
-        message: "Invalid connectorId.",
-        source,
-    })?;
-    get_connector_manifest(&id)
-        .ok_or_else(|| ConnectorsError::InvalidRequest(format!("Unknown connector \"{id}\".")))
-}
-
-fn grant_level(level: Option<String>) -> Result<Option<String>, ConnectorsError> {
-    if level
-        .as_deref()
-        .is_some_and(|level| !is_valid_grant_level(level))
-    {
-        return Err(ConnectorsError::InvalidRequest(
-            "Invalid grantLevel.".to_owned(),
-        ));
-    }
-    Ok(level)
-}
-
-pub(crate) fn bearer(raw: Option<&str>) -> Option<SecretString> {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| SecretString::new(s.to_owned()))
-}
-
-impl TryFrom<wire::StartConnectorOAuthRequest> for StartOAuth {
-    type Error = ConnectorsError;
-
-    fn try_from(req: wire::StartConnectorOAuthRequest) -> Result<Self, Self::Error> {
-        let manifest = first_party(&req.connector_id)?;
-        let bot_id = optional_bot_id(req.bot_id.as_deref())?;
-        let grant_level = grant_level(req.grant_level)?;
-        let return_to =
-            Url::parse(&req.return_to).map_err(|source| ConnectorsError::InvalidUrl {
-                message: "Invalid returnTo URL.",
-                source,
-            })?;
-        let authorize_base = req
-            .authorize_url_override
-            .unwrap_or_else(|| manifest.oauth_authorize_url.clone());
-        let token_url = req
-            .token_url_override
-            .unwrap_or_else(|| manifest.oauth_token_url.clone());
-        let api_base_url = req
-            .api_base_url_override
-            .unwrap_or_else(|| manifest.default_api_base_url.clone());
-        assert_allowed_connector_url(&authorize_base)?;
-        assert_allowed_connector_url(&token_url)?;
-        assert_allowed_connector_url(&api_base_url)?;
-        let client_id = req
-            .client_id
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("sigo-{}", manifest.id))
-            .parse()
-            .map_err(|source| ConnectorsError::InvalidId {
-                message: "Invalid clientId.",
-                source,
-            })?;
-        Ok(Self {
-            manifest,
-            bot_id,
-            grant_level,
-            return_to,
-            authorize_base,
-            token_url,
-            api_base_url,
-            client_id,
-            own_write_auto: req.own_write_auto.unwrap_or(true),
-            scopes: req.scopes,
-            relay_origin: req.relay_origin,
-        })
-    }
-}
-
-impl TryFrom<wire::ConnectConnectorTokenRequest> for ConnectToken {
-    type Error = ConnectorsError;
-
-    fn try_from(req: wire::ConnectConnectorTokenRequest) -> Result<Self, Self::Error> {
-        let manifest = first_party(&req.connector_id)?;
-        let token = SecretString::new(req.token.trim().to_owned());
-        if !(1..=4096).contains(&token.expose_secret().len()) {
-            return Err(ConnectorsError::InvalidRequest(
-                "Token must be 1..=4096 characters.".to_owned(),
-            ));
-        }
-        Ok(Self {
-            manifest,
-            token,
-            bot_id: optional_bot_id(req.bot_id.as_deref())?,
-            grant_level: grant_level(req.grant_level)?,
-            own_write_auto: req.own_write_auto.unwrap_or(true),
-            api_base_url_override: req.api_base_url_override,
-            display_name: req.display_name,
-        })
-    }
-}
-
-impl TryFrom<wire::SetConnectionGrantRequest> for GrantChange {
-    type Error = ConnectorsError;
-
-    fn try_from(req: wire::SetConnectionGrantRequest) -> Result<Self, Self::Error> {
-        Ok(Self {
-            bot_id: bot_id(&req.bot_id)?,
-            connection_id: connection_id(&req.connection_id)?,
-            level: req.level,
-            own_write_auto: req.own_write_auto,
-        })
-    }
-}
-
-impl TryFrom<wire::SaveMcpServerRequest> for SaveMcpServer {
-    type Error = ConnectorsError;
-
-    fn try_from(req: wire::SaveMcpServerRequest) -> Result<Self, Self::Error> {
-        let normalized_url = assert_allowed_connector_url(&req.server_url)?.to_string();
-        let server_name = req.server_name.trim().to_owned();
-        if server_name.is_empty() || server_name.len() > 120 {
-            return Err(ConnectorsError::InvalidRequest(
-                "MCP serverName must be 1..=120 characters.".to_owned(),
-            ));
-        }
-        if req.expected_manifest_hash.len() < 16 {
-            return Err(ConnectorsError::InvalidRequest(
-                "Invalid expectedManifestHash.".to_owned(),
-            ));
-        }
-        Ok(Self {
-            server_url: req.server_url,
-            normalized_url,
-            server_name,
-            expected_manifest_hash: req.expected_manifest_hash,
-            bot_id: optional_bot_id(req.bot_id.as_deref())?,
-            grant_level: grant_level(req.grant_level)?,
-            own_write_auto: req.own_write_auto.unwrap_or(false),
-            bearer_token: bearer(req.bearer_token.as_deref()),
-            approved_by: req.approved_by,
-        })
-    }
-}
-
-impl TryFrom<wire::ApproveMcpDriftRequest> for ApproveMcpDrift {
-    type Error = ConnectorsError;
-
-    fn try_from(req: wire::ApproveMcpDriftRequest) -> Result<Self, Self::Error> {
-        Ok(Self {
-            connection_id: connection_id(&req.connection_id)?,
-            expected_manifest_hash: req.expected_manifest_hash,
-            approved_by: req.approved_by,
-        })
-    }
-}
-
 impl From<ConnectorList> for wire::ListConnectorsResponse {
     fn from(list: ConnectorList) -> Self {
         Self {
             environment_id: list.environment_id.into_inner(),
-            catalog: list.catalog.into_iter().map(Into::into).collect(),
+            catalog: list.catalog.iter().map(Into::into).collect(),
             connections: list.connections.into_iter().map(Into::into).collect(),
             grants: list.grants.into_iter().map(Into::into).collect(),
+            added_server_limit: list
+                .added_servers
+                .map(|(plan, used)| wire::AddedServerLimit {
+                    plan: plan.name,
+                    servers: plan.servers,
+                    used,
+                }),
         }
     }
 }
@@ -398,26 +376,11 @@ impl From<OAuthStart> for wire::StartConnectorOAuthResponse {
     }
 }
 
-impl From<InspectedMcpTool> for wire::InspectedMcpTool {
-    fn from(tool: InspectedMcpTool) -> Self {
+impl From<Connected> for wire::CompleteConnectorOAuthResponse {
+    fn from(value: Connected) -> Self {
         Self {
-            name: tool.name,
-            description: tool.description,
-            wrapped_description: tool.wrapped_description,
-            input_schema_json: tool.input_schema_json,
-            schema_hash: tool.schema_hash,
-            effect: tool.effect,
-        }
-    }
-}
-
-impl From<McpInspection> for wire::InspectMcpServerResponse {
-    fn from(value: McpInspection) -> Self {
-        Self {
-            server_url: value.server_url,
-            server_name: value.server_name,
-            manifest_hash: value.manifest_hash,
-            tools: value.tools.into_iter().map(Into::into).collect(),
+            connection: Some(value.connection.into()),
+            grant: value.grant.map(Into::into),
         }
     }
 }
@@ -426,28 +389,76 @@ impl From<Connected> for wire::ConnectConnectorTokenResponse {
     fn from(value: Connected) -> Self {
         Self {
             connection: Some(value.connection.into()),
-            updated_existing: value.updated_existing,
             grant: value.grant.map(Into::into),
         }
     }
 }
 
-impl From<Connected> for wire::CompleteConnectorOAuthResponse {
-    fn from(value: Connected) -> Self {
+impl From<DeviceSignInStart> for wire::StartConnectorDeviceSignInResponse {
+    fn from(value: DeviceSignInStart) -> Self {
         Self {
-            connection: Some(value.connection.into()),
-            updated_existing: value.updated_existing,
-            grant: value.grant.map(Into::into),
+            sign_in_id: value.key,
+            user_code: value.user_code,
+            verification_url: value.verification_url,
+            expires_at: value.expires_at,
+            retry_after_ms: value.retry_after_ms,
         }
     }
 }
 
-impl From<SavedMcpServer> for wire::SaveMcpServerResponse {
-    fn from(value: SavedMcpServer) -> Self {
+impl From<DeviceSignInProgress> for wire::PollConnectorDeviceSignInResponse {
+    fn from(value: DeviceSignInProgress) -> Self {
+        use wire::poll_connector_device_sign_in_response::Outcome;
+
         Self {
-            connection: Some(value.connection.into()),
-            manifest: Some(value.manifest.into()),
-            grant: value.grant.map(Into::into),
+            outcome: Some(match value {
+                DeviceSignInProgress::Waiting { retry_after_ms } => {
+                    Outcome::Waiting(wire::ConnectorDeviceSignInWaiting { retry_after_ms })
+                }
+                DeviceSignInProgress::Done {
+                    connected,
+                    choose_access_retry_after_ms,
+                } => Outcome::Done(Box::new(wire::ConnectorDeviceSignInDone {
+                    connection: Some(connected.connection.into()),
+                    grant: connected.grant.map(Into::into),
+                    choose_access_retry_after_ms,
+                })),
+            }),
+        }
+    }
+}
+
+impl From<ManualRevocation> for wire::ManualRevocation {
+    fn from(value: ManualRevocation) -> Self {
+        Self {
+            message: value.message,
+            url: value.url,
+        }
+    }
+}
+
+impl From<Disconnected> for wire::DisconnectConnectorResponse {
+    fn from(value: Disconnected) -> Self {
+        Self {
+            connection_id: value.connection_id.into_inner(),
+            ended_grants: value.ended_grants.into_iter().map(Into::into).collect(),
+            manual_revocation: value.manual_revocation.map(Into::into),
+        }
+    }
+}
+
+impl From<ServerOutcome> for wire::AddMcpServerResponse {
+    fn from(value: ServerOutcome) -> Self {
+        use wire::add_mcp_server_response::Outcome;
+
+        Self {
+            outcome: Some(match value {
+                ServerOutcome::Added(added) => Outcome::Added(Box::new(wire::McpServerAdded {
+                    connection: Some(added.connection.into()),
+                    grant: added.grant.map(Into::into),
+                })),
+                ServerOutcome::SignIn(started) => Outcome::SignIn(started.into()),
+            }),
         }
     }
 }
@@ -475,6 +486,7 @@ mod tests {
                 code: "rule".to_owned(),
                 message: "Ask".to_owned(),
                 intent_hash: "hash".to_owned(),
+                connection_name: "Linear".to_owned(),
             }),
         );
         assert_eq!(

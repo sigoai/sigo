@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ScenarioContext } from "../lib/idle-harness.ts";
+import { waitForCondition, type ScenarioContext } from "../lib/idle-harness.ts";
 import {
   runColdWebOpen,
   runDesktopClosedMobileConnected,
@@ -33,6 +33,7 @@ import type {
   IdleScenarioId,
   IdleScenarioResult,
 } from "../lib/idle-types.ts";
+import { discoverWebKitHelperPids } from "../lib/memory-sampler.ts";
 import { mergeQuietMetadata } from "../lib/quiet-guard.ts";
 import { buildDesktopIdleReleaseEvidence } from "../lib/release-evidence.ts";
 
@@ -67,6 +68,13 @@ const RUNNERS: Record<IdleScenarioId, ScenarioRunner> = {
 export async function runGate10(options: Gate10Options): Promise<Gate10Result> {
   const outDir = options.outDir;
   mkdirSync(outDir, { recursive: true });
+  // WebKit helpers are found by app name, so those of an installed Sigo would be counted too.
+  await waitForCondition(
+    () => discoverWebKitHelperPids("Sigo").length === 0,
+    "every other Sigo app on this Mac to quit (quit it, then run again)",
+    10_000,
+    500,
+  );
   const requestedScenarios = options.scenarios ?? IDLE_SCENARIO_IDS;
   const scenarioResults: IdleScenarioResult[] = [];
   const contextBase = {

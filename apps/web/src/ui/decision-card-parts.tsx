@@ -172,6 +172,15 @@ export function CardProblem({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** What has to happen somewhere else before the card goes on. */
+export function CardWaits({ children }: { readonly children: ReactNode }) {
+  return (
+    <p role="status" className="m-0 mt-3.5 text-fg-muted">
+      {children}
+    </p>
+  );
+}
+
 /** What the button does, before it is pressed. */
 export function CardEffect({ children }: { readonly children: ReactNode }) {
   return <p className="m-0 mt-3 text-label text-fg-subtle">{children}</p>;
@@ -302,17 +311,20 @@ export function CardWayOut({ place }: { readonly place: DecisionCardPlace }) {
   const away = place.kind === "needsYou";
   const open = away ? place.onOpenChat : place.onOpenTerminal;
   if (!open) return null;
+  return <CardQuietButton onClick={open}>{away ? "Open chat" : "Open terminal"}</CardQuietButton>;
+}
+
+/** Plain text at the end of the card, beside its buttons. */
+export function CardQuietButton(props: Omit<ComponentProps<"button">, "className" | "type">) {
   return (
     <button
       type="button"
-      onClick={open}
       className={cn(
-        "-mr-2.5 ml-auto h-7.5 flex-none cursor-pointer rounded-row border-0 bg-transparent px-2.5 text-body whitespace-nowrap text-fg-subtle hover:bg-fill-regular hover:text-fg",
+        "-mr-2.5 ml-auto h-7.5 flex-none cursor-pointer rounded-row border-0 bg-transparent px-2.5 text-body whitespace-nowrap text-fg-subtle hover:bg-fill-regular hover:text-fg disabled:cursor-default disabled:text-fg-disabled",
         FOCUS,
       )}
-    >
-      {away ? "Open chat" : "Open terminal"}
-    </button>
+      {...props}
+    />
   );
 }
 

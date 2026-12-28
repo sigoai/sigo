@@ -103,7 +103,7 @@ pub(crate) fn record(transcripts: &[&[Entry]], since: i64) -> AttemptRecord {
         messages,
         last_words: said(MessageKind::Assistant)
             .next()
-            .map(|text| start_of(text, LONGEST_WORDS))
+            .map(|text| end_of(text, LONGEST_WORDS))
             .unwrap_or_default(),
         cut_off: false,
     }

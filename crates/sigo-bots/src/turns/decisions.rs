@@ -1,9 +1,12 @@
 use serde_json::Value;
 use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
+use crate::turn_machine::CONNECTOR_CARD_KIND;
+
 use super::{
     AnswerCardOutcome, BotConversationItem, BotSummary, DecisionCardView, InsertUserTurnInput,
-    TurnCommandError, TurnEngine, bot_item_to_json, bot_summary_to_json, short_hex_12,
+    ResumedParkedTurn, TurnCommandError, TurnEngine, bot_item_to_json, bot_summary_to_json,
+    short_hex_12,
 };
 
 pub(super) enum CardAnswer {
@@ -32,6 +35,20 @@ impl TurnEngine {
         answer: Value,
         device_label: &str,
     ) -> Result<CardAnswer, TurnCommandError> {
+        let answered_by = if device_label.trim().is_empty() {
+            "This computer".to_owned()
+        } else {
+            device_label.trim().to_owned()
+        };
+        if let Some(card) = self.core.turn_store.get_decision_card(&card_id).await?
+            && card.bot_id == bot_id
+            && card.kind == CONNECTOR_CARD_KIND
+        {
+            return self
+                .answer_connector_card(card, expected_version, &answer, answered_by)
+                .await;
+        }
+
         // Preflight: if this is an Error turn Retry, verify the Bot's model is Ready first.
         let is_turn_retry = answer.get("decision").and_then(Value::as_str) == Some("retry");
         if is_turn_retry
@@ -91,11 +108,6 @@ impl TurnEngine {
                 .await;
         }
 
-        let answered_by = if device_label.trim().is_empty() {
-            "This computer".to_owned()
-        } else {
-            device_label.trim().to_owned()
-        };
         let now_ms = self.core.now_ms();
         let ts = &self.core.turn_store;
 
@@ -175,7 +187,15 @@ impl TurnEngine {
                     let _ = self
                         .supervisor
                         .spawn_task(Box::pin(async move {
-                            engine.resume_parked_turn_async(*resumed).await;
+                            let ResumedParkedTurn {
+                                turn,
+                                tool_call,
+                                approved,
+                                ..
+                            } = *resumed;
+                            engine
+                                .resume_parked_turn_async(turn, approved.then_some(tool_call))
+                                .await;
                         }))
                         .await;
                 } else if card.kind == "error"

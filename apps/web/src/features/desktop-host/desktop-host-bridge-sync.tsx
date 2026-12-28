@@ -11,6 +11,7 @@ import {
   type DesktopPaletteSearchSources,
 } from "./desktop-palette-search.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
+import { useReturnedConnectorSignIn } from "./use-returned-connector-sign-in.ts";
 
 interface SigoWindowCaretHelper {
   __sigoRestoreCaret?: () => boolean;
@@ -28,6 +29,7 @@ interface SigoWindowCaretHelper {
  */
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
+  useReturnedConnectorSignIn(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
   const explainerRowsRef = useRef<readonly { id: string; title: string; version: number }[]>([]);

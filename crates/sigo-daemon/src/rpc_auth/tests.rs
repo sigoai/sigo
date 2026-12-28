@@ -13,7 +13,7 @@ use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{bot_snapshots_service, bots_service, live_preview_service};
-use sigo_protocol::connectors::v1::connectors_service;
+use sigo_protocol::connectors::v2::connectors_service;
 use sigo_protocol::environment::v1::{
     PeerEnvironmentOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
 };
@@ -1663,6 +1663,31 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_client_that_speaks_the_replaced_connectors_is_told_to_update_at_the_hello() {
+    use sigo_protocol::environment::v1::{HelloRequest, HelloResponse, environment_service};
+
+    let daemon = Daemon::start(true);
+    let (phone, _session) = daemon.connect(Caller::TrustedDevice).await;
+    let refused = phone
+        .unary::<_, HelloResponse>(
+            environment_service::methods::HELLO,
+            &HelloRequest {
+                // Desktop 0.1.31 and the apps of its time, with `sigo.connectors.v1`.
+                protocol_versions: vec![3],
+                ..HelloRequest::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        refused,
+        RpcError::Status { status, ref domain_code, .. }
+            if status == StatusCode::FailedPrecondition as i32 && domain_code == "update_client"
+    ));
 }
 
 #[tokio::test]

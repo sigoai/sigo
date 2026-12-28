@@ -34,8 +34,6 @@ pub enum RoutineError {
     InvalidOrigin(#[source] url::ParseError),
     #[error("Invalid Relay webhook delivery JSON: {0}")]
     InvalidDelivery(#[source] serde_json::Error),
-    #[error("store I/O error: {0}")]
-    InvalidConnection(#[source] IdError),
     #[error("Routine not found.")]
     NotFound,
     #[error("Routine changed concurrently.")]
@@ -64,7 +62,7 @@ impl IntoDomainError for RoutineError {
             | Self::InvalidDelivery(_) => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
             Self::NotFound => (ErrorKind::NotFound, codes::ROUTINE_NOT_FOUND),
             Self::VersionConflict => (ErrorKind::FailedPrecondition, codes::VERSION_CONFLICT),
-            Self::Store(_) | Self::Id(_) | Self::InvalidConnection(_) => (ErrorKind::Internal, ""),
+            Self::Store(_) | Self::Id(_) => (ErrorKind::Internal, ""),
         };
         DomainError::new(kind, code, self.to_string())
     }
@@ -108,14 +106,4 @@ pub enum AutomationError {
 
     #[error(transparent)]
     Task(#[from] JoinError),
-}
-
-/// Reason a condition trigger source cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum ConditionSourceError {
-    #[error("Condition source is missing.")]
-    Missing,
-
-    #[error("ConnectorConditionPort is not configured.")]
-    ConnectorUnavailable,
 }

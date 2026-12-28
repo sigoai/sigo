@@ -27,11 +27,13 @@ const SERVICE = new URL("https://api.sigo.test");
 function renderSurface() {
   const listeners = new Set<(bytes: Uint8Array) => void>();
   const panelReports: { tabId: string; state: RightPanelState }[] = [];
+  const routes: string[] = [];
   const transport: DesktopBridgeTransport = {
     host: "desktop",
     serviceOrigin: SERVICE.origin,
     send(bytes) {
       const { payload } = decodeWebToNative(bytes);
+      if (payload.case === "reportWebRoute") routes.push(payload.value.route);
       if (payload.case !== "reportRightPanel") return;
       const { tabId, state } = payload.value;
       panelReports.push({ tabId, state });
@@ -65,6 +67,7 @@ function renderSurface() {
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
+  const { history } = router;
   render(<RouterProvider router={router as never} />);
   const deliver = (message: NativeToWebInit) =>
     act(async () => {
@@ -74,6 +77,9 @@ function renderSurface() {
   return {
     desktopHost,
     panelReports,
+    history,
+    /** Routes that native heard of, oldest first. */
+    routes,
     open: (tabId: string, route: string) =>
       deliver({
         requestId: String((request += 1)),
@@ -133,6 +139,16 @@ test("A Bot page says once what it has at its right edge, however often its tab 
   await surface.open("other", "/");
   await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
   expect(surface.panelReports).toEqual(once);
+});
+
+test("a page that asks for Settings tells native and stays where it is", async () => {
+  const surface = renderSurface();
+  const bot = "/?bot=bot_123456abcdef&env=env-local";
+  await surface.open("bot", bot);
+  act(() => surface.history.push(`${bot}&settings=connectors`));
+  expect(surface.routes).toContain(`${bot}&settings=connectors`);
+  expect(surface.routeOf("bot")).toBe(bot);
+  expect(surface.history.location.href).toBe(bot);
 });
 
 test("The card of a Task stays open while others open after it, and only the one in front is shown", async () => {

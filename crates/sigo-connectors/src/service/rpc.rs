@@ -1,25 +1,26 @@
-//! Generated `sigo.connectors.v1.ConnectorsService` implementation.
+//! Generated `sigo.connectors.v2.ConnectorsService` implementation. Every handler holds an activity
+//! lease, so an idle exit never interrupts a sign-in, an inspection or a tool call.
 
-use sigo_protocol::connectors::v1::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
-    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
-    InspectMcpServerResponse, ListConnectorsRequest, ListConnectorsResponse,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
-    StartConnectorOAuthResponse,
+use std::sync::Arc;
+
+use sigo_protocol::connectors::v2::{
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest,
+    ConnectConnectorTokenResponse, ConnectorsService, DisconnectConnectorRequest,
+    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
+    ListConnectorsRequest, ListConnectorsResponse, PollConnectorDeviceSignInRequest,
+    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::error::IntoDomainError;
-use std::sync::Arc;
 
 use super::ConnectorsServiceState;
-use crate::conversion::{bearer, connection_id, optional_bot_id};
-use crate::{ConnectorsError, WorkbenchCall};
+use crate::conversion::{INVALID_BOT, INVALID_CONNECTION, id, optional_id};
+use crate::{ConnectorsError, ConversationKind, WorkbenchCall};
 
-/// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
+/// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
 pub struct ConnectorsRpc {
     state: Arc<ConnectorsServiceState>,
 }
@@ -40,8 +41,9 @@ where
         request: ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
+        let bot_id = optional_id(request.bot_id.as_deref(), INVALID_BOT).map_err(trailer)?;
         self.state
-            .list_connectors(optional_bot_id(request.bot_id.as_deref()).map_err(trailer)?)
+            .list_connectors(bot_id)
             .await
             .map_err(trailer)
             .map(Into::into)
@@ -67,7 +69,33 @@ where
     ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state
-            .complete_oauth(request.state, request.code)
+            .complete_oauth(request.into())
+            .await
+            .map_err(trailer)
+            .map(Into::into)
+    }
+
+    async fn start_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: StartConnectorDeviceSignInRequest,
+    ) -> Result<StartConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .start_device_sign_in(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
+    }
+
+    async fn poll_connector_device_sign_in(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: PollConnectorDeviceSignInRequest,
+    ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .poll_device_sign_in(request.sign_in_id)
             .await
             .map_err(trailer)
             .map(Into::into)
@@ -92,14 +120,11 @@ where
         request: DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        let connection = self
-            .state
-            .disconnect(connection_id(&request.connection_id).map_err(trailer)?)
+        self.state
+            .disconnect(id(&request.connection_id, INVALID_CONNECTION).map_err(trailer)?)
             .await
-            .map_err(trailer)?;
-        Ok(DisconnectConnectorResponse {
-            connection: Some(connection.into()),
-        })
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn set_connection_grant(
@@ -124,34 +149,25 @@ where
         request: ExecuteConnectorToolRequest,
     ) -> Result<ExecuteConnectorToolResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
+        // An app that calls a tool itself acts for the owner.
         self.state
-            .execute_tool(request.try_into().map_err(trailer)?)
+            .execute_tool(
+                ConversationKind::Owner,
+                request.try_into().map_err(trailer)?,
+            )
             .await
             .map_err(trailer)
             .map(Into::into)
     }
 
-    async fn inspect_mcp_server(
+    async fn add_mcp_server(
         &self,
         _caller: A::WorkbenchCtx,
-        request: InspectMcpServerRequest,
-    ) -> Result<InspectMcpServerResponse, Trailer> {
+        request: AddMcpServerRequest,
+    ) -> Result<AddMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state
-            .inspect_mcp_server(request.server_url, bearer(request.bearer_token.as_deref()))
-            .await
-            .map_err(trailer)
-            .map(Into::into)
-    }
-
-    async fn save_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: SaveMcpServerRequest,
-    ) -> Result<SaveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state
-            .save_mcp_server(request.try_into().map_err(trailer)?)
+            .add_mcp_server(request.try_into().map_err(trailer)?)
             .await
             .map_err(trailer)
             .map(Into::into)
@@ -164,7 +180,7 @@ where
     ) -> Result<RefreshMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state
-            .refresh_mcp_server(connection_id(&request.connection_id).map_err(trailer)?)
+            .refresh_mcp_server(id(&request.connection_id, INVALID_CONNECTION).map_err(trailer)?)
             .await
             .map_err(trailer)
             .map(Into::into)
@@ -184,23 +200,6 @@ where
         Ok(ApproveMcpDriftResponse {
             connection: Some(connection.into()),
             manifest: Some(manifest.into()),
-        })
-    }
-
-    async fn remove_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: RemoveMcpServerRequest,
-    ) -> Result<RemoveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        let connection_id = connection_id(&request.connection_id).map_err(trailer)?;
-        self.state
-            .remove_mcp_server(connection_id.clone())
-            .await
-            .map_err(trailer)?;
-        Ok(RemoveMcpServerResponse {
-            removed: true,
-            connection_id: connection_id.into_inner(),
         })
     }
 }

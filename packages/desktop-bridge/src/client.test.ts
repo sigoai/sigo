@@ -371,6 +371,17 @@ describe("createDesktopBridgeClient", () => {
     deliver({ requestId: "", payload: { case: "toggleRightPanel", value: { tabId: "tab-1" } } });
     expect(toggled).toEqual(["tab-1"]);
 
+    const answers: string[] = [];
+    const stop = client.onConnectorSignInReturned((answer) => answers.push(answer));
+    const returned = {
+      case: "connectorSignInReturned",
+      value: { answer: "code=c&state=s" },
+    } as const;
+    deliver({ requestId: "", payload: returned });
+    stop();
+    deliver({ requestId: "", payload: returned });
+    expect(answers).toEqual(["code=c&state=s"]);
+
     client.dispose();
   });
 

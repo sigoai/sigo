@@ -112,6 +112,21 @@ pub(super) fn decide(
             &answered_by,
             now,
         ),
+        TurnEvent::WaitForConnection(wait) => {
+            super::connection_wait::decide_wait_for_connection(state, wait, now)
+        }
+        TurnEvent::EndConnectionWait {
+            card_id,
+            expected_version,
+            end,
+        } => super::connection_wait::decide_end_connection_wait(
+            state,
+            &card_id,
+            expected_version,
+            end,
+            now,
+        ),
+        TurnEvent::GoOn { turn_id } => super::connection_wait::decide_go_on(state, &turn_id, now),
         TurnEvent::AdvanceClock => return Ok(advance_clock(state, now)),
         TurnEvent::CompactionRequired { turn_id } => {
             let turn = require_turn(state, &turn_id, "CompactionRequired")?;
@@ -379,7 +394,8 @@ fn decide_tool_call(
                 }])
             }
             ToolCallStatus::Parked => {
-                if !approved_for_call {
+                let connected = super::connection_wait::was_connected(state, existing);
+                if !approved_for_call && !connected {
                     return Ok(Vec::new());
                 }
                 let turn =
@@ -397,16 +413,17 @@ fn decide_tool_call(
                     .card_id
                     .as_ref()
                     .or(turn.progress.parked_card_id.as_ref());
-                let approved = card_id.and_then(|id| state.card(id)).is_some_and(|card| {
-                    card.status == CardStatus::Answered
-                        && card
-                            .answer
-                            .as_ref()
-                            .and_then(|answer| answer.get("decision"))
-                            .and_then(Value::as_str)
-                            == Some("approve")
-                });
-                if !approved || turn.progress.status != TurnStatus::Running {
+                let may_run = connected
+                    || card_id.and_then(|id| state.card(id)).is_some_and(|card| {
+                        card.status == CardStatus::Answered
+                            && card
+                                .answer
+                                .as_ref()
+                                .and_then(|answer| answer.get("decision"))
+                                .and_then(Value::as_str)
+                                == Some("approve")
+                    });
+                if !may_run || turn.progress.status != TurnStatus::Running {
                     return Err(TurnError::ApprovalMismatch {
                         call_id: call_id.to_owned(),
                     });

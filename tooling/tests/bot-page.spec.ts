@@ -204,35 +204,48 @@ test.describe("Bot page", () => {
 
   test("it can be turned around while it moves, without a jump", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    // The test moves the time on frame by frame: on a busy machine one real frame can be the whole way.
+    await page.clock.install();
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(homeButton(page)).toBeVisible({ timeout: 20_000 });
-    const { samples, end } = await page.evaluate(async () => {
-      const panel = document.querySelector<HTMLElement>('[data-slot="bot-home"]');
-      const card = document.querySelector<HTMLElement>('[data-slot="bot-session-card"]');
-      const button = document.querySelector<HTMLElement>('[data-slot="bot-home-toggle"]');
-      if (!panel || !card || !button) throw new Error("The Bot page is not there");
-      const frame = () =>
-        new Promise<void>((resolve) => {
-          requestAnimationFrame(() => resolve());
-        });
-      const right = () => card.getBoundingClientRect().right;
-      const closed = right();
-      const samples = [closed];
-      button.click();
-      // Until it is on its way, and then the other way.
-      for (let count = 0; count < 60 && closed - right() < 80; count += 1) {
-        await frame();
-        samples.push(right());
-      }
-      const turned = right();
-      button.click();
-      samples.push(right());
-      for (let count = 0; count < 120; count += 1) {
-        await frame();
-        samples.push(right());
-      }
-      return { samples, end: { turned, closed, hidden: getComputedStyle(panel).visibility } };
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    // Stand exactly on a frame: between two, a press also catches the card up to the time of the press.
+    const frameAt = await page.evaluateHandle(() => {
+      const seen = { at: 0 };
+      requestAnimationFrame((at) => {
+        seen.at = at;
+      });
+      return seen;
     });
+    await page.clock.runFor(16);
+    const past = await frameAt.evaluate((seen) => performance.now() - seen.at);
+    await page.clock.runFor(16 - Math.round(past));
+    const right = () =>
+      page
+        .locator('[data-slot="bot-session-card"]')
+        .evaluate((card) => card.getBoundingClientRect().right);
+    // Pressed in the page itself: a pointer would wait for frames that do not come.
+    const press = () =>
+      page.locator('[data-slot="bot-home-toggle"]').evaluate((button: HTMLElement) => {
+        button.click();
+      });
+    const nextFrame = async () => {
+      await page.clock.runFor(16);
+      samples.push(await right());
+    };
+    const closed = await right();
+    const samples = [closed];
+    await press();
+    // Until it is on its way, and then the other way.
+    for (let count = 0; count < 60 && closed - samples.at(-1)! < 80; count += 1) await nextFrame();
+    const turned = samples.at(-1)!;
+    await press();
+    samples.push(await right());
+    for (let count = 0; count < 120; count += 1) await nextFrame();
+    const hidden = await page
+      .locator('[data-slot="bot-home"]')
+      .evaluate((panel) => getComputedStyle(panel).visibility);
+    const end = { turned, closed, hidden };
     expect(end.closed - end.turned).toBeGreaterThanOrEqual(80);
     // It was turned around on its way, so it never came to where an open Bot home leaves the card.
     expect(Math.min(...samples)).toBeGreaterThan(end.closed - 340);

@@ -1,7 +1,7 @@
 //! Protobuf projections for the Routines RPC adapter.
 
 use sigo_protocol::routines::v1 as wire;
-use sigo_types::id::{ConnectionId, RoutineId, TurnId};
+use sigo_types::id::{RoutineId, TurnId};
 
 use crate::model::{
     ConditionCheck, ConditionInput, ConditionSource, ConditionStateSnapshot, CreateRoutine,
@@ -55,23 +55,10 @@ fn condition_source(source: wire::ConditionSource) -> Result<ConditionSource, Ro
             repo_path: source.repo_path,
             metric: source.metric,
         }),
-        "connector" => {
-            let raw = source.connection_id.trim();
-            if raw.is_empty() || raw.len() > 128 {
-                return Err(RoutineError::Invalid("Invalid connector condition source."));
-            }
-            // Invalid formats previously failed while encoding the SQLite trigger.
-            let connection_id: ConnectionId =
-                raw.parse().map_err(RoutineError::InvalidConnection)?;
-            Ok(ConditionSource::Connector {
-                connection_id,
-                tool_name: source.tool_name,
-                args: serde_json::from_str(&source.args_json)
-                    .unwrap_or_else(|_| serde_json::json!({})),
-                metric: source.metric,
-            })
-        }
-        _ => Err(RoutineError::Invalid("Invalid condition sourceKind.")),
+        _ => Err(RoutineError::Invalid(
+            "A condition can only watch a repository. To follow a service, use a Schedule or \
+             Webhook trigger.",
+        )),
     }
 }
 
@@ -127,29 +114,15 @@ impl TryFrom<wire::UpdateRoutineRequest> for UpdateRoutine {
     }
 }
 
-impl From<ConditionSource> for wire::ConditionSource {
-    fn from(source: ConditionSource) -> Self {
-        match source {
-            ConditionSource::Repository { repo_path, metric } => Self {
-                source_kind: "repository".to_owned(),
-                repo_path,
-                metric,
-                ..Default::default()
-            },
-            ConditionSource::Connector {
-                connection_id,
-                tool_name,
-                args,
-                metric,
-            } => Self {
-                source_kind: "connector".to_owned(),
-                connection_id: connection_id.into_inner(),
-                tool_name,
-                args_json: args.to_string(),
-                metric,
-                ..Default::default()
-            },
-        }
+/// A removed source is left out: the Routine is off and says why.
+fn wire_source(source: ConditionSource) -> Option<wire::ConditionSource> {
+    match source {
+        ConditionSource::Repository { repo_path, metric } => Some(wire::ConditionSource {
+            source_kind: "repository".to_owned(),
+            repo_path,
+            metric,
+        }),
+        ConditionSource::Removed => None,
     }
 }
 
@@ -165,7 +138,7 @@ impl From<RoutineTrigger> for wire::RoutineTrigger {
                 timezone: s.timezone,
             }),
             RoutineTrigger::Condition(c) => Trigger::Condition(wire::ConditionTrigger {
-                source: Some(c.source.into()),
+                source: wire_source(c.source),
                 operator: c.operator,
                 has_threshold: c.threshold.is_some(),
                 threshold: c.threshold.unwrap_or_default(),
@@ -233,6 +206,8 @@ impl From<RoutineSummary> for wire::RoutineSummary {
             condition_state: r.condition_state.map(Into::into),
             created_at: r.created_at,
             updated_at: r.updated_at,
+            has_disabled_reason: r.disabled_reason.is_some(),
+            disabled_reason: r.disabled_reason.unwrap_or_default(),
         }
     }
 }

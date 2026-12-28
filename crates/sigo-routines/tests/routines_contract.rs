@@ -13,53 +13,30 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use prost::Message;
-use sigo_channel::carrier::memory_carrier_pair;
-use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::routines::v1::{
     CheckConditionsRequest, ClaimProposalWebhookUrlRequest, ConditionSource, ConditionTrigger,
     CreateRoutineRequest, DeleteRoutineRequest, GetRoutineRequest, IngestSealedWebhookRequest,
-    ListRoutinesRequest, RoutineTriggerInput, RoutinesServiceClient, RoutinesServiceServer,
-    RunRoutineNowRequest, ScheduleTrigger, SealedWebhookBox, SealedWebhookDelivery,
-    SetBotRoutineMuteRequest, ToggleRoutineRequest, UpdateRoutineRequest, WebhookTriggerInput,
-    routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as InputTrigger,
+    ListRoutinesRequest, RoutineTriggerInput, RunRoutineNowRequest, ScheduleTrigger,
+    SealedWebhookBox, SealedWebhookDelivery, SetBotRoutineMuteRequest, ToggleRoutineRequest,
+    UpdateRoutineRequest, WebhookTriggerInput, routine_trigger::Trigger as TriggerOneof,
+    routine_trigger_input::Trigger as InputTrigger,
 };
 use sigo_routines::{
     ActivityLease, AutomationError, BotDirectoryPort, BotRoutinesMigrationBundle, Config,
-    PreparedWebhookKeys, RoutineError, RoutinesRpc, RoutinesServiceState, WebhookPlaintextEnvelope,
+    PreparedWebhookKeys, RoutineError, RoutinesServiceState, WebhookPlaintextEnvelope,
     generate_webhook_crypto_material, seal_webhook_payload,
 };
-use sigo_rpc::{
-    RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
-    StatusCode, Trailer,
-};
-use sigo_service_client::ServiceResult;
-use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::{SqliteStore, StoreConfig};
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::BotId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
-use sigo_types::{BoxFuture, secret::SecretString};
-use tokio::sync::watch;
 use uuid::Uuid;
 
-struct Unlinked;
-
-impl RuntimeRelay for Unlinked {
-    fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn authorize(
-        &self,
-        _: RelayIdentity,
-        _: RelayOperation,
-        _: [u8; 32],
-    ) -> BoxFuture<'_, ServiceResult<SecretString>> {
-        unreachable!("an unlinked Environment cannot authorize requests")
-    }
-}
+mod support;
+use support::{Unlinked, rpc_client};
 
 struct FakeActivity {
     leases: AtomicUsize,
@@ -487,9 +464,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
                             source_kind: "repository".to_owned(),
                             repo_path: repo_dir.to_string_lossy().into_owned(),
                             metric: "dirty_files".to_owned(),
-                            connection_id: String::new(),
-                            tool_name: String::new(),
-                            args_json: String::new(),
                         }),
                         operator: "gte".to_owned(),
                         has_threshold: true,
@@ -725,139 +699,11 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let _ = fs::remove_dir_all(&root);
 }
 
-#[derive(Clone)]
-struct TestCaller {
-    revocation: watch::Receiver<bool>,
-}
-
-struct Capability {
-    context: RpcContext,
-    revocation: watch::Receiver<bool>,
-}
-
-impl RpcCapability for Capability {
-    fn revalidate(&self) -> Result<(), Trailer> {
-        if *self.revocation.borrow() {
-            return Err(Trailer::error(
-                StatusCode::Unauthenticated,
-                "session_required",
-                "Access was revoked.",
-            ));
-        }
-        Ok(())
-    }
-}
-
-impl sigo_rpc::WorkbenchCall for Capability {
-    fn rpc_context(&self) -> &RpcContext {
-        &self.context
-    }
-    fn record_activity(&self) {}
-    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
-        sigo_types::id::WorkbenchSession::Local
-    }
-}
-
-struct TestAuthorizer;
-
-impl RpcAuthorizer for TestAuthorizer {
-    type Caller = TestCaller;
-    type PublicCtx = Capability;
-    type LocalOwnerCtx = Capability;
-    type RelayDeviceCtx = Capability;
-    type TrustedRelayCtx = Capability;
-    type WorkbenchCtx = Capability;
-    type RuntimeInternalCtx = Capability;
-
-    fn caller_kind(&self, _caller: &Self::Caller) -> &'static str {
-        "test"
-    }
-    fn revocation_signal(&self, caller: &Self::Caller) -> Option<watch::Receiver<bool>> {
-        Some(caller.revocation.clone())
-    }
-    fn authorize_public(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::PublicCtx, Trailer> {
-        Ok(Capability {
-            context,
-            revocation: caller.revocation.clone(),
-        })
-    }
-    fn authorize_local_owner(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::LocalOwnerCtx, Trailer> {
-        self.authorize_public(caller, context)
-    }
-    fn authorize_relay_device(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::RelayDeviceCtx, Trailer> {
-        self.authorize_public(caller, context)
-    }
-    fn authorize_trusted_relay(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::TrustedRelayCtx, Trailer> {
-        self.authorize_public(caller, context)
-    }
-    fn authorize_workbench(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::WorkbenchCtx, Trailer> {
-        self.authorize_public(caller, context)
-    }
-    fn authorize_runtime_internal(
-        &self,
-        caller: &Self::Caller,
-        context: RpcContext,
-    ) -> Result<Self::RuntimeInternalCtx, Trailer> {
-        self.authorize_public(caller, context)
-    }
-    fn authorize_remote_write(&self, _caller: &Self::Caller) -> Result<(), Trailer> {
-        Ok(())
-    }
-}
-
-fn rpc_client(state: &RoutinesServiceState) -> RoutinesServiceClient {
-    let (_revocation, revocation_rx) = watch::channel(false);
-    let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
-    let client_session = MuxSession::open_local(
-        client_carrier,
-        SessionRole::Initiator,
-        SessionOptions::default(),
-    );
-    let server_session = MuxSession::open_local(
-        server_carrier,
-        SessionRole::Responder,
-        SessionOptions::default(),
-    );
-    let router = Arc::new(
-        RpcRouter::new(TestAuthorizer).with_service(RoutinesServiceServer::new(RoutinesRpc::new(
-            Arc::new(state.clone()),
-        ))),
-    );
-    router.spawn_dispatch(
-        server_session,
-        Arc::new(TestCaller {
-            revocation: revocation_rx,
-        }),
-    );
-    RoutinesServiceClient::new(RpcClient::new(client_session))
-}
-
 #[test]
 fn trigger_json_round_trips_existing_rows_and_migration_bundles() {
     for raw in [
         r#"{"kind":"schedule","scheduleKind":"interval","intervalMs":60000}"#,
         r#"{"kind":"condition","source":{"sourceKind":"repository","repoPath":"/repo","metric":"dirty_files"},"operator":"gte","threshold":1.0,"rearmThreshold":0.0,"pollIntervalMs":60000}"#,
-        r#"{"kind":"condition","source":{"sourceKind":"connector","connectionId":"conn_1","toolName":"read","args":{"limit":5},"metric":"open"},"operator":"changed","pollIntervalMs":300000}"#,
         r#"{"kind":"webhook","routeId":"route_1","maskedUrl":"https://hooks.example.test/wh/masked","hmacHeader":"x-test","hmacAlgorithm":"sha256","hasHmacSecret":true,"relayRegistered":false}"#,
     ] {
         let trigger: sigo_routines::RoutineTrigger = serde_json::from_str(raw).unwrap();
@@ -867,6 +713,16 @@ fn trigger_json_round_trips_existing_rows_and_migration_bundles() {
             serde_json::from_str::<serde_json::Value>(raw).unwrap()
         );
     }
+    // A row that watched a service still reads.
+    let watched: sigo_routines::RoutineTrigger = serde_json::from_str(
+        r#"{"kind":"condition","source":{"sourceKind":"connector","connectionId":"conn_1","toolName":"read","args":{"limit":5},"metric":"open"},"operator":"changed","pollIntervalMs":300000}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        watched,
+        sigo_routines::RoutineTrigger::Condition(condition)
+            if condition.source == sigo_routines::ConditionSource::Removed
+    ));
 }
 
 #[test]

@@ -1,11 +1,18 @@
 import { botIdSchema } from "@sigo/bots/contract";
 import { z } from "zod";
 
+import { BOT_CONNECTORS_REQUESTS } from "./bot-home-view.ts";
+
 export const BOT_ROUTE = "/computers/$environmentId/bots/$botId" as const;
 
 export const botParamsSchema = z.object({
   botId: botIdSchema,
 });
+/** `?connectors=` opens the settings of the Bot there; the page takes it out of the address. */
+export const botSearchSchema = z.object({
+  connectors: z.enum(BOT_CONNECTORS_REQUESTS).optional().catch(undefined),
+});
+
 export type BotParams = z.infer<typeof botParamsSchema>;
 
 /** Route link for a Bot's single continuous conversation inside its owning Environment workbench. */

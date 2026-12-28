@@ -135,6 +135,8 @@ async fn a_core_runs_when_something_listens_on_a_socket_even_without_an_answer()
     };
     assert!(!runs(Vec::new()).await);
     assert!(!runs(vec![state.join("absent.sock"), dead.clone()]).await);
+    // Longer than a socket address can be.
+    assert!(!runs(vec![state.join("a".repeat(200))]).await);
     assert!(runs(vec![dead, mute]).await);
     drop(listener);
     let _ = std::fs::remove_dir_all(&state);

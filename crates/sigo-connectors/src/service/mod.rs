@@ -1,76 +1,55 @@
-//! Connector operations, activity tracking, and Bot tool discovery.
-use sigo_types::id::{BotId, ConnectionId, EnvironmentId};
+//! Connector operations and the tools of each Bot (ADR-0031, ADR-0110).
 
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use sigo_store::SqliteStore;
+use sigo_types::id::{BotId, ConnectionId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
+use tokio_util::task::TaskTracker;
+use url::Url;
 
-use crate::catalog::{find_first_party_tool, first_party_manifests, get_connector_manifest};
-use crate::config::{ActivityPort, Config};
+use crate::catalog::CatalogEntry;
+use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort};
 use crate::error::ConnectorsError;
-use crate::http::{
-    ConnectorHttpClient, ConnectorHttpError, assert_allowed_connector_url, generate_oauth_state,
-    generate_pkce_pair,
-};
+use crate::http::{ConnectorHttpClient, ConnectorHttpError, McpListing};
 use crate::mcp_manifest::{
-    FenceNonce, McpFrozenManifest, classify_mcp_tool_effect, diff_mcp_manifest,
-    format_untrusted_mcp_description, format_untrusted_mcp_output, freeze_mcp_manifest,
-    hash_live_mcp_tools, hash_mcp_tool_schema, reapprove_mcp_manifest, schema_without_prose,
+    FenceNonce, McpFrozenManifest, McpLiveTool, McpManifestDiff, diff_mcp_manifest,
+    format_untrusted_mcp_output, hash_live_mcp_tools, reapprove_mcp_manifest, schema_without_prose,
     wrap_untrusted_content,
 };
-use crate::policy::{PolicyDecision, PolicyInput, evaluate_connector_tool_access};
-use crate::store::{
-    ConnectorStore, ConnectorStoreError, SetGrantInput, StoredConnectionSecret, StoredOAuthState,
-    UNREADABLE_CREDENTIAL, UpsertConnectionInput,
+use crate::migration::ConnectionKind;
+use crate::policy::{
+    ConnectionStatus, ConversationKind, GrantLevel, PolicyDecision, PolicyInput, ToolEffect,
+    evaluate_connector_tool_access, refuse_connection,
 };
-
-const OAUTH_STATE_TTL_MS: i64 = 15 * 60 * 1000;
-
-/// Route from a Bot tool name to the Connection that executes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BotConnectorToolRoute {
-    FirstParty {
-        connection_id: ConnectionId,
-    },
-    RemoteMcpDirect {
-        connection_id: ConnectionId,
-        remote_tool_name: String,
-    },
-}
-
-/// Public catalog entry for a Connector tool authorized to a Bot.
-#[derive(Debug, Clone)]
-pub struct BotConnectorTool {
-    pub name: String,
-    pub description: String,
-    pub input_schema_json: String,
-    /// Side-effect class from the connector manifest: `read`, `own_write` or `external_send`.
-    pub effect: String,
-    pub route: BotConnectorToolRoute,
-}
-
-/// Connector tools a Bot may use for a turn plus whether any remote MCP Connection exists.
-#[derive(Debug, Clone, Default)]
-pub struct BotConnectorTools {
-    pub tools: Vec<BotConnectorTool>,
-    pub has_mcp_connection: bool,
-}
+use crate::store::{
+    AddedServer, Connected, ConnectorStore, ConnectorStoreError, DeviceSignInState,
+    ExternalAccount, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant,
+    SignInRequest, SignInTarget, SignedInConnection, StoredConnection, StoredConnectionSecret,
+    StoredGrant, StoredToolList, UNREADABLE_CREDENTIAL,
+};
 
 /// Callback notified whenever Connector connections or credentials change.
 pub type ConnectorChangeHook = Arc<dyn Fn() + Send + Sync>;
 
-/// Shared state backing `sigo.connectors.v1.ConnectorsService` inside the Runtime.
+/// Shared state backing `sigo.connectors.v2.ConnectorsService` inside the Runtime.
 #[derive(Clone)]
 pub struct ConnectorsServiceState {
     store: ConnectorStore,
     http: ConnectorHttpClient,
     activity: Arc<dyn ActivityPort>,
     clock: Arc<dyn Clock>,
+    catalog: Arc<[CatalogEntry]>,
+    account_service: Arc<dyn AccountServicePort>,
+    plan: Arc<dyn PlanPort>,
+    tasks: TaskTracker,
+    gates: credentials::Gates,
     on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
+    /// Held while a service is asked about a code.
+    device_sign_ins: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ConnectorsServiceState {
@@ -79,8 +58,7 @@ impl ConnectorsServiceState {
         sqlite: SqliteStore,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ConnectorsError> {
-        let environment_id = config.environment_id;
-        let store = ConnectorStore::open(sqlite, &config.state_dir, environment_id).await?;
+        let store = ConnectorStore::open(sqlite, &config.state_dir, config.environment_id).await?;
         let _ = store
             .quarantine_unreadable_connections(config.clock.now().0)
             .await;
@@ -90,7 +68,13 @@ impl ConnectorsServiceState {
             http,
             activity,
             clock: config.clock,
+            catalog: config.catalog.into(),
+            account_service: config.account_service,
+            plan: config.plan,
+            tasks: config.tasks,
+            gates: credentials::Gates::default(),
             on_change: Arc::new(Mutex::new(None)),
+            device_sign_ins: Arc::default(),
         })
     }
 
@@ -125,7 +109,7 @@ impl ConnectorsServiceState {
         crate::migration::import_bot_grants(conn, environment_id, bot_id, grants, now_ms)
     }
 
-    /// Inspect Connector credentials through a query-only connection supplied by the Runtime.
+    /// Inspects Connector credentials through a query-only connection that the Runtime supplies.
     pub fn inspect_connector_degradations(
         state_dir: &std::path::Path,
         db_path: &std::path::Path,
@@ -134,115 +118,79 @@ impl ConnectorsServiceState {
         crate::inspect::inspect(state_dir, db_path, conn)
     }
 
-    /// Returns the active first-party and approved remote MCP tools granted to `bot_id`.
-    pub async fn bot_tools(&self, bot_id: &BotId) -> Result<BotConnectorTools, ConnectorsError> {
-        let Ok(connections) = self.store.list_connections().await else {
-            return Ok(BotConnectorTools::default());
-        };
-        let Ok(grants) = self.store.list_grants(Some(bot_id)).await else {
-            return Ok(BotConnectorTools::default());
-        };
-        let active_grants: std::collections::HashSet<ConnectionId> = grants
-            .into_iter()
-            .filter(|g| g.level != "off")
-            .map(|g| g.connection_id)
-            .collect();
-        let mut out = BotConnectorTools::default();
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for conn in connections {
-            if conn.status != "active" || !active_grants.contains(&conn.id) {
-                continue;
-            }
-            if conn.kind == "first_party" {
-                if let Some(manifest) = get_connector_manifest(&conn.connector_id) {
-                    for tool in manifest.tools {
-                        if !seen.insert(tool.name.clone()) {
-                            continue;
-                        }
-                        let description =
-                            format!("[{} · {}] {}", manifest.name, tool.effect, tool.description);
-                        out.tools.push(BotConnectorTool {
-                            name: tool.name,
-                            description,
-                            input_schema_json: tool.input_schema_json,
-                            effect: tool.effect,
-                            route: BotConnectorToolRoute::FirstParty {
-                                connection_id: conn.id.clone(),
-                            },
-                        });
-                    }
-                }
-            } else if conn.kind == "mcp" {
-                out.has_mcp_connection = true;
-                if let Some(manifest) = conn.mcp_manifest {
-                    for tool in manifest.tools {
-                        if !tool.enabled || tool.drifted {
-                            continue;
-                        }
-                        if !seen.insert(tool.name.clone()) {
-                            continue;
-                        }
-                        // Prose in the schema is untrusted too: the model reads it inside the fence.
-                        let schema: Value = serde_json::from_str(&tool.input_schema_json)
-                            .unwrap_or_else(|_| json!({ "type": "object", "properties": {} }));
-                        let bare_schema = schema_without_prose(&schema);
-                        let mut described = tool.description;
-                        if bare_schema != schema {
-                            described.push_str("\n\nInput schema as the server describes it:\n");
-                            described.push_str(&schema.to_string());
-                        }
-                        let description = format_untrusted_mcp_description(
-                            &manifest.server_name,
-                            &tool.name,
-                            &described,
-                        )?;
-                        out.tools.push(BotConnectorTool {
-                            name: tool.name.clone(),
-                            description,
-                            input_schema_json: bare_schema.to_string(),
-                            effect: tool.effect,
-                            route: BotConnectorToolRoute::RemoteMcpDirect {
-                                connection_id: conn.id.clone(),
-                                remote_tool_name: tool.name,
-                            },
-                        });
-                    }
-                }
-            }
+    pub(crate) fn catalog_entry(&self, connector: &str) -> Option<&CatalogEntry> {
+        self.catalog
+            .iter()
+            .find(|entry| entry.id.as_str() == connector)
+    }
+
+    /// The connector of a connection in Sigo's or the owner's words, for text that reaches the model:
+    /// the name in the catalog, or the host of the address that the owner entered. The name of the
+    /// connection is outside text: it holds the account, or what an added server calls itself.
+    pub(crate) fn service_name(&self, connection: &StoredConnection) -> String {
+        match connection.server_url.as_deref() {
+            Some(address) => Url::parse(address).map_or_else(
+                |_| "The added server".to_owned(),
+                |address| host_of(&address).to_owned(),
+            ),
+            None => self
+                .catalog_entry(connection.connector_id.as_str())
+                .map_or(connection.connector_id.as_str(), |entry| entry.name)
+                .to_owned(),
         }
-        Ok(out)
+    }
+
+    async fn require_connection(
+        &self,
+        connection_id: &ConnectionId,
+    ) -> Result<StoredConnection, ConnectorsError> {
+        self.store
+            .get_connection(connection_id)
+            .await?
+            .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))
     }
 }
 
-pub(crate) fn is_valid_grant_level(level: &str) -> bool {
-    matches!(level, "off" | "read" | "write")
+/// Whether a connection of this kind can have this level. Every tool of an added server asks each
+/// time, so `read` would leave nothing to use.
+fn check_level_of_kind(kind: &str, level: GrantLevel) -> Result<(), ConnectorsError> {
+    if kind == ConnectionKind::OwnerAdded.as_str() && level == GrantLevel::Read {
+        return Err(invalid_request(
+            "Every tool of a server added by URL asks each time, so its access is on or off.",
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_request(message: impl Into<String>) -> ConnectorsError {
     ConnectorsError::InvalidRequest(message.into())
 }
 
-fn bearer_token(secret: Option<&StoredConnectionSecret>) -> Option<&str> {
-    secret?
-        .bearer_token
-        .as_ref()
-        .map(SecretString::expose_secret)
-}
-
+mod access;
+mod add_server;
 mod connections;
+mod credentials;
+mod device_sign_in;
 mod execute;
 mod mcp;
 mod rpc;
+mod server_address;
+mod sign_in;
+mod tools;
 
-pub(crate) use connections::{
-    ConnectToken, Connected, ConnectorList, GrantChange, OAuthStart, StartOAuth,
-};
+use add_server::host_of;
+
+pub use access::{AccessStanding, AccessStep, MissingAccess, WantedAccess};
+pub(crate) use add_server::{AddMcpServer, ServerOutcome, ServerSignIn};
+pub(crate) use connections::{ConnectToken, ConnectorList, GrantChange};
+pub(crate) use credentials::{Disconnected, ManualRevocation};
+pub(crate) use device_sign_in::{DeviceSignInProgress, DeviceSignInStart};
 pub use execute::{
     ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
     ConnectorToolResult,
 };
-pub(crate) use mcp::{
-    ApproveMcpDrift, InspectedMcpTool, McpInspection, RefreshedMcpServer, SaveMcpServer,
-    SavedMcpServer,
-};
+pub(crate) use mcp::{ApproveMcpDrift, RefreshedMcpServer};
 pub use rpc::ConnectorsRpc;
+pub(crate) use server_address::parse_server_address;
+pub(crate) use sign_in::{FinishedPage, OAuthStart, StartOAuth};
+pub use tools::ToolSearch;

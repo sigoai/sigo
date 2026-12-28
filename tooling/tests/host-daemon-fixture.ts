@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { endWithWorker } from "./end-with-worker.ts";
+
 const INSTANCE_LOCK_FILES = ["instance.lock", "companion.lock"] as const;
 const MAX_DIRECT_SOCKET_BYTES = process.platform === "darwin" ? 96 : 100;
 
@@ -167,6 +169,7 @@ export function runHostDaemon(
     env,
     stdio: [fixtureInput === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   });
+  endWithWorker(child);
   if (fixtureInput !== undefined) child.stdin?.end(fixtureInput);
   const { stdout } = child;
   if (!stdout) throw new Error("Host daemon stdout must be piped.");

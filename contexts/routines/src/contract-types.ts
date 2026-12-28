@@ -48,7 +48,8 @@ export interface RoutineSummary {
   readonly botId: string;
   readonly name: string;
   readonly instructions: string;
-  readonly trigger: RoutineTrigger;
+  /** `null` when the condition has nothing left to watch. The Routine is off until it gets a trigger. */
+  readonly trigger: RoutineTrigger | null;
   readonly modelSlot: RoutineModelSlot;
   readonly enabled: boolean;
   readonly cooldownMs: number;
@@ -59,6 +60,8 @@ export interface RoutineSummary {
   readonly conditionState?: ConditionStateSnapshot | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** Why Sigo turned the Routine off, and what to do next. */
+  readonly disabledReason: string | null;
 }
 
 export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
@@ -67,7 +70,7 @@ export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
   botId: z.string().regex(botIdPattern),
   name: z.string().trim().min(1).max(120),
   instructions: z.string().trim().min(1).max(4000),
-  trigger: routineTriggerSchema,
+  trigger: routineTriggerSchema.nullable(),
   modelSlot: routineModelSlotSchema,
   enabled: z.boolean(),
   cooldownMs: z
@@ -82,6 +85,7 @@ export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
   conditionState: conditionStateSnapshotSchema.optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
+  disabledReason: z.string().max(1000).nullable(),
 });
 
 export interface RoutineOutputRecord {

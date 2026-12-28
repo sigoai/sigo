@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { resolveMobileLaunch } from "./mobile-launch.ts";
+import { initialMobileNavigation } from "./mobile-navigation.ts";
 import { terminalLink } from "./terminal-link.ts";
 
 const service = new URL("https://sigo.example");
@@ -108,4 +109,12 @@ it("opens Account and Workspace Explainer links without accepting another Servic
   expect(
     resolveMobileLaunch(privateLink, false, new URL("https://other.example")).destination,
   ).toBeUndefined();
+});
+
+it("knows the answer of a sign-in that nobody waits for any more", () => {
+  expect(resolveMobileLaunch("sigo://oauth/callback#code=c&state=s", false, service)).toEqual({
+    destination: { kind: "lost_connector_sign_in" },
+    fromLink: true,
+  });
+  expect(initialMobileNavigation({ kind: "lost_connector_sign_in" }).tab).toBe("bots");
 });

@@ -2,8 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sigo_types::id::{
-    BotId, ConnectionId, EnvironmentId, RoutineId, RoutineOutputId, TurnId, WebhookDeliveryId,
-    WebhookRouteId,
+    BotId, EnvironmentId, RoutineId, RoutineOutputId, TurnId, WebhookDeliveryId, WebhookRouteId,
 };
 
 use crate::RoutineError;
@@ -26,6 +25,8 @@ pub struct RoutineSummary {
     pub condition_state: Option<ConditionStateSnapshot>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Why Sigo turned the Routine off, for its owner.
+    pub disabled_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,6 +44,11 @@ impl RoutineTrigger {
             Self::Condition(_) => "condition",
             Self::Webhook(_) => "webhook",
         }
+    }
+
+    /// Whether this is a condition with nothing it can watch.
+    pub(crate) fn lacks_source(&self) -> bool {
+        matches!(self, Self::Condition(condition) if condition.source == ConditionSource::Removed)
     }
 
     pub fn migration_json(&self) -> serde_json::Value {
@@ -99,13 +105,9 @@ pub enum ConditionSource {
         repo_path: String,
         metric: String,
     },
-    Connector {
-        connection_id: ConnectionId,
-        tool_name: String,
-        #[serde(default)]
-        args: serde_json::Value,
-        metric: String,
-    },
+    /// Something a condition no longer watches; the Routine is off.
+    #[serde(other)]
+    Removed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

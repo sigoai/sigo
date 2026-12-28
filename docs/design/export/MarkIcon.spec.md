@@ -3,7 +3,7 @@
 # Component · MarkIcon who does the work (MarkIcon)
 
 - Source: [MarkIcon.dc.html](../MarkIcon.dc.html)
-- Source hash: `sha256:3f0b02793aae5b9d`
+- Source hash: `sha256:4f03e8c5f88a6eaf`
 - Page title: Component · Mark icon
 - Group: Shared components
 - Preview size: 48 × 48
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "ios" |
-| `who` | enum | claude / codex / agy / shell / iris / sentry / acceptance / person | "claude" |
+| `who` | enum | claude / codex / agy / shell / iris / sentry / acceptance / nova / person | "claude" |
 | `quiet` | boolean | true / false | false |
 | `size` | data | — | — |
 | `letter` | data | — | — |
@@ -26,9 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, who=claude / codex / agy / shell / iris / sentry / acceptance / person, quiet=true / false | desktop | not-started | 0 |
-| platform=ios, who=claude / codex / agy / shell / iris / sentry / acceptance / person, quiet=true / false | ios | not-started | 0 |
-| platform=android, who=claude / codex / agy / shell / iris / sentry / acceptance / person, quiet=true / false | android | not-started | 0 |
+| platform=desk, who=claude / codex / agy / shell / iris / sentry / acceptance / nova / person, quiet=true / false | desktop | not-started | 0 |
+| platform=ios, who=claude / codex / agy / shell / iris / sentry / acceptance / nova / person, quiet=true / false | ios | not-started | 0 |
+| platform=android, who=claude / codex / agy / shell / iris / sentry / acceptance / nova / person, quiet=true / false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render MarkIcon` into `docs/design/export/MarkIcon/`, 2×, not committed):
 
@@ -62,6 +62,10 @@ State screenshots (run `pnpm design:render MarkIcon` into `docs/design/export/Ma
 | platform=desk, who=acceptance, quiet=true | light | `MarkIcon/platform-desk__who-acceptance__quiet-true.light.png` |
 | platform=desk, who=acceptance, quiet=false | dark | `MarkIcon/platform-desk__who-acceptance__quiet-false.dark.png` |
 | platform=desk, who=acceptance, quiet=false | light | `MarkIcon/platform-desk__who-acceptance__quiet-false.light.png` |
+| platform=desk, who=nova, quiet=true | dark | `MarkIcon/platform-desk__who-nova__quiet-true.dark.png` |
+| platform=desk, who=nova, quiet=true | light | `MarkIcon/platform-desk__who-nova__quiet-true.light.png` |
+| platform=desk, who=nova, quiet=false | dark | `MarkIcon/platform-desk__who-nova__quiet-false.dark.png` |
+| platform=desk, who=nova, quiet=false | light | `MarkIcon/platform-desk__who-nova__quiet-false.light.png` |
 | platform=desk, who=person, quiet=true | dark | `MarkIcon/platform-desk__who-person__quiet-true.dark.png` |
 | platform=desk, who=person, quiet=true | light | `MarkIcon/platform-desk__who-person__quiet-true.light.png` |
 | platform=desk, who=person, quiet=false | dark | `MarkIcon/platform-desk__who-person__quiet-false.dark.png` |
@@ -94,6 +98,10 @@ State screenshots (run `pnpm design:render MarkIcon` into `docs/design/export/Ma
 | platform=ios, who=acceptance, quiet=true | light | `MarkIcon/platform-ios__who-acceptance__quiet-true.light.png` |
 | platform=ios, who=acceptance, quiet=false | dark | `MarkIcon/platform-ios__who-acceptance__quiet-false.dark.png` |
 | platform=ios, who=acceptance, quiet=false | light | `MarkIcon/platform-ios__who-acceptance__quiet-false.light.png` |
+| platform=ios, who=nova, quiet=true | dark | `MarkIcon/platform-ios__who-nova__quiet-true.dark.png` |
+| platform=ios, who=nova, quiet=true | light | `MarkIcon/platform-ios__who-nova__quiet-true.light.png` |
+| platform=ios, who=nova, quiet=false | dark | `MarkIcon/platform-ios__who-nova__quiet-false.dark.png` |
+| platform=ios, who=nova, quiet=false | light | `MarkIcon/platform-ios__who-nova__quiet-false.light.png` |
 | platform=ios, who=person, quiet=true | dark | `MarkIcon/platform-ios__who-person__quiet-true.dark.png` |
 | platform=ios, who=person, quiet=true | light | `MarkIcon/platform-ios__who-person__quiet-true.light.png` |
 | platform=ios, who=person, quiet=false | dark | `MarkIcon/platform-ios__who-person__quiet-false.dark.png` |
@@ -126,6 +134,10 @@ State screenshots (run `pnpm design:render MarkIcon` into `docs/design/export/Ma
 | platform=android, who=acceptance, quiet=true | light | `MarkIcon/platform-android__who-acceptance__quiet-true.light.png` |
 | platform=android, who=acceptance, quiet=false | dark | `MarkIcon/platform-android__who-acceptance__quiet-false.dark.png` |
 | platform=android, who=acceptance, quiet=false | light | `MarkIcon/platform-android__who-acceptance__quiet-false.light.png` |
+| platform=android, who=nova, quiet=true | dark | `MarkIcon/platform-android__who-nova__quiet-true.dark.png` |
+| platform=android, who=nova, quiet=true | light | `MarkIcon/platform-android__who-nova__quiet-true.light.png` |
+| platform=android, who=nova, quiet=false | dark | `MarkIcon/platform-android__who-nova__quiet-false.dark.png` |
+| platform=android, who=nova, quiet=false | light | `MarkIcon/platform-android__who-nova__quiet-false.light.png` |
 | platform=android, who=person, quiet=true | dark | `MarkIcon/platform-android__who-person__quiet-true.dark.png` |
 | platform=android, who=person, quiet=true | light | `MarkIcon/platform-android__who-person__quiet-true.light.png` |
 | platform=android, who=person, quiet=false | dark | `MarkIcon/platform-android__who-person__quiet-false.dark.png` |

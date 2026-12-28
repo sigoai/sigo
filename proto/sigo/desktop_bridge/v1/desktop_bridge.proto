@@ -57,6 +57,7 @@ message NativeToWeb {
     // Scratch and related overlays notify the page when native owns page focus or returns it.
     WebFocusState web_focus_state = 17;
     ToggleRightPanel toggle_right_panel = 18;
+    ConnectorSignInReturned connector_sign_in_returned = 19;
   }
 }
 
@@ -250,6 +251,12 @@ message ReportRightPanel {
 // Asks the page of `tab_id` to show its right panel, or to hide it.
 message ToggleRightPanel {
   string tab_id = 1;
+}
+
+// The system browser came back from the sign-in to a connector that this page started (ADR-0110).
+message ConnectorSignInReturned {
+  // The fragment that the account service wrote: `state` with `code` or `error`, and `iss`.
+  string answer = 1;
 }
 
 // Sent when the user changes appearance preferences inside a Web surface (e.g. Appearance settings).

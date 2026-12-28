@@ -14,6 +14,7 @@ import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
+import { ConnectorCardInChat } from "../connectors/connector-card-in-chat.tsx";
 import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
@@ -125,6 +126,19 @@ export function BotChatTimeline({
           const card = cardsById.get(item.cardId);
           if (!card) return null;
           const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
+          if (card.kind === "connector")
+            return (
+              <ConnectorCardInChat
+                key={item.id}
+                environmentId={environmentId}
+                bot={bot}
+                card={card}
+                when={relTime}
+                currentDeviceLabel="This computer"
+                pending={answerPending}
+                onNotNow={() => onAnswer(card, { decision: "not_now" })}
+              />
+            );
           const settingContent =
             card.kind === "setting" && card.payload.settingKind === "connect" ? (
               <ConnectServicesCardBody

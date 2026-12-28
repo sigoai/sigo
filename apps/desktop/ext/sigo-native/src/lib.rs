@@ -160,12 +160,12 @@ pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm}
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 pub use bindings::{
     account::SigoAccount, add_phone::SigoAddPhone, chat::SigoChat, computer::SigoComputer,
-    computers::SigoComputers, devices::SigoDevices, explainer_ready::SigoExplainerReady,
-    files::SigoFiles, inbox::SigoInbox, layout::SigoLayout, live_preview::SigoLivePreview,
-    menu_probe::SigoMenuProbe, models::SigoModels, native_metrics::SigoNativeMetrics,
-    projection::SigoProjection, scratch::SigoScratch, shell::SigoShell, shortcuts::SigoShortcuts,
-    sidebar_chrome::SigoSidebarChrome, updater::SigoUpdater, web_surface::SigoWebSurface,
-    window::SigoWindow,
+    computers::SigoComputers, connectors::SigoConnectors, devices::SigoDevices,
+    explainer_ready::SigoExplainerReady, files::SigoFiles, inbox::SigoInbox, layout::SigoLayout,
+    live_preview::SigoLivePreview, menu_probe::SigoMenuProbe, models::SigoModels,
+    native_metrics::SigoNativeMetrics, projection::SigoProjection, scratch::SigoScratch,
+    shell::SigoShell, shortcuts::SigoShortcuts, sidebar_chrome::SigoSidebarChrome,
+    updater::SigoUpdater, web_surface::SigoWebSurface, window::SigoWindow,
 };
 pub(crate) use composition::dispatch_desktop_layout_intent;
 #[cfg(target_os = "macos")]
@@ -197,6 +197,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoProjection>();
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
+    registry.module::<SigoConnectors>();
     registry.module::<SigoSidebarChrome>();
     registry.module::<SigoExplainerReady>();
     registry.module::<SigoLivePreview>();

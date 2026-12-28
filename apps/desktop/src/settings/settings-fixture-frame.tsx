@@ -19,13 +19,15 @@ export function SettingsFixtureFrame(props: {
   readonly section: DesktopSettingsSection;
   readonly theme: "dark" | "light";
   readonly signedIn: boolean;
+  /** As tall as a board that shows a long page whole. */
+  readonly tall?: boolean;
   readonly page: () => JSX.Element;
 }) {
   const theme = signal(props.theme);
   const shell = signal(makeFixtureShellSnapshot(true));
   const account = signal(makeSettingsAccountSnap(props.signedIn));
   return (
-    <View class="m-auto w-[760px] h-[560px] bg-surface-ground">
+    <View class={`m-auto w-[760px] ${props.tall ? "h-[960px]" : "h-[560px]"} bg-surface-ground`}>
       <SettingsContent
         activeSection={() => props.section}
         onSelectSection={() => {}}

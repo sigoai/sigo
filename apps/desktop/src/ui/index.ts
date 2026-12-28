@@ -20,6 +20,7 @@ export type {
   TitleBarProps,
   TitleBarVariant,
 } from "./Chrome.tsx";
+export { ConnectorMark } from "./ConnectorMark.tsx";
 export { CutText, CutTooltip } from "./CutText.tsx";
 export { DialogBody } from "./DialogBody.tsx";
 export type { DialogAction, DialogBodyProps, DialogMainAction } from "./DialogBody.tsx";

@@ -94,7 +94,7 @@ pub(crate) enum ForemanError {
     NotNamed(PathBuf),
     #[error("{0}")]
     Refused(#[from] AttemptsError),
-    #[error("Give exactly one of option, reply and passToOwner.")]
+    #[error("Give exactly one of option, reply, passToOwner and wait.")]
     OneAnswer,
     #[error("No agent waits for an answer to the request {0} on this Task.")]
     UnknownRequest(String),
@@ -105,6 +105,11 @@ pub(crate) enum ForemanError {
          it to the owner."
     )]
     NoReply,
+    #[error(
+        "This agent stands still until it gets an answer. Take an option, reply, or pass it to the \
+         owner."
+    )]
+    CannotWait,
     #[error(
         "The Task {0} waits for no words of yours: the owner has written it, or took the terminal back."
     )]
@@ -191,6 +196,8 @@ struct Answer {
     reply: Option<String>,
     #[serde(default)]
     pass_to_owner: bool,
+    #[serde(default)]
+    wait: bool,
 }
 
 pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
@@ -291,13 +298,14 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
         ),
         spec(
             "bot_answer_request",
-            "Answer what an agent asks while it works on a Task: take one of its options, reply in one sentence, or pass it to the owner. Sigo gives the agent the answer for this one time only. The owner sees every answer and can correct it.",
+            "Answer what an agent asks while it works on a Task, or one that stopped without a report: take one of its options, reply in one sentence, pass it to the owner, or leave a stopped agent alone for now. Sigo gives the agent the answer for this one time only. The owner sees every answer and can correct it.",
             json!({
                 "taskId": text("The Task."),
                 "requestId": text("The request, from Sigo's message about it."),
                 "option": { "type": "integer", "minimum": 1, "description": "The number of the option to take." },
                 "reply": text("One sentence for the agent, when no option is right. For a permission it refuses and says why."),
                 "passToOwner": { "type": "boolean", "description": "True when the owner has to decide." },
+                "wait": { "type": "boolean", "description": "Only for an agent that stopped: true when it waits for something that still runs, or for its usage limit." },
             }),
             &["taskId", "requestId"],
         ),
@@ -727,10 +735,16 @@ impl Foreman<'_> {
     }
 
     async fn answer(&self, answer: Answer) -> Result<ForemanAnswer, ForemanError> {
-        let wants = match (answer.option, answer.reply, answer.pass_to_owner) {
-            (Some(number), None, false) => ToBot::Option(number),
-            (None, Some(text), false) => ToBot::Reply(text),
-            (None, None, true) => ToBot::PassToOwner,
+        let wants = match (
+            answer.option,
+            answer.reply,
+            answer.pass_to_owner,
+            answer.wait,
+        ) {
+            (Some(number), None, false, false) => ToBot::Option(number),
+            (None, Some(text), false, false) => ToBot::Reply(text),
+            (None, None, true, false) => ToBot::PassToOwner,
+            (None, None, false, true) => ToBot::Wait,
             _ => return Err(ForemanError::OneAnswer),
         };
         let task = self.own(&answer.task_id).await?;
@@ -739,6 +753,9 @@ impl Foreman<'_> {
         let text = match took {
             Ok(Took::Sending) => "Sigo gives the agent this answer now.",
             Ok(Took::Passed) => "The owner decides this now.",
+            Ok(Took::LeftAlone) => {
+                "Sigo leaves the agent alone, and asks you again later if it still rests."
+            }
             Ok(Took::Refused) => {
                 "You may not take this: it allows something from now on, or Sigo does not know that it \
                  allows it only this one time. The owner decides it now, so do nothing more about it."
@@ -750,6 +767,7 @@ impl Foreman<'_> {
             }
             Err(BadAnswer::UnknownOption) => return Err(ForemanError::UnknownOption),
             Err(BadAnswer::Reply) => return Err(ForemanError::NoReply),
+            Err(BadAnswer::CannotWait) => return Err(ForemanError::CannotWait),
         };
         Ok(ForemanAnswer::plain(
             text.to_owned(),

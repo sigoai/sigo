@@ -1,29 +1,29 @@
 import {
+  addMcpServer,
   approveMcpDrift,
   completeConnectorOAuth,
   connectConnectorToken,
   disconnectConnector,
   executeConnectorTool,
-  inspectMcpServer,
   listConnectors,
+  pollConnectorDeviceSignIn,
   refreshMcpServer,
-  removeMcpServer,
-  saveMcpServer,
   setConnectionGrant,
+  startConnectorDeviceSignIn,
   startConnectorOAuth,
 } from "../../../contexts/connectors/src/client.ts";
 import {
+  addMcpServerRequestSchema,
   approveMcpDriftRequestSchema,
   completeConnectorOAuthRequestSchema,
   connectConnectorTokenRequestSchema,
   disconnectConnectorRequestSchema,
   executeConnectorToolRequestSchema,
-  inspectMcpServerRequestSchema,
   listConnectorsRequestSchema,
+  pollConnectorDeviceSignInRequestSchema,
   refreshMcpServerRequestSchema,
-  removeMcpServerRequestSchema,
-  saveMcpServerRequestSchema,
   setConnectionGrantRequestSchema,
+  startConnectorDeviceSignInRequestSchema,
   startConnectorOAuthRequestSchema,
 } from "../../../contexts/connectors/src/contract.ts";
 import {
@@ -86,17 +86,23 @@ const CONNECTOR_ROUTES = {
     completeConnectorOAuthRequestSchema,
     completeConnectorOAuth,
   ),
+  "/api/connectors/device/start": typedRoute(
+    startConnectorDeviceSignInRequestSchema,
+    startConnectorDeviceSignIn,
+  ),
+  "/api/connectors/device/poll": typedRoute(
+    pollConnectorDeviceSignInRequestSchema,
+    pollConnectorDeviceSignIn,
+  ),
   "/api/connectors/token/connect": typedRoute(
     connectConnectorTokenRequestSchema,
     connectConnectorToken,
   ),
   "/api/connectors/disconnect": typedRoute(disconnectConnectorRequestSchema, disconnectConnector),
   "/api/connectors/grants/set": typedRoute(setConnectionGrantRequestSchema, setConnectionGrant),
-  "/api/connectors/mcp/inspect": typedRoute(inspectMcpServerRequestSchema, inspectMcpServer),
-  "/api/connectors/mcp/save": typedRoute(saveMcpServerRequestSchema, saveMcpServer),
+  "/api/connectors/mcp/add": typedRoute(addMcpServerRequestSchema, addMcpServer),
   "/api/connectors/mcp/refresh": typedRoute(refreshMcpServerRequestSchema, refreshMcpServer),
   "/api/connectors/mcp/approve-drift": typedRoute(approveMcpDriftRequestSchema, approveMcpDrift),
-  "/api/connectors/mcp/remove": typedRoute(removeMcpServerRequestSchema, removeMcpServer),
   "/api/connectors/execute": typedRoute(executeConnectorToolRequestSchema, executeConnectorTool),
 };
 

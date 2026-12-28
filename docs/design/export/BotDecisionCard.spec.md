@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:000cda25700574d4`
+- Source hash: `sha256:3aad7d49d51d1395`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `kind` | enum | question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers | "question" |
-| `state` | enum | open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale | "open" |
+| `kind` | enum | question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers | "question" |
+| `state` | enum | open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / stale | "open" |
 | `cause` | enum | none / worktree / gaveUp / lost / model / interrupted | "none" |
 | `focused` | boolean | true / false | false |
 | `place` | data | — | — |
@@ -46,10 +46,21 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=guardrail, state=notSent | ios | not-started | 0 |
 | platform=android, kind=question / guardrail, state=open, cause=none | android | not-started | 0 |
 | platform=android, kind=guardrail, state=resolvedElsewhere / note / notSent | android | not-started | 0 |
+| platform=desk, kind=reconnect / connect / turnOn, state=open / resolved / resolvedElsewhere / stale | desktop | not-started | 0 |
+| platform=desk, kind=reconnect / connect, state=signingIn / notSignedIn | desktop | not-started | 0 |
+| platform=ios, kind=reconnect / connect / turnOn, state=open | ios | partial | 0 |
+| platform=ios, kind=reconnect / connect / turnOn, state=resolved / resolvedElsewhere / stale | ios | partial | 1 |
+| platform=ios, kind=reconnect, state=signingIn / notSignedIn | ios | partial | 0 |
+| platform=android, kind=reconnect / connect / turnOn, state=open | android | partial | 0 |
+| platform=android, kind=reconnect / connect / turnOn, state=resolved / resolvedElsewhere / stale | android | partial | 1 |
+| platform=android, kind=reconnect, state=signingIn / notSignedIn | android | partial | 0 |
 | platform=desk, kind=question, cause=worktree / gaveUp / lost, state=open | desktop | partial | 0 |
 | platform=desk, kind=question, cause=worktree / gaveUp / lost, state=note / confirm / offline / notSent / resolved / resolvedElsewhere | desktop | partial | 0 |
 | platform=ios, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | ios | partial | 0 |
 | platform=android, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | android | partial | 0 |
+| platform=desk, kind=reconnect / connect / turnOn, state=open, cause=none | desktop | implemented | 0 |
+| platform=desk, kind=reconnect / connect, state=signingIn / notSignedIn, cause=none | desktop | implemented | 0 |
+| platform=desk, kind=reconnect / connect / turnOn, state=resolved / resolvedElsewhere / stale, cause=none | desktop | implemented | 2 |
 | platform=desk, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | desktop | partial | 0 |
 | platform=desk, kind=agentQuestion / agentPermission / agentGuardrail, state=notSent / offline / resolved / resolvedElsewhere / stale, cause=none | desktop | partial | 0 |
 | platform=desk, kind=agentQuestion / agentPermission, state=note, cause=none | desktop | partial | 0 |
@@ -131,6 +142,94 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=android, kind=guardrail, state=note | light | `BotDecisionCard/platform-android__kind-guardrail__state-note.light.png` |
 | platform=android, kind=guardrail, state=notSent | dark | `BotDecisionCard/platform-android__kind-guardrail__state-notSent.dark.png` |
 | platform=android, kind=guardrail, state=notSent | light | `BotDecisionCard/platform-android__kind-guardrail__state-notSent.light.png` |
+| platform=desk, kind=reconnect, state=open | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-open.dark.png` |
+| platform=desk, kind=reconnect, state=open | light | `BotDecisionCard/platform-desk__kind-reconnect__state-open.light.png` |
+| platform=desk, kind=reconnect, state=resolved | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-resolved.dark.png` |
+| platform=desk, kind=reconnect, state=resolved | light | `BotDecisionCard/platform-desk__kind-reconnect__state-resolved.light.png` |
+| platform=desk, kind=reconnect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-resolvedElsewhere.dark.png` |
+| platform=desk, kind=reconnect, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__kind-reconnect__state-resolvedElsewhere.light.png` |
+| platform=desk, kind=reconnect, state=stale | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-stale.dark.png` |
+| platform=desk, kind=reconnect, state=stale | light | `BotDecisionCard/platform-desk__kind-reconnect__state-stale.light.png` |
+| platform=desk, kind=connect, state=open | dark | `BotDecisionCard/platform-desk__kind-connect__state-open.dark.png` |
+| platform=desk, kind=connect, state=open | light | `BotDecisionCard/platform-desk__kind-connect__state-open.light.png` |
+| platform=desk, kind=connect, state=resolved | dark | `BotDecisionCard/platform-desk__kind-connect__state-resolved.dark.png` |
+| platform=desk, kind=connect, state=resolved | light | `BotDecisionCard/platform-desk__kind-connect__state-resolved.light.png` |
+| platform=desk, kind=connect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__kind-connect__state-resolvedElsewhere.dark.png` |
+| platform=desk, kind=connect, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__kind-connect__state-resolvedElsewhere.light.png` |
+| platform=desk, kind=connect, state=stale | dark | `BotDecisionCard/platform-desk__kind-connect__state-stale.dark.png` |
+| platform=desk, kind=connect, state=stale | light | `BotDecisionCard/platform-desk__kind-connect__state-stale.light.png` |
+| platform=desk, kind=turnOn, state=open | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-open.dark.png` |
+| platform=desk, kind=turnOn, state=open | light | `BotDecisionCard/platform-desk__kind-turnOn__state-open.light.png` |
+| platform=desk, kind=turnOn, state=resolved | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-resolved.dark.png` |
+| platform=desk, kind=turnOn, state=resolved | light | `BotDecisionCard/platform-desk__kind-turnOn__state-resolved.light.png` |
+| platform=desk, kind=turnOn, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-resolvedElsewhere.dark.png` |
+| platform=desk, kind=turnOn, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__kind-turnOn__state-resolvedElsewhere.light.png` |
+| platform=desk, kind=turnOn, state=stale | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-stale.dark.png` |
+| platform=desk, kind=turnOn, state=stale | light | `BotDecisionCard/platform-desk__kind-turnOn__state-stale.light.png` |
+| platform=desk, kind=reconnect, state=signingIn | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-signingIn.dark.png` |
+| platform=desk, kind=reconnect, state=signingIn | light | `BotDecisionCard/platform-desk__kind-reconnect__state-signingIn.light.png` |
+| platform=desk, kind=reconnect, state=notSignedIn | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-notSignedIn.dark.png` |
+| platform=desk, kind=reconnect, state=notSignedIn | light | `BotDecisionCard/platform-desk__kind-reconnect__state-notSignedIn.light.png` |
+| platform=desk, kind=connect, state=signingIn | dark | `BotDecisionCard/platform-desk__kind-connect__state-signingIn.dark.png` |
+| platform=desk, kind=connect, state=signingIn | light | `BotDecisionCard/platform-desk__kind-connect__state-signingIn.light.png` |
+| platform=desk, kind=connect, state=notSignedIn | dark | `BotDecisionCard/platform-desk__kind-connect__state-notSignedIn.dark.png` |
+| platform=desk, kind=connect, state=notSignedIn | light | `BotDecisionCard/platform-desk__kind-connect__state-notSignedIn.light.png` |
+| platform=ios, kind=reconnect, state=open | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-open.dark.png` |
+| platform=ios, kind=reconnect, state=open | light | `BotDecisionCard/platform-ios__kind-reconnect__state-open.light.png` |
+| platform=ios, kind=connect, state=open | dark | `BotDecisionCard/platform-ios__kind-connect__state-open.dark.png` |
+| platform=ios, kind=connect, state=open | light | `BotDecisionCard/platform-ios__kind-connect__state-open.light.png` |
+| platform=ios, kind=turnOn, state=open | dark | `BotDecisionCard/platform-ios__kind-turnOn__state-open.dark.png` |
+| platform=ios, kind=turnOn, state=open | light | `BotDecisionCard/platform-ios__kind-turnOn__state-open.light.png` |
+| platform=ios, kind=reconnect, state=resolved | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-resolved.dark.png` |
+| platform=ios, kind=reconnect, state=resolved | light | `BotDecisionCard/platform-ios__kind-reconnect__state-resolved.light.png` |
+| platform=ios, kind=reconnect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-resolvedElsewhere.dark.png` |
+| platform=ios, kind=reconnect, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__kind-reconnect__state-resolvedElsewhere.light.png` |
+| platform=ios, kind=reconnect, state=stale | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-stale.dark.png` |
+| platform=ios, kind=reconnect, state=stale | light | `BotDecisionCard/platform-ios__kind-reconnect__state-stale.light.png` |
+| platform=ios, kind=connect, state=resolved | dark | `BotDecisionCard/platform-ios__kind-connect__state-resolved.dark.png` |
+| platform=ios, kind=connect, state=resolved | light | `BotDecisionCard/platform-ios__kind-connect__state-resolved.light.png` |
+| platform=ios, kind=connect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__kind-connect__state-resolvedElsewhere.dark.png` |
+| platform=ios, kind=connect, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__kind-connect__state-resolvedElsewhere.light.png` |
+| platform=ios, kind=connect, state=stale | dark | `BotDecisionCard/platform-ios__kind-connect__state-stale.dark.png` |
+| platform=ios, kind=connect, state=stale | light | `BotDecisionCard/platform-ios__kind-connect__state-stale.light.png` |
+| platform=ios, kind=turnOn, state=resolved | dark | `BotDecisionCard/platform-ios__kind-turnOn__state-resolved.dark.png` |
+| platform=ios, kind=turnOn, state=resolved | light | `BotDecisionCard/platform-ios__kind-turnOn__state-resolved.light.png` |
+| platform=ios, kind=turnOn, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__kind-turnOn__state-resolvedElsewhere.dark.png` |
+| platform=ios, kind=turnOn, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__kind-turnOn__state-resolvedElsewhere.light.png` |
+| platform=ios, kind=turnOn, state=stale | dark | `BotDecisionCard/platform-ios__kind-turnOn__state-stale.dark.png` |
+| platform=ios, kind=turnOn, state=stale | light | `BotDecisionCard/platform-ios__kind-turnOn__state-stale.light.png` |
+| platform=ios, kind=reconnect, state=signingIn | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-signingIn.dark.png` |
+| platform=ios, kind=reconnect, state=signingIn | light | `BotDecisionCard/platform-ios__kind-reconnect__state-signingIn.light.png` |
+| platform=ios, kind=reconnect, state=notSignedIn | dark | `BotDecisionCard/platform-ios__kind-reconnect__state-notSignedIn.dark.png` |
+| platform=ios, kind=reconnect, state=notSignedIn | light | `BotDecisionCard/platform-ios__kind-reconnect__state-notSignedIn.light.png` |
+| platform=android, kind=reconnect, state=open | dark | `BotDecisionCard/platform-android__kind-reconnect__state-open.dark.png` |
+| platform=android, kind=reconnect, state=open | light | `BotDecisionCard/platform-android__kind-reconnect__state-open.light.png` |
+| platform=android, kind=connect, state=open | dark | `BotDecisionCard/platform-android__kind-connect__state-open.dark.png` |
+| platform=android, kind=connect, state=open | light | `BotDecisionCard/platform-android__kind-connect__state-open.light.png` |
+| platform=android, kind=turnOn, state=open | dark | `BotDecisionCard/platform-android__kind-turnOn__state-open.dark.png` |
+| platform=android, kind=turnOn, state=open | light | `BotDecisionCard/platform-android__kind-turnOn__state-open.light.png` |
+| platform=android, kind=reconnect, state=resolved | dark | `BotDecisionCard/platform-android__kind-reconnect__state-resolved.dark.png` |
+| platform=android, kind=reconnect, state=resolved | light | `BotDecisionCard/platform-android__kind-reconnect__state-resolved.light.png` |
+| platform=android, kind=reconnect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-android__kind-reconnect__state-resolvedElsewhere.dark.png` |
+| platform=android, kind=reconnect, state=resolvedElsewhere | light | `BotDecisionCard/platform-android__kind-reconnect__state-resolvedElsewhere.light.png` |
+| platform=android, kind=reconnect, state=stale | dark | `BotDecisionCard/platform-android__kind-reconnect__state-stale.dark.png` |
+| platform=android, kind=reconnect, state=stale | light | `BotDecisionCard/platform-android__kind-reconnect__state-stale.light.png` |
+| platform=android, kind=connect, state=resolved | dark | `BotDecisionCard/platform-android__kind-connect__state-resolved.dark.png` |
+| platform=android, kind=connect, state=resolved | light | `BotDecisionCard/platform-android__kind-connect__state-resolved.light.png` |
+| platform=android, kind=connect, state=resolvedElsewhere | dark | `BotDecisionCard/platform-android__kind-connect__state-resolvedElsewhere.dark.png` |
+| platform=android, kind=connect, state=resolvedElsewhere | light | `BotDecisionCard/platform-android__kind-connect__state-resolvedElsewhere.light.png` |
+| platform=android, kind=connect, state=stale | dark | `BotDecisionCard/platform-android__kind-connect__state-stale.dark.png` |
+| platform=android, kind=connect, state=stale | light | `BotDecisionCard/platform-android__kind-connect__state-stale.light.png` |
+| platform=android, kind=turnOn, state=resolved | dark | `BotDecisionCard/platform-android__kind-turnOn__state-resolved.dark.png` |
+| platform=android, kind=turnOn, state=resolved | light | `BotDecisionCard/platform-android__kind-turnOn__state-resolved.light.png` |
+| platform=android, kind=turnOn, state=resolvedElsewhere | dark | `BotDecisionCard/platform-android__kind-turnOn__state-resolvedElsewhere.dark.png` |
+| platform=android, kind=turnOn, state=resolvedElsewhere | light | `BotDecisionCard/platform-android__kind-turnOn__state-resolvedElsewhere.light.png` |
+| platform=android, kind=turnOn, state=stale | dark | `BotDecisionCard/platform-android__kind-turnOn__state-stale.dark.png` |
+| platform=android, kind=turnOn, state=stale | light | `BotDecisionCard/platform-android__kind-turnOn__state-stale.light.png` |
+| platform=android, kind=reconnect, state=signingIn | dark | `BotDecisionCard/platform-android__kind-reconnect__state-signingIn.dark.png` |
+| platform=android, kind=reconnect, state=signingIn | light | `BotDecisionCard/platform-android__kind-reconnect__state-signingIn.light.png` |
+| platform=android, kind=reconnect, state=notSignedIn | dark | `BotDecisionCard/platform-android__kind-reconnect__state-notSignedIn.dark.png` |
+| platform=android, kind=reconnect, state=notSignedIn | light | `BotDecisionCard/platform-android__kind-reconnect__state-notSignedIn.light.png` |
 | platform=desk, kind=question, state=open, cause=worktree | dark | `BotDecisionCard/platform-desk__kind-question__state-open__cause-worktree.dark.png` |
 | platform=desk, kind=question, state=open, cause=worktree | light | `BotDecisionCard/platform-desk__kind-question__state-open__cause-worktree.light.png` |
 | platform=desk, kind=question, state=open, cause=gaveUp | dark | `BotDecisionCard/platform-desk__kind-question__state-open__cause-gaveUp.dark.png` |
@@ -257,6 +356,38 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=android, kind=question, state=resolvedElsewhere, cause=gaveUp | light | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-gaveUp.light.png` |
 | platform=android, kind=question, state=resolvedElsewhere, cause=lost | dark | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-lost.dark.png` |
 | platform=android, kind=question, state=resolvedElsewhere, cause=lost | light | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-lost.light.png` |
+| platform=desk, kind=reconnect, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-open__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-open__cause-none.light.png` |
+| platform=desk, kind=connect, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-open__cause-none.dark.png` |
+| platform=desk, kind=connect, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-open__cause-none.light.png` |
+| platform=desk, kind=turnOn, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-open__cause-none.dark.png` |
+| platform=desk, kind=turnOn, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-turnOn__state-open__cause-none.light.png` |
+| platform=desk, kind=reconnect, state=signingIn, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-signingIn__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=signingIn, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-signingIn__cause-none.light.png` |
+| platform=desk, kind=reconnect, state=notSignedIn, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-notSignedIn__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=notSignedIn, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-notSignedIn__cause-none.light.png` |
+| platform=desk, kind=connect, state=signingIn, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-signingIn__cause-none.dark.png` |
+| platform=desk, kind=connect, state=signingIn, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-signingIn__cause-none.light.png` |
+| platform=desk, kind=connect, state=notSignedIn, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-notSignedIn__cause-none.dark.png` |
+| platform=desk, kind=connect, state=notSignedIn, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-notSignedIn__cause-none.light.png` |
+| platform=desk, kind=reconnect, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-resolved__cause-none.light.png` |
+| platform=desk, kind=reconnect, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=reconnect, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-reconnect__state-stale__cause-none.dark.png` |
+| platform=desk, kind=reconnect, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-reconnect__state-stale__cause-none.light.png` |
+| platform=desk, kind=connect, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=connect, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-resolved__cause-none.light.png` |
+| platform=desk, kind=connect, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=connect, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=connect, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-connect__state-stale__cause-none.dark.png` |
+| platform=desk, kind=connect, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-connect__state-stale__cause-none.light.png` |
+| platform=desk, kind=turnOn, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=turnOn, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-turnOn__state-resolved__cause-none.light.png` |
+| platform=desk, kind=turnOn, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=turnOn, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-turnOn__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=turnOn, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-turnOn__state-stale__cause-none.dark.png` |
+| platform=desk, kind=turnOn, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-turnOn__state-stale__cause-none.light.png` |
 | platform=desk, kind=agentQuestion, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-open__cause-none.dark.png` |
 | platform=desk, kind=agentQuestion, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-open__cause-none.light.png` |
 | platform=desk, kind=agentSeveral, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentSeveral__state-open__cause-none.dark.png` |
@@ -361,6 +492,7 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size={{s.mark}})
+- **ConnectorMark** (theme={{theme}}, platform={{platform}}, of={{card.of}}, size={{s.icon}})
 
 ## Token
 
@@ -394,6 +526,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - “Guardrail”
       - if `{{card.error}}` “Failed”
+      - if `{{card.of}}`
+        - component **ConnectorMark**
       - “{{card.what}}”
       - “{{card.time}}”
       - if `{{closes}}`
@@ -444,6 +578,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - label
         - “{{note.label}}”
         - textarea “{{note.text}}”
+    - if `{{waits}}`
+      - p role=“status” “{{waits}}”
     - if `{{problem}}`
       - p role=“status” “{{problem}}”
     - if `{{cut}}`
@@ -544,6 +680,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.”
 - “Use this one”
 - “Choose another…”
+- “Linear”
+- “Linear needs you to sign in again”
+- “The sign-in for Payments expired. Iris goes on by itself once you are back.”
+- “Reconnect”
+- “Not now”
+- “Notion”
+- “Connect Notion for Iris?”
+- “Iris needs it to read the page you linked.”
+- “To connect a new service, open Sigo on your computer or on the web.”
+- “Connect”
+- “Turn on Notion for Iris?”
+- “Iris needs it to read the page you linked. MacBook Pro is already signed in as Payments wiki.”
+- “Turn on”
 - “Should the new test cover Chrome too?”
 - “Safari and Chrome”
 - “Answer in your own words…”
@@ -572,6 +721,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.”
 - “Use pnpm, never npm”
 - “Bot settings”
+- “Open”
+- “Cancel”
 - “psql "$PROD_DATABASE_URL" <<'SQL'”
 - “UPDATE orders SET region = 'eu-”
 - “' WHERE shard =”
@@ -580,12 +731,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sent again”
 - “Approved”
 - “GitHub Issues connected”
+- “Signed in again”
+- “Connected”
+- “Turned on”
 - “Only Safari, Unit tests, Browser tests”
 - “Answered elsewhere, or the agent went on”
 - “A newer message went through”
 - “You canceled the Task”
 - “Someone else ran it”
 - “Changed in settings”
+- “Signed in again in settings”
+- “Connected in settings”
+- “Turned on in settings”
 - “No longer needed”
 - “Answered elsewhere ·”
 - “Answered on”
@@ -595,7 +752,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cancel Task”
 - “Keep it”
 - “Review”
-- “Cancel”
 - “Meta+Enter”
 - “Open chat”
 - “You corrected Iris”
@@ -604,9 +760,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Options”
 - “Actions”
 - “Cut here. 1,083 more characters”
+- “Not signed in. Nothing was changed.”
 - “Not sent. The Cloud computer did not reply.”
+- “Waiting for”
+- “… Finish the sign-in in your browser.”
 - “GitHub Issues”
 - “Issues assigned to Iris”
-- “Linear”
 - “Issues with the label bot”
 - “The Cloud computer keeps this Task. You can answer when the computer is back.”

@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_connectors::{BotConnectorTools, ConnectorsError};
+use sigo_connectors::{
+    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+};
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
@@ -110,14 +112,30 @@ pub trait SkillsPort: Send + Sync + 'static {
 
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
-    fn bot_tools<'a>(
+    /// The connections of a Bot, as text for its model.
+    fn describe_connections<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>>;
+    ) -> BoxFuture<'a, Result<String, ConnectorsError>>;
+    /// The tools that fit a search, as text for the model.
+    fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>>;
     fn execute_tool(
         &self,
+        conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>>;
+    /// What the owner has to do before the Bot can use `wanted`, when asking them helps.
+    fn missing_access<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        wanted: &'a WantedAccess,
+    ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>>;
+    /// Whether they did it.
+    fn access_standing<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        missing: &'a MissingAccess,
+    ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>>;
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.

@@ -88,6 +88,7 @@ jobs:
           pnpm proto:breaking
           pnpm lint
           pnpm tokens:check
+          pnpm connectors:check
           pnpm design:check
           pnpm email:check
           pnpm db:check

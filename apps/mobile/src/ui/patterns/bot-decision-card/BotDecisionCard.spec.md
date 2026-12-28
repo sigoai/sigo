@@ -21,14 +21,17 @@ Mobile-enlarged Decision card for Bot conversations. What a Local Task asks has 
 - `guardrail`: rule explanation, one labelled monospace block for each value that the approval uses (`"Pending action"` from an older Host daemon). A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `"Show full text"` was pressed. Blocks use `surface-terminal`, with `Approve` and `Decline with note…` buttons.
 - `error` of a turn: what happened, the last output of the model or the interrupted message, and `Retry` / `Open model settings` / `Dismiss` (decision 0122).
 - `setting`: configuration prompt and primary/secondary confirmation buttons.
+- `reconnect`, `connect`, `turnOn` (decision 0218): a connector the Bot needs, `connector` in code. While it waits it is `ConnectorCard` in `apps/mobile/src/bots/connectors`, because signing in needs the computer; once it is settled it is a line of this component. The head has the mark and name of the service instead of a kind. `Reconnect` opens the sign-in in the browser window of the system, or the code of GitHub in the Connectors sheet; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service. A service whose sign-in on the computer expired has `Reconnect` there too.
 
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false
+
+`signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
 The board is ahead of this component ([decision 0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md)): the code still has the kind `error` for a turn that failed, and no `worktree`, `gaveUp`, `lost`, `confirm` or `offline`. Those are the cards of a Local Task.
 
@@ -37,7 +40,7 @@ The board is ahead of this component ([decision 0208](../../../../../../docs/des
 | Board      | Code              | Notes                                                                                                                                                                                                                                   |
 | ---------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `platform` | —                 | `ios` or `android`, by the device; the desk card is a component of its own                                                                                                                                                              |
-| `kind`     | `card.kind`       | A question with a `cause` is `error` in code                                                                                                                                                                                            |
+| `kind`     | `card.kind`       | A question with a `cause` is `error` in code; `reconnect`, `connect` and `turnOn` are `payload.ask` of `connector`                                                                                                                      |
 | `state`    | `card.status`     | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
 | `cause`    | `payload.cause`   | `model` gave no answer, `interrupted` was cut off (decision 0122). The others are failures of a Task, which `FailedQuestionCard` shows. Nothing is sent again by itself                                                                 |
 | `focused`  | —                 | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |

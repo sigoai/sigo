@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use sigo_types::id::{ConnectionId, RoutineId};
+use sigo_types::id::RoutineId;
 use sigo_types::tool_args::ToolArgumentError;
 
 use super::super::{
@@ -118,17 +118,8 @@ pub(super) enum Trigger {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ConditionArguments {
     source_kind: String,
-    connection_id: Option<ConnectionId>,
-    tool_name: Option<String>,
-    #[serde(default = "empty_arguments")]
-    args: serde_json::Value,
     repo_path: Option<String>,
     metric: Option<String>,
-}
-
-// The connector owns its own argument schema. Keep its JSON opaque to Routines.
-fn empty_arguments() -> serde_json::Value {
-    serde_json::json!({})
 }
 
 impl Trigger {
@@ -187,26 +178,16 @@ impl Trigger {
                 threshold,
                 rearm_threshold,
             } => {
-                let source = match source.source_kind.as_str() {
-                    "repository" => Ok(ConditionSource::Repository {
-                        repo_path: source.repo_path.unwrap_or_default(),
-                        metric: source.metric.unwrap_or_default(),
-                    }),
-                    "connector" => source
-                        .connection_id
-                        .map(|connection_id| ConditionSource::Connector {
-                            connection_id,
-                            tool_name: source.tool_name.unwrap_or_default(),
-                            args: source.args,
-                            metric: source.metric.unwrap_or_default(),
-                        })
-                        .ok_or(crate::RoutineError::Invalid(
-                            "Invalid connector condition source.",
-                        )),
-                    _ => Err(crate::RoutineError::Invalid(
-                        "Invalid condition sourceKind.",
-                    )),
-                };
+                if source.source_kind != "repository" {
+                    return Err(ToolArgumentError::new(
+                        "trigger.source.sourceKind",
+                        "watch a repository; to follow a service, use a schedule or webhook trigger",
+                    ));
+                }
+                let source = Ok(ConditionSource::Repository {
+                    repo_path: source.repo_path.unwrap_or_default(),
+                    metric: source.metric.unwrap_or_default(),
+                });
                 let condition = ConditionInput {
                     operator: operator.unwrap_or_else(|| "gt".to_owned()),
                     poll_interval_ms: poll_interval_ms

@@ -1,5 +1,12 @@
 import { type BotDecisionCardView, type ErrorDecisionPayload } from "@sigo/bots/contract";
-import { AlertTriangle, HelpCircle, Package, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import {
+  AlertTriangle,
+  HelpCircle,
+  Package,
+  Plug,
+  ShieldAlert,
+  SlidersHorizontal,
+} from "lucide-react";
 
 import { cn } from "./lib/utils.ts";
 
@@ -38,6 +45,8 @@ export function kindMetaOf(
       return { label: "Failed", toneClass: "text-danger" };
     case "setting":
       return { label: "Setting", toneClass: "text-fg-muted" };
+    case "connector":
+      return { label: card.payload.service, toneClass: "text-fg-subtle" };
   }
 }
 
@@ -53,6 +62,8 @@ export function KindIcon({ kind }: { readonly kind: BotDecisionCardView["kind"] 
       return <AlertTriangle aria-hidden="true" className="size-3.5 flex-none" />;
     case "setting":
       return <SlidersHorizontal aria-hidden="true" className="size-3.5 flex-none" />;
+    case "connector":
+      return <Plug aria-hidden="true" className="size-3.5 flex-none" />;
   }
 }
 

@@ -14,6 +14,7 @@ mod options;
 mod record;
 mod send;
 mod shell;
+mod stopped;
 mod wrappers;
 
 #[cfg(test)]
@@ -26,6 +27,7 @@ pub(super) use self::judge::{BadAnswer, ToBot, Took, answer_of_bot, prompt};
 pub(crate) use self::record::{Asked, AskedKind, Record, Records};
 pub(crate) use self::send::AnswerSender;
 pub(super) use self::send::may_have_arrived;
+pub(super) use self::stopped::{NextStop, next_stop};
 use super::state::fits_fence;
 use crate::attempt_machine::RequestClass;
 use crate::records::BotGuardrailRule;

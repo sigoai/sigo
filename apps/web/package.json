@@ -39,6 +39,7 @@
     "@sigo/environment": "workspace:*",
     "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
+    "@sigo/golden-vectors": "workspace:*",
     "@sigo/keymap": "workspace:*",
     "@sigo/layout": "workspace:*",
     "@sigo/model-access": "workspace:*",

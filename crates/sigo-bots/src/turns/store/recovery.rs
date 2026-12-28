@@ -5,7 +5,7 @@ use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine}
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_store::row_id;
-use sigo_types::id::{BotId, ConnectionId, DecisionCardId};
+use sigo_types::id::{BotId, DecisionCardId};
 use sigo_types::time::UnixMs;
 
 /// The new version number makes the Host daemon refuse an answer to the old payload.
@@ -50,13 +50,8 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
         let text = serde_json::from_str::<Value>(&args_json)
             .ok()
             .and_then(|args| {
-                let connection_id = payload
-                    .get("connectionId")
-                    .and_then(Value::as_str)
-                    .map(ConnectionId::try_from)
-                    .transpose()
-                    .ok()?;
-                ApprovalText::for_call(&tool_name, connection_id.as_ref(), &args).ok()
+                let connection = payload.get("connectionId").and_then(Value::as_str);
+                ApprovalText::for_call(&tool_name, connection, &args).ok()
             });
         match text {
             Some(text) => text.add_to(&mut payload),

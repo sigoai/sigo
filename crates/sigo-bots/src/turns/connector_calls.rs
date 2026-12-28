@@ -1,91 +1,241 @@
-//! Calls of a Bot to a connector: which connector, what needs an approval, and the record of each call.
+//! The tools a Bot has for all its connections: one finds tools, one calls a tool, and one asks for a
+//! connection. Every model driver gets the same (ADR-0110). Also what a call needs approved, and the
+//! record of each call.
 
+use super::connection_waits::{REQUEST_CONNECTION, WaitingCall, request_connection_spec};
 use super::{
-    ConnectorCall, ConnectorCallError, ConnectorOutcome, ConnectorToolInput, ConnectorToolResult,
-    McpToolRoute, McpToolRouting, ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow,
-    ToolEffect, ToolExecutionResult, ToolRunError, TurnEngine, Value, canonical_json,
+    BrainToolSpec, ConnectorOutcome, ConnectorToolInput, ConnectorToolResult, ConversationKind,
+    ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow, ToolEffect,
+    ToolExecutionResult, ToolRunError, ToolSearch, TurnEngine, Value, canonical_json,
     compute_intent_hash, compute_tool_args_hash, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
-use sigo_types::id::{BotId, ConnectionId, TurnId};
+use crate::turn_machine::ConnectionWaitKind;
+use sigo_connectors::{ConnectorFailureKind, WantedAccess};
+use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
 
-impl TurnEngine {
-    /// Turns a declared connector tool name and its arguments into the action to run.
-    pub(super) fn resolve_connector_call(
-        &self,
-        call: ModelToolCall,
-        routing: &McpToolRouting,
-    ) -> Result<ConnectorCall, ConnectorCallError> {
-        let ModelToolCall {
-            id: call_id,
-            name,
-            arguments,
-        } = call;
-        if self.ports.connectors.is_none() {
-            return Err(ConnectorCallError::RuntimeUnavailable(name));
-        }
-        let route = routing
-            .routes
-            .get(&name)
-            .ok_or_else(|| ConnectorCallError::NotDeclared(name.clone()))?;
-        let non_empty = |key: &str| {
-            arguments
+pub(super) const SEARCH_TOOLS: &str = "connectors_search_tools";
+pub(super) const CALL_TOOL: &str = "connectors_call_tool";
+
+/// The effect in the record of a connector call. The connector policy finds out what a tool does
+/// when it runs, so the record holds the strongest: a crash never runs the call a second time.
+const RECORDED_EFFECT: ToolEffect = ToolEffect::ExternalSend;
+
+pub(super) fn connector_tool_specs() -> [BrainToolSpec; 3] {
+    [
+        request_connection_spec(),
+        BrainToolSpec {
+            name: SEARCH_TOOLS.to_owned(),
+            description: "Find tools of the services this Bot is connected to, by what they do. Returns their names, what they take and what they may do. Search before you call a tool; a search that fits nothing says so.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "Two or three English words that name the action and its object, such as \"create issue\". Every word has to match."
+                    },
+                    "connectionId": {
+                        "type": "string",
+                        "maxLength": 128,
+                        "description": "Search only this connection."
+                    }
+                },
+                "required": ["query"]
+            }),
+        },
+        BrainToolSpec {
+            name: CALL_TOOL.to_owned(),
+            description: format!(
+                "Call a tool that {SEARCH_TOOLS} found. Some calls wait for the owner's approval."
+            ),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "connectionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+                    "toolName": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "args": {
+                        "type": "object",
+                        "description": "What the tool takes, as its inputSchema says."
+                    }
+                },
+                "required": ["connectionId", "toolName"]
+            }),
+        },
+    ]
+}
+
+/// One tool of a connection, as the model asked for it.
+pub(super) struct ConnectorCall {
+    pub(super) call_id: ToolCallId,
+    pub(super) connection_id: ConnectionId,
+    pub(super) tool_name: String,
+    pub(super) args: Value,
+}
+
+/// Why a call names no tool that could run. The text goes back to the model.
+#[derive(Debug, thiserror::Error)]
+enum BadConnectorCall {
+    #[error("{CALL_TOOL} needs {0}.")]
+    Missing(&'static str),
+    #[error("connectionId is not the id of a connection.")]
+    ConnectionId(#[source] sigo_types::id::IdError),
+    #[error("args must be a JSON object.")]
+    Args,
+}
+
+impl ConnectorCall {
+    fn parse(call: &ModelToolCall) -> Result<Self, BadConnectorCall> {
+        let text = |key: &'static str| {
+            call.arguments
                 .get(key)
                 .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned)
+                .filter(|text| !text.is_empty())
+                .ok_or(BadConnectorCall::Missing(key))
         };
-        let nested_args = || arguments.get("args").filter(|v| v.is_object()).cloned();
-        Ok(match route {
-            McpToolRoute::FirstParty {
-                connection_id,
-                effect,
-            } => ConnectorCall {
-                call_id,
-                connection_id: non_empty("connectionId")
-                    .map(|id| {
-                        id.parse()
-                            .map_err(|_| ConnectorCallError::MissingArgument("connectionId"))
-                    })
-                    .transpose()?
-                    .unwrap_or_else(|| connection_id.clone()),
-                effect: *effect,
-                args: nested_args().unwrap_or_else(|| {
-                    let mut own = arguments.as_object().cloned().unwrap_or_default();
-                    own.remove("connectionId");
-                    Value::Object(own)
-                }),
-                tool_name: name,
-            },
-            McpToolRoute::RemoteMcpDirect {
-                connection_id,
-                remote_tool_name,
-                effect,
-            } => ConnectorCall {
-                call_id,
-                connection_id: connection_id.clone(),
-                tool_name: remote_tool_name.clone(),
-                effect: *effect,
-                args: arguments,
-            },
-            McpToolRoute::RemoteMcpGeneric => ConnectorCall {
-                call_id,
-                connection_id: non_empty("connectionId")
-                    .and_then(|id| id.parse().ok())
-                    .ok_or(ConnectorCallError::MissingArgument("connectionId"))?,
-                tool_name: non_empty("toolName")
-                    .ok_or(ConnectorCallError::MissingArgument("toolName"))?,
-                // The manifest entry is only looked up when the call runs; assume the strongest.
-                effect: ToolEffect::ExternalSend,
-                args: nested_args().unwrap_or_else(|| serde_json::json!({})),
-            },
+        let connection_id = text("connectionId")?
+            .parse()
+            .map_err(BadConnectorCall::ConnectionId)?;
+        let args = match call.arguments.get("args") {
+            None | Some(Value::Null) => serde_json::json!({}),
+            Some(args) if args.is_object() => args.clone(),
+            Some(_) => return Err(BadConnectorCall::Args),
+        };
+        Ok(Self {
+            call_id: call.id.clone(),
+            connection_id,
+            tool_name: text("toolName")?.to_owned(),
+            args,
         })
+    }
+}
+
+impl TurnEngine {
+    /// Runs one tool call of a model, whichever driver asked for it.
+    pub(super) async fn run_model_call(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        call: ModelToolCall,
+        preapproved_call_id: Option<&ToolCallId>,
+    ) -> Result<ToolCallFlow, ToolRunError> {
+        if call.name == REQUEST_CONNECTION
+            && let Some(connectors) = self.ports.connectors.as_ref()
+        {
+            return self
+                .request_connection(&**connectors, bot_id, turn_id, &call)
+                .await;
+        }
+        if call.name != CALL_TOOL {
+            return self
+                .handle_tool_call(bot_id, turn_id, call, preapproved_call_id)
+                .await;
+        }
+        match ConnectorCall::parse(&call) {
+            Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
+            Err(why) => {
+                self.answer_model_call(bot_id, turn_id, &call, why.to_string(), true)
+                    .await
+            }
+        }
+    }
+
+    /// Records a call that runs nothing, with what the model reads instead.
+    pub(super) async fn answer_model_call(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        call: &ModelToolCall,
+        text: String,
+        is_error: bool,
+    ) -> Result<ToolCallFlow, ToolRunError> {
+        let store = &self.core.turn_store;
+        let not_run = |reason: StoreError| ToolRunError::NotRun {
+            tool: call.name.clone(),
+            reason: reason.into(),
+        };
+        let now_ms = self.core.now_ms();
+        let answer = ToolExecutionResult {
+            text,
+            is_error,
+            details: None,
+        };
+        store
+            .record_tool_in_flight(
+                bot_id,
+                &call.id,
+                turn_id,
+                &call.name,
+                ToolEffect::Read,
+                &canonical_json(&call.arguments),
+                &compute_tool_args_hash(bot_id, &call.name, &call.arguments),
+                false,
+                now_ms,
+            )
+            .await
+            .map_err(not_run)?;
+        store
+            .record_tool_committed(
+                bot_id, &call.id, turn_id, &call.name, &answer, false, now_ms,
+            )
+            .await
+            .map_err(not_run)?;
+        Ok(ToolCallFlow::Continue)
+    }
+
+    /// Finds tools for the model. The descriptions come from the catalog's services and from servers
+    /// that the owner reviewed, and stay inside their fence, so reading them does not taint the turn:
+    /// otherwise no `own_write` could run without a question.
+    pub(super) async fn search_connector_tools(
+        &self,
+        bot_id: &BotId,
+        args: &Value,
+    ) -> tools::ExecutedToolOutcome {
+        let finished = |text: String, is_error: bool| tools::ExecutedToolOutcome {
+            result: ToolExecutionResult {
+                text,
+                is_error,
+                details: None,
+            },
+            memory_receipt: None,
+            documents_updated: false,
+            tainted_output: false,
+        };
+        let Some(connectors) = self.ports.connectors.as_ref() else {
+            return finished("Connectors are unavailable.".to_owned(), true);
+        };
+        let text = |key: &str| args.get(key).and_then(Value::as_str);
+        let Ok(connection_id) = text("connectionId")
+            .filter(|id| !id.is_empty())
+            .map(str::parse)
+            .transpose()
+        else {
+            return finished(
+                "connectionId is not the id of a connection.".to_owned(),
+                true,
+            );
+        };
+        let found = connectors
+            .search_tools(ToolSearch {
+                bot_id: bot_id.clone(),
+                query: text("query").unwrap_or_default().to_owned(),
+                connection_id,
+            })
+            .await;
+        match found {
+            Ok(text) => finished(text, false),
+            Err(error) => {
+                let error = sigo_types::error::IntoDomainError::into_domain_error(error);
+                finished(error.message, true)
+            }
+        }
     }
 
     /// Runs a connector action behind its write-ahead record, or parks the turn when the
     /// connector policy asks for approval. The policy is evaluated by the same request that runs
     /// the action, so the record has to be saved before asking.
-    pub(super) async fn handle_connector_call(
+    async fn handle_connector_call(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -110,7 +260,7 @@ impl TurnEngine {
                 &call.call_id,
                 turn_id,
                 &call.tool_name,
-                call.effect,
+                RECORDED_EFFECT,
                 &args_json,
                 &args_hash,
                 tainted,
@@ -118,6 +268,27 @@ impl TurnEngine {
             )
             .await
             .map_err(not_run)?;
+        self.run_recorded_connector_call(bot_id, turn_id, call, tainted, None)
+            .await
+    }
+
+    /// Runs a connector call whose write-ahead record is saved, or parks the turn when the owner has to
+    /// approve it or to connect the service first. `approved_rule` is the rule of the card with which
+    /// the owner approved this exact call.
+    pub(super) async fn run_recorded_connector_call(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        call: &ConnectorCall,
+        tainted: bool,
+        approved_rule: Option<&str>,
+    ) -> Result<ToolCallFlow, ToolRunError> {
+        let store = &self.core.turn_store;
+        let not_run = |reason: StoreError| ToolRunError::NotRun {
+            tool: call.tool_name.clone(),
+            reason: reason.into(),
+        };
+        let args_json = canonical_json(&call.args);
         wait_at_barrier("before_tool_exec").await;
 
         let outcome = self
@@ -128,14 +299,29 @@ impl TurnEngine {
                 &call.tool_name,
                 &args_json,
                 tainted,
-                false,
+                approved_rule,
             )
             .await;
         let executed = match outcome {
             ConnectorOutcome::Finished(executed) => executed,
+            ConnectorOutcome::NeedsConnection(missing) => {
+                let waiting = WaitingCall {
+                    call_id: &call.call_id,
+                    tool_name: &call.tool_name,
+                    effect: RECORDED_EFFECT,
+                    kind: ConnectionWaitKind::Call,
+                    args: &call.args,
+                };
+                return self
+                    .wait_for_connection(bot_id, turn_id, waiting, &missing, None)
+                    .await;
+            }
             ConnectorOutcome::NeedsApproval(response) => {
-                let text =
-                    ApprovalText::for_call(&call.tool_name, Some(&call.connection_id), &call.args);
+                let text = ApprovalText::for_call(
+                    &call.tool_name,
+                    Some(&response.connection_name),
+                    &call.args,
+                );
                 let text = match text {
                     Ok(text) => text,
                     Err(too_long) => {
@@ -171,10 +357,10 @@ impl TurnEngine {
                         turn_id: turn_id.to_owned(),
                         call_id: call.call_id.clone(),
                         tool_name: call.tool_name.clone(),
-                        effect: call.effect,
+                        effect: RECORDED_EFFECT,
                         args_json,
                         intent_hash,
-                        args_hash,
+                        args_hash: compute_tool_args_hash(bot_id, &call.tool_name, &call.args),
                         tainted_at_call: tainted,
                         signal_key,
                         card_payload,
@@ -212,7 +398,7 @@ impl TurnEngine {
 
     /// Closes the write-ahead record of a connector call that did not run, with the reason for the
     /// model.
-    pub(super) async fn commit_refused_call(
+    async fn commit_refused_call(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -243,12 +429,12 @@ impl TurnEngine {
     }
 
     /// Asks the connector runtime to run one action. The caller must have saved its write-ahead
-    /// record; `approved` is true only for the exact call a user approved.
+    /// record; `approved_rule` is set only for the exact call a user approved.
     #[expect(
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub(super) async fn run_connector_action(
+    async fn run_connector_action(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -256,7 +442,7 @@ impl TurnEngine {
         tool_name: &str,
         args_json: &str,
         tainted: bool,
-        approved: bool,
+        approved_rule: Option<&str>,
     ) -> ConnectorOutcome {
         let finished = |text: String, is_error: bool, tainted_output: bool| {
             ConnectorOutcome::Finished(tools::ExecutedToolOutcome {
@@ -278,14 +464,20 @@ impl TurnEngine {
             );
         };
         let result = connectors
-            .execute_tool(ConnectorToolInput {
-                bot_id: bot_id.clone(),
-                connection_id: connection_id.clone(),
-                tool_name: tool_name.to_owned(),
-                args_json: args_json.to_owned(),
-                tainted,
-                guardrail_approved: approved,
-            })
+            .execute_tool(
+                // Every turn belongs to the owner's conversation until Outside conversations exist
+                // (SIGO-1338).
+                ConversationKind::Owner,
+                ConnectorToolInput {
+                    bot_id: bot_id.clone(),
+                    connection_id: connection_id.clone(),
+                    tool_name: tool_name.to_owned(),
+                    args_json: args_json.to_owned(),
+                    tainted,
+                    guardrail_approved: approved_rule.is_some(),
+                    approved_rule: approved_rule.map(str::to_owned),
+                },
+            )
             .await;
         let (text, is_error, tainted_output) = match result {
             Err(error) => {
@@ -296,16 +488,22 @@ impl TurnEngine {
                     false,
                 );
             }
-            Ok(ConnectorToolResult::NeedsApproval(approval)) if !approved => {
+            // Also after an approval, when the tool does more by now than the card said.
+            Ok(ConnectorToolResult::NeedsApproval(approval)) => {
                 return ConnectorOutcome::NeedsApproval(approval);
             }
-            Ok(ConnectorToolResult::NeedsApproval(approval)) => (
-                format!("{}: {}", approval.code, approval.message),
-                true,
-                false,
-            ),
             Ok(ConnectorToolResult::Success { text, tainted, .. }) => (text, false, tainted),
             Ok(ConnectorToolResult::Failure(failure)) => {
+                // Nothing of the service was read, so a wait does not taint the turn.
+                if matches!(
+                    failure.kind,
+                    ConnectorFailureKind::SignInEnded | ConnectorFailureKind::TurnedOff
+                ) && let Ok(Some(missing)) = connectors
+                    .missing_access(bot_id, &WantedAccess::Connection(connection_id.clone()))
+                    .await
+                {
+                    return ConnectorOutcome::NeedsConnection(missing);
+                }
                 let mut text = format!("{}: {}", failure.code, failure.message);
                 if !failure.text.is_empty() {
                     // The connector already fenced this untrusted remote text.

@@ -16,7 +16,7 @@ interface FailedTaskView {
   readonly tries: number;
 }
 
-/** What failed. The first four belong to a Task; the others are a turn of the Bot itself. */
+/** What failed. The first five belong to a Task; the others are a turn of the Bot itself. */
 export type FailureCauseView =
   | ({
       readonly kind: "worktree";
@@ -31,6 +31,8 @@ export type FailureCauseView =
       readonly said?: string;
     } & FailedTaskView)
   | ({ readonly kind: "lost" } & FailedTaskView)
+  /** The Bot stopped the agent and nobody works on the Task since. */
+  | ({ readonly kind: "stopped" } & FailedTaskView)
   | {
       readonly kind: "model";
       /** The model or its provider, such as `DeepSeek`. */
@@ -136,6 +138,14 @@ export function failureWords(cause: FailureCauseView, botName: string): FailureW
         about: cause.taskTitle,
         title: "The agent\u2019s terminal closed before it was done. Start again?",
         text: `${cause.tries > 1 ? `It happened ${times(cause.tries)}. ` : ""}Anything it changed is still in the Worktree.`,
+        steps: [{ label: "Start again", kind: "restart" }, tell, CANCEL],
+        ask,
+      };
+    case "stopped":
+      return {
+        about: cause.taskTitle,
+        title: "The agent was stopped before it was done. Start again?",
+        text: "Anything it changed is still in the Worktree.",
         steps: [{ label: "Start again", kind: "restart" }, tell, CANCEL],
         ask,
       };

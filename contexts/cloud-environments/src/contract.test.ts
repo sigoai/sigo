@@ -170,64 +170,61 @@ describe("path matchers and token hashing", () => {
 });
 
 describe("stateless OAuth callback redirector", () => {
-  test("forwards code and state in URL fragment only to allowlisted origins", () => {
-    const webResult = buildOAuthCallbackRedirect({
-      webOrigin: "https://web.test",
-      searchParams: new URLSearchParams({
-        code: "oauth-code-123",
-        state: "csrf-state-xyz",
-        return_to: "https://web.test/connectors/callback",
-      }),
-    });
-    assert.equal(webResult.ok, true);
-    if (webResult.ok) {
-      assert.equal(
-        webResult.location,
-        "https://web.test/connectors/callback#code=oauth-code-123&state=csrf-state-xyz",
-      );
-    }
+  const web = "https://web.test";
+  /** A state as `sigo-connectors` writes it. */
+  const stateFor = (target: string) => `random_part-1.${Buffer.from(target).toString("base64url")}`;
+  const redirect = (params: Record<string, string>, webOrigin: string | undefined = web) =>
+    buildOAuthCallbackRedirect({ webOrigin, searchParams: new URLSearchParams(params) });
 
-    const mobileResult = buildOAuthCallbackRedirect({
-      webOrigin: "https://web.test",
-      searchParams: new URLSearchParams({
-        code: "mob-code",
-        state: "mob-state",
-        return_to: "sigo://connectors/oauth",
-      }),
-    });
-    assert.equal(mobileResult.ok, true);
-    if (mobileResult.ok) {
-      assert.equal(mobileResult.location, "sigo://connectors/oauth#code=mob-code&state=mob-state");
+  test("hands the answer to the app that started the sign-in, in the fragment", () => {
+    for (const target of [
+      "https://web.test/oauth/callback?service=https%3A%2F%2Fapi.test",
+      "http://127.0.0.1:4173/oauth/callback",
+      "sigo://oauth/callback",
+      "sh.sigo.desktop://oauth/callback",
+    ]) {
+      const state = stateFor(target);
+      const result = redirect({ code: "code-1", state, iss: "https://mcp.example" });
+      assert.deepEqual(result, {
+        ok: true,
+        location: `${target}#code=code-1&state=${state}&iss=https%3A%2F%2Fmcp.example`,
+      });
     }
-
-    const desktopResult = buildOAuthCallbackRedirect({
-      webOrigin: "https://web.test",
-      searchParams: new URLSearchParams({
-        error: "access_denied",
-        error_description: "user cancelled",
-        state: "desk-state",
-        return_to: "sh.sigo.desktop:/connectors/oauth",
-      }),
+    const state = stateFor("sh.sigo.desktop://oauth/callback");
+    assert.deepEqual(redirect({ error: "access_denied", error_description: "words", state }), {
+      ok: true,
+      location: `sh.sigo.desktop://oauth/callback#state=${state}&error=access_denied`,
     });
-    assert.equal(desktopResult.ok, true);
-    if (desktopResult.ok) {
-      assert.equal(
-        desktopResult.location,
-        "sh.sigo.desktop:/connectors/oauth#state=desk-state&error=access_denied&error_description=user+cancelled",
-      );
-    }
   });
 
-  test("rejects open redirect targets outside allowlist", () => {
-    const rejected = buildOAuthCallbackRedirect({
-      webOrigin: "https://web.test",
-      searchParams: new URLSearchParams({
-        code: "stolen",
-        state: "s1",
-        return_to: "https://evil.example/steal",
-      }),
+  test("rejects a state that leads outside Sigo", () => {
+    for (const target of [
+      "https://evil.example/steal",
+      "https://web.test.evil.example/",
+      "https://user@web.test/",
+      "https://web.test/#fragment",
+      "javascript:alert(1)",
+      "",
+    ])
+      assert.deepEqual(redirect({ code: "stolen", state: stateFor(target) }), {
+        ok: false,
+        error: "invalid_redirect",
+      });
+    assert.deepEqual(redirect({ code: "stolen", state: "random.%%%" }), {
+      ok: false,
+      error: "invalid_redirect",
     });
-    assert.deepEqual(rejected, { ok: false, error: "invalid_redirect" });
+  });
+
+  test("a state that names no app ends on the Web", () => {
+    assert.deepEqual(redirect({ error: "server_error" }), {
+      ok: true,
+      location: "https://web.test/oauth/callback#error=server_error",
+    });
+    assert.deepEqual(redirect({ state: stateFor(`${web}/oauth/callback`) }), {
+      ok: false,
+      error: "invalid_request",
+    });
   });
 });
 

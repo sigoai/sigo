@@ -448,6 +448,16 @@
       }
     },
     {
+      "name": "connector_sign_in_returned",
+      "wireHex": "9a01140a12636f64653d632d312673746174653d732d31",
+      "wireBase64": "mgEUChJjb2RlPWMtMSZzdGF0ZT1zLTE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "connectorSignInReturned",
+        "answer": "code=c-1&state=s-1"
+      }
+    },
+    {
       "name": "carrier_stream_opened",
       "wireHex": "5a020801",
       "wireBase64": "WgIIAQ==",

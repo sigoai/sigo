@@ -1,22 +1,23 @@
 //! SQLite WAL store for Connectors (`conn_*` tables inside `bots.sqlite`) using `sigo-store`.
-use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{
-    BotId, ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId, OAuthClientId,
-};
 
 use std::path::Path;
 
-use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
-use sigo_types::secret::SecretString;
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId};
 use thiserror::Error;
 
-use crate::mcp_manifest::drift_kind_of_old_summary;
-use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
+use crate::mcp_manifest::{
+    McpFrozenManifest, McpFrozenTool, McpLiveTool, NEVER_APPROVED, diff_mcp_manifest,
+    drift_kind_of_old_summary, unreviewed_mcp_manifest,
+};
+use crate::migration::ConnectionKind;
+use crate::policy::GrantLevel;
+use crate::vault::{ConnectorVault, VaultError};
 
+/// One sign-in to a connector, shared by the Bots of the computer.
 #[derive(Debug, Clone)]
 pub(crate) struct StoredConnection {
     pub id: ConnectionId,
@@ -24,30 +25,44 @@ pub(crate) struct StoredConnection {
     pub connector_id: ConnectorId,
     pub kind: String,
     pub display_name: String,
-    pub external_account_id: ExternalAccountId,
+    /// `None` while the service has not said whose account it is.
+    pub external_account_id: Option<ExternalAccountId>,
     pub external_account_label: String,
-    pub api_base_url: String,
     pub scopes: Vec<String>,
     pub status: String,
     pub last_error: Option<String>,
-    pub mcp_server_url: Option<String>,
-    pub has_authorized_at: bool,
-    pub authorized_at: i64,
+    pub authorized_at: Option<i64>,
     pub updated_at: i64,
+    /// Set for a server that the owner added, like `mcp_manifest`.
+    pub server_url: Option<String>,
     pub mcp_manifest: Option<McpFrozenManifest>,
 }
 
+/// The tools of a catalog server and when it listed them.
+#[derive(Debug, Clone)]
+pub(crate) struct StoredToolList {
+    pub tools: Vec<McpLiveTool>,
+    pub listed_at: i64,
+}
+
+/// `listed_at` of a list that the server took back.
+pub(crate) const NEVER_LISTED: i64 = 0;
+
+/// What one Bot may do with a connection.
 #[derive(Debug, Clone)]
 pub(crate) struct StoredGrant {
     pub bot_id: BotId,
     pub connection_id: ConnectionId,
     pub level: String,
-    pub own_write_auto: bool,
     pub updated_at: i64,
 }
 
-pub(crate) const UNREADABLE_CREDENTIAL: &str =
-    "The stored credential could not be read. Reconnect to continue.";
+/// A connection that was just signed in to, with the grant of the Bot it was started from.
+#[derive(Debug)]
+pub(crate) struct Connected {
+    pub connection: StoredConnection,
+    pub grant: Option<StoredGrant>,
+}
 
 const MIG_V1_SQL: &str = "
 CREATE TABLE IF NOT EXISTS conn_connections (
@@ -128,11 +143,239 @@ CREATE TABLE IF NOT EXISTS conn_mcp_manifests (
 );
 ";
 
-const CONNECTORS_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "connectors_initial_schema",
-    sql: MIG_V1_SQL,
-}];
+/// Connections become sign-ins to remote MCP servers (ADR-0110).
+///
+/// - A GitHub, Linear or Sentry connection keeps its id and its grants. Its token was made for the
+///   service's REST API, so it is dropped and the owner signs in again.
+/// - Slack is a connector no more: its connections go, with their grants.
+/// - A server that the owner added keeps its credential and its reviewed tools.
+///
+/// The new tables are filled first and the old ones dropped children first: with foreign keys on,
+/// dropping `conn_connections` would delete every grant that still points to it. Renaming a table
+/// also moves the references to it.
+const MIG_V2_SQL: &str = "
+CREATE TABLE conn_connections_new (
+    id TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('catalog', 'owner_added')),
+    display_name TEXT NOT NULL,
+    external_account_id TEXT NOT NULL,
+    external_account_label TEXT NOT NULL,
+    server_url TEXT CHECK ((server_url IS NOT NULL) = (kind = 'owner_added')),
+    scopes_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'reauth_required', 'disconnected')),
+    last_error TEXT,
+    key_version INTEGER,
+    wrapped_dek TEXT,
+    dek_iv TEXT,
+    dek_tag TEXT,
+    secret_ciphertext TEXT,
+    secret_iv TEXT,
+    secret_tag TEXT,
+    authorized_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+INSERT INTO conn_connections_new (
+    id, environment_id, connector_id, kind, display_name, external_account_id,
+    external_account_label, scopes_json, status, last_error, authorized_at, created_at, updated_at
+)
+SELECT id, environment_id, connector_id, 'catalog', display_name, external_account_id,
+       external_account_label, '[]',
+       CASE status WHEN 'disconnected' THEN 'disconnected' ELSE 'reauth_required' END,
+       CASE status WHEN 'disconnected' THEN NULL
+            ELSE 'Sigo connects to this service in a new way. Sign in again.' END,
+       authorized_at, created_at, updated_at
+FROM conn_connections
+WHERE kind = 'first_party' AND connector_id IN ('github', 'linear', 'sentry');
+
+INSERT INTO conn_connections_new
+SELECT id, environment_id, connector_id, 'owner_added', display_name, external_account_id,
+       external_account_label, COALESCE(mcp_server_url, api_base_url), scopes_json,
+       CASE WHEN status IN ('active', 'disconnected') THEN status ELSE 'reauth_required' END,
+       last_error, key_version, wrapped_dek, dek_iv, dek_tag, secret_ciphertext, secret_iv,
+       secret_tag, authorized_at, created_at, updated_at
+FROM conn_connections
+WHERE kind = 'mcp';
+
+CREATE TABLE conn_grants_new (
+    bot_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    level TEXT NOT NULL CHECK (level IN ('off', 'read', 'write')),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, connection_id),
+    FOREIGN KEY (connection_id) REFERENCES conn_connections_new(id) ON DELETE CASCADE
+);
+
+INSERT INTO conn_grants_new (bot_id, connection_id, level, updated_at)
+SELECT bot_id, connection_id, level, updated_at
+FROM conn_grants
+WHERE connection_id IN (SELECT id FROM conn_connections_new);
+
+CREATE TABLE conn_mcp_manifests_new (
+    connection_id TEXT PRIMARY KEY,
+    server_url TEXT NOT NULL,
+    server_name TEXT NOT NULL,
+    manifest_hash TEXT NOT NULL,
+    tools_json TEXT NOT NULL,
+    has_drift INTEGER NOT NULL DEFAULT 0,
+    approved_at INTEGER NOT NULL,
+    approved_by TEXT NOT NULL,
+    last_checked_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (connection_id) REFERENCES conn_connections_new(id) ON DELETE CASCADE
+);
+
+INSERT INTO conn_mcp_manifests_new
+SELECT connection_id, server_url, server_name, manifest_hash, tools_json, has_drift, approved_at,
+       approved_by, last_checked_at, updated_at
+FROM conn_mcp_manifests
+WHERE connection_id IN (SELECT id FROM conn_connections_new);
+
+DROP TABLE conn_oauth_states;
+DROP TABLE conn_mcp_manifests;
+DROP TABLE conn_grants;
+DROP TABLE conn_connections;
+ALTER TABLE conn_connections_new RENAME TO conn_connections;
+ALTER TABLE conn_grants_new RENAME TO conn_grants;
+ALTER TABLE conn_mcp_manifests_new RENAME TO conn_mcp_manifests;
+
+CREATE INDEX conn_connections_env_idx
+    ON conn_connections (environment_id, connector_id, updated_at DESC);
+CREATE INDEX conn_grants_conn_idx ON conn_grants (connection_id);
+
+CREATE TABLE conn_tool_lists (
+    connection_id TEXT PRIMARY KEY,
+    tools_json TEXT NOT NULL,
+    listed_at INTEGER NOT NULL,
+    FOREIGN KEY (connection_id) REFERENCES conn_connections(id) ON DELETE CASCADE
+);
+";
+
+/// Signing in by OAuth (ADR-0110): sign-ins that wait for the browser, and Sigo's registrations with
+/// authorization servers. The callback address is part of a registration, and it changes when the
+/// computer is linked to another account service.
+const MIG_V3_SQL: &str = "
+CREATE TABLE conn_oauth_clients (
+    id TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    sealed_client TEXT NOT NULL,
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (environment_id, issuer, redirect_uri)
+);
+
+CREATE TABLE conn_oauth_states (
+    state TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    registration_id TEXT,
+    sealed_sign_in TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+";
+
+/// A Bot uses at most one connection of a connector, and a server that the owner added is on or off
+/// (ADR-0110).
+///
+/// - `connector_key` names the connector of a connection: its catalog id, or the address of an added
+///   server. A grant holds it too, tied to its connection by the foreign key, so that one index can
+///   allow a Bot a single grant that is not `off` for each connector.
+/// - A Bot with several of them keeps the one that works, else the one the owner set last.
+/// - Every tool of an added server asks each time. One that ran at once because its server called it
+///   read-only asks too, and `read`, which would leave nothing to use, becomes `write`.
+const MIG_V4_SQL: &str = "
+ALTER TABLE conn_connections ADD COLUMN connector_key TEXT
+    GENERATED ALWAYS AS (COALESCE(server_url, connector_id)) VIRTUAL;
+CREATE UNIQUE INDEX conn_connections_key_idx ON conn_connections (id, connector_key);
+
+CREATE TABLE conn_grants_new (
+    bot_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    connector_key TEXT NOT NULL,
+    level TEXT NOT NULL CHECK (level IN ('off', 'read', 'write')),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, connection_id),
+    FOREIGN KEY (connection_id, connector_key) REFERENCES conn_connections (id, connector_key)
+        ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+INSERT INTO conn_grants_new (bot_id, connection_id, connector_key, level, updated_at)
+SELECT bot_id, connection_id, connector_key,
+       CASE WHEN level = 'off' OR place > 1 THEN 'off'
+            WHEN kind = 'owner_added' THEN 'write'
+            ELSE level END,
+       updated_at
+FROM (
+    SELECT g.bot_id, g.connection_id, c.connector_key, c.kind, g.level, g.updated_at,
+           ROW_NUMBER() OVER (
+               PARTITION BY g.bot_id, c.connector_key
+               ORDER BY g.level = 'off',
+                        CASE c.status WHEN 'active' THEN 0 WHEN 'reauth_required' THEN 1 ELSE 2 END,
+                        g.updated_at DESC, c.updated_at DESC, g.connection_id
+           ) AS place
+    FROM conn_grants g
+    JOIN conn_connections c ON c.id = g.connection_id
+);
+
+DROP TABLE conn_grants;
+ALTER TABLE conn_grants_new RENAME TO conn_grants;
+CREATE INDEX conn_grants_conn_idx ON conn_grants (connection_id, connector_key);
+CREATE UNIQUE INDEX conn_grants_one_connection_idx
+    ON conn_grants (bot_id, connector_key) WHERE level != 'off';
+
+UPDATE conn_mcp_manifests
+SET tools_json = (
+    SELECT json_group_array(json_replace(
+        value, '$.effect', 'external_send', '$.liveEffect', 'external_send'))
+    FROM json_each(tools_json)
+)
+WHERE json_valid(tools_json) AND json_type(tools_json) = 'array';
+";
+
+/// `Disconnect` deletes a connection with its grants (ADR-0110). What older versions left of one, a
+/// row without a credential, goes too.
+const MIG_V5_SQL: &str = "
+DELETE FROM conn_grants
+WHERE connection_id IN (SELECT id FROM conn_connections WHERE status = 'disconnected');
+DELETE FROM conn_tool_lists
+WHERE connection_id IN (SELECT id FROM conn_connections WHERE status = 'disconnected');
+DELETE FROM conn_mcp_manifests
+WHERE connection_id IN (SELECT id FROM conn_connections WHERE status = 'disconnected');
+DELETE FROM conn_connections WHERE status = 'disconnected';
+";
+
+const CONNECTORS_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "connectors_initial_schema",
+        sql: MIG_V1_SQL,
+    },
+    Migration {
+        version: 2,
+        name: "connectors_remote_mcp_catalog",
+        sql: MIG_V2_SQL,
+    },
+    Migration {
+        version: 3,
+        name: "connectors_oauth_sign_in",
+        sql: MIG_V3_SQL,
+    },
+    Migration {
+        version: 4,
+        name: "connectors_one_connection_per_connector",
+        sql: MIG_V4_SQL,
+    },
+    Migration {
+        version: 5,
+        name: "connectors_disconnect_deletes",
+        sql: MIG_V5_SQL,
+    },
+];
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.
 pub(crate) const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -140,80 +383,70 @@ pub(crate) const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     migrations: CONNECTORS_MIGRATIONS,
 };
 
-/// Decrypted secret payload stored envelope-encrypted inside `conn_connections`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct StoredConnectionSecret {
-    #[serde(default)]
-    pub access_token: Option<SecretString>,
-    #[serde(default)]
-    pub refresh_token: Option<SecretString>,
-    #[serde(default)]
-    pub token_type: Option<String>,
-    #[serde(default)]
-    pub expires_at: Option<i64>,
-    #[serde(default)]
-    pub bearer_token: Option<SecretString>,
+/// Whose account a sign-in is, as the service said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExternalAccount {
+    pub id: ExternalAccountId,
+    pub label: String,
 }
 
-/// Borrowed plaintext payload of [`StoredConnectionSecret`], built only to be encrypted.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ConnectionSecretPayload<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    access_token: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    refresh_token: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    token_type: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expires_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bearer_token: Option<&'a str>,
-}
-
-/// Stored PKCE OAuth state row in `conn_oauth_states`.
+/// A sign-in that just worked.
 #[derive(Debug, Clone)]
-pub(crate) struct StoredOAuthState {
-    pub state: String,
+pub(crate) struct SignedInConnection {
+    /// The connection that is signed in again. `None` makes a new one.
+    pub reconnect: Option<ConnectionId>,
     pub connector_id: ConnectorId,
-    pub bot_id: Option<BotId>,
-    pub code_verifier: SecretString,
-    pub redirect_uri: String,
-    pub return_to: String,
-    pub api_base_url: String,
-    pub oauth_token_url: String,
-    pub client_id: OAuthClientId,
-    pub scopes: Vec<String>,
-    pub grant_level: Option<String>,
-    pub own_write_auto: bool,
-    pub expires_at: i64,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct UpsertConnectionInput {
-    pub connector_id: ConnectorId,
-    pub kind: String,
+    pub kind: ConnectionKind,
     pub display_name: String,
-    pub external_account_id: ExternalAccountId,
-    pub external_account_label: String,
-    pub api_base_url: String,
+    /// `None` when the service has no way to say. Nothing is kept from an earlier sign-in then: it
+    /// may have been somebody else's.
+    pub account: Option<ExternalAccount>,
+    /// Set for a server that the owner added.
+    pub server_url: Option<String>,
+    /// What the service granted, when it said.
     pub scopes: Vec<String>,
-    pub status: String,
-    pub last_error: Option<String>,
-    pub mcp_server_url: Option<String>,
+    /// `None` for a server that asks for no sign-in.
     pub secret: Option<StoredConnectionSecret>,
     pub now_ms: i64,
+}
+
+/// A server that the owner added by its address and that just listed its tools.
+#[derive(Debug, Clone)]
+pub(crate) struct AddedServer {
+    pub server_url: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    /// `None` when it asks for no sign-in.
+    pub secret: Option<StoredConnectionSecret>,
+    pub tools: Vec<McpLiveTool>,
+    pub now_ms: i64,
+}
+
+/// The grant that a sign-in started from a Bot gives it.
+#[derive(Debug, Clone)]
+pub(crate) struct SignInGrant {
+    pub bot_id: BotId,
+    /// `None` keeps the level the Bot has on this connection, and otherwise gives `default_level`.
+    pub level: Option<GrantLevel>,
+    pub default_level: GrantLevel,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SetGrantInput {
     pub bot_id: BotId,
     pub connection_id: ConnectionId,
-    pub level: String,
-    pub own_write_auto: bool,
+    pub level: GrantLevel,
     pub now_ms: i64,
+}
+
+/// What was deleted with a connection.
+#[derive(Debug)]
+pub(crate) struct RemovedConnection {
+    pub connection: StoredConnection,
+    /// `None` when it could not be read.
+    pub secret: Option<StoredConnectionSecret>,
+    /// The grants that were not `off`.
+    pub ended_grants: Vec<StoredGrant>,
 }
 
 #[derive(Debug, Error)]
@@ -357,9 +590,8 @@ impl ConnectorStore {
                 let manifests = load_all_manifests(conn)?;
                 let mut stmt = conn.prepare(
                     "SELECT id, environment_id, connector_id, kind, display_name,
-                        external_account_id, external_account_label, api_base_url,
-                        scopes_json, status, last_error, mcp_server_url,
-                        authorized_at, updated_at
+                        external_account_id, external_account_label, server_url,
+                        scopes_json, status, last_error, authorized_at, updated_at
                  FROM conn_connections
                  WHERE environment_id = ?1
                  ORDER BY updated_at DESC, id ASC",
@@ -381,7 +613,7 @@ impl ConnectorStore {
         connection_id: &ConnectionId,
     ) -> Result<Option<StoredConnection>, StoreError> {
         let env_id = self.environment_id.clone();
-        let conn_id = connection_id.to_owned();
+        let conn_id = connection_id.clone();
         self.sqlite
             .read_async(move |conn| query_connection_by_id(conn, &env_id, &conn_id))
             .await
@@ -398,7 +630,7 @@ impl ConnectorStore {
                 let mut out = Vec::new();
                 if let Some(ref bot) = bot_id {
                     let mut stmt = conn.prepare(
-                        "SELECT g.bot_id, g.connection_id, g.level, g.own_write_auto, g.updated_at
+                        "SELECT g.bot_id, g.connection_id, g.level, g.updated_at
                      FROM conn_grants g
                      INNER JOIN conn_connections c ON c.id = g.connection_id
                      WHERE c.environment_id = ?1 AND g.bot_id = ?2
@@ -411,7 +643,7 @@ impl ConnectorStore {
                     }
                 } else {
                     let mut stmt = conn.prepare(
-                        "SELECT g.bot_id, g.connection_id, g.level, g.own_write_auto, g.updated_at
+                        "SELECT g.bot_id, g.connection_id, g.level, g.updated_at
                      FROM conn_grants g
                      INNER JOIN conn_connections c ON c.id = g.connection_id
                      WHERE c.environment_id = ?1
@@ -432,12 +664,12 @@ impl ConnectorStore {
         bot_id: &BotId,
         connection_id: &ConnectionId,
     ) -> Result<Option<StoredGrant>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let connection_id = connection_id.to_owned();
+        let bot_id = bot_id.clone();
+        let connection_id = connection_id.clone();
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
-                    "SELECT bot_id, connection_id, level, own_write_auto, updated_at
+                    "SELECT bot_id, connection_id, level, updated_at
                  FROM conn_grants
                  WHERE bot_id = ?1 AND connection_id = ?2",
                     params![bot_id.as_str(), connection_id.as_str()],
@@ -449,114 +681,227 @@ impl ConnectorStore {
             .await
     }
 
+    /// Sets the level of one Bot. Any level but `off` turns off the Bot's other connection of the same
+    /// connector.
     pub(crate) async fn set_grant(&self, input: SetGrantInput) -> Result<StoredGrant, StoreError> {
         self.sqlite
             .write_async(move |conn| {
-                upsert_grant_tx(conn, &input)?;
-                Ok(StoredGrant {
-                    bot_id: input.bot_id,
-                    connection_id: input.connection_id,
-                    level: input.level,
-                    own_write_auto: input.own_write_auto,
-                    updated_at: input.now_ms,
-                })
+                let tx = conn.transaction()?;
+                let grant = upsert_grant_tx(&tx, input)?;
+                tx.commit()?;
+                Ok(grant)
             })
             .await
     }
 
-    pub(crate) async fn upsert_connection_with_optional_grant(
+    /// Saves a sign-in to a catalog service with the tools its server listed.
+    pub(crate) async fn save_catalog_connection(
         &self,
-        input: UpsertConnectionInput,
-        grant_spec: Option<(BotId, String, bool)>,
-    ) -> Result<(StoredConnection, Option<StoredGrant>, bool), ConnectorStoreError> {
+        input: SignedInConnection,
+        tools: Vec<McpLiveTool>,
+        grant: Option<SignInGrant>,
+    ) -> Result<Connected, ConnectorStoreError> {
         let vault = self.resolve_vault()?;
         let env_id = self.environment_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let (connection, updated_existing) =
-                    upsert_connection_tx(&tx, &vault, &env_id, &input)?;
-                let grant = if let Some((bot_id, level, own_write_auto)) = grant_spec {
-                    let g_in = SetGrantInput {
-                        bot_id,
-                        connection_id: connection.id.clone(),
-                        level,
-                        own_write_auto,
-                        now_ms: input.now_ms,
-                    };
-                    upsert_grant_tx(&tx, &g_in)?;
-                    Some(StoredGrant {
-                        bot_id: g_in.bot_id,
-                        connection_id: g_in.connection_id,
-                        level: g_in.level,
-                        own_write_auto: g_in.own_write_auto,
-                        updated_at: g_in.now_ms,
-                    })
-                } else {
-                    None
-                };
+                let connection = save_connection_tx(&tx, &vault, &env_id, &input)?;
+                save_tool_list_tx(&tx, &connection.id, &tools, input.now_ms)?;
+                let grant = grant_sign_in_tx(&tx, &connection.id, grant, input.now_ms)?;
                 tx.commit()?;
-                Ok((connection, grant, updated_existing))
+                Ok(Connected { connection, grant })
             })
             .await
             .map_err(ConnectorStoreError::from)
     }
 
-    pub(crate) async fn save_mcp_connection_and_manifest(
+    /// How many servers the owner added.
+    pub(crate) async fn count_added_servers(&self) -> Result<u32, StoreError> {
+        let env_id = self.environment_id.clone();
+        self.sqlite
+            .read_async(move |conn| count_added_servers(conn, &env_id))
+            .await
+    }
+
+    pub(crate) async fn has_added_server(&self, server_url: &str) -> Result<bool, StoreError> {
+        let env_id = self.environment_id.clone();
+        let server_url = server_url.to_owned();
+        self.sqlite
+            .read_async(move |conn| find_added_server(conn, &env_id, &server_url))
+            .await
+            .map(|id| id.is_some())
+    }
+
+    /// Whether the server at this address let Sigo in once and then refused a request. A connection
+    /// that a moved Bot brought was never let in.
+    pub(crate) async fn was_refused_by(&self, server_url: &str) -> Result<bool, StoreError> {
+        let env_id = self.environment_id.clone();
+        let server_url = server_url.to_owned();
+        self.sqlite
+            .read_async(move |conn| {
+                conn.query_row(
+                    "SELECT EXISTS (
+                    SELECT 1 FROM conn_connections
+                    WHERE environment_id = ?1 AND server_url = ?2
+                      AND status = 'reauth_required' AND authorized_at IS NOT NULL
+                 )",
+                    params![env_id.as_str(), server_url],
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)
+            })
+            .await
+    }
+
+    /// Saves a server that the owner added, for the owner to review. The same address is the same
+    /// connection: it keeps its grants, and a review as long as the tools are the same. `None` when
+    /// all `places` are taken.
+    pub(crate) async fn save_added_server(
         &self,
-        input: UpsertConnectionInput,
-        build_manifest: impl FnOnce(&ConnectionId) -> McpFrozenManifest + Send + 'static,
-        grant_spec: Option<(BotId, String, bool)>,
-    ) -> Result<(StoredConnection, McpFrozenManifest, Option<StoredGrant>), ConnectorStoreError>
-    {
+        server: AddedServer,
+        places: Option<u32>,
+        grant: Option<SignInGrant>,
+    ) -> Result<Option<Connected>, ConnectorStoreError> {
         let vault = self.resolve_vault()?;
         let env_id = self.environment_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let (upserted, _) = upsert_connection_tx(&tx, &vault, &env_id, &input)?;
-                let manifest = build_manifest(&upserted.id);
-                save_mcp_manifest_tx(&tx, &manifest, input.now_ms)?;
-
-                let grant = if let Some((bot_id, level, own_write_auto)) = grant_spec {
-                    let g_in = SetGrantInput {
-                        bot_id,
-                        connection_id: upserted.id.clone(),
-                        level,
-                        own_write_auto,
-                        now_ms: input.now_ms,
-                    };
-                    upsert_grant_tx(&tx, &g_in)?;
-                    Some(StoredGrant {
-                        bot_id: g_in.bot_id,
-                        connection_id: g_in.connection_id,
-                        level: g_in.level,
-                        own_write_auto: g_in.own_write_auto,
-                        updated_at: g_in.now_ms,
-                    })
-                } else {
-                    None
+                let reconnect = find_added_server(&tx, &env_id, &server.server_url)?;
+                if reconnect.is_none()
+                    && let Some(places) = places
+                    && count_added_servers(&tx, &env_id)? >= places
+                {
+                    return Ok(None);
+                }
+                let reviewed = match &reconnect {
+                    Some(id) => query_manifest_by_id(&tx, id)?,
+                    None => None,
+                }
+                .filter(|manifest| manifest.approved_at != NEVER_APPROVED);
+                let name = reviewed
+                    .as_ref()
+                    .map_or(server.name, |manifest| manifest.server_name.clone());
+                let now_ms = server.now_ms;
+                let input = SignedInConnection {
+                    reconnect,
+                    connector_id: ConnectorId::from_static("mcp"),
+                    kind: ConnectionKind::OwnerAdded,
+                    display_name: name.clone(),
+                    account: Some(ExternalAccount {
+                        id: server.server_url.parse().map_err(std::io::Error::other)?,
+                        label: server.server_url.clone(),
+                    }),
+                    server_url: Some(server.server_url.clone()),
+                    scopes: server.scopes,
+                    secret: server.secret,
+                    now_ms,
                 };
-
-                let reloaded =
-                    query_connection_by_id(&tx, &env_id, &upserted.id)?.ok_or_else(|| {
-                        StoreError::Io(std::io::Error::other("MCP connection missing after save"))
-                    })?;
+                let id = save_connection_tx(&tx, &vault, &env_id, &input)?.id;
+                let manifest = match reviewed {
+                    Some(reviewed) => diff_mcp_manifest(&reviewed, &server.tools, now_ms).0,
+                    None => unreviewed_mcp_manifest(
+                        &id,
+                        &server.server_url,
+                        &name,
+                        &server.tools,
+                        now_ms,
+                    ),
+                };
+                save_mcp_manifest_tx(&tx, &manifest, now_ms)?;
+                let grant = grant_sign_in_tx(&tx, &id, grant, now_ms)?;
+                let connection = require_connection(&tx, &env_id, &id)?;
                 tx.commit()?;
-                Ok((reloaded, manifest, grant))
+                Ok(Some(Connected { connection, grant }))
             })
             .await
             .map_err(ConnectorStoreError::from)
     }
 
-    pub(crate) async fn save_mcp_manifest(
+    /// Replaces the tools that a catalog server last listed.
+    pub(crate) async fn save_tool_list(
         &self,
         connection_id: &ConnectionId,
+        tools: Vec<McpLiveTool>,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        let connection_id = connection_id.clone();
+        self.sqlite
+            .write_async(move |conn| save_tool_list_tx(conn, &connection_id, &tools, now_ms))
+            .await
+    }
+
+    /// The tools that a catalog server last listed. `None` when there is no list that can be read.
+    pub(crate) async fn tool_list(
+        &self,
+        connection_id: &ConnectionId,
+    ) -> Result<Option<StoredToolList>, StoreError> {
+        let connection_id = connection_id.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let row: Option<(String, i64)> = conn
+                    .query_row(
+                        "SELECT tools_json, listed_at FROM conn_tool_lists WHERE connection_id = ?1",
+                        params![connection_id.as_str()],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                Ok(row.and_then(|(raw, listed_at)| {
+                    let tools = serde_json::from_str(&raw).ok()?;
+                    Some(StoredToolList { tools, listed_at })
+                }))
+            })
+            .await
+    }
+
+    /// Makes the list count as old, so it is read from the server again before its next use.
+    pub(crate) async fn outdate_tool_list(
+        &self,
+        connection_id: &ConnectionId,
+    ) -> Result<(), StoreError> {
+        let connection_id = connection_id.clone();
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "UPDATE conn_tool_lists SET listed_at = ?2 WHERE connection_id = ?1",
+                    params![connection_id.as_str(), NEVER_LISTED],
+                )?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// Saves what a check found out about the tools of a server. Returns `None` and changes nothing
+    /// when the owner reviewed or disconnected the server since `checked` was read: the check was
+    /// about an earlier review then.
+    pub(crate) async fn save_manifest_check(
+        &self,
+        checked: McpFrozenManifest,
+        now_ms: i64,
+    ) -> Result<Option<StoredConnection>, StoreError> {
+        let env_id = self.environment_id.clone();
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                if !save_manifest_check_tx(&tx, &checked, now_ms)? {
+                    return Ok(None);
+                }
+                let updated = query_connection_by_id(&tx, &env_id, &checked.connection_id)?;
+                tx.commit()?;
+                Ok(updated)
+            })
+            .await
+    }
+
+    /// Saves what the owner approved.
+    pub(crate) async fn save_mcp_manifest(
+        &self,
         manifest: McpFrozenManifest,
         now_ms: i64,
     ) -> Result<Option<StoredConnection>, StoreError> {
         let env_id = self.environment_id.clone();
-        let conn_id = connection_id.clone();
+        let conn_id = manifest.connection_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
@@ -568,263 +913,73 @@ impl ConnectorStore {
             .await
     }
 
-    /// Reads and decrypts the secret for `connection_id`. Returns `Err(CorruptedCredential)` if
-    /// encrypted columns exist but fail AES-GCM authentication or JSON parsing.
-    pub(crate) async fn get_decrypted_secret(
-        &self,
-        connection_id: &ConnectionId,
-    ) -> Result<Option<StoredConnectionSecret>, ConnectorStoreError> {
-        let env_id = self.environment_id.clone();
-        let conn_id = connection_id.to_owned();
-        let raw_secret = self
-            .sqlite
-            .read_async(move |conn| {
-                conn.query_row(
-                    "SELECT id, environment_id, connector_id,
-                        key_version, wrapped_dek, dek_iv, dek_tag,
-                        secret_ciphertext, secret_iv, secret_tag
-                 FROM conn_connections
-                 WHERE id = ?1 AND environment_id = ?2",
-                    params![conn_id.as_str(), env_id.as_str()],
-                    read_secret_columns,
-                )
-                .optional()
-                .map_err(StoreError::from)
-            })
-            .await?;
-        let Some(row) = raw_secret else {
-            return Ok(None);
-        };
-        decrypt_secret_row(self.vault.as_ref(), &row)
-    }
-
-    pub(crate) async fn mark_reauth_required(
-        &self,
-        connection_id: &ConnectionId,
-        reason: &str,
-        now_ms: i64,
-    ) -> Result<Option<StoredConnection>, StoreError> {
-        let env_id = self.environment_id.clone();
-        let conn_id = connection_id.to_owned();
-        let reason = reason.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let changed = conn.execute(
-                    "UPDATE conn_connections
-                 SET status = 'reauth_required', last_error = ?1, updated_at = ?2
-                 WHERE id = ?3 AND environment_id = ?4",
-                    params![reason, now_ms, conn_id.as_str(), env_id.as_str()],
-                )?;
-                if changed == 0 {
-                    return Ok(None);
-                }
-                query_connection_by_id(conn, &env_id, &conn_id)
-            })
-            .await
-    }
-
-    /// Verifies every encrypted connection row on startup and quarantines ONLY those whose
-    /// credential blob cannot be decrypted, leaving all healthy connections intact.
-    pub(crate) async fn quarantine_unreadable_connections(
-        &self,
-        now_ms: i64,
-    ) -> Result<usize, StoreError> {
-        let env_id = self.environment_id.clone();
-        let rows: Vec<SecretRow> = self
-            .sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, connector_id,
-                        key_version, wrapped_dek, dek_iv, dek_tag,
-                        secret_ciphertext, secret_iv, secret_tag
-                 FROM conn_connections
-                 WHERE environment_id = ?1
-                   AND status != 'reauth_required'
-                   AND status != 'disconnected'
-                   AND (key_version IS NOT NULL OR wrapped_dek IS NOT NULL OR dek_iv IS NOT NULL
-                        OR dek_tag IS NOT NULL OR secret_ciphertext IS NOT NULL
-                        OR secret_iv IS NOT NULL OR secret_tag IS NOT NULL)",
-                )?;
-                let mapped = stmt.query_map(params![env_id.as_str()], read_secret_columns)?;
-                let mut out = Vec::new();
-                for row in mapped {
-                    out.push(row?);
-                }
-                Ok(out)
-            })
-            .await?;
-
-        let mut quarantined = 0usize;
-        for row in rows {
-            if let Ok(Some(_)) = decrypt_secret_row(self.vault.as_ref(), &row) {
-            } else {
-                let _ = self
-                    .mark_reauth_required(&row.id, UNREADABLE_CREDENTIAL, now_ms)
-                    .await;
-                quarantined += 1;
-            }
-        }
-        Ok(quarantined)
-    }
-
-    pub(crate) async fn disconnect_connection(
-        &self,
-        connection_id: &ConnectionId,
-        now_ms: i64,
-    ) -> Result<Option<StoredConnection>, StoreError> {
-        let env_id = self.environment_id.clone();
-        let conn_id = connection_id.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let changed = conn.execute(
-                    "UPDATE conn_connections
-                 SET status = 'disconnected',
-                     last_error = NULL,
-                     key_version = NULL,
-                     wrapped_dek = NULL,
-                     dek_iv = NULL,
-                     dek_tag = NULL,
-                     secret_ciphertext = NULL,
-                     secret_iv = NULL,
-                     secret_tag = NULL,
-                     updated_at = ?1
-                 WHERE id = ?2 AND environment_id = ?3",
-                    params![now_ms, conn_id.as_str(), env_id.as_str()],
-                )?;
-                if changed == 0 {
-                    return Ok(None);
-                }
-                query_connection_by_id(conn, &env_id, &conn_id)
-            })
-            .await
-    }
-
+    /// Deletes a connection with its credential, its tools and its grants, and returns what it was.
+    /// `None` when there is no such connection.
     pub(crate) async fn delete_connection(
         &self,
         connection_id: &ConnectionId,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<RemovedConnection>, StoreError> {
         let env_id = self.environment_id.clone();
-        let conn_id = connection_id.to_owned();
+        let conn_id = connection_id.clone();
+        let vault = self.vault.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                // Explicitly delete dependent grants & manifests alongside ON DELETE CASCADE.
-                tx.execute(
-                    "DELETE FROM conn_grants WHERE connection_id = ?1",
+                let Some(connection) = query_connection_by_id(&tx, &env_id, &conn_id)? else {
+                    return Ok(None);
+                };
+                let row = tx.query_row(
+                    &format!("SELECT {SECRET_COLUMNS} FROM conn_connections WHERE id = ?1"),
                     params![conn_id.as_str()],
+                    read_secret_columns,
                 )?;
-                tx.execute(
-                    "DELETE FROM conn_mcp_manifests WHERE connection_id = ?1",
-                    params![conn_id.as_str()],
-                )?;
-                let changed = tx.execute(
-                    "DELETE FROM conn_connections WHERE id = ?1 AND environment_id = ?2",
-                    params![conn_id.as_str(), env_id.as_str()],
-                )?;
-                tx.commit()?;
-                Ok(changed > 0)
-            })
-            .await
-    }
-
-    pub(crate) async fn save_oauth_state(&self, state: StoredOAuthState) -> Result<(), StoreError> {
-        let env_id = self.environment_id.clone();
-        self.sqlite
-            .write_async(move |conn| {
-                let scopes_json = serde_json::to_string(&state.scopes)
-                    .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-                conn.execute(
-                    "INSERT INTO conn_oauth_states (
-                    state, environment_id, connector_id, bot_id, code_verifier,
-                    redirect_uri, return_to, api_base_url, oauth_token_url, client_id,
-                    scopes_json, grant_level, own_write_auto, expires_at, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-                    params![
-                        state.state,
-                        env_id.as_str(),
-                        state.connector_id.as_str(),
-                        state.bot_id.as_ref().map(BotId::as_str),
-                        state.code_verifier.expose_secret(),
-                        state.redirect_uri,
-                        state.return_to,
-                        state.api_base_url,
-                        state.oauth_token_url,
-                        state.client_id.as_str(),
-                        scopes_json,
-                        state.grant_level,
-                        i32::from(state.own_write_auto),
-                        state.expires_at,
-                        state.created_at,
-                    ],
-                )?;
-                Ok(())
-            })
-            .await
-    }
-
-    pub(crate) async fn consume_oauth_state(
-        &self,
-        state: &str,
-        now_ms: i64,
-    ) -> Result<Option<StoredOAuthState>, StoreError> {
-        let env_id = self.environment_id.clone();
-        let state = state.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                tx.execute(
-                    "DELETE FROM conn_oauth_states WHERE expires_at <= ?1",
-                    params![now_ms],
-                )?;
-                let row = tx
-                .query_row(
-                    "SELECT state, connector_id, bot_id, code_verifier, redirect_uri, return_to,
-                            api_base_url, oauth_token_url, client_id, scopes_json, grant_level,
-                            own_write_auto, expires_at, created_at
-                     FROM conn_oauth_states
-                     WHERE state = ?1 AND environment_id = ?2",
-                    params![state, env_id.as_str()],
-                    |r| {
-                        let scopes_raw: String = r.get(9)?;
-                        let scopes: Vec<String> =
-                            serde_json::from_str(&scopes_raw).unwrap_or_default();
-                        let own_write_auto: i32 = r.get(11)?;
-                        Ok(StoredOAuthState {
-                            state: r.get(0)?,
-                            connector_id: row_id(r, 1)?,
-                            bot_id: row_optional_id(r, 2)?,
-                            code_verifier: SecretString::new(r.get(3)?),
-                            redirect_uri: r.get(4)?,
-                            return_to: r.get(5)?,
-                            api_base_url: r.get(6)?,
-                            oauth_token_url: r.get(7)?,
-                            client_id: row_id(r, 8)?,
-                            scopes,
-                            grant_level: r.get(10)?,
-                            own_write_auto: own_write_auto == 1,
-                            expires_at: r.get(12)?,
-                            created_at: r.get(13)?,
-                        })
-                    },
-                )
-                .optional()?;
-                if row.is_some() {
+                let ended_grants = tx
+                    .prepare(
+                        "SELECT bot_id, connection_id, level, updated_at FROM conn_grants
+                     WHERE connection_id = ?1 AND level != 'off'
+                     ORDER BY bot_id",
+                    )?
+                    .query_map(params![conn_id.as_str()], map_grant_row)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                // Explicitly delete dependent rows alongside ON DELETE CASCADE.
+                for table in ["conn_grants", "conn_mcp_manifests", "conn_tool_lists"] {
                     tx.execute(
-                        "DELETE FROM conn_oauth_states WHERE state = ?1",
-                        params![state],
+                        &format!("DELETE FROM {table} WHERE connection_id = ?1"),
+                        params![conn_id.as_str()],
                     )?;
                 }
+                tx.execute(
+                    "DELETE FROM conn_connections WHERE id = ?1",
+                    params![conn_id.as_str()],
+                )?;
                 tx.commit()?;
-                Ok(row.filter(|item| item.expires_at > now_ms))
+                Ok(Some(RemovedConnection {
+                    connection,
+                    secret: decrypt_secret_row(vault.as_ref(), &row)
+                        .ok()
+                        .map(Option::unwrap_or_default),
+                    ended_grants,
+                }))
             })
             .await
     }
 }
+
+mod credentials;
 mod rows;
+mod sign_in;
+pub(crate) use credentials::{
+    Credential, CredentialRevision, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+};
 use rows::{
-    SecretRow, decrypt_secret_row, load_all_manifests, map_connection_row, map_grant_row,
-    query_connection_by_id, read_secret_columns, save_mcp_manifest_tx, upsert_connection_tx,
-    upsert_grant_tx,
+    SECRET_COLUMNS, count_added_servers, decrypt_secret_row, find_added_server, grant_sign_in_tx,
+    load_all_manifests, map_connection_row, map_grant_row, query_connection_by_id,
+    query_manifest_by_id, read_secret_columns, require_connection, save_connection_tx,
+    save_manifest_check_tx, save_mcp_manifest_tx, save_tool_list_tx,
+};
+pub(crate) use rows::{new_connection_id, row_account_id, upsert_grant_tx};
+pub(crate) use sign_in::{
+    DeviceSignInState, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SignInRequest, SignInTarget,
 };
 
 #[cfg(test)]
@@ -834,7 +989,10 @@ mod tests {
     use sigo_store::StoreConfig;
     use uuid::Uuid;
 
+    use sigo_types::secret::SecretString;
+
     use super::*;
+    use crate::oauth::{ClientAuth, OAuthClient, OAuthSession};
 
     #[test]
     fn a_drift_stored_before_kinds_were_gets_one_from_its_sentence() {
@@ -872,6 +1030,15 @@ mod tests {
             token_type: Some("Bearer".to_owned()),
             expires_at: None,
             bearer_token: Some(sentinel.clone().into()),
+            oauth: Some(OAuthSession {
+                token_endpoint: String::new(),
+                revocation_endpoint: None,
+                resource: Some(String::new()),
+                client: OAuthClient {
+                    client_id: "client".parse().unwrap(),
+                    auth: ClientAuth::ClientSecretBasic(sentinel.clone().into()),
+                },
+            }),
         };
         let rendered = format!("{secret:?} {secret:#?}");
         assert!(!rendered.contains(&sentinel), "{rendered}");
@@ -887,55 +1054,34 @@ mod tests {
             .await
             .unwrap();
 
-        let (gh, _, _) = store
-            .upsert_connection_with_optional_grant(
-                UpsertConnectionInput {
-                    connector_id: "github".parse().unwrap(),
-                    kind: "first_party".to_owned(),
-                    display_name: "GitHub (@alice)".to_owned(),
-                    external_account_id: "github:1".parse().unwrap(),
-                    external_account_label: "@alice".to_owned(),
-                    api_base_url: "http://127.0.0.1:9001".to_owned(),
-                    scopes: vec!["repo".to_owned()],
-                    status: "active".to_owned(),
-                    last_error: None,
-                    mcp_server_url: None,
-                    secret: Some(StoredConnectionSecret {
-                        access_token: Some("gho_secret_alice".to_owned().into()),
-                        token_type: Some("Bearer".to_owned()),
-                        ..Default::default()
-                    }),
-                    now_ms: 1000,
-                },
-                Some(("bot_1".parse().unwrap(), "write".to_owned(), true)),
-            )
-            .await
-            .unwrap();
-
-        let (lin, _, _) = store
-            .upsert_connection_with_optional_grant(
-                UpsertConnectionInput {
-                    connector_id: "linear".parse().unwrap(),
-                    kind: "first_party".to_owned(),
-                    display_name: "Linear (alice@example.com)".to_owned(),
-                    external_account_id: "linear:2".parse().unwrap(),
-                    external_account_label: "alice@example.com".to_owned(),
-                    api_base_url: "http://127.0.0.1:9002".to_owned(),
-                    scopes: vec!["read".to_owned()],
-                    status: "active".to_owned(),
-                    last_error: None,
-                    mcp_server_url: None,
-                    secret: Some(StoredConnectionSecret {
-                        access_token: Some("lin_secret_alice".to_owned().into()),
-                        token_type: Some("Bearer".to_owned()),
-                        ..Default::default()
-                    }),
-                    now_ms: 1001,
-                },
-                Some(("bot_1".parse().unwrap(), "read".to_owned(), false)),
-            )
-            .await
-            .unwrap();
+        let connect = async |connector_id: &str, token: &str, level: GrantLevel| {
+            let input = SignedInConnection {
+                reconnect: None,
+                connector_id: connector_id.parse().unwrap(),
+                kind: ConnectionKind::Catalog,
+                display_name: connector_id.to_owned(),
+                account: None,
+                server_url: None,
+                scopes: Vec::new(),
+                secret: Some(StoredConnectionSecret {
+                    access_token: Some(token.to_owned().into()),
+                    ..Default::default()
+                }),
+                now_ms: 1000,
+            };
+            let grant = SignInGrant {
+                bot_id: "bot_1".parse().unwrap(),
+                level: Some(level),
+                default_level: GrantLevel::Write,
+            };
+            store
+                .save_catalog_connection(input, Vec::new(), Some(grant))
+                .await
+                .unwrap()
+                .connection
+        };
+        let gh = connect("github", "gho_secret_alice", GrantLevel::Write).await;
+        let lin = connect("linear", "lin_secret_alice", GrantLevel::Read).await;
 
         // Corrupt ONLY GitHub's secret_ciphertext directly in SQLite.
         let gh_id = gh.id.clone();
@@ -961,34 +1107,36 @@ mod tests {
         assert_eq!(lin_after.status, "active");
         assert_eq!(
             store
-                .get_decrypted_secret(&lin.id)
+                .credential(&lin.id)
                 .await
                 .unwrap()
                 .unwrap()
+                .secret
                 .access_token
                 .as_ref()
                 .map(SecretString::expose_secret),
             Some("lin_secret_alice")
         );
 
+        let bot: BotId = "bot_1".parse().unwrap();
         // Deleting a connection cascades and removes all its grants.
-        assert_eq!(
-            store
-                .list_grants(Some(&"bot_1".parse().unwrap()))
-                .await
-                .unwrap()
-                .len(),
-            2
-        );
-        assert!(store.delete_connection(&lin.id).await.unwrap());
-        assert_eq!(
-            store
-                .list_grants(Some(&"bot_1".parse().unwrap()))
-                .await
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(store.list_grants(Some(&bot)).await.unwrap().len(), 2);
+        let removed = store.delete_connection(&lin.id).await.unwrap().unwrap();
+        assert_eq!(removed.ended_grants[0].level, "read");
+        let secret = removed.secret.unwrap();
+        assert_eq!(secret.token().unwrap().expose_secret(), "lin_secret_alice");
+        assert!(store.delete_connection(&lin.id).await.unwrap().is_none());
+        // A call that was on its way still brings its list.
+        store
+            .save_tool_list(&lin.id, Vec::new(), 3000)
+            .await
+            .unwrap();
+        assert_eq!(store.list_grants(Some(&bot)).await.unwrap().len(), 1);
+
+        // One that cannot be read is deleted all the same.
+        let removed = store.delete_connection(&gh.id).await.unwrap().unwrap();
+        assert!(removed.secret.is_none());
+        assert_eq!(store.list_connections().await.unwrap().len(), 0);
 
         sqlite.close();
         let _ = fs::remove_dir_all(&dir);

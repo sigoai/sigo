@@ -1,11 +1,11 @@
 //! What the reader of agents' Requests needs to know of the stored Attempts.
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use sigo_types::id::{BotId, CliSessionId, TaskId};
 use sigo_types::report_command::ReportCommand;
 
 use super::loans::read_conversation;
-use super::report::hash;
+use super::report::{hash, valid_tokens};
 use super::{Attempts, AttemptsError, pending_effects};
 use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal, RequestId};
 
@@ -96,14 +96,7 @@ impl Attempts {
         if command.program != ours.0 || command.state_dir != ours.1 {
             return Ok(false);
         }
-        let token: Option<String> = conn
-            .query_row(
-                "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
-                [attempt.attempt.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(token == Some(hash(&command.token)))
+        Ok(valid_tokens(conn, &attempt.attempt)?.contains(&hash(&command.token)))
     }
 
     /// Whether the report command `request` is still to be let through.

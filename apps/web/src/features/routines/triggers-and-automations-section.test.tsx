@@ -42,6 +42,7 @@ const morningTriage: RoutineSummary = {
   version: 3,
   createdAt: 1,
   updatedAt: 1,
+  disabledReason: null,
 };
 
 function renderSection() {
@@ -151,6 +152,52 @@ describe("Starts by itself in Bot settings", () => {
       expectedVersion: 3,
       modelSlot: "brain",
       trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
+    });
+  });
+
+  test("a condition watches a repository and offers no other source", async () => {
+    const user = userEvent.setup();
+    create.mockResolvedValue({ routine: morningTriage });
+    renderSection();
+
+    await user.click(screen.getByRole("button", { name: "Add a routine" }));
+    await user.click(screen.getByRole("radio", { name: "Condition" }));
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
+    expect(screen.queryByText("Connected service")).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Drift");
+    await user.type(screen.getByRole("textbox", { name: "Instructions" }), "Check it.");
+    await user.click(screen.getByRole("button", { name: "Create routine" }));
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      trigger: {
+        kind: "condition",
+        source: { sourceKind: "repository", repoPath: ".", metric: "behind_count" },
+      },
+    });
+  });
+
+  test("a routine that Sigo turned off says why, and editing it offers a new trigger", async () => {
+    const user = userEvent.setup();
+    const reason = "A condition can only watch a repository, not a service.";
+    routines = [
+      { ...morningTriage, trigger: null, enabled: false, disabledReason: reason, version: 5 },
+    ];
+    renderSection();
+
+    expect(screen.getByText(reason)).toBeVisible();
+    const enabled = screen.getByRole<HTMLButtonElement>("switch", {
+      name: "Toggle Morning triage",
+    });
+    expect(enabled.getAttribute("aria-checked")).toBe("false");
+    expect(enabled.disabled).toBe(true);
+
+    await user.click(screen.getByText("Morning triage"));
+    expect(screen.getByRole("radio", { name: "Schedule" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update.mock.calls[0]?.[0]).toMatchObject({
+      expectedVersion: 5,
+      trigger: { kind: "schedule", scheduleKind: "cron" },
     });
   });
 

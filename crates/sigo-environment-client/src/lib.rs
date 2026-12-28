@@ -10,6 +10,7 @@ pub mod add_phone;
 mod bots;
 mod carrier;
 mod client;
+mod connectors;
 mod core_mgmt;
 mod desktop_relay;
 mod error;
@@ -41,6 +42,10 @@ pub use carrier::{
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
 pub use client::{EnvironmentClient, jitter_seed};
+pub use connectors::{
+    ConnectionInfo, ConnectionLevel, ConnectionState, ConnectionUseInfo, ConnectorsInfo,
+    DisconnectConnectorInfo, ManualRevocationInfo,
+};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,

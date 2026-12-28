@@ -12,11 +12,12 @@ use uuid::Uuid;
 
 use super::agent_status::{AgentPhase, AgentStatus, RefusalCode};
 use super::messenger::{NotSent, utf8};
+use super::requests::may_have_arrived;
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AgentIs, AttemptExecutor, Attempts, AttemptsError, EffectOutcome, Giving, MessageWait,
-    PendingEffect, lent_opening, lent_text,
+    PendingEffect, ReportToken, lent_opening, lent_text,
 };
 use crate::store::BotStore;
 
@@ -149,19 +150,21 @@ impl Lender {
             .attempts
             .has_been_told(attempt, &opening, &record.messages);
         if !told.await? {
-            let token = self.attempts.replace_token(attempt).await?;
-            let report = ReportCommand {
+            let mut report = ReportCommand {
                 program: utf8(&self.sigo_program)?,
                 state_dir: utf8(&self.state_dir)?,
-                token: token.as_str().to_owned(),
+                token: String::new(),
             };
-            let text = lent_text(&terms.task, &terms.earlier_feedback, &report);
-            send(
+            let write = |token: &ReportToken| {
+                token.as_str().clone_into(&mut report.token);
+                lent_text(&terms.task, &terms.earlier_feedback, &report)
+            };
+            send_with_token(
                 &self.attempts,
                 terminals,
-                &effect.task,
+                (&effect.task, attempt),
                 terms.terminal,
-                text,
+                write,
             )
             .await?;
         }
@@ -234,6 +237,31 @@ pub(super) async fn send(
         attempts.note_agent(task, AgentIs::HasUnsentText).await?;
     }
     Ok(sent?)
+}
+
+/// Types a message that gives the agent of `attempt` a new report command. The command it has works
+/// until the new one is there, also when that is never.
+pub(super) async fn send_with_token(
+    attempts: &Attempts,
+    terminals: &dyn AttemptTerminalsPort,
+    (task, attempt): (&TaskId, &AttemptId),
+    terminal: BotsTerminal,
+    write: impl FnOnce(&ReportToken) -> String,
+) -> Result<(), NotSent> {
+    let token = attempts.offer_token(attempt).await?;
+    match send(attempts, terminals, task, terminal, write(&token)).await {
+        Ok(()) => {
+            let hash = token.hash();
+            attempts.token_arrived(attempt.clone(), hash).await?;
+            Ok(())
+        }
+        // The next look at the conversation tells.
+        Err(NotSent::Terminal(why)) if may_have_arrived(&why) => Err(why.into()),
+        Err(why) => {
+            attempts.withdraw_token(&token).await?;
+            Err(why)
+        }
+    }
 }
 
 /// Whether an agent with this status can be told something.

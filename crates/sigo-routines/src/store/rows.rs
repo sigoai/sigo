@@ -3,6 +3,7 @@ use super::{
     RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError,
     UpsertWebhookEndpoint, WebhookEndpointRecord, create_uninitialized_condition_state, params,
 };
+use crate::ConditionSource;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
 
 pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, StoreError> {
@@ -10,9 +11,16 @@ pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, St
 }
 
 fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite::Error> {
-    serde_json::from_str(raw).map_err(|err| {
+    let mut trigger = serde_json::from_str(raw).map_err(|err| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })
+    })?;
+    // How a Bot import stores a missing source.
+    if let RoutineTrigger::Condition(condition) = &mut trigger
+        && matches!(&condition.source, ConditionSource::Repository { repo_path, .. } if repo_path.is_empty())
+    {
+        condition.source = ConditionSource::Removed;
+    }
+    Ok(trigger)
 }
 
 pub(super) fn upsert_webhook_tx(
@@ -74,7 +82,7 @@ pub(super) fn query_routine_by_id(
         .query_row(
             "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                     trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
-                    last_fired_at, next_run_at, version, created_at, updated_at
+                    last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
              FROM routine_routines
              WHERE id = ?1",
             params![routine_id.as_str()],
@@ -91,7 +99,7 @@ pub(super) fn attach_condition_state_if_needed(
     conn: &Connection,
     routine: &mut RoutineSummary,
 ) -> Result<(), StoreError> {
-    if matches!(routine.trigger, RoutineTrigger::Condition(_)) {
+    if matches!(routine.trigger, RoutineTrigger::Condition(_)) && !routine.trigger.lacks_source() {
         let state = query_condition_state(conn, &routine.id)?
             .unwrap_or_else(create_uninitialized_condition_state);
         routine.condition_state = Some(state);
@@ -215,6 +223,7 @@ pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary>
         condition_state: None,
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
+        disabled_reason: row.get(16)?,
     })
 }
 

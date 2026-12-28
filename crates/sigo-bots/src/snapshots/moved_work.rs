@@ -10,7 +10,9 @@ use sigo_store::StoreError;
 use sigo_types::error::IntoDomainError;
 use sigo_types::id::{BotId, TaskId};
 
-use crate::attempt_machine::{AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand};
+use crate::attempt_machine::{
+    AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand, SystemEvent,
+};
 use crate::attempts::{Attempts, AttemptsError};
 use crate::local_tasks::LocalTaskWork;
 
@@ -184,6 +186,12 @@ impl LocalTaskWork {
                     }
                 };
                 attempts.apply_in(tx, &task, event, stop, now_ms)?;
+                // The Bot has no turn of its own before it is copied, so the owner is asked now.
+                let left = AttemptInput::System(SystemEvent::BotTurnOver {
+                    attempt: attempt.id.clone(),
+                });
+                let event = EventId::new(format!("bot-moves:{}:left", attempt.id.as_str()));
+                attempts.apply_in(tx, &task, event, left, now_ms)?;
                 stopped.push(task);
             }
             Ok(stopped)

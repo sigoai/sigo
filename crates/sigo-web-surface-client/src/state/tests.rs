@@ -45,6 +45,25 @@ fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
 }
 
 #[test]
+fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
+    let returned = || Command::ConnectorSignInReturned("code=one-time&state=s".to_owned().into());
+    let mut web = State::new(Snapshot::default());
+
+    // Without a page it waits for one.
+    web.apply(returned());
+    assert!(web.settle().1.is_empty());
+    assert_eq!(web.pending_outgoing.len(), 1);
+
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.settle();
+    web.apply(returned());
+    let (snapshot, effects) = web.settle();
+    assert_eq!(snapshot.presentation, Presentation::Workbench);
+    assert!(matches!(effects.as_slice(), [Effect::Deliver(_)]));
+}
+
+#[test]
 fn only_a_visible_page_or_peek_zooms() {
     let mut state = State::new(Snapshot::default());
     assert!(!state.apply(Command::Zoom(PageZoom::In)));
@@ -95,6 +114,25 @@ fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
     let closed = report(&mut web, "bot:new", "/");
     assert_eq!(closed.presentation, Presentation::Page);
     assert_eq!(closed.active_route, BOT);
+
+    // A page that asks for Settings stays in front.
+    let bot = TabId::from_static("bot:b-1");
+    let request = web.tab_requests.get(&bot).cloned();
+    let asked = "/?bot=b-1&env=e-1&settings=connectors";
+    assert!(!web.report_web_route(request.as_ref(), &bot, asked.into(), String::new(), false));
+    let (stayed, effects) = web.settle();
+    assert_eq!(stayed.active_route, BOT);
+    assert!(
+        effects.iter().any(
+            |effect| matches!(effect, Effect::OpenSettings(section) if section == "connectors")
+        )
+    );
+
+    // Signing in to a connector again is a dialog too.
+    let connector = TabId::from_static("connector");
+    web.open_tab(Some(connector), "/?connector=conn-1&env=e-1", None);
+    assert!(web.settle().0.dialog);
+    assert_eq!(report(&mut web, "connector", "/").active_route, BOT);
 
     // One that was opened there stays.
     web.open_tab(Some(TabId::from_static("home")), "/", None);

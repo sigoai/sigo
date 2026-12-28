@@ -54,7 +54,7 @@ export function RoutineList({
       key={routine.id}
       data-slot="routine-row"
       data-routine-id={routine.id}
-      data-trigger-kind={routine.trigger.kind}
+      data-trigger-kind={routine.trigger?.kind}
       data-enabled={routine.enabled ? "true" : "false"}
       className={cn(BOT_SETTINGS_ROW_CLASS, "group gap-1.5 transition-colors hover:bg-fill-hover")}
     >
@@ -67,17 +67,24 @@ export function RoutineList({
         <BotSettingsRowText
           title={routine.name}
           sub={
-            <span className="truncate">
-              {formatRoutineTrigger(routine.trigger, offsetMinutes)}
-              {routine.conditionState && (
-                <>
-                  {" · "}
-                  <span data-slot="routine-condition-state">
-                    {formatConditionStateLabel(routine.conditionState.state)}
-                  </span>
-                </>
-              )}
-            </span>
+            routine.trigger === null ? (
+              <span data-slot="routine-disabled-reason">
+                {routine.disabledReason ??
+                  "It has nothing to watch. Edit it and choose another trigger."}
+              </span>
+            ) : (
+              <span className="truncate">
+                {formatRoutineTrigger(routine.trigger, offsetMinutes)}
+                {routine.conditionState && (
+                  <>
+                    {" · "}
+                    <span data-slot="routine-condition-state">
+                      {formatConditionStateLabel(routine.conditionState.state)}
+                    </span>
+                  </>
+                )}
+              </span>
+            )
           }
         />
       </button>
@@ -111,7 +118,7 @@ export function RoutineList({
         data-slot="routine-toggle-switch"
         size="md"
         checked={routine.enabled}
-        disabled={togglePending}
+        disabled={togglePending || routine.trigger === null}
         onCheckedChange={(enabled) => onToggle(routine, enabled)}
         className="ml-1"
       />

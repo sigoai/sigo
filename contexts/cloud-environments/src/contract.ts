@@ -36,7 +36,8 @@ export {
 export {
   buildOAuthCallbackRedirect,
   OAUTH_CALLBACK_PATH,
-  OAUTH_RETURN_TO_PARAM,
+  OAUTH_CLIENT_METADATA_PATH,
+  oauthClientMetadata,
   type OAuthCallbackRedirectResult,
 } from "./domain/oauth-redirect.ts";
 export {

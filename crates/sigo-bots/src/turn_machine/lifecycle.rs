@@ -2,10 +2,12 @@ use crate::turns::store::JUDGE_TURN_KIND;
 use serde_json::Value;
 use sigo_types::id::{ConversationItemId, TurnId};
 
+use super::apply::apply_effect;
+use super::connection_wait::{CONNECTOR_CARD_KIND, others_wait};
 use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
 use super::types::{
     BotDurableState, CardStatus, CompactionMirrorState, ConstraintCandidate, ConversationItemState,
-    DecisionCardState, TurnEffect, TurnError, TurnStatus,
+    DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
     extract_constraint_candidates, format_compaction_summary, verify_constraint_candidates,
@@ -106,33 +108,96 @@ pub(crate) fn decide_compaction_commit(
 }
 
 /// Empties the model context. Refused while a turn is active or parked, because that turn still
-/// holds the old context and would carry it past the new checkpoint.
+/// holds the old context and would carry it past the new checkpoint. A turn that only waits for a
+/// connection ends here: the owner has no other way to be rid of it than to answer its card.
 pub(crate) fn decide_start_clean_context(
     state: &BotDurableState,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
-    if let Some(turn) = state
+    let waits_for_connection = |turn: &TurnState| {
+        turn.progress.status == TurnStatus::ParkedDecision
+            && turn
+                .progress
+                .parked_card_id
+                .as_ref()
+                .and_then(|id| state.card(id))
+                .is_some_and(|card| card.kind == CONNECTOR_CARD_KIND)
+    };
+    let open = state
         .turns
         .iter()
-        .find(|turn| !turn.progress.status.is_terminal())
-    {
-        return Err(TurnError::TurnNotSettled {
-            turn_id: turn.progress.id.clone(),
+        .filter(|turn| !turn.progress.status.is_terminal());
+    let mut waiting = Vec::new();
+    for turn in open {
+        if !waits_for_connection(turn) {
+            return Err(TurnError::TurnNotSettled {
+                turn_id: turn.progress.id.clone(),
+            });
+        }
+        waiting.push(turn);
+    }
+    let mut state = state.clone();
+    let mut effects = Vec::new();
+    for turn in waiting {
+        let notice = serde_json::json!({
+            "kind": "system_notice",
+            "code": "stopped",
+            "text": "Stopped",
         });
+        let effect = TurnEffect::SettleTurnAborted {
+            turn: turn.progress.settle(TurnStatus::Aborted, now),
+            items: vec![make_item(
+                &state,
+                next_item_seq(&state),
+                "system_notice",
+                None,
+                notice,
+                now,
+            )],
+            superseded_cards: card_to_supersede(&state, turn, "The Bot started fresh", now)
+                .into_iter()
+                .collect(),
+            now,
+        };
+        apply_effect(&mut state, &effect);
+        effects.push(effect);
     }
     let prev_mirror = state.compaction_mirror.as_ref();
-    Ok(vec![TurnEffect::StartCleanContext {
+    effects.push(TurnEffect::StartCleanContext {
         record: CompactionMirrorState {
             bot_id: state.bot_id.clone(),
             compaction_epoch: prev_mirror
                 .map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1)),
             summary: String::new(),
             constraints: Vec::new(),
-            compacted_through_seq: next_item_seq(state).saturating_sub(1),
+            compacted_through_seq: next_item_seq(&state).saturating_sub(1),
             tainted: false,
             updated_at: now,
         },
-    }])
+    });
+    Ok(effects)
+}
+
+/// The open card that `turn` waits for, settled because the turn ends. `None` when another turn waits
+/// for it too.
+fn card_to_supersede(
+    state: &BotDurableState,
+    turn: &TurnState,
+    reason: &str,
+    now: i64,
+) -> Option<DecisionCardState> {
+    let card = state.card(turn.progress.parked_card_id.as_ref()?)?;
+    if card.status != CardStatus::Pending || others_wait(state, &turn.progress.id, &card.id) {
+        return None;
+    }
+    Some(DecisionCardState {
+        status: CardStatus::Superseded,
+        version: card.version.saturating_add(1),
+        stale_reason: Some(reason.to_owned()),
+        updated_at: now,
+        settled_at: Some(now),
+        ..card.clone()
+    })
 }
 
 pub(crate) fn decide_model_completed(
@@ -271,19 +336,9 @@ pub(crate) fn decide_stop_turn(
         now,
     ));
 
-    let mut superseded_cards = Vec::new();
-    if let Some(card_id) = turn.progress.parked_card_id.as_ref()
-        && let Some(card) = state.card(card_id)
-        && card.status == CardStatus::Pending
-    {
-        let mut superseded = card.clone();
-        superseded.status = CardStatus::Superseded;
-        superseded.version = card.version.saturating_add(1);
-        superseded.stale_reason = Some("Turn stopped".to_owned());
-        superseded.updated_at = now;
-        superseded.settled_at = Some(now);
-        superseded_cards.push(superseded);
-    }
+    let superseded_cards = card_to_supersede(state, turn, "Turn stopped", now)
+        .into_iter()
+        .collect();
     let aborted = turn.progress.settle(TurnStatus::Aborted, now);
     Ok(vec![TurnEffect::SettleTurnAborted {
         turn: aborted,

@@ -12,6 +12,9 @@ inputs:
   result:
     description: Result of the job that gates the workflow
     required: true
+  details:
+    description: What failed, as plain text for the issue
+    default: ""
 runs:
   using: composite
   steps:
@@ -22,6 +25,7 @@ runs:
         LABEL: ${{ inputs.label }}
         NAME: ${{ inputs.name }}
         RESULT: ${{ inputs.result }}
+        DETAILS: ${{ inputs.details }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         SHA: ${{ github.sha }}
       run: |
@@ -32,6 +36,7 @@ runs:
           exit 0
         fi
         body="$NAME failed at $SHA: $RUN_URL"
+        if [ -n "$DETAILS" ]; then body=$(printf '%s\n\n```text\n%s\n```' "$body" "$DETAILS"); fi
         if [ -n "$open" ]; then
           gh issue comment "$open" --body "$body"
         else

@@ -1,13 +1,16 @@
 use crate::{
     PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
-    routes::{bot_of_route, is_dialog_route, normalize_web_route, title_for_route},
+    routes::{
+        bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
+    },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
     BridgeDensityPreference, BridgeOutgoing, BridgeRightPanel, BridgeThemePreference,
-    encode_bridge_outgoing,
+    encode_bridge_outgoing, encode_connector_sign_in_returned,
 };
 use sigo_types::id::{AccountId, BotId, OperationId, TabId};
+use sigo_types::secret::SecretString;
 use std::collections::{HashMap, VecDeque};
 
 pub enum Command {
@@ -77,6 +80,8 @@ pub enum Command {
         jwt: Option<String>,
     },
     Outgoing(BridgeOutgoing),
+    /// What the system browser brought back from the sign-in to a connector.
+    ConnectorSignInReturned(SecretString),
     Jwt {
         generation: u64,
         frame: String,
@@ -99,6 +104,7 @@ pub(crate) enum Effect {
     Deliver(String),
     PicturePage,
     Zoom(PageZoomLevel),
+    OpenSettings(String),
     SaveAppearance,
 }
 
@@ -481,6 +487,11 @@ impl State {
         if self.tab_requests.get(tab_id) != request_id {
             return false;
         }
+        // A page in a tab asks for Settings by its route, and stays where it is.
+        if let Some(section) = settings_section_of(&route) {
+            self.effects.push(Effect::OpenSettings(section));
+            return false;
+        }
         // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
         let was_elsewhere = |tab: &Tab| &tab.tab_id == tab_id && tab.route != "/";
@@ -562,6 +573,18 @@ impl State {
         }
         true
     }
+
+    /// Hands the page the answer of a connector sign-in. The page that started it is loaded even
+    /// when a terminal is in front, so it does not wait to be shown.
+    fn connector_sign_in_returned(&mut self, answer: &SecretString) {
+        let frame = BASE64_STD.encode(encode_connector_sign_in_returned(answer));
+        if self.host.is_ready() {
+            self.effects.push(Effect::Deliver(frame));
+        } else {
+            self.enqueue_frame(frame);
+        }
+    }
+
     fn ready(&mut self, generation: u64, route: String, mounted_tabs: u32) -> bool {
         if generation != self.host.generation() {
             return false;
@@ -747,6 +770,7 @@ impl State {
                 jwt,
             } => return self.synchronize(generation, &shortcuts, jwt),
             Command::Outgoing(frame) => self.enqueue(&frame),
+            Command::ConnectorSignInReturned(answer) => self.connector_sign_in_returned(&answer),
             Command::Jwt { generation, frame } => {
                 if generation != self.host.generation() {
                     return false;

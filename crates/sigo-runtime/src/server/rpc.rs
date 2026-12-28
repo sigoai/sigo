@@ -8,7 +8,7 @@ use sigo_model_access::{ModelAccessRpc, ModelAccessServiceState};
 use sigo_protocol::bots::v1::{
     BotSnapshotsServiceServer, BotsServiceServer, bot_snapshots_service, bots_service,
 };
-use sigo_protocol::connectors::v1::{ConnectorsServiceServer, connectors_service};
+use sigo_protocol::connectors::v2::{ConnectorsServiceServer, connectors_service};
 use sigo_protocol::model_access::v1::{ModelAccessServiceServer, model_access_service};
 use sigo_protocol::routines::v1::{RoutinesServiceServer, routines_service};
 use sigo_protocol::runtime::v1::{

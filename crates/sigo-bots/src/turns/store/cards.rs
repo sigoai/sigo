@@ -6,8 +6,25 @@ use super::{
     format_worked_duration, map_turn_row, query_bot_by_id, query_card_by_id, query_tool_call,
     query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
+
+/// Whether another turn waits for the card too, so that it has to stay open.
+fn others_wait_for_card(
+    conn: &Connection,
+    bot_id: &BotId,
+    turn_id: &TurnId,
+    card_id: &DecisionCardId,
+) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM bot_turns
+            WHERE bot_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
+         )",
+        params![bot_id.as_str(), turn_id.as_str(), card_id.as_str()],
+        |row| row.get(0),
+    )?)
+}
 
 impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
@@ -324,6 +341,7 @@ impl TurnStore {
                     && let Some(card_id) = turn.parked_card_id
                     && let Some(card) = query_card_by_id(&tx, &card_id)?
                     && card.status == "pending"
+                    && !others_wait_for_card(&tx, &bot_id, &turn_id, &card_id)?
                 {
                     tx.execute(
                         "UPDATE bot_decision_cards

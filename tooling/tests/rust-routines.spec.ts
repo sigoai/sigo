@@ -116,8 +116,8 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     });
     expect(createdWhRes.status).toBe(200);
     const createdWh = createRoutineResponseSchema.parse(await createdWhRes.json());
-    expect(createdWh.routine.trigger.kind).toBe("webhook");
-    if (createdWh.routine.trigger.kind !== "webhook") throw new Error("Expected webhook trigger.");
+    expect(createdWh.routine.trigger?.kind).toBe("webhook");
+    if (createdWh.routine.trigger?.kind !== "webhook") throw new Error("Expected webhook trigger.");
     expect(createdWh.routine.trigger.relayRegistered).toBe(true);
     const webhookRoutineId = createdWh.routine.id;
     const rawWebhookToken = createdWh.oneTimeWebhookUrl?.split("/wh/")[1];
@@ -323,7 +323,7 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
     expect(createdRes.status).toBe(200);
     const created = createRoutineResponseSchema.parse(await createdRes.json());
     const routineId = created.routine.id;
-    if (created.routine.trigger.kind !== "webhook") throw new Error("Expected webhook trigger.");
+    if (created.routine.trigger?.kind !== "webhook") throw new Error("Expected webhook trigger.");
     const routeId = created.routine.trigger.routeId;
 
     // 1. `run-now` immediately runs the Routine and records EXACTLY ONE run.

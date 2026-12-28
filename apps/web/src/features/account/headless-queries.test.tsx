@@ -79,17 +79,17 @@ describe("Bot settings public queries", () => {
     {
       name: "connectors",
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
-        client.fetchQuery(connectorsQueryOptions(key, createFakeRpcClient(postJson), bot)),
+        client.fetchQuery(connectorsQueryOptions(key, createFakeRpcClient(postJson))),
       useWrite(postJson: () => Promise<unknown>) {
         const { mutateAsync } = useBotConnectors(
           environment,
           createFakeRpcClient(postJson),
           bot,
           false,
-        ).removeMcp;
+        ).disconnect;
         return () => mutateAsync("conn-1");
       },
-      response: { removed: true, connectionId: "conn-1" },
+      response: { connectionId: "conn-1", endedGrants: [] },
       data: { environmentId: "same-id", catalog: [], connections: [], grants: [] },
     },
     {

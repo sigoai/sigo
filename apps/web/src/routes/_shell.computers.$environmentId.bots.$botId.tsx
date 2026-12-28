@@ -4,7 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireAccount } from "../features/account/account-session.ts";
 import { MissingService } from "../features/account/account-states.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
-import { botParamsSchema } from "../features/bots/bot-links.ts";
+import { botParamsSchema, botSearchSchema } from "../features/bots/bot-links.ts";
 import { BotPage } from "../features/bots/bot-page.tsx";
 import { DesktopBotSurface } from "../features/desktop-host/desktop-environment-views.tsx";
 import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
@@ -17,6 +17,7 @@ import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 function BotRoutePage() {
   const { environmentId, botId } = Route.useParams();
   const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const desktopHost = useDesktopHost();
   const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
@@ -25,7 +26,19 @@ function BotRoutePage() {
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface-ground text-fg">
-      <BotPage environmentId={environmentId} botId={botId} />
+      <BotPage
+        environmentId={environmentId}
+        botId={botId}
+        request={{
+          connectors: search.connectors,
+          onTaken: () =>
+            void navigate({
+              search: ({ connectors: _shown, ...rest }) => rest,
+              state: true,
+              replace: true,
+            }),
+        }}
+      />
     </div>
   );
 }
@@ -45,6 +58,7 @@ export const Route = createFileRoute("/_shell/computers/$environmentId/bots/$bot
     parse: (raw) => botParamsSchema.parse({ botId: raw.botId }),
     stringify: (params) => params,
   },
+  validateSearch: botSearchSchema,
   beforeLoad: async ({ context, location, params, search }) => {
     // The computer route above answers a broken link.
     if (!isRelayId(params.environmentId)) return;

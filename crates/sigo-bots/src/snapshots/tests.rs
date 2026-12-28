@@ -85,6 +85,7 @@ impl RoutinesPort for SignedWebhookRoutine {
                 condition_state: None,
                 created_at: 0,
                 updated_at: 0,
+                disabled_reason: None,
             }])
         })
     }
@@ -710,6 +711,34 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
 }
 
 #[tokio::test]
+async fn a_moved_bot_waits_for_no_connection() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let payload = json!({ "title": "Linear needs you to sign in again" });
+    source
+        .bots
+        .turns
+        .open_decision_card(&bot, "connector", "linear", &payload, false)
+        .await
+        .unwrap();
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
+    let cards = target.bots.turns.turn_store().list_decision_cards(&bot);
+    let card = cards.await.unwrap().remove(0);
+    assert_eq!(card.status, "superseded");
+    assert!(card.settled_at.is_some());
+    assert_eq!(
+        card.stale_reason.as_deref(),
+        Some("The Bot moved to another computer. Ask it again.")
+    );
+    let moved = target.bots.core.bot_store.get_bot(&bot).await.unwrap();
+    assert_eq!(moved.unwrap().needs_you_count, 0);
+}
+
+#[tokio::test]
 async fn a_moved_bot_keeps_its_context_taint() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -742,7 +771,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(4);
+    later["version"] = json!(5);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -877,7 +906,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(3));
+    assert_eq!(onward["version"], json!(4));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
@@ -935,7 +964,9 @@ async fn a_moved_bot_brings_its_local_tasks_and_leaves_its_agents_behind() {
     assert_eq!(interrupted.interrupted_task_ids, ["t1"]);
     let left = source.tasks(&bot).await.remove(0);
     assert_eq!(left.attempts[0].state(), TaskAttemptState::Canceled);
-    assert_eq!(left.state(), LocalTaskState::NobodyWorking);
+    // The question how to go on moves with the Bot.
+    assert_eq!(left.state(), LocalTaskState::NeedsYou);
+    assert_eq!(left.open_decisions.len(), 1);
 
     // A damaged row stops the whole move.
     let mut damaged = source.bundle(&bot).await;

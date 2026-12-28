@@ -1,4 +1,11 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +30,8 @@ const agentScript = fileURLToPath(new URL("./web-inbox-agent.py", import.meta.ur
 
 let root: string;
 let agents: string;
+/** Comes first on the PATH of the Host daemons. */
+let programs: string;
 let site: AccountSite;
 let owner: TestAccount;
 let cores: Awaited<ReturnType<typeof startCore>>[] = [];
@@ -59,6 +68,7 @@ async function startAgents(browser: Browser, name: string, names: string[], asks
     root: join(root, name),
     coreSocket: core.socketPath,
     account: { site, owner },
+    env: { PATH: `${programs}:${process.env.PATH}`, SIGO_AGY_HOME: join(root, "agy-home") },
     ...(asksFirst && { newDevices: "default" as const }),
   });
 }
@@ -68,6 +78,12 @@ test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-inbox-");
   agents = join(root, "agents");
   mkdirSync(agents);
+  programs = join(root, "bin");
+  mkdirSync(programs);
+  // Chat reads an agent of Antigravity only when the installed program is a version that it knows.
+  writeFileSync(join(programs, "agy"), '#!/bin/sh\n[ "$1" = --version ] && echo 1.6.0\n', {
+    mode: 0o755,
+  });
   site = await startAccountSite({ persistRoot: join(root, "service") });
   owner = await createTestAccount(await site.service.d1(), { name: "ada" });
   studio = await startAgents(browser, "studio", ["alpha", "beta", "gamma"]);
@@ -196,6 +212,9 @@ test("a question answered at the keyboard gives way to the next one, which the l
   const page = await openBrowser(browser);
   tell("delta", "chain");
   await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
+  // The page holds an answer before it sends it, so the keyboard is first although it comes second.
+  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
+  await expect(card(page, "delta")).toHaveCount(0);
   const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
     terminal: addresses.get("delta"),
     keys: ["2"],
@@ -204,9 +223,10 @@ test("a question answered at the keyboard gives way to the next one, which the l
   await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
   const before = typed("delta");
 
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect(card(page, "delta")).toHaveCount(0);
   await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
+  await expect(page.getByText(/^(Answered|Sending) "Yes, run command"/)).toHaveCount(0, {
+    timeout: 20_000,
+  });
   expect(typed("delta")).toBe(before);
 
   await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();

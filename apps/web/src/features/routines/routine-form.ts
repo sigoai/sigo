@@ -31,12 +31,8 @@ export interface RoutineFormState {
   readonly time: string;
   readonly cron: string;
   readonly intervalMinutes: string;
-  readonly conditionSourceKind: "repository" | "connector";
   readonly repoPath: string;
   readonly repoMetric: RepositoryConditionMetric;
-  readonly connectionId: string;
-  readonly connectorToolName: string;
-  readonly connectorMetric: string;
   readonly operator: ConditionOperator;
   readonly threshold: string;
   readonly rearmThreshold: string;
@@ -57,12 +53,8 @@ export function defaultFormState(): RoutineFormState {
     time: "09:00",
     cron: "0 9 * * 1-5",
     intervalMinutes: "60",
-    conditionSourceKind: "repository",
     repoPath: ".",
     repoMetric: "behind_count",
-    connectionId: "",
-    connectorToolName: "github_list_issues",
-    connectorMetric: "open_issues",
     operator: "gte",
     threshold: "5",
     rearmThreshold: "",
@@ -86,11 +78,12 @@ export function formStateFromRoutine(
     editingVersion: routine.version,
     name: routine.name,
     instructions: routine.instructions,
-    triggerKind: routine.trigger.kind,
     modelSlot: routine.modelSlot,
     cooldownMinutes: String(Math.round(routine.cooldownMs / 60_000)),
   };
 
+  // It needs another trigger: the form offers a new one.
+  if (!routine.trigger) return baseWithCommon;
   if (routine.trigger.kind === "schedule") {
     const cron = routine.trigger.cron ?? base.cron;
     const preset =
@@ -106,17 +99,11 @@ export function formStateFromRoutine(
     };
   }
   if (routine.trigger.kind === "condition") {
-    const src = routine.trigger.source;
     return {
       ...baseWithCommon,
-      conditionSourceKind: src.sourceKind,
-      ...(src.sourceKind === "repository"
-        ? { repoPath: src.repoPath, repoMetric: src.metric }
-        : {
-            connectionId: src.connectionId,
-            connectorToolName: src.toolName,
-            connectorMetric: src.metric,
-          }),
+      triggerKind: "condition",
+      repoPath: routine.trigger.source.repoPath,
+      repoMetric: routine.trigger.source.metric,
       operator: routine.trigger.operator,
       threshold: routine.trigger.threshold !== undefined ? String(routine.trigger.threshold) : "",
       rearmThreshold:
@@ -126,6 +113,7 @@ export function formStateFromRoutine(
   }
   return {
     ...baseWithCommon,
+    triggerKind: "webhook",
     hmacHeader: routine.trigger.hmacHeader ?? base.hmacHeader,
     hmacSecret: "",
   };
@@ -161,31 +149,13 @@ export function buildTriggerFromForm(
     ) {
       return null;
     }
-    if (form.conditionSourceKind === "repository") {
-      if (!form.repoPath.trim()) return null;
-      return {
-        kind: "condition",
-        source: {
-          sourceKind: "repository",
-          repoPath: form.repoPath.trim(),
-          metric: form.repoMetric,
-        },
-        operator: form.operator,
-        ...(parsedThreshold !== undefined && { threshold: parsedThreshold }),
-        ...(parsedRearm !== undefined &&
-          Number.isFinite(parsedRearm) && { rearmThreshold: parsedRearm }),
-        pollIntervalMs,
-      };
-    }
-    if (!form.connectionId.trim() || !form.connectorToolName.trim()) return null;
+    if (!form.repoPath.trim()) return null;
     return {
       kind: "condition",
       source: {
-        sourceKind: "connector",
-        connectionId: form.connectionId.trim(),
-        toolName: form.connectorToolName.trim(),
-        args: {},
-        metric: form.connectorMetric.trim() || "count",
+        sourceKind: "repository",
+        repoPath: form.repoPath.trim(),
+        metric: form.repoMetric,
       },
       operator: form.operator,
       ...(parsedThreshold !== undefined && { threshold: parsedThreshold }),

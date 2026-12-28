@@ -117,11 +117,11 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, review, question, failure: a card waits. reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. waits: agents that stand still without a decision to make. working: nothing waits. modelError, interrupted: a turn ended without an answer.
+    // guardrail, review, question, failure: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0218). reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. waits: agents that stand still without a decision to make. working: nothing waits. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
     const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';
@@ -131,7 +131,9 @@ class Component extends DCLogic {
     // Bot home lies over it, below the title row, so its button still closes it. A card behind it keeps its buttons but not the keys (rule A7)
     const width = this.props.width ?? 'wide', narrow = width === 'narrow', behind = narrow && open;
     const offline = state === 'offline', spent = state === 'outOfTime';
-    const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: 'Cloud computer', quiet: String(spent) };
+    // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
+    const local = panel === 'settings' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
+    const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: local ? 'MacBook Pro' : 'Cloud computer', quiet: String(spent) };
 
     const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [] };
     const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'none', state: 'open' });
@@ -146,6 +148,10 @@ class Component extends DCLogic {
       leftover: { ...pay, settled: false, reviews: [review('resolved'), review('leftover')] },
       failure: { ...pay, again: 'Update Vite to 7.2, please.', then: 'I started an agent on it in its own Worktree.', card: card('question', true, 'gaveUp') },
       question: { ...pay, settled: false, card: card('question', true) },
+      // The same three on the phone (IOSBotChat)
+      reconnect: { ...pay, again: 'What is still open in Linear for Payments v2?', then: 'I am looking it up.', card: card('reconnect', true) },
+      connect: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('connect', true) },
+      turnOn: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('turnOn', true) },
       waits: { ...pay, waits: [
         { title: 'Let two coupons work together', text: 'Queued · Starts when another agent is finished' },
         { title: 'Release notes for 0.2.0', text: 'Waiting for agent limit · Goes on at 14:30' },
@@ -192,7 +198,8 @@ class Component extends DCLogic {
       model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
       // What was written stays in the field while sending would fail
       field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
-      home: !open || page ? '' : panel === 'materials' ? 'list' : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
+      // home: a board around this one names the exact page of Bot home
+      home: !open || page ? '' : this.props.home ? this.props.home : panel === 'materials' ? 'list' : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
       panelLabel: open ? 'Hide Bot home' : 'Show Bot home', panelOpen: String(open),
       ask: asks ? { title: 'Start fresh with Iris?', body: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
       said: fresh === 'done' ? 'Iris starts fresh with your next message.' : '',

@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
+use super::http_tools::{HttpApi, message_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,110 +192,141 @@ async fn invoke_http_provider(
         }
     };
 
-    let (url, request_builder) = if is_anthropic {
+    let api = if is_anthropic {
+        HttpApi::AnthropicMessages
+    } else {
+        HttpApi::OpenAiCompletions
+    };
+    let mut messages: Vec<Value> = req
+        .messages
+        .iter()
+        .map(|m| {
+            let role = if m.role == "assistant" {
+                "assistant"
+            } else {
+                "user"
+            };
+            serde_json::json!({ "role": role, "content": message_text(m) })
+        })
+        .collect();
+    let (url, mut body) = if is_anthropic {
         let endpoint = if trimmed_base.ends_with("/v1") {
             format!("{trimmed_base}/messages")
         } else {
             format!("{trimmed_base}/v1/messages")
         };
-        let msgs: Vec<Value> = req
-            .messages
-            .iter()
-            .map(|m| {
-                let role = if m.role == "assistant" {
-                    "assistant"
-                } else {
-                    "user"
-                };
-                serde_json::json!({ "role": role, "content": m.text })
-            })
-            .collect();
         let body = serde_json::json!({
             "model": model_id,
             "max_tokens": 4096,
             "system": req.system_prompt,
-            "messages": msgs,
+            "messages": messages,
         });
-        let mut rb = client
-            .post(&endpoint)
-            .timeout(Duration::from_secs(120))
-            .header("anthropic-version", "2023-06-01")
-            .json(&body);
-        if !api_key.is_empty() {
-            rb = rb.header("x-api-key", api_key);
-        }
-        (endpoint, rb)
+        (endpoint, body)
     } else {
         let endpoint = if trimmed_base.ends_with("/chat/completions") {
             trimmed_base.to_owned()
         } else {
             format!("{trimmed_base}/chat/completions")
         };
-        let mut msgs = Vec::new();
         if !req.system_prompt.is_empty() {
-            msgs.push(serde_json::json!({ "role": "system", "content": req.system_prompt }));
-        }
-        for m in &req.messages {
-            let role = if m.role == "assistant" {
-                "assistant"
-            } else {
-                "user"
-            };
-            msgs.push(serde_json::json!({ "role": role, "content": m.text }));
+            messages.insert(
+                0,
+                serde_json::json!({ "role": "system", "content": req.system_prompt }),
+            );
         }
         let body = serde_json::json!({
             "model": model_id,
-            "messages": msgs,
+            "messages": messages,
         });
-        let mut rb = client
-            .post(&endpoint)
+        (endpoint, body)
+    };
+    let mut with_tools = !req.tools.is_empty();
+    if with_tools && let Some(fields) = body.as_object_mut() {
+        fields.insert("tools".to_owned(), api.declare(&req.tools));
+    }
+
+    // The first refusal of a request with tools. It is the error to report when the request fails
+    // without them too.
+    let mut refused = None;
+    let (status, content_type, body_text) = loop {
+        let mut request = client
+            .post(&url)
             .timeout(Duration::from_secs(120))
             .json(&body);
+        if is_anthropic {
+            request = request.header("anthropic-version", "2023-06-01");
+        }
         if !api_key.is_empty() {
-            rb = rb.bearer_auth(api_key);
+            request = if is_anthropic {
+                request.header("x-api-key", api_key)
+            } else {
+                request.bearer_auth(api_key)
+            };
         }
-        (endpoint, rb)
-    };
-
-    let response = tokio::select! {
-        _ = cancel_rx.wait_for(|&v| v) => {
-            return ProviderStepOutcome::Aborted { partial_text: String::new() };
-        }
-        res = request_builder.send() => match res {
-            Ok(r) => r,
-            Err(err) => {
-                return ProviderStepOutcome::Failed(ProviderFailure {
-                    failure_code: "model_error".to_owned(),
-                    summary: format!("Model request to {url} failed: {err}"),
-                    agent_name: Some(provider.to_owned()),
-                    agent_label: None,
-                    output_tail: Vec::new(),
-                    is_quota_exhausted: false,
-                    resets_at: None,
-                });
+        let response = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v) => {
+                return ProviderStepOutcome::Aborted { partial_text: String::new() };
             }
-        }
-    };
+            res = request.send() => match res {
+                Ok(r) => r,
+                Err(err) => {
+                    if let Some(first) = refused {
+                        break first;
+                    }
+                    return ProviderStepOutcome::Failed(ProviderFailure {
+                        failure_code: "model_error".to_owned(),
+                        summary: format!("Model request to {url} failed: {err}"),
+                        agent_name: Some(provider.to_owned()),
+                        agent_label: None,
+                        output_tail: Vec::new(),
+                        is_quota_exhausted: false,
+                        resets_at: None,
+                    });
+                }
+            }
+        };
 
-    let status = response.status();
-    if status.is_redirection() {
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: "model_error".to_owned(),
-            summary: format!("HTTP redirect ({status}) rejected for model endpoint."),
-            agent_name: Some(provider.to_owned()),
-            agent_label: None,
-            output_tail: Vec::new(),
-            is_quota_exhausted: false,
-            resets_at: None,
-        });
-    }
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let body_text = response.text().await.unwrap_or_default();
+        let status = response.status();
+        if status.is_redirection() {
+            if let Some(first) = refused {
+                break first;
+            }
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: "model_error".to_owned(),
+                summary: format!("HTTP redirect ({status}) rejected for model endpoint."),
+                agent_name: Some(provider.to_owned()),
+                agent_label: None,
+                output_tail: Vec::new(),
+                is_quota_exhausted: false,
+                resets_at: None,
+            });
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let body_text = response.text().await.unwrap_or_default();
+        // Endpoints say in many ways that their model takes no tools. Such a model can still talk with
+        // the owner.
+        if with_tools && matches!(status.as_u16(), 400 | 404 | 422) {
+            with_tools = false;
+            if let Some(fields) = body.as_object_mut() {
+                fields.remove("tools");
+            }
+            refused = Some((status, content_type, body_text));
+            continue;
+        }
+        if let Some(first) = refused {
+            if !status.is_success() {
+                break first;
+            }
+            let reason: String = first.2.chars().take(300).collect();
+            tracing::warn!(status = %first.0, reason, "The model answered only without tools");
+        }
+        break (status, content_type, body_text);
+    };
     if !status.is_success() {
         let lower_body = body_text.to_ascii_lowercase();
         let is_out_of_credit = status.as_u16() == 402
@@ -332,11 +364,14 @@ async fn invoke_http_provider(
         });
     }
 
-    let text = if content_type.contains("text/event-stream")
+    let (text, tool_calls) = if content_type.contains("text/event-stream")
         || body_text.trim_start().starts_with("event:")
         || body_text.trim_start().starts_with("data:")
     {
-        extract_sse_reply_text(&body_text, is_anthropic)
+        (
+            extract_sse_reply_text(&body_text, is_anthropic),
+            api.calls_in_events(&body_text),
+        )
     } else {
         let Ok(parsed) = serde_json::from_str::<Value>(&body_text) else {
             return ProviderStepOutcome::Failed(ProviderFailure {
@@ -350,7 +385,7 @@ async fn invoke_http_provider(
             });
         };
 
-        if is_anthropic {
+        let text = if is_anthropic {
             parsed
                 .get("content")
                 .and_then(Value::as_array)
@@ -373,7 +408,8 @@ async fn invoke_http_provider(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned()
-        }
+        };
+        (text, api.calls_in(&parsed))
     };
 
     if !text.is_empty() {
@@ -384,7 +420,7 @@ async fn invoke_http_provider(
 
     ProviderStepOutcome::Completed {
         text,
-        tool_calls: Vec::new(),
+        tool_calls,
         cli_session_id: None,
     }
 }

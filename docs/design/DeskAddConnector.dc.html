@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Add a connector</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.ac{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.ac *{box-sizing:border-box}
+.ac button,.ac a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.ac h2,.ac h3,.ac p,.ac ul{margin:0;padding:0;list-style:none}
+.ac svg{flex:none}
+/* Desktop puts the whole window out of focus; a browser dims the page (rule D1) */
+.ac-veil{position:absolute;inset:0;background:var(--fill-scrim)}
+.desktop .ac-veil{background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.ac-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:480px;display:flex;flex-direction:column;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.ac-dialog.wide{width:640px}
+/* The catalog keeps its height while someone types or changes the kind, so nothing jumps */
+.ac-dialog.catalog{height:668px;padding-bottom:12px}
+.ac h2{font-size:17px;line-height:24px;font-weight:600;text-wrap:pretty}
+.ac-lead{color:var(--fg-muted);text-wrap:pretty}
+.ac .ac-lead{margin-top:4px}
+.ac .ac-close{position:absolute;top:18px;right:18px;width:28px;height:28px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.ac .ac-close:hover,.ac .ac-btn:hover{background:var(--fill-hover)}
+.ac-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.ac-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.ac-input svg{color:var(--fg-subtle)}
+.ac-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.ac-input input::placeholder{color:var(--fg-subtle)}
+.ac .mono{font-family:var(--font-mono);font-size:12px}
+.ac-picks{display:flex;gap:2px}
+.ac .ac-pick{height:28px;padding:0 10px;border-radius:var(--radius-row);color:var(--fg-muted);font-weight:500}
+.ac .ac-pick[aria-checked=true]{background:var(--fill-selected);color:var(--fg)}
+.ac-list{flex:1;min-height:0;overflow:hidden;margin:14px -10px 0;display:flex;flex-direction:column;gap:14px}
+.ac .ac-label{padding:0 10px;font-size:12px;line-height:20px;font-weight:500;color:var(--fg-muted)}
+.ac .ac-row{width:100%;min-height:54px;display:flex;align-items:center;gap:14px;padding:6px 10px;border-radius:var(--radius-row)}
+.ac button.ac-row:hover{background:var(--fill-hover)}
+.ac-text{flex:1;min-width:0}
+.ac-text b{display:block;font-weight:500}
+.ac-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac .ac-btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border-radius:var(--radius-capsule);color:var(--fg-muted);font-weight:500;white-space:nowrap}
+.ac .ac-btn.small{height:28px;padding:0 12px;font-size:12px;line-height:18px}
+.ac .ac-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.ac .ac-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.ac .ac-btn.main:disabled{background:var(--fill-regular);color:var(--fg-disabled)}
+.ac-foot{display:flex;align-items:center;gap:8px;margin-top:24px}
+.ac .ac-foot .quiet{margin-left:-14px}
+.ac-foot .gap{flex:1}
+.ac-kbd{font-size:12px;font-weight:400;opacity:.6}
+/* What a sign-in is: it comes from the service and goes to the computer. The dots go that way while it is under way, and stop short when it did not arrive */
+.ac-way{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.ac-dots{display:flex;gap:7px}
+.ac-dots i{width:4px;height:4px;border-radius:var(--radius-capsule);background:var(--fg);opacity:.16}
+@keyframes ac-go{0%,60%,100%{opacity:.16}25%{opacity:1}}
+.go .ac-dots i{animation:ac-go 1.6s linear infinite}
+.full .ac-dots i{opacity:.7}
+@keyframes ac-turn{to{transform:rotate(360deg)}}
+.ac-spin{animation:ac-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.go .ac-dots i{animation:none;opacity:.5}.ac-spin{animation:none}}
+.ac .ac-now{margin-top:16px;font-weight:500}
+.ac .ac-help{margin-top:4px;font-size:12px;line-height:16px;color:var(--fg-subtle);text-wrap:pretty}
+.ac .ac-help.alone{margin-top:16px}
+.ac .bad{color:var(--danger)}
+.ac-code{display:flex;align-items:center;gap:12px;margin-top:18px;padding:14px 14px 14px 20px;border-radius:var(--radius-card);background:var(--fill-faint)}
+.ac-code output{flex:1;font:500 28px/36px var(--font-mono);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.ac-code.old output{color:var(--fg-disabled);text-decoration:line-through}
+.ac-said{margin-top:16px}
+.ac-said pre{margin:6px 0 0;padding:9px 12px;border-radius:var(--radius-row);background:var(--surface-terminal);box-shadow:0 0 0 .5px var(--line-hair);color:var(--fg-terminal);font:12px/18px var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.ac-field{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.ac-field>label,.ac-field>span:first-child,.ac-said>span{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ac .ac-field .ac-help{margin:0}
+.ac-three{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.ac .ac-three .ac-pick{height:32px;text-align:center}
+/* The tools of a server the owner added. Its words are shown whole, in its own voice, and never styled as Sigo's */
+.ac-tools{display:flex;flex-direction:column;margin-top:14px}
+.ac .ac-tools h3{margin:14px 0 2px;font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ac-tool{padding:10px 0}
+.ac-tool + .ac-tool{box-shadow:inset 0 1px 0 var(--line)}
+.ac-tool code{font:500 13px/20px var(--font-mono)}
+.ac-tool p{color:var(--fg-muted);text-wrap:pretty}
+.ac-tool .takes{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.ac-tool dl{display:grid;grid-template-columns:52px 1fr;gap:2px 8px;margin:2px 0 0}
+.ac-tool dt{color:var(--fg-subtle)}
+.ac-tool dd{margin:0;text-wrap:pretty}
+.ac-tool .ac-btn{margin-top:8px}
+.ac .ac-none{padding:56px 40px 0;text-align:center}
+.ac .ac-none b{display:block;font-size:15px;line-height:22px;font-weight:600}
+</style>
+</helmet>
+<!-- Add in the Connectors of a Bot (decision 0218): pick a service, sign in to it in the browser, done. The dialog closes by itself and the new row is in Bot settings -->
+<div class="{{themeClass}} ac {{platform}}">
+  <dc-import name="DeskBotChat" theme="{{theme}}" platform="{{platform}}" state="working" panel="settings" home="{{home}}" hint-size="100%,900px"></dc-import>
+  <div class="ac-veil" aria-hidden="true"></div>
+  <section class="ac-dialog {{size}}" role="dialog" aria-modal="true" aria-labelledby="ac-title">
+
+    <sc-if value="{{catalog}}" hint-placeholder-val="{{ true }}">
+      <button type="button" class="ac-close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+      <h2 id="ac-title">Add a connector</h2>
+      <p class="ac-lead">Choose what Iris may use. Sign-ins stay on MacBook Pro.</p>
+      <div class="ac-input focus" style="margin-top: 16px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg><input type="search" aria-label="Search services" placeholder="Search services" value="{{catalog.typed}}"></div>
+      <div class="ac-picks" role="radiogroup" aria-label="Kind of service" style="margin-top: 10px"><sc-for list="{{catalog.kinds}}" as="k" hint-placeholder-count="4"><button type="button" role="radio" class="ac-pick" aria-checked="{{k.on}}">{{k.name}}</button></sc-for></div>
+      <div class="ac-list">
+        <sc-for list="{{catalog.groups}}" as="g" hint-placeholder-count="2">
+          <section aria-label="{{g.name}}">
+            <h3 class="ac-label">{{g.name}}</h3>
+            <ul>
+              <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
+                <li class="ac-row"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{r.of}}" size="20" hint-size="20px,20px"></dc-import><span class="ac-text"><b>{{r.name}}</b><span class="ac-sub">{{r.sub}}</span></span><sc-if value="{{r.another}}" hint-placeholder-val="{{ false }}"><button type="button" class="ac-btn small" aria-label="Connect another account of {{r.name}}">Connect another account</button></sc-if><sc-if value="{{r.button}}" hint-placeholder-val="{{ true }}"><button type="button" class="ac-btn small soft" aria-label="{{r.button}} {{r.name}}">{{r.button}}</button></sc-if></li>
+              </sc-for>
+            </ul>
+          </section>
+        </sc-for>
+        <sc-if value="{{catalog.none}}" hint-placeholder-val="{{ false }}"><p class="ac-none" role="status"><b>No service called “{{catalog.typed}}”</b><span class="ac-lead">If it has an MCP server, you can add it by its address.</span></p></sc-if>
+      </div>
+      <button type="button" class="ac-row" style="margin: 8px -10px 0; width: calc(100% + 20px)"><dc-import name="ConnectorMark" theme="{{theme}}" of="url" size="20" hint-size="20px,20px"></dc-import><span class="ac-text"><b>Add by URL</b><span class="ac-sub">A service that is not listed, or one of your own</span></span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="m9 18 6-6-6-6"></path></svg></button>
+    </sc-if>
+
+    <!-- Every step after the catalog has one shape: what happens, what is needed, then the buttons -->
+    <sc-if value="{{step}}" hint-placeholder-val="{{ false }}">
+      <sc-if value="{{step.way}}" hint-placeholder-val="{{ true }}">
+        <div class="ac-way {{step.way}}" aria-hidden="true"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{step.of}}" size="28" hint-size="28px,28px"></dc-import><span class="ac-dots"><sc-for list="{{dots}}" as="d" hint-placeholder-count="9"><i style="{{d}}"></i></sc-for></span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9M4 16h16l1.280 2.550a1 1 0 0 1-.900 1.450H3.620a1 1 0 0 1-.900-1.450z"></path></svg></div>
+      </sc-if>
+      <h2 id="ac-title">{{step.title}}</h2>
+      <p class="ac-lead">{{step.lead}}</p>
+
+      <sc-if value="{{step.code}}" hint-placeholder-val="{{ false }}">
+        <div class="ac-code {{step.code.tone}}"><output aria-label="Code for GitHub">WDJB-MJHT</output><sc-if value="{{step.code.copy}}" hint-placeholder-val="{{ true }}"><button type="button" class="ac-btn small soft">{{step.code.copy}}</button></sc-if></div>
+        <sc-if value="{{step.code.copy}}" hint-placeholder-val="{{ true }}"><p class="ac-help" style="margin-top: 8px">Enter it at <span class="mono" style="color: var(--fg)">github.com/login/device</span>, on any device.</p></sc-if>
+      </sc-if>
+
+      <sc-if value="{{step.said}}" hint-placeholder-val="{{ false }}"><div class="ac-said"><span>What Linear said</span><pre>{{step.said}}</pre></div></sc-if>
+
+      <sc-if value="{{step.address}}" hint-placeholder-val="{{ false }}">
+        <div class="ac-field"><label for="ac-address">Server address</label><div class="ac-input {{step.address.focus}}"><input id="ac-address" class="mono" type="url" placeholder="https://" value="{{step.address.value}}" aria-invalid="{{step.address.invalid}}" aria-describedby="ac-address-help"></div><sc-if value="{{step.address.trouble}}" hint-placeholder-val="{{ false }}"><p id="ac-address-help" role="alert" class="ac-help bad">{{step.address.trouble}}</p></sc-if></div>
+        <div class="ac-field"><span id="ac-how">Signing in</span><div class="ac-three" role="radiogroup" aria-labelledby="ac-how"><sc-for list="{{step.ways}}" as="w" hint-placeholder-count="3"><button type="button" role="radio" class="ac-pick" aria-checked="{{w.on}}">{{w.name}}</button></sc-for></div><p class="ac-help">{{step.hint}}</p></div>
+      </sc-if>
+      <sc-if value="{{step.token}}" hint-placeholder-val="{{ false }}">
+        <div class="ac-field"><label for="ac-token">Token</label><div class="ac-input {{step.token.focus}}"><input id="ac-token" class="mono" type="password" placeholder="Paste the token" value="{{step.token.value}}" aria-invalid="{{step.token.invalid}}" aria-describedby="ac-token-help"><sc-if value="{{step.token.make}}" hint-placeholder-val="{{ false }}"><a href="#" class="ac-btn small" style="margin-right: -8px">Make one on GitHub</a></sc-if></div><p id="ac-token-help" class="ac-help {{step.token.tone}}">{{step.token.help}}</p></div>
+      </sc-if>
+
+      <sc-if value="{{step.tools}}" hint-placeholder-val="{{ false }}">
+        <div class="ac-tools"><sc-for list="{{step.tools}}" as="g" hint-placeholder-count="1"><section aria-label="{{g.label}}"><sc-if value="{{g.name}}" hint-placeholder-val="{{ false }}"><h3>{{g.name}}</h3></sc-if><sc-for list="{{g.tools}}" as="t" hint-placeholder-count="4">
+          <div class="ac-tool"><code>{{t.name}}</code><sc-if value="{{t.about}}" hint-placeholder-val="{{ true }}"><p>{{t.about}}</p></sc-if><sc-if value="{{t.was}}" hint-placeholder-val="{{ false }}"><dl><dt>Before</dt><dd style="color: var(--fg-muted)">{{t.was}}</dd><dt>Now</dt><dd>{{t.now}}</dd></dl></sc-if><sc-if value="{{t.takes}}" hint-placeholder-val="{{ true }}"><p class="takes">Takes {{t.takes}}</p></sc-if><sc-if value="{{t.cut}}" hint-placeholder-val="{{ false }}"><p style="color: var(--fg); font-weight: 600">{{t.cut}}</p><button type="button" class="ac-btn small soft">Show full text</button></sc-if></div>
+        </sc-for></section></sc-for></div>
+      </sc-if>
+
+      <sc-if value="{{step.now}}" hint-placeholder-val="{{ true }}"><p class="ac-now" role="status">{{step.now}}</p></sc-if>
+      <sc-if value="{{step.help}}" hint-placeholder-val="{{ true }}"><p class="ac-help {{step.helpTone}}">{{step.help}}</p></sc-if>
+
+      <footer class="ac-foot">
+        <sc-if value="{{step.quiet}}" hint-placeholder-val="{{ false }}"><button type="button" class="ac-btn quiet">{{step.quiet}}</button></sc-if>
+        <span class="gap"></span>
+        <button type="button" class="ac-btn">{{step.cancel}}</button>
+        <sc-if value="{{step.button}}" hint-placeholder-val="{{ true }}"><button type="button" class="ac-btn {{step.button.tone}}" disabled="{{step.button.off}}" aria-busy="{{step.button.busy}}"><sc-if value="{{step.button.spins}}" hint-placeholder-val="{{ false }}"><svg class="ac-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{step.button.text}}<sc-if value="{{step.button.key}}" hint-placeholder-val="{{ false }}"><span class="ac-kbd" aria-hidden="true">⌘⏎</span></sc-if></button></sc-if>
+      </footer>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"step":{"editor":"enum","options":["catalog","first","kind","search","noMatch","waiting","waitingLong","another","saving","reconnect","cancelled","failed","offline","code","codeOpened","codeExpired","repositories","token","tokenRejected","url","urlToken","urlOpen","urlChecking","urlNotFound","urlNoServer","urlNeedsToken","urlCommand","urlLimit","review","reviewLong","reviewChanged"],"default":"catalog"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'desktop';
+    const web = platform === 'web';
+    // catalog: the computer already has sign-ins that Iris does not use. first: it has none. kind, search, noMatch: the list made shorter.
+    // waiting to offline: the sign-in in the browser; another: a second account of a service Iris uses; reconnect: the same for a sign-in that expired. When it ends well the dialog closes (DeskBotConnectors, view added).
+    // code to tokenRejected: GitHub, which gives a code to enter. url to urlLimit: a server by its address. review: its tools, read once before a Bot may use them; reviewChanged: again, because they changed
+    const step = this.props.step ?? 'catalog';
+
+    const service = (of, name, sub, kind) => ({ of, name, sub, kind, button: 'Connect', another: false });
+    const all = [
+      service('github', 'GitHub', 'Read code and issues, open pull requests', 'Code'), service('linear', 'Linear', 'Find, write and update issues', 'Planning'),
+      service('notion', 'Notion', 'Read and write pages and databases', 'Planning'), service('sentry', 'Sentry', 'Look into errors and settle them', 'Operations'),
+      service('vercel', 'Vercel', 'Follow deployments and read their logs', 'Operations'), service('cloudflare', 'Cloudflare', 'Look after Workers, domains and storage', 'Operations')
+    ];
+    // Where the computer is signed in but Iris is off, one press is enough. Where Iris already uses an account, only another one can be added; it takes the place of the first
+    const here = [{ ...all[0], sub: 'zio-314, only acme-app · used by Nova', button: 'Turn on', another: true }, { ...all[2], sub: 'Payments wiki · used by Nova', button: 'Turn on', another: true }];
+    const rest = all.filter((s) => !here.some((h) => h.of === s.of)).map((s) => ({ linear: 'Payments', sentry: 'acme-app' })[s.of] ? { ...s, sub: 'Iris uses ' + { linear: 'Payments', sentry: 'acme-app' }[s.of], button: '', another: true } : s);
+    const shown = { catalog: () => true, first: () => true, kind: (s) => s.kind === 'Operations', search: (s) => s.name === 'Notion', noMatch: () => false }[step];
+    const groups = !shown ? [] : (step === 'first' ? [{ name: 'Services', rows: all }] : [{ name: 'Already on MacBook Pro', rows: here.filter(shown) }, { name: 'Services', rows: rest.filter(shown) }]).filter((g) => g.rows.length);
+    const catalog = shown ? { typed: { search: 'not', noMatch: 'Figma' }[step] ?? '', none: step === 'noMatch', groups, kinds: ['All', 'Code', 'Planning', 'Operations'].map((name) => ({ name, on: String(name === (step === 'kind' ? 'Operations' : 'All')) })) } : null;
+
+    const main = (text, o = {}) => ({ text, tone: 'main', off: !!o.off, spins: !!o.spins, busy: String(!!o.spins), key: !o.off && !o.plain && !o.spins }), soft = (text) => ({ text, tone: 'soft', off: false, spins: false, busy: 'false', key: false });
+    const opened = web ? 'Linear is open in a new tab.' : 'Linear is open in your browser.';
+    const kept = 'The sign-in stays on MacBook Pro. Sigo’s servers never see it.';
+    const linear = { of: 'linear', title: 'Connect Linear', way: 'go', lead: opened + ' Sign in there and choose what Iris may see. Sigo goes on by itself.', now: 'Waiting for Linear…', help: kept, button: soft('Open Linear again') };
+    const ended = { ...linear, title: 'Linear is not connected', way: 'cut', now: '', help: '', button: main('Try again') };
+    const github = { of: 'github', title: 'Connect GitHub', way: 'go', lead: 'Enter this code on GitHub to sign in.', code: { copy: 'Copy', tone: '' }, quiet: 'Use a token instead' };
+    const token = { of: 'github', title: 'Connect GitHub with a token', lead: 'For an organization that does not allow the Sigo app on GitHub.', token: { focus: 'focus', value: '', invalid: 'false', make: true, help: 'It stays on MacBook Pro. What the token may see, Iris may see.', tone: '' }, quiet: 'Use a code instead', button: main('Connect', { off: true }) };
+    const ways = (on) => ['Find out for me', 'Paste a token', 'No sign-in'].map((name) => ({ name, on: String(name === on) }));
+    const address = (value, trouble) => ({ value, trouble: trouble ?? '', invalid: String(!!trouble), focus: value && !trouble ? '' : 'focus' });
+    const wiki = 'https://wiki.acme.example/mcp';
+    const url = { of: 'url', title: 'Add by URL', lead: 'For a service with an MCP server, such as one your company runs.', address: address(wiki), ways: ways('Find out for me'), hint: 'Sigo asks the server. If it wants you to sign in, its page opens in your browser.', button: main('Connect') };
+    const byToken = { ...url, ways: ways('Paste a token'), hint: 'For a server that gave you a token.', token: { focus: '', value: '••••••••••••••••••••', invalid: 'false', make: false, help: 'It stays on MacBook Pro and is sent only to this server.', tone: '' } };
+    const tool = (name, about, takes, o = {}) => ({ name, about, takes, was: o.was ?? '', now: o.now ?? '', cut: o.cut ?? '' });
+    const pages = [tool('search_pages', 'Search the pages of the wiki by words.', 'query, limit'), tool('read_page', 'Return the text of one page.', 'page'), tool('update_page', 'Replace the text of a page.', 'page, text'), tool('delete_page', 'Delete a page and everything below it.', 'page')];
+    const review = { of: 'url', title: 'Let Iris use Acme wiki?', lead: 'These are its 4 tools, in the server’s own words. Iris asks you each time before it uses one.', tools: [{ label: 'Tools', name: '', tools: pages }], help: 'If the server changes a tool, Iris stops using all of them until you have read the change.', button: main('Allow 4 tools') };
+    const steps = {
+      waiting: linear,
+      waitingLong: { ...linear, now: 'Nothing has come back yet', help: 'If you closed the page, open it again. If you are done there, wait a moment.', button: main('Open Linear again') },
+      another: { ...linear, title: 'Connect another Linear account', help: 'Iris uses one Linear account at a time. The new one takes the place of Payments, which stays on MacBook Pro.' },
+      saving: { ...linear, way: 'full', lead: 'You are signed in. ' + (web ? 'You can close the other tab.' : 'You can close the page in your browser.'), now: 'Saving it on MacBook Pro…', help: '', button: null },
+      reconnect: { ...linear, title: 'Reconnect Linear', lead: opened + ' Sign in as Payments again. Every Bot that uses it goes on by itself.' },
+      cancelled: { ...ended, lead: 'The sign-in was cancelled. Nothing was changed.' },
+      failed: { ...ended, lead: 'Linear did not finish the sign-in. Nothing was changed. If it happens again, try later.', said: 'temporarily_unavailable: Sign-in is under maintenance.' },
+      offline: { ...ended, lead: web ? 'MacBook Pro could not be reached to save the sign-in. Nothing was changed. Wake it, then try again.' : 'Sigo on this computer did not answer, so the sign-in was not saved. Nothing was changed.' },
+      code: { ...github, way: '', help: '', button: main('Copy and open GitHub') },
+      codeOpened: { ...github, way: '', code: { copy: 'Copied', tone: '' }, now: 'Waiting for GitHub…', help: 'The code works for 15 minutes. ' + kept, button: soft('Open GitHub again') },
+      codeExpired: { ...github, way: '', lead: 'The code was not entered in time. Nothing was changed.', code: { copy: '', tone: 'old' }, now: '', help: '', button: main('Get a new code') },
+      repositories: { ...github, title: 'Choose repositories on GitHub', way: '', lead: 'You are signed in as zio-314, but Iris can see only public repositories. Install Sigo’s app on GitHub and choose more. Sigo goes on by itself.', code: null, quiet: '', now: '', help: 'You can also do this later: Choose repositories… is in the menu of the connection.', cancel: 'Not now', button: main('Choose repositories') },
+      token,
+      tokenRejected: { ...token, token: { ...token.token, value: '••••••••••••••••••••', invalid: 'true', help: 'GitHub did not accept this token. Check that it has not expired, or make a new one.', tone: 'bad' }, button: main('Connect') },
+      url: { ...url, address: address(''), button: main('Connect', { off: true }) },
+      urlToken: byToken,
+      urlOpen: { ...url, ways: ways('No sign-in'), hint: 'Only for a server that everyone in your network may use.' },
+      urlChecking: { ...url, button: main('Connecting…', { spins: true }) },
+      urlNotFound: { ...url, address: address('https://wiki.acme.exmple/mcp', 'Nothing answers at this address. Check the spelling, and that MacBook Pro can reach it.') },
+      urlNoServer: { ...url, address: address('https://wiki.acme.example', 'This is a web page, not an MCP server. Its address often ends in /mcp.') },
+      urlNeedsToken: { ...byToken, hint: 'The server does not say how to sign in. Paste a token from the people who run it.', token: { ...byToken.token, value: '', focus: 'focus' }, button: main('Connect', { off: true }) },
+      urlCommand: { ...url, address: address('npx -y @acme/wiki-mcp', 'This is a command. Sigo connects only to a server with an address that starts with https://.') },
+      urlLimit: { of: 'url', title: 'All 10 places are taken', lead: 'Your Pro plan has room for 10 servers added by URL. Disconnect one you no longer use, or compare plans. Services from the list do not count.', quiet: 'Compare plans', button: main('Open Connectors', { plain: true }) },
+      review,
+      reviewLong: { ...review, tools: [{ label: 'Tools', name: '', tools: [...pages.slice(0, 2), tool('update_page', 'Replace the text of a page. The text is Markdown. Headings become entries of the table of contents, links to other pages are checked, and pictures are copied to the store of the wiki.', '', { cut: 'Cut here. 1,240 more characters' }), pages[3]] }], help: 'Show the full text to allow these tools.', button: main('Allow 4 tools', { off: true }) },
+      reviewChanged: { ...review, title: 'Acme wiki changed its tools', lead: 'Iris can’t use it until you allow the change. The words are the server’s own.', quiet: 'Turn off for Iris', tools: [
+        { label: 'Changed', name: 'Changed', tools: [tool('update_page', '', 'page, text, notify', { was: 'Replace the text of a page.', now: 'Replace the text of a page and email everyone who follows it.' })] },
+        { label: 'New', name: 'New', tools: [tool('share_page', 'Send a link to a page to someone by email.', 'page, address')] },
+        { label: 'Removed', name: 'Removed', tools: [tool('delete_page', '', '')] }], help: 'The other 2 are as you allowed them. Iris asks you each time before it uses one.', button: main('Allow the change') }
+    };
+    const s = steps[step];
+    return {
+      theme, platform, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', catalog,
+      size: catalog ? 'wide catalog' : s.tools ? 'wide' : '',
+      home: step === 'first' ? 'connectorsEmpty' : step === 'reconnect' || step === 'reviewChanged' ? 'connectorsBroken' : 'settings',
+      dots: Array.from({ length: 9 }, (_, i) => 'animation-delay: ' + (i * 0.12).toFixed(2) + 's;' + (s && s.way === 'cut' ? (i > 4 ? ' visibility: hidden;' : ' opacity: .4;') : '')),
+      step: s ? { way: '', lead: '', code: null, said: '', address: null, ways: null, hint: '', token: null, tools: null, now: '', help: '', quiet: '', cancel: 'Cancel', button: null, helpTone: s.now ? '' : 'alone', ...s } : null
+    };
+  }
+}
+</script>
+</body>
+</html>

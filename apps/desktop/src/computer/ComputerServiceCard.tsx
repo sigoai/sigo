@@ -114,7 +114,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
 const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
   ["access_store", "Trusted devices"],
   ["bots_store", "Bots"],
-  ["connectors_store", "Connected services"],
+  ["connectors_store", "Connectors"],
   ["core", "Local core"],
   ["daemon_store", "Sigo data on this computer"],
   ["environment_store", "Account link"],

@@ -9,8 +9,10 @@ use sigo_bots::{
     ActivityLease as BotActivityLease, ActivityPort as BotActivityPort, ConnectorsPort,
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
-use sigo_connectors::{BotConnectorTools, ConnectorsError, ConnectorsServiceState};
-use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
+use sigo_connectors::{
+    AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
+    ConnectorsServiceState, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+};
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
 use sigo_routines::RoutineSummary;
@@ -200,18 +202,39 @@ impl ConnectorsAdapter {
 }
 
 impl ConnectorsPort for ConnectorsAdapter {
-    fn bot_tools<'a>(
+    fn describe_connections<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
-        Box::pin(self.state.bot_tools(bot_id))
+    ) -> BoxFuture<'a, Result<String, ConnectorsError>> {
+        Box::pin(self.state.describe_connections(bot_id))
+    }
+
+    fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(self.state.search_tools(search))
     }
 
     fn execute_tool(
         &self,
+        conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
-        Box::pin(async move { self.state.execute_tool(request).await })
+        Box::pin(self.state.execute_tool(conversation, request))
+    }
+
+    fn missing_access<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        wanted: &'a WantedAccess,
+    ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>> {
+        Box::pin(self.state.missing_access(bot_id, wanted))
+    }
+
+    fn access_standing<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        missing: &'a MissingAccess,
+    ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>> {
+        Box::pin(self.state.access_standing(bot_id, missing))
     }
 }
 

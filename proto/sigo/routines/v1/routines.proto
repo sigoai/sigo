@@ -40,16 +40,19 @@ message ScheduleTrigger {
   string timezone = 5;
 }
 
+// What a condition watches. `source_kind` is always "repository"; the service refuses any other.
 message ConditionSource {
+  reserved 4, 5, 6;
+  reserved "connection_id", "tool_name", "args_json";
+
   string source_kind = 1;
   string repo_path = 2;
   string metric = 3;
-  string connection_id = 4;
-  string tool_name = 5;
-  string args_json = 6;
 }
 
 message ConditionTrigger {
+  // Absent on a stored Routine that watched something a condition can no longer watch. The Routine
+  // is then off and RoutineSummary.disabled_reason says why.
   ConditionSource source = 1;
   string operator = 2;
   bool has_threshold = 3;
@@ -130,6 +133,9 @@ message RoutineSummary {
   ConditionStateSnapshot condition_state = 17;
   int64 created_at = 18 [jstype = JS_NUMBER];
   int64 updated_at = 19 [jstype = JS_NUMBER];
+  // Why Sigo turned the Routine off, and what the owner does next. A new trigger clears it.
+  bool has_disabled_reason = 20;
+  string disabled_reason = 21;
 }
 
 message RoutineOutputRecord {

@@ -31,7 +31,7 @@ const degraded = [
     code: 3,
     message:
       "Connector 'Linear' (linear) credential could not be decrypted and needs re-authorization.",
-    recoveryAction: "Reconnect Linear in Connected services (sigo open)",
+    recoveryAction: "Reconnect Linear in Connectors (sigo open)",
   },
 ];
 

@@ -19,6 +19,7 @@ import { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
 import { AccountSettingsPage } from "./AccountSettingsPage.tsx";
 import { AddPhonePage } from "./AddPhonePage.tsx";
 import { AppearanceSettingsPage, type ThemeChoice } from "./AppearanceSettingsPage.tsx";
+import { ConnectorsSettingsPage } from "./ConnectorsSettingsPage.tsx";
 import { DeskSettingsNav } from "./DeskSettingsNav.tsx";
 import { DevicesSettingsPage } from "./DevicesSettingsPage.tsx";
 import { GeneralSettingsPage } from "./GeneralSettingsPage.tsx";
@@ -97,6 +98,16 @@ export function SettingsContent(props: SettingsContentProps) {
             {...(props.account ? { account: props.account } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
             {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+            onNavigateSection={(target) => selectSection(target)}
+          />
+        );
+      case "connectors":
+        return (
+          <ConnectorsSettingsPage
+            {...(props.account ? { account: props.account } : {})}
+            {...(props.computers ? { computers: props.computers } : {})}
+            {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
             onNavigateSection={(target) => selectSection(target)}
           />
         );

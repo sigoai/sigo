@@ -62,12 +62,14 @@ async function exerciseSettings(options: {
   await page.locator('[data-slot="bot-home-toggle"]').click();
   await page.getByRole("tab", { name: "Settings" }).click();
 
-  const servers = page.locator('[data-slot="remote-mcp-servers"]');
-  await servers.locator('[data-slot="mcp-add-toggle"]').click();
-  await servers.locator('[data-slot="mcp-url-input"]').fill(mcpUrl);
-  await servers.locator('[data-slot="mcp-inspect-button"]').click();
-  await servers.locator('[data-slot="mcp-save-button"]').click();
-  await expect(servers.locator('[data-slot="mcp-connection-row"]')).toBeVisible();
+  const connectors = page.locator('[data-slot="bot-connectors"]');
+  await connectors.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
+  const connectorDialog = page.getByRole("dialog");
+  await connectorDialog.getByRole("button", { name: /^Add by URL/ }).click();
+  await connectorDialog.getByLabel("Server address").fill(mcpUrl);
+  await connectorDialog.getByRole("button", { name: /^Connect/ }).click();
+  await connectorDialog.getByRole("button", { name: /^Allow 1 tool/ }).click();
+  await expect(connectors.locator('[data-connector-id="mcp"]')).toContainText("Connected");
 
   const routines = page.locator('[data-slot="bot-triggers-and-automations"]');
   await routines.locator('[data-slot="routine-add-button"]').click();

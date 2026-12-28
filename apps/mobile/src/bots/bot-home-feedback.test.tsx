@@ -70,6 +70,7 @@ describe("Bot home says when a change did not land", () => {
         <BotHomeSettings
           bot={bot}
           modelSettings={null}
+          connectors={null}
           freshStart={{
             pending: false,
             problem: null,

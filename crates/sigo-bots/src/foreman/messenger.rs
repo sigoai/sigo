@@ -10,13 +10,14 @@ use sigo_types::BoxFuture;
 use sigo_types::report_command::ReportCommand;
 use thiserror::Error;
 
-use super::lender::{look, outcome, send};
+use super::lender::{look, outcome, send, send_with_token};
 use super::requests::{Records, may_have_arrived};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
-    NUDGE_OPENING, PendingEffect, continue_text, correction_text, feedback_text, nudge_text,
+    NUDGE_OPENING, PendingEffect, ReportToken, continue_text, correction_text, feedback_text,
+    nudge_text,
 };
 use crate::store::BotStore;
 
@@ -161,19 +162,21 @@ impl Messenger {
         if told.await? {
             return Ok(true);
         }
-        let token = self.attempts.replace_token(attempt).await?;
-        let report = ReportCommand {
+        let mut report = ReportCommand {
             program: utf8(&self.sigo_program)?,
             state_dir: utf8(&self.state_dir)?,
-            token: token.as_str().to_owned(),
+            token: String::new(),
         };
-        let text = letter.words.with(&report);
-        send(
+        let write = |token: &ReportToken| {
+            token.as_str().clone_into(&mut report.token);
+            letter.words.with(&report)
+        };
+        send_with_token(
             &self.attempts,
             terminals,
-            &effect.task,
+            (&effect.task, attempt),
             letter.terminal,
-            text,
+            write,
         )
         .await?;
         Ok(true)

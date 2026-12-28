@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { firstBotHomeView, type BotHomeView } from "./bot-home-view.ts";
+import {
+  firstBotHomeView,
+  type BotConnectorsRequest,
+  type BotHomeRequest,
+  type BotHomeView,
+} from "./bot-home-view.ts";
 import { setBotHomeOpen, useBotHomeOpen } from "./bot-panel-store.ts";
 
 /**
@@ -10,20 +15,36 @@ import { setBotHomeOpen, useBotHomeOpen } from "./bot-panel-store.ts";
 export function useBotHome(
   /** Undefined until the Bot is loaded. */
   taskCount: number | undefined,
+  request?: BotHomeRequest,
 ) {
   const open = useBotHomeOpen();
   const [shown, setView] = useState<BotHomeView>();
   if (open && !shown && taskCount !== undefined) setView(firstBotHomeView(taskCount));
+  /** Opens Bot home on this view. */
+  function show(view: BotHomeView) {
+    setView(view);
+    setBotHomeOpen(true);
+  }
+  const connectors = taskCount === undefined ? undefined : request?.connectors;
+  const [taken, setTaken] = useState<BotConnectorsRequest>();
+  if (connectors !== taken) {
+    setTaken(connectors);
+    if (connectors) setView({ tab: "settings", connectors });
+  }
+  const take = useEffectEvent(() => {
+    setBotHomeOpen(true);
+    request?.onTaken();
+  });
+  // The address is outside of React, and it changes under a page that stays.
+  useEffect(() => {
+    if (connectors) take();
+  }, [connectors]);
   return {
     open,
     setOpen: setBotHomeOpen,
     mounted: shown !== undefined,
     view: shown ?? firstBotHomeView(taskCount ?? 0),
     setView: (view: BotHomeView) => setView(view),
-    /** Opens Bot home on this view. */
-    show(view: BotHomeView) {
-      setView(view);
-      setBotHomeOpen(true);
-    },
+    show,
   };
 }

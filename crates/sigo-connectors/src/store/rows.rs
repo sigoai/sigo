@@ -1,23 +1,25 @@
 //! Connection secret codec, transaction helpers, and row mappers for Connectors.
-use sigo_store::row_id;
-use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::collections::HashMap;
 
-use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool};
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use sigo_store::StoreError;
+use sigo_store::{StoreError, row_id};
+use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId};
 use sigo_types::secret::SecretString;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::mcp_manifest::live_manifest_hash;
-
-use super::{
-    ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
-    SetGrantInput, StoredConnection, StoredConnectionSecret, StoredGrant, StoredMcpFrozenTool,
-    UpsertConnectionInput, build_aad,
+use crate::mcp_manifest::{
+    McpFrozenManifest, McpFrozenTool, McpLiveTool, NEVER_APPROVED, live_manifest_hash,
 };
+use crate::policy::GrantLevel;
+
+use super::credentials::ConnectionSecretPayload;
+use super::{
+    ConnectorStoreError, SetGrantInput, SignInGrant, SignedInConnection, StoredConnection,
+    StoredConnectionSecret, StoredGrant, StoredMcpFrozenTool,
+};
+use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, build_aad};
 
 pub(super) struct SecretRow {
     pub(super) id: ConnectionId,
@@ -31,6 +33,10 @@ pub(super) struct SecretRow {
     pub(super) secret_iv: Option<String>,
     pub(super) secret_tag: Option<String>,
 }
+
+/// What [`read_secret_columns`] reads.
+pub(super) const SECRET_COLUMNS: &str = "id, environment_id, connector_id, key_version,
+    wrapped_dek, dek_iv, dek_tag, secret_ciphertext, secret_iv, secret_tag";
 
 pub(super) fn read_secret_columns(row: &Row<'_>) -> rusqlite::Result<SecretRow> {
     Ok(SecretRow {
@@ -103,16 +109,13 @@ pub(super) fn decrypt_secret_row(
     Ok(Some(parsed))
 }
 
-pub(super) fn encrypt_secret_opt(
+pub(super) fn encrypt_secret(
     vault: &ConnectorVault,
     environment_id: &EnvironmentId,
     connection_id: &ConnectionId,
     connector_id: &ConnectorId,
-    secret: Option<&StoredConnectionSecret>,
-) -> Result<Option<EncryptedSecretEnvelope>, StoreError> {
-    let Some(secret) = secret else {
-        return Ok(None);
-    };
+    secret: &StoredConnectionSecret,
+) -> Result<EncryptedSecretEnvelope, StoreError> {
     let payload = ConnectionSecretPayload {
         access_token: secret
             .access_token
@@ -128,191 +131,264 @@ pub(super) fn encrypt_secret_opt(
             .bearer_token
             .as_ref()
             .map(SecretString::expose_secret),
+        oauth: secret.oauth.as_ref(),
     };
     let serialized = serde_json::to_string(&payload)
         .map(Zeroizing::new)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     let aad = build_aad(environment_id, connection_id, connector_id);
-    let envelope = vault
+    vault
         .encrypt(&serialized, &aad)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    Ok(Some(envelope))
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))
 }
 
-pub(super) fn upsert_connection_tx(
+pub(super) fn save_connection_tx(
     conn: &Connection,
     vault: &ConnectorVault,
     environment_id: &EnvironmentId,
-    input: &UpsertConnectionInput,
-) -> Result<(StoredConnection, bool), StoreError> {
-    let existing: Option<(ConnectionId, Option<String>, Option<i64>)> = conn
-        .query_row(
-            "SELECT id, mcp_server_url, authorized_at
-             FROM conn_connections
-             WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3",
-            params![
-                environment_id.as_str(),
-                input.connector_id.as_str(),
-                input.external_account_id.as_str()
-            ],
-            |r| Ok((row_id(r, 0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-
+    input: &SignedInConnection,
+) -> Result<StoredConnection, StoreError> {
+    let id = match &input.reconnect {
+        Some(id) => id.clone(),
+        None => new_connection_id()?,
+    };
+    let secret = input
+        .secret
+        .as_ref()
+        .map(|secret| encrypt_secret(vault, environment_id, &id, &input.connector_id, secret))
+        .transpose()?;
+    let account = input.account.as_ref();
     let scopes_json = serde_json::to_string(&input.scopes)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-
-    if let Some((existing_id, existing_mcp_url, existing_auth_at)) = existing {
-        let env_blob = encrypt_secret_opt(
-            vault,
-            environment_id,
-            &existing_id,
-            &input.connector_id,
-            input.secret.as_ref(),
-        )?;
-        let authorized_at = if input.status == "active" {
-            Some(input.now_ms)
-        } else {
-            existing_auth_at
-        };
-        let mcp_url = input.mcp_server_url.clone().or(existing_mcp_url);
-        conn.execute(
-            "UPDATE conn_connections
-             SET display_name = ?1,
-                 external_account_label = ?2,
-                 api_base_url = ?3,
-                 scopes_json = ?4,
-                 status = ?5,
-                 last_error = ?6,
-                 mcp_server_url = ?7,
-                 key_version = COALESCE(?8, key_version),
-                 wrapped_dek = COALESCE(?9, wrapped_dek),
-                 dek_iv = COALESCE(?10, dek_iv),
-                 dek_tag = COALESCE(?11, dek_tag),
-                 secret_ciphertext = COALESCE(?12, secret_ciphertext),
-                 secret_iv = COALESCE(?13, secret_iv),
-                 secret_tag = COALESCE(?14, secret_tag),
-                 authorized_at = ?15,
-                 updated_at = ?16
-             WHERE id = ?17",
-            params![
-                input.display_name,
-                input.external_account_label,
-                input.api_base_url,
-                scopes_json,
-                input.status,
-                input.last_error,
-                mcp_url,
-                env_blob.as_ref().map(|e| e.key_version),
-                env_blob.as_ref().map(|e| e.wrapped_dek.as_str()),
-                env_blob.as_ref().map(|e| e.dek_iv.as_str()),
-                env_blob.as_ref().map(|e| e.dek_tag.as_str()),
-                env_blob.as_ref().map(|e| e.secret_ciphertext.as_str()),
-                env_blob.as_ref().map(|e| e.secret_iv.as_str()),
-                env_blob.as_ref().map(|e| e.secret_tag.as_str()),
-                authorized_at,
-                input.now_ms,
-                existing_id.as_str(),
-            ],
-        )?;
-        let updated =
-            query_connection_by_id(conn, environment_id, &existing_id)?.ok_or_else(|| {
-                StoreError::Io(std::io::Error::other("Connection missing after update"))
-            })?;
-        return Ok((updated, true));
-    }
-
-    let id: ConnectionId = format!("conn_{}", short_hex_12())
-        .parse()
-        .map_err(std::io::Error::other)?;
-    let env_blob = encrypt_secret_opt(
-        vault,
-        environment_id,
-        &id,
-        &input.connector_id,
-        input.secret.as_ref(),
-    )?;
-    let authorized_at = (input.status == "active").then_some(input.now_ms);
     conn.execute(
         "INSERT INTO conn_connections (
             id, environment_id, connector_id, kind, display_name,
-            external_account_id, external_account_label, api_base_url, scopes_json,
-            status, last_error, mcp_server_url,
+            external_account_id, external_account_label, server_url, scopes_json, status,
             key_version, wrapped_dek, dek_iv, dek_tag, secret_ciphertext, secret_iv, secret_tag,
             authorized_at, created_at, updated_at
          ) VALUES (
-            ?1, ?2, ?3, ?4, ?5,
-            ?6, ?7, ?8, ?9,
-            ?10, ?11, ?12,
-            ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-            ?20, ?21, ?22
-         )",
+            ?1, ?2, ?3, ?4, ?5, COALESCE(?6, ''), COALESCE(?7, ''), ?8, ?17, 'active',
+            ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, ?16
+         )
+         ON CONFLICT (id) DO UPDATE SET
+            display_name = excluded.display_name,
+            external_account_id = excluded.external_account_id,
+            external_account_label = excluded.external_account_label,
+            server_url = excluded.server_url,
+            scopes_json = excluded.scopes_json,
+            status = 'active',
+            last_error = NULL,
+            key_version = excluded.key_version,
+            wrapped_dek = excluded.wrapped_dek,
+            dek_iv = excluded.dek_iv,
+            dek_tag = excluded.dek_tag,
+            secret_ciphertext = excluded.secret_ciphertext,
+            secret_iv = excluded.secret_iv,
+            secret_tag = excluded.secret_tag,
+            authorized_at = excluded.authorized_at,
+            updated_at = excluded.updated_at",
         params![
             id.as_str(),
             environment_id.as_str(),
             input.connector_id.as_str(),
-            input.kind,
+            input.kind.as_str(),
             input.display_name,
-            input.external_account_id.as_str(),
-            input.external_account_label,
-            input.api_base_url,
+            account.map(|account| account.id.as_str()),
+            account.map(|account| account.label.as_str()),
+            input.server_url,
+            secret.as_ref().map(|e| e.key_version),
+            secret.as_ref().map(|e| e.wrapped_dek.as_str()),
+            secret.as_ref().map(|e| e.dek_iv.as_str()),
+            secret.as_ref().map(|e| e.dek_tag.as_str()),
+            secret.as_ref().map(|e| e.secret_ciphertext.as_str()),
+            secret.as_ref().map(|e| e.secret_iv.as_str()),
+            secret.as_ref().map(|e| e.secret_tag.as_str()),
+            input.now_ms,
             scopes_json,
-            input.status,
-            input.last_error,
-            input.mcp_server_url,
-            env_blob.as_ref().map(|e| e.key_version),
-            env_blob.as_ref().map(|e| e.wrapped_dek.as_str()),
-            env_blob.as_ref().map(|e| e.dek_iv.as_str()),
-            env_blob.as_ref().map(|e| e.dek_tag.as_str()),
-            env_blob.as_ref().map(|e| e.secret_ciphertext.as_str()),
-            env_blob.as_ref().map(|e| e.secret_iv.as_str()),
-            env_blob.as_ref().map(|e| e.secret_tag.as_str()),
-            authorized_at,
-            input.now_ms,
-            input.now_ms,
         ],
     )?;
-    let created = query_connection_by_id(conn, environment_id, &id)?
-        .ok_or_else(|| StoreError::Io(std::io::Error::other("Connection missing after insert")))?;
-    Ok((created, false))
+    require_connection(conn, environment_id, &id)
 }
 
-pub(super) fn upsert_grant_tx(conn: &Connection, input: &SetGrantInput) -> Result<(), StoreError> {
+/// How many servers the owner added.
+pub(super) fn count_added_servers(
+    conn: &Connection,
+    environment_id: &EnvironmentId,
+) -> Result<u32, StoreError> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM conn_connections
+         WHERE environment_id = ?1 AND kind = 'owner_added'",
+        params![environment_id.as_str()],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
+}
+
+/// The connection of an address that the owner added.
+pub(super) fn find_added_server(
+    conn: &Connection,
+    environment_id: &EnvironmentId,
+    server_url: &str,
+) -> Result<Option<ConnectionId>, StoreError> {
+    conn.query_row(
+        "SELECT id FROM conn_connections
+         WHERE environment_id = ?1 AND server_url = ?2",
+        params![environment_id.as_str(), server_url],
+        |row| row_id(row, 0),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+/// A connection that this transaction just wrote.
+pub(super) fn require_connection(
+    conn: &Connection,
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+) -> Result<StoredConnection, StoreError> {
+    query_connection_by_id(conn, environment_id, connection_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("Connection missing after save")))
+}
+
+/// Does nothing for a connection that the owner disconnected meanwhile.
+pub(super) fn save_tool_list_tx(
+    conn: &Connection,
+    connection_id: &ConnectionId,
+    tools: &[McpLiveTool],
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let tools_json =
+        serde_json::to_string(tools).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
-        "INSERT INTO conn_grants (bot_id, connection_id, level, own_write_auto, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (bot_id, connection_id) DO UPDATE SET
-           level = excluded.level,
-           own_write_auto = excluded.own_write_auto,
-           updated_at = excluded.updated_at",
-        params![
-            input.bot_id.as_str(),
-            input.connection_id.as_str(),
-            input.level,
-            i32::from(input.own_write_auto),
-            input.now_ms,
-        ],
+        "INSERT INTO conn_tool_lists (connection_id, tools_json, listed_at)
+         SELECT id, ?2, ?3 FROM conn_connections WHERE id = ?1
+         ON CONFLICT (connection_id) DO UPDATE SET
+           tools_json = excluded.tools_json,
+           listed_at = excluded.listed_at",
+        params![connection_id.as_str(), tools_json, now_ms],
     )?;
     Ok(())
 }
 
+pub(super) fn grant_sign_in_tx(
+    conn: &Connection,
+    connection_id: &ConnectionId,
+    grant: Option<SignInGrant>,
+    now_ms: i64,
+) -> Result<Option<StoredGrant>, StoreError> {
+    let Some(grant) = grant else {
+        return Ok(None);
+    };
+    let level = if let Some(level) = grant.level {
+        level
+    } else {
+        let kept: Option<String> = conn
+            .query_row(
+                "SELECT level FROM conn_grants
+             WHERE bot_id = ?1 AND connection_id = ?2 AND level != 'off'",
+                params![grant.bot_id.as_str(), connection_id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        kept.and_then(|level| GrantLevel::parse(&level))
+            .unwrap_or(grant.default_level)
+    };
+    upsert_grant_tx(
+        conn,
+        SetGrantInput {
+            bot_id: grant.bot_id,
+            connection_id: connection_id.clone(),
+            level,
+            now_ms,
+        },
+    )
+    .map(Some)
+}
+
+/// Writes one grant. Call it in a transaction: a level other than `off` first turns off the grant the
+/// Bot has on another connection of the same connector.
+pub(crate) fn upsert_grant_tx(
+    conn: &Connection,
+    input: SetGrantInput,
+) -> Result<StoredGrant, StoreError> {
+    if input.level != GrantLevel::Off {
+        conn.execute(
+            "UPDATE conn_grants SET level = 'off', updated_at = ?3
+             WHERE bot_id = ?1 AND connection_id != ?2 AND level != 'off'
+               AND connector_key = (SELECT connector_key FROM conn_connections WHERE id = ?2)",
+            params![
+                input.bot_id.as_str(),
+                input.connection_id.as_str(),
+                input.now_ms
+            ],
+        )?;
+    }
+    conn.execute(
+        "INSERT INTO conn_grants (bot_id, connection_id, connector_key, level, updated_at)
+         VALUES (?1, ?2, (SELECT connector_key FROM conn_connections WHERE id = ?2), ?3, ?4)
+         ON CONFLICT (bot_id, connection_id) DO UPDATE SET
+           level = excluded.level,
+           updated_at = excluded.updated_at",
+        params![
+            input.bot_id.as_str(),
+            input.connection_id.as_str(),
+            input.level.as_str(),
+            input.now_ms
+        ],
+    )?;
+    Ok(StoredGrant {
+        bot_id: input.bot_id,
+        connection_id: input.connection_id,
+        level: input.level.as_str().to_owned(),
+        updated_at: input.now_ms,
+    })
+}
+
+fn tools_json(manifest: &McpFrozenManifest) -> Result<String, StoreError> {
+    let tools: Vec<StoredMcpFrozenTool> = manifest
+        .tools
+        .iter()
+        .map(StoredMcpFrozenTool::from)
+        .collect();
+    serde_json::to_string(&tools).map_err(|e| StoreError::Io(std::io::Error::other(e)))
+}
+
+/// Writes the result of a check beside the review that it was made against. Returns `false` when the
+/// stored review is another one by now.
+pub(super) fn save_manifest_check_tx(
+    conn: &Connection,
+    checked: &McpFrozenManifest,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let changed = conn.execute(
+        "UPDATE conn_mcp_manifests
+         SET tools_json = ?4, has_drift = ?5, last_checked_at = ?6, updated_at = ?7
+         WHERE connection_id = ?1 AND manifest_hash = ?2 AND approved_at = ?3",
+        params![
+            checked.connection_id.as_str(),
+            checked.manifest_hash,
+            checked.approved_at,
+            tools_json(checked)?,
+            i32::from(checked.has_drift),
+            checked.last_checked_at,
+            now_ms,
+        ],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Does nothing for a connection that the owner disconnected meanwhile.
 pub(super) fn save_mcp_manifest_tx(
     conn: &Connection,
     manifest: &McpFrozenManifest,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let stored_tools: Vec<StoredMcpFrozenTool> = manifest
-        .tools
-        .iter()
-        .map(StoredMcpFrozenTool::from)
-        .collect();
-    let tools_json = serde_json::to_string(&stored_tools)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    let tools_json = tools_json(manifest)?;
     conn.execute(
         "INSERT INTO conn_mcp_manifests (
             connection_id, server_url, server_name, manifest_hash, tools_json,
             has_drift, approved_at, approved_by, last_checked_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ) SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 FROM conn_connections WHERE id = ?1
          ON CONFLICT (connection_id) DO UPDATE SET
             server_url = excluded.server_url,
             server_name = excluded.server_name,
@@ -351,9 +427,8 @@ pub(super) fn query_connection_by_id(
     }
     conn.query_row(
         "SELECT id, environment_id, connector_id, kind, display_name,
-                external_account_id, external_account_label, api_base_url,
-                scopes_json, status, last_error, mcp_server_url,
-                authorized_at, updated_at
+                external_account_id, external_account_label, server_url,
+                scopes_json, status, last_error, authorized_at, updated_at
          FROM conn_connections
          WHERE id = ?1 AND environment_id = ?2",
         params![connection_id.as_str(), environment_id.as_str()],
@@ -423,37 +498,62 @@ pub(super) fn map_connection_row(
     let id: ConnectionId = row_id(row, 0)?;
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
-    let authorized_at: Option<i64> = row.get(12)?;
     let mcp_manifest = manifests.get(&id).cloned();
+    // Stored apart, so that a server whose sign-in expired still waits for its review after the owner
+    // signs in again.
+    let review = mcp_manifest.as_ref().and_then(|manifest| {
+        if manifest.approved_at == NEVER_APPROVED {
+            Some("unreviewed")
+        } else {
+            manifest.has_drift.then_some("changed")
+        }
+    });
+    let status: String = row.get(9)?;
     Ok(StoredConnection {
         id,
         environment_id: row_id(row, 1)?,
         connector_id: row_id(row, 2)?,
         kind: row.get(3)?,
         display_name: row.get(4)?,
-        external_account_id: row_id(row, 5)?,
+        external_account_id: row_account_id(row, 5)?,
         external_account_label: row.get(6)?,
-        api_base_url: row.get(7)?,
+        server_url: row.get(7)?,
         scopes,
-        status: row.get(9)?,
+        status: match review {
+            Some(review) if status == "active" => review.to_owned(),
+            _ => status,
+        },
         last_error: row.get(10)?,
-        mcp_server_url: row.get(11)?,
-        has_authorized_at: authorized_at.is_some(),
-        authorized_at: authorized_at.unwrap_or(0),
-        updated_at: row.get(13)?,
+        authorized_at: row.get(11)?,
+        updated_at: row.get(12)?,
         mcp_manifest,
     })
 }
 
 pub(super) fn map_grant_row(row: &Row<'_>) -> rusqlite::Result<StoredGrant> {
-    let own_write_auto: i32 = row.get(3)?;
     Ok(StoredGrant {
         bot_id: row_id(row, 0)?,
         connection_id: row_id(row, 1)?,
         level: row.get(2)?,
-        own_write_auto: own_write_auto == 1,
-        updated_at: row.get(4)?,
+        updated_at: row.get(3)?,
     })
+}
+
+/// The account of a connection, or `None` for the empty text that stands for an unknown one.
+pub(crate) fn row_account_id(
+    row: &Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<ExternalAccountId>> {
+    if row.get_ref(index)?.as_str()?.is_empty() {
+        return Ok(None);
+    }
+    row_id(row, index).map(Some)
+}
+
+pub(crate) fn new_connection_id() -> Result<ConnectionId, StoreError> {
+    Ok(format!("conn_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?)
 }
 
 pub(super) fn short_hex_12() -> String {

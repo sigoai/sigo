@@ -14,6 +14,7 @@ import {
   CLOUD_PLAN_PATH,
   CLOUD_USAGE_PATH,
   OAUTH_CALLBACK_PATH,
+  OAUTH_CLIENT_METADATA_PATH,
   readBotMigrationSnapshotPath,
   readBotPresenceSnapshotPath,
   readBotReadArchivePagePath,
@@ -76,6 +77,7 @@ import { versionResponse } from "./responses.ts";
 import {
   handleEnvironmentWebhookMailbox,
   handleOAuthCallback,
+  handleOAuthClientMetadata,
   handleRegisterWebhookRoute,
   handleWebhookIngress,
   handleWebhookRouteAction,
@@ -177,6 +179,15 @@ export const STATELESS_API_ROUTES: readonly StatelessApiRoute[] = [
   statelessRoute("oauth_callback", (request, url, env) =>
     url.pathname === OAUTH_CALLBACK_PATH
       ? handleOAuthCallback(request, env.SIGO_WEB_ORIGIN)
+      : undefined,
+  ),
+  statelessRoute("oauth_client_metadata", (request, url, env) =>
+    url.pathname === OAUTH_CLIENT_METADATA_PATH
+      ? handleOAuthClientMetadata(
+          request,
+          env.SIGO_SERVICE_ORIGIN ?? url.origin,
+          env.SIGO_WEB_ORIGIN,
+        )
       : undefined,
   ),
 ];

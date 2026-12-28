@@ -1,28 +1,4 @@
-import type {
-  ConditionStateKind,
-  RoutineModelSlot,
-  RoutineSummary,
-  RoutineTriggerKind,
-} from "../contract.ts";
-
-export interface PartitionedRoutines {
-  readonly schedules: readonly RoutineSummary[];
-  readonly conditions: readonly RoutineSummary[];
-  readonly webhooks: readonly RoutineSummary[];
-}
-
-/** Partition a Bot's routines into Schedule, Condition, and Webhook groups for settings lists. */
-export function partitionRoutinesByKind(routines: readonly RoutineSummary[]): PartitionedRoutines {
-  const schedules: RoutineSummary[] = [];
-  const conditions: RoutineSummary[] = [];
-  const webhooks: RoutineSummary[] = [];
-  for (const routine of routines) {
-    if (routine.trigger.kind === "schedule") schedules.push(routine);
-    else if (routine.trigger.kind === "condition") conditions.push(routine);
-    else webhooks.push(routine);
-  }
-  return { schedules, conditions, webhooks };
-}
+import type { ConditionStateKind, RoutineModelSlot, RoutineTriggerKind } from "../contract.ts";
 
 /** Human-readable trigger badge label matching canonical Sigo vocabulary. */
 export function formatTriggerKindLabel(kind: RoutineTriggerKind): string {

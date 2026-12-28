@@ -1,4 +1,5 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
+import { MOBILE_SCHEME } from "@sigo/accounts/contract";
 import { z } from "zod";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
@@ -45,6 +46,8 @@ export type MobileDestination =
   | { kind: "explainer"; target: MobileExplainerTarget }
   | { kind: "pair"; code: AddDeviceCode }
   | { kind: "terminal"; link: TerminalLink }
+  /** Sigo was closed while the page of a service was open, so nobody waits for its answer. */
+  | { kind: "lost_connector_sign_in" }
   | { kind: "workspace_join"; token: string; source: "invitation" | "link"; service?: URL };
 
 export function readMobileLink(
@@ -75,6 +78,9 @@ export function resolveMobileLaunch(
   service: URL | undefined,
 ): { destination: MobileDestination | undefined; fromLink: boolean } {
   if (url && !notification) {
+    // While Sigo runs, the sign-in itself takes this address.
+    if (url.startsWith(`${MOBILE_SCHEME}://oauth/callback`))
+      return { destination: { kind: "lost_connector_sign_in" }, fromLink: true };
     return { destination: readMobileLink(url, service), fromLink: true };
   }
   return { destination: undefined, fromLink: false };

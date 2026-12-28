@@ -5,19 +5,20 @@
 use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
-    CarrierStreamOpened, CarrierStreamReset, CloseWebTab, CreatedPersonalAccessTokenResult,
-    DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
-    PaletteSearchItemKind, PaletteSearchRequest, RightPanelState, SensitiveAccountActionCompleted,
-    SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, ToggleRightPanel,
-    WebFocusState, WebToNative, native_to_web, owner_access_action_request,
-    owner_access_action_response, sensitive_account_action_request,
+    CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
+    CreatedPersonalAccessTokenResult, DensityPreference, FocusWebSurface, NativeToWeb,
+    NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind, PaletteSearchRequest,
+    RightPanelState, SensitiveAccountActionCompleted, SensitiveAccountActionError,
+    SensitiveAccountActionResponse, SensitiveActionErrorCode, SessionCleared, SyncPreferences,
+    SyncShortcuts, ThemePreference, ToggleRightPanel, WebFocusState, WebToNative, native_to_web,
+    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::DeleteUserOutcome;
 use sigo_service_client::EnvironmentLinkOutcome;
 use sigo_service_client::ServiceError;
 use sigo_types::id::{IdError, OperationId, SignInRequestId};
+use sigo_types::secret::SecretString;
 
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
@@ -392,6 +393,21 @@ fn map_sensitive_error(err: AccountError) -> SensitiveAccountActionError {
             http_status: 500,
         },
     }
+}
+
+/// The frame that hands a page the answer of a connector sign-in. The answer holds a one-time code,
+/// so it is no [`BridgeOutgoing`], which can be logged.
+#[must_use]
+pub fn encode_connector_sign_in_returned(answer: &SecretString) -> Vec<u8> {
+    NativeToWeb {
+        request_id: String::new(),
+        payload: Some(native_to_web::Payload::ConnectorSignInReturned(
+            ConnectorSignInReturned {
+                answer: answer.expose_secret().to_owned(),
+            },
+        )),
+    }
+    .encode_to_vec()
 }
 
 pub(crate) fn encode_session_cleared_frame(service_origin: &str, reason: &str) -> Vec<u8> {
@@ -1158,6 +1174,14 @@ mod tests {
         assert!(matches!(
             NativeToWeb::decode(toggle.as_slice()).unwrap().payload,
             Some(native_to_web::Payload::ToggleRightPanel(toggle)) if toggle.tab_id == "tab-1"
+        ));
+
+        let returned =
+            encode_connector_sign_in_returned(&"code=one-time&state=s".to_owned().into());
+        assert!(matches!(
+            NativeToWeb::decode(returned.as_slice()).unwrap().payload,
+            Some(native_to_web::Payload::ConnectorSignInReturned(back))
+                if back.answer == "code=one-time&state=s"
         ));
     }
 

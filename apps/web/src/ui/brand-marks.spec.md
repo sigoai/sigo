@@ -4,7 +4,7 @@ component: apps/web/src/ui/brand-marks.tsx#BrandMark
 
 # BrandMark
 
-Bare monochrome brand glyph for model providers and connected services in Bot settings ([DeskBotChat](../../../../docs/design/DeskBotChat.dc.html) `panel=settings`). Follows decision [0134](../../../../docs/design/decisions/0134-light-palette-grouped-surfaces-and-airy-chat.md): marks are bare and monochrome, with no tile behind them. Coding plans use `AgentMark` instead.
+Bare monochrome brand glyph for model providers and connectors in Bot settings ([DeskBotChat](../../../../docs/design/DeskBotChat.dc.html) `panel=settings`). Follows decision [0134](../../../../docs/design/decisions/0134-light-palette-grouped-surfaces-and-airy-chat.md): marks are bare and monochrome, with no tile behind them. Coding plans use `AgentMark` instead.
 
 ## Structure
 
@@ -13,7 +13,7 @@ Bare monochrome brand glyph for model providers and connected services in Bot se
 
 ## Variants
 
-- `brand`: `anthropic`, `openai`, `gemini` (model providers); `github`, `linear`, `sentry`, `slack` (connected services).
+- `brand`: `anthropic`, `openai`, `gemini` (model providers); `github`, `linear`, `sentry`, `notion`, `vercel`, `cloudflare`, `slack` (connectors, drawn through `ConnectorMark`).
 
 ## States
 
@@ -21,10 +21,10 @@ None. A mark never carries status; status lives in the row's dot and text.
 
 ## Props mapping
 
-| Board                                           | Code    | Notes                   |
-| ----------------------------------------------- | ------- | ----------------------- |
-| `marks.anthropic` / `openai` / `gemini`         | `brand` | Bot model API key rows  |
-| `glyphs.github` / `linear` / `sentry` / `slack` | `brand` | Connected services rows |
+| Board                                           | Code    | Notes                  |
+| ----------------------------------------------- | ------- | ---------------------- |
+| `marks.anthropic` / `openai` / `gemini`         | `brand` | Bot model API key rows |
+| `glyphs.github` / `linear` / `sentry` / `slack` | `brand` | Connectors rows        |
 
 ## Tokens
 

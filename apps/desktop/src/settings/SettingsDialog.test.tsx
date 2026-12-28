@@ -13,12 +13,13 @@ import {
   topSettingsSection,
 } from "./settings-sections.ts";
 
-test("Settings has four pages and Account, and old section names still open the right one", () => {
+test("Settings has five pages and Account, and old section names still open the right one", () => {
   expect(DESKTOP_SETTINGS_NAV_ITEMS.map((item) => item.id)).toEqual([
     "general",
     "appearance",
     "keyboard",
     "models",
+    "connectors",
   ]);
   for (const [section, page] of [
     ["computer", "general"],
@@ -39,8 +40,8 @@ test("Settings has four pages and Account, and old section names still open the 
   expect(topSettingsSection("models")).toBe("models");
 
   const pages = buildDesktopSettingsPaletteItems(true);
-  expect(pages.length).toBe(9);
-  expect(buildDesktopSettingsPaletteItems(false).length).toBe(7);
+  expect(pages.length).toBe(10);
+  expect(buildDesktopSettingsPaletteItems(false).length).toBe(8);
   expect(pages.every((item) => item.primaryCommand === OPEN_SETTINGS_PAGE_COMMAND)).toBe(true);
 });
 

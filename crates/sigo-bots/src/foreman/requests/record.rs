@@ -35,6 +35,9 @@ pub(crate) enum AskedKind {
     List,
     /// Only the agent's screen shows it.
     Screen,
+    /// It ended its turn without a report. The question is what it said last, and the answer is the
+    /// next message to it.
+    Stopped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +176,32 @@ impl Asked {
                 })
     }
 
+    /// An agent that ended its turn without a report and `said` this last, if that could be read.
+    pub(super) fn of_stop(said: Option<&str>) -> Self {
+        let said = match said.map(str::trim) {
+            None => "Sigo cannot read what it said last.",
+            Some("") => "It said nothing.",
+            Some(said) => said,
+        };
+        // A question stands at the end.
+        let skipped = said.chars().count().saturating_sub(MAX_TEXT_CHARS);
+        let text: String = said.chars().skip(skipped).collect();
+        Self {
+            kind: AskedKind::Stopped,
+            about: "The agent stopped without a report.".to_owned(),
+            command: String::new(),
+            files: Vec::new(),
+            questions: vec![AskedQuestion {
+                id: None,
+                text: redact_report_tokens(&text),
+                several: false,
+                options: Vec::new(),
+                own_words: true,
+            }],
+            cut: skipped > 0,
+        }
+    }
+
     pub(super) fn text_for_rules(&self) -> RequestText {
         let mut prose = vec![self.about.clone()];
         for question in &self.questions {
@@ -212,7 +241,9 @@ impl Asked {
             AskedKind::Question => {
                 options::of_question(asks(question), &option.label, &option.description)
             }
-            AskedKind::List | AskedKind::Screen => Err(NotForBot::Unrecognized),
+            AskedKind::List | AskedKind::Screen | AskedKind::Stopped => {
+                Err(NotForBot::Unrecognized)
+            }
         }
     }
 
@@ -222,8 +253,10 @@ impl Asked {
         match self.kind {
             // Words decline in a permission dialog.
             AskedKind::Permission => Ok(()),
-            AskedKind::Question if options::is_lasting(text) => Err(NotForBot::Lasting),
-            AskedKind::Question if asks(question) == Asks::Work => Ok(()),
+            AskedKind::Question | AskedKind::Stopped if options::is_lasting(text) => {
+                Err(NotForBot::Lasting)
+            }
+            AskedKind::Question | AskedKind::Stopped if asks(question) == Asks::Work => Ok(()),
             _ => Err(NotForBot::Unrecognized),
         }
     }
@@ -310,6 +343,9 @@ impl Asked {
             &file.path
         } else if question.is_empty() {
             &self.about
+        } else if self.kind == AskedKind::Stopped {
+            // What it asks stands at the end of what it says.
+            question.trim_end().lines().last().unwrap_or(question)
         } else {
             question
         }

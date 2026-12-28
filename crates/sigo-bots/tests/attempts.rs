@@ -844,7 +844,7 @@ async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
         .unwrap();
     assert!(matches!(
         executor.0.effects().as_slice(),
-        [Effect::AskOwner(_)]
+        [Effect::AfterBotTurn { .. }, Effect::AskOwner(_)]
     ));
     assert_eq!(
         bench.attempts.tasks_with_effects().await.unwrap(),

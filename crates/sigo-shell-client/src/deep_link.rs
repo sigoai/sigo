@@ -14,6 +14,7 @@ use url::Url;
 use crate::computers::OpenComputerTerminalRequest;
 use crate::layout::{LayoutShellIntent, LayoutTarget};
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
+use sigo_types::secret::SecretString;
 
 /// Parsed, validated workbench navigation target from an incoming `sigo://` deep link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -161,6 +162,22 @@ pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
     }
 }
 
+/// Longest answer of a sign-in that is passed on. A code and a state are a few hundred bytes.
+const MAX_SIGN_IN_ANSWER_BYTES: usize = 8 * 1024;
+
+/// What the account service sends after the sign-in to a connector, from
+/// `sh.sigo.desktop://oauth/callback#...`. The page that started the sign-in checks the state.
+pub fn connector_sign_in_answer(raw: &str) -> Option<SecretString> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    let expected = parsed.scheme() == "sh.sigo.desktop"
+        && parsed.host_str() == Some("oauth")
+        && parsed.path() == "/callback";
+    parsed
+        .fragment()
+        .filter(|answer| expected && (1..=MAX_SIGN_IN_ANSWER_BYTES).contains(&answer.len()))
+        .map(|answer| SecretString::new(answer.to_owned()))
+}
+
 /// A deep link may reveal the window, select a local target, or open a remote viewer.
 pub enum Navigation {
     Reveal,
@@ -303,6 +320,26 @@ mod tests {
             parse_workbench_deep_link("sigo://workbench/computers/env-1/terminals/c1/"),
             None
         );
+    }
+
+    #[test]
+    fn only_the_callback_of_a_connector_sign_in_carries_an_answer() {
+        let answer = |raw: &str| {
+            connector_sign_in_answer(raw).map(|answer| answer.expose_secret().to_owned())
+        };
+        assert_eq!(
+            answer("sh.sigo.desktop://oauth/callback#code=c-1&state=s-1.aBc").as_deref(),
+            Some("code=c-1&state=s-1.aBc")
+        );
+        for other in [
+            "sh.sigo.desktop://oauth/callback",
+            "sh.sigo.desktop://oauth/other#code=c",
+            "sh.sigo.desktop:/auth/callback#token=retired-fixture",
+            "sigo://oauth/callback#code=c",
+            "https://oauth/callback#code=c",
+        ] {
+            assert_eq!(answer(other), None, "{other}");
+        }
     }
 
     #[test]

@@ -227,6 +227,8 @@ export interface DesktopBridgeClient {
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  /** The system browser came back from the sign-in to a connector. */
+  onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;

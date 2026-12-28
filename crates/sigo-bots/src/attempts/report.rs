@@ -13,6 +13,19 @@ use crate::attempt_machine::{
 };
 use crate::evidence::{Baseline, Evidence};
 
+/// Migration 15 of the `bots` namespace.
+///
+/// Tokens in messages that Sigo types, until it knows that the agent has them. The one in
+/// `bot_attempt_report_tokens` works until then.
+pub(crate) const OFFER_REPORT_TOKENS: &str = "
+CREATE TABLE bot_offered_report_tokens (
+    token_hash TEXT PRIMARY KEY,
+    attempt_id TEXT NOT NULL REFERENCES bot_attempts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX bot_offered_report_tokens_attempt_idx ON bot_offered_report_tokens (attempt_id);
+";
+
 const TOKEN_PREFIX: &str = "sgr_";
 
 /// `text` without the secret part of report tokens, for what is stored or shown.
@@ -41,13 +54,34 @@ impl ReportToken {
 
     /// Makes this the token of `attempt`. An earlier one stops working.
     pub(crate) fn give_to(&self, conn: &Connection, attempt: &AttemptId) -> rusqlite::Result<()> {
-        conn.execute(
-            "INSERT INTO bot_attempt_report_tokens (attempt_id, token_hash) VALUES (?1, ?2)
-             ON CONFLICT (attempt_id) DO UPDATE SET token_hash = excluded.token_hash",
-            params![attempt.as_str(), hash(&self.0)],
-        )?;
-        Ok(())
+        give(conn, attempt, &self.hash())
     }
+
+    pub(crate) fn hash(&self) -> String {
+        hash(&self.0)
+    }
+}
+
+fn give(conn: &Connection, attempt: &AttemptId, hash: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO bot_attempt_report_tokens (attempt_id, token_hash) VALUES (?1, ?2)
+         ON CONFLICT (attempt_id) DO UPDATE SET token_hash = excluded.token_hash",
+        params![attempt.as_str(), hash],
+    )?;
+    Ok(())
+}
+
+/// The hashes of all tokens that `attempt` can be reported with now.
+pub(super) fn valid_tokens(
+    conn: &Connection,
+    attempt: &AttemptId,
+) -> rusqlite::Result<Vec<String>> {
+    conn.prepare_cached(
+        "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1
+         UNION ALL SELECT token_hash FROM bot_offered_report_tokens WHERE attempt_id = ?1",
+    )?
+    .query_map([attempt.as_str()], |row| row.get(0))?
+    .collect()
 }
 
 pub(super) fn hash(token: &str) -> String {
@@ -142,8 +176,8 @@ impl Attempts {
         .await
     }
 
-    /// Whether one of `messages` starts with `opening` and holds the report command that works for
-    /// `attempt` now.
+    /// Whether one of `messages` starts with `opening` and holds a report command that works for
+    /// `attempt` now. The agent has that one, so the ones before it stop working.
     pub(crate) async fn has_been_told(
         &self,
         attempt: &AttemptId,
@@ -151,35 +185,68 @@ impl Attempts {
         messages: &[String],
     ) -> Result<bool, AttemptsError> {
         let attempt = attempt.clone();
-        let stored: Option<String> = self
-            .snapshot(move |_, conn| {
-                Ok(conn
-                    .query_row(
-                        "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
-                        [attempt.as_str()],
-                        |row| row.get(0),
-                    )
-                    .optional()?)
-            })
+        let known = attempt.clone();
+        let valid = self
+            .snapshot(move |_, conn| Ok(valid_tokens(conn, &known)?))
             .await?;
-        Ok(messages
+        let told = messages
             .iter()
             .filter(|message| message.trim_start().starts_with(opening))
             .flat_map(|message| message.split_whitespace())
             .filter(|word| word.starts_with(TOKEN_PREFIX))
-            .any(|token| stored.as_deref() == Some(hash(token).as_str())))
+            .map(hash)
+            .find(|token| valid.contains(token));
+        let Some(token) = told else {
+            return Ok(false);
+        };
+        self.token_arrived(attempt, token).await?;
+        Ok(true)
     }
 
-    /// Makes a new token for `attempt`. The one the agent had stops working.
-    pub(crate) async fn replace_token(
+    /// Makes a new token for a message to the agent of `attempt`. The one it has works until
+    /// [`Self::token_arrived`], because the message may never get there.
+    pub(crate) async fn offer_token(
         &self,
         attempt: &AttemptId,
     ) -> Result<ReportToken, AttemptsError> {
         let attempt = attempt.clone();
         self.store(move |_, tx, _| {
             let token = ReportToken::new();
-            token.give_to(tx, &attempt)?;
+            tx.execute(
+                "INSERT INTO bot_offered_report_tokens (token_hash, attempt_id) VALUES (?1, ?2)",
+                params![token.hash(), attempt.as_str()],
+            )?;
             Ok(token)
+        })
+        .await
+    }
+
+    /// The message with this token never reached the agent.
+    pub(crate) async fn withdraw_token(&self, token: &ReportToken) -> Result<(), AttemptsError> {
+        let hash = token.hash();
+        self.store(move |_, tx, _| {
+            tx.execute(
+                "DELETE FROM bot_offered_report_tokens WHERE token_hash = ?1",
+                [hash],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The agent has the message with the token of this hash, so every other one stops working.
+    pub(crate) async fn token_arrived(
+        &self,
+        attempt: AttemptId,
+        hash: String,
+    ) -> Result<(), AttemptsError> {
+        self.store(move |_, tx, _| {
+            tx.execute(
+                "DELETE FROM bot_offered_report_tokens WHERE attempt_id = ?1",
+                [attempt.as_str()],
+            )?;
+            give(tx, &attempt, &hash)?;
+            Ok(())
         })
         .await
     }
@@ -189,7 +256,9 @@ fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), Att
     let (task, attempt): (String, String) = conn
         .query_row(
             "SELECT attempt.task_id, attempt.id
-             FROM bot_attempt_report_tokens token
+             FROM (SELECT attempt_id, token_hash FROM bot_attempt_report_tokens
+                   UNION ALL
+                   SELECT attempt_id, token_hash FROM bot_offered_report_tokens) token
              JOIN bot_attempts attempt ON attempt.id = token.attempt_id
              WHERE token.token_hash = ?1",
             [hash(token)],

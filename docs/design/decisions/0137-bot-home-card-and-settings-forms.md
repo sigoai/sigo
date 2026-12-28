@@ -34,6 +34,6 @@ After the unified right rail, Bot home sat flat on the ground with no edge, so n
 
 - `bot-home-right-rail.test.tsx` checks the empty title-bar row, the gear inside the card, no "Home" heading, the Settings and document bars inside the card, and the contents of the scrollable body.
 - `triggers-and-automations-section.test.tsx` checks that a delete needs confirmation and that a row opens its editor; `routine-schedule.test.ts` checks the local-time presets against UTC cron.
-- `connected-first-party.test.tsx` checks the access labels and the own-write Switch.
+- `connector-service-rows.test.tsx` checks the access levels. The own-write Switch is gone ([ADR-0110](../../adr/0110-connectors.md)).
 - `bot-model-settings.test.tsx` checks the Provider, Model and Thinking rows, the fix on the Provider row, and that Model and Thinking wait for a ready provider; `subscription-cli-provider.test.ts` checks the launch flags of a thinking level.
 - Pending check: the card geometry and the handle line rely on Gallery baselines and design review.

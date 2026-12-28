@@ -4,7 +4,7 @@ use crate::computers::ComputersManager;
 use crate::layout::LayoutController;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
-use sigo_shell_client::deep_link::Navigation;
+use sigo_shell_client::deep_link::{Navigation, connector_sign_in_answer};
 pub use sigo_shell_client::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, parse_workbench_deep_link,
 };
@@ -16,6 +16,14 @@ pub async fn handle_workbench_deep_link(
     computers: &ComputersManager,
     web_surface: &WebSurfaceController,
 ) -> Result<WorkbenchDeepLinkOutcome, ShellError> {
+    if let Some(answer) = connector_sign_in_answer(raw) {
+        web_surface.connector_sign_in_returned(answer);
+        // It names no target: the answer holds a one-time code, and outcomes are logged.
+        return Ok(WorkbenchDeepLinkOutcome {
+            handled: true,
+            target: None,
+        });
+    }
     let Some(target) = parse_workbench_deep_link(raw) else {
         return Ok(WorkbenchDeepLinkOutcome {
             handled: false,
@@ -99,6 +107,28 @@ mod tests {
         assert_eq!(
             web_surface.snapshot().presentation,
             crate::web_surface::WebSurfacePresentation::Workbench
+        );
+
+        // Signing in leaves the page in front that asked for it.
+        let _ = web_surface.open_tab(
+            Some(sigo_types::id::TabId::from_static("tab-1")),
+            "/workspaces",
+            None,
+        );
+        let returned = runtime
+            .handle()
+            .block_on(handle_workbench_deep_link(
+                "sh.sigo.desktop://oauth/callback#code=one-time&state=s",
+                &layout,
+                &computers,
+                &web_surface,
+            ))
+            .expect("dispatch a connector sign-in");
+        assert!(returned.handled);
+        assert_eq!(returned.target, None);
+        assert_eq!(
+            web_surface.snapshot().presentation,
+            crate::web_surface::WebSurfacePresentation::Page
         );
 
         let unknown_outcome = runtime

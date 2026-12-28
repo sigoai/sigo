@@ -7,6 +7,7 @@
 //! reads no clock, and uses no randomness or UUIDs, so simulations are fully deterministic.
 
 mod apply;
+mod connection_wait;
 mod decide;
 mod helpers;
 mod lifecycle;
@@ -15,6 +16,7 @@ mod types;
 mod views;
 
 pub use apply::apply_effect;
+pub(crate) use connection_wait::CONNECTOR_CARD_KIND;
 pub(crate) use decide::decide_expire_card_effect;
 pub use reconcile::reconcile_on_startup;
 pub use types::*;

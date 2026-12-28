@@ -38,6 +38,7 @@ impl Attempts {
             | AttemptEffect::KeepResult { .. }
             | AttemptEffect::StopTerminal(_)
             | AttemptEffect::ReturnTerminal(_)
+            | AttemptEffect::AfterBotTurn { .. }
             | AttemptEffect::WakeBot(_)
             | AttemptEffect::AskOwner(_) => return Ok(true),
         };

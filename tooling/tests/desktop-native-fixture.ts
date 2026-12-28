@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { waitForProcessesExit } from "./core-fixture.ts";
+import { cleanUp, waitForProcessesExit } from "./core-fixture.ts";
 import { ensureAutomationAppBinary } from "./desktop-native-app-binaries.ts";
 import {
   layoutSnapshotSchema,
@@ -63,6 +63,7 @@ import {
   type WindowScreenshotResult,
   type WindowSizeSnapshot,
 } from "./desktop-native-schemas.ts";
+import { endWithWorker } from "./end-with-worker.ts";
 import { startDesktopDaemon } from "./host-daemon-fixture.ts";
 
 export * from "./desktop-native-app-binaries.ts";
@@ -856,6 +857,7 @@ export async function launchNativeDesktop(
     env: isolatedEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  endWithWorker(child);
   child.stdout?.on("data", (chunk: Buffer) => {
     output += chunk.toString("utf8");
   });
@@ -874,8 +876,10 @@ export async function launchNativeDesktop(
     await waitForMainWindow(client);
   } catch (error) {
     child.kill("SIGKILL");
-    await waitForProcessesExit([pid], "native desktop startup failure");
-    await daemon?.stop();
+    await cleanUp(
+      () => waitForProcessesExit([pid], "native desktop startup failure"),
+      () => daemon?.stop(),
+    );
     throw error;
   }
 
@@ -896,6 +900,32 @@ export async function launchNativeDesktop(
     }
   }
 
+  const quit = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      try {
+        await client.requestQuit();
+      } catch {
+        // App may already be shutting down; fall through to process wait/kill.
+      }
+      const exitedGracefully =
+        child.exitCode !== null ||
+        child.signalCode !== null ||
+        (await once(child, "exit", { signal: AbortSignal.timeout(2_500) }).then(
+          () => true,
+          () => false,
+        ));
+      if (!exitedGracefully) {
+        child.kill("SIGTERM");
+        try {
+          await waitForProcessesExit([pid], "native desktop SIGTERM");
+        } catch {
+          child.kill("SIGKILL");
+          await waitForProcessesExit([pid], "native desktop SIGKILL");
+        }
+      }
+    }
+  };
+
   let closed = false;
   return {
     pid,
@@ -911,30 +941,8 @@ export async function launchNativeDesktop(
     async close() {
       if (closed) return;
       closed = true;
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          await client.requestQuit();
-        } catch {
-          // App may already be shutting down; fall through to process wait/kill.
-        }
-        const exitedGracefully =
-          child.exitCode !== null ||
-          child.signalCode !== null ||
-          (await once(child, "exit", { signal: AbortSignal.timeout(2_500) }).then(
-            () => true,
-            () => false,
-          ));
-        if (!exitedGracefully) {
-          child.kill("SIGTERM");
-          try {
-            await waitForProcessesExit([pid], "native desktop SIGTERM");
-          } catch {
-            child.kill("SIGKILL");
-            await waitForProcessesExit([pid], "native desktop SIGKILL");
-          }
-        }
-      }
-      await daemon?.stop();
+      // The daemon ends also when the app does not.
+      await cleanUp(quit, () => daemon?.stop());
     },
   };
 }

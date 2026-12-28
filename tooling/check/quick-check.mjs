@@ -87,6 +87,12 @@ export function quickCheckSteps(cwd) {
       affected: "scoped",
     },
     { ...script("tokens:check"), unit: true, affected: /^packages\/design-tokens\// },
+    {
+      ...script("connectors:check"),
+      unit: true,
+      affected:
+        /^(?:contexts\/connectors\/|crates\/sigo-connectors\/src\/catalog\/|tooling\/check\/connector-catalog)/,
+    },
     { ...script("design:check"), unit: true, affected: "scoped" },
     {
       ...script("email:check"),

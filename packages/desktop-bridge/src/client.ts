@@ -399,6 +399,7 @@ export function createDesktopBridgeClient(
       return events.onSyncShortcuts(listener);
     },
     onToggleRightPanel: (listener) => events.onToggleRightPanel(listener),
+    onConnectorSignInReturned: (listener) => events.onConnectorSignInReturned(listener),
     onFocusSurface: (listener) => events.onFocusSurface(listener),
     onFocusState: (listener) => events.onFocusState(listener),
     onPaletteSearchRequest(listener) {

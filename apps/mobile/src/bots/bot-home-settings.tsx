@@ -1,4 +1,4 @@
-// Bot home settings panel: model settings, autonomy level, guardrails, pause, and delete.
+// Bot home settings panel: model settings, connectors, autonomy level, guardrails, pause, and delete.
 import {
   ANSWERING_TITLE,
   answeringLevels,
@@ -20,6 +20,7 @@ type FailurePlace = "autonomy" | "guardrails" | "actions";
 export function BotHomeSettings({
   bot,
   modelSettings,
+  connectors,
   freshStart,
   onFreshStarted,
   onUpdateAutonomy,
@@ -29,6 +30,7 @@ export function BotHomeSettings({
 }: {
   readonly bot: BotSummary;
   readonly modelSettings: ReactNode;
+  readonly connectors: ReactNode;
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
   readonly onUpdateAutonomy: (level: BotAutonomyLevel) => Promise<void>;
@@ -99,6 +101,7 @@ export function BotHomeSettings({
   return (
     <View testID="bot-home-settings" className="gap-3">
       {modelSettings}
+      {connectors}
       <Pressable
         testID="bot-home-answers-row"
         accessibilityRole="button"

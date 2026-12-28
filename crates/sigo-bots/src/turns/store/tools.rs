@@ -431,7 +431,7 @@ impl TurnStore {
             .await
     }
 
-    /// Decision cards in the four pushable categories for the Runtime state snapshot.
+    /// Decision cards of the kinds that are pushed for the Runtime state snapshot.
     pub async fn list_push_decision_cards(&self) -> Result<Vec<DecisionCardView>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
@@ -439,7 +439,7 @@ impl TurnStore {
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                         answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
                  FROM bot_decision_cards
-                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question')
+                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([], map_card_row)?;

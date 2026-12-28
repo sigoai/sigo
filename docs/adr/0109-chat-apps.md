@@ -4,7 +4,7 @@ status: accepted
 
 # Chat Apps: Reaching a Bot from Telegram, Lark and Slack
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context) and [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up).
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up), and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (when the owner has named a directory). Revised on 2026-12-27 against the code after SIGO-1320 and the Bot API reference.
 
 A Bot can be reached only from Sigo's own apps. People want to message it where they already talk, and a team wants to ask it in a group. Two products were read for this, not tested: Orca (Telegram, Lark and iMessage held by its desktop process, Slack through its cloud) and berth (one shared Telegram bot, private chats only, ADR 0306). The platform rules below are from the official documentation of Telegram, Slack and Lark, read on 2026-12-26.
 
@@ -24,7 +24,7 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 
 ### Who owns what (P2)
 
-- A new context `chat-apps`: the crate `sigo-chat-apps`, tables with the prefix `chatapp_` in `bots.sqlite` (not `chat_`: **Chat view** and **Chat state** of [ADR-0102](./0102-one-chat-state-computed-by-the-host.md) have that word), and a TypeScript context with contract, client and headless entries, as ADR-0031 lays out.
+- A new context `chat-apps`: the crate `sigo-chat-apps` in Layer 3 of [ADR-0107](./0107-rust-crate-dag-v2-and-typed-boundaries.md), tables with the prefix `chatapp_` in `bots.sqlite` (not `chat_`: **Chat view** and **Chat state** of [ADR-0102](./0102-one-chat-state-computed-by-the-host.md) have that word), and a TypeScript context with contract, client and headless entries, as ADR-0031 lays out.
 - It owns chat accounts and their credentials, the pairing with the owner, allowed groups, which outside thread is which **Outside conversation**, who is admitted, and the messages still to be sent.
 - `sigo-bots` owns the conversations and the turns. `sigo-chat-apps` reaches them through ports wired in `sigo-runtime`: open an Outside conversation, start a turn in a conversation with the speaker's name, and learn when a turn ends or a decision is raised.
 - **A Bot has at most one chat account on each chat app,** and a chat account belongs to exactly one Bot. There is no sharing of one account between Bots and no grant.
@@ -41,7 +41,7 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 - **Nothing passes through the relay,** not even sealed. Sigo's servers learn neither that a Bot has a chat account nor when it is used. It works with the relay down, and without an account service.
 - **The Runtime process holds the connections.** It keeps a lease while a Bot on the computer has a connected chat account, so it stays up there and still exits when idle everywhere else. Credentials and chat-app code stay out of the Host daemon.
 - **A computer that is off or asleep is not reachable.** When it is back, a direct message of the last 24 hours is answered, and a group message older than 30 minutes is dropped without a word, because an answer that late confuses a group. Telegram keeps updates for 24 hours; Lark sends an event again after 15 seconds, 5 minutes, 1 hour and 6 hours.
-- An update is marked handled only after its turn has started, and the platform's message id is recorded, so a restart neither loses nor repeats a message.
+- **A message that arrives starts exactly one turn.** An update is confirmed to the chat app only after its turn is stored, and its id is recorded with the turn, so a restart neither loses nor repeats it. The id serves only to recognize a repeat, never to order: Telegram may continue from a random number after a week without updates.
 - **The types are shared, the interface is not yet.** Telegram is written against one normalized inbound message and one outbound message. The per-app interface is cut when Lark is added and two real uses show its shape.
 
 ### Setting up Telegram
@@ -75,21 +75,23 @@ Until step 4 the chat account answers nobody. Sigo leaves Telegram's privacy mod
 |             | Direct chat (Bot conversation) | Allowed group, `Answer only`                  | Allowed group, `Can read`                     |
 | ----------- | ------------------------------ | --------------------------------------------- | --------------------------------------------- |
 | `MEMORY.md` | Yes                            | No                                            | No                                            |
-| Reads       | Yes                            | No                                            | All of the Bot's reads                        |
+| Reads       | Yes                            | No                                            | The reads ADR-0105 lists                      |
 | Acting      | As in Sigo                     | Only proposing a Task, which the owner starts | Only proposing a Task, which the owner starts |
 
 - **A new group is `Answer only`.** The Bot talks, and what someone asks it to do becomes a proposed Task for the owner ([ADR-0105](./0105-outside-conversations.md)). `Can read` is a choice per group, because a read answered in a group is a disclosure to everyone in it.
-- **`Can read` is all or nothing:** every read tool and every connection granted to the Bot for reading. A group that should see less gets a Bot that can read less.
+- **`Can read` is all or nothing:** the read tools that [ADR-0105](./0105-outside-conversations.md) lists and every connection granted to the Bot for reading. `MEMORY.md` is not among them. A group that should see less gets a Bot that can read less.
 - **In the direct chat, asking for work starts it,** as in Sigo: the Bot drafts the Task and dispatches it.
 
 ### Decisions stay on Trusted devices (P4)
 
 **What can be answered by typing can be answered in a chat app. A `Guardrail`, a `Review` and a proposed Task are answered on a Trusted device.**
 
-- **The direct chat is one more way a push arrives.** It gets what the phone gets, by the same categories and the same setting: the kind of decision, one line, and a link that opens it in Sigo. With several chat accounts, the notice goes to the direct chat the owner used last. A chat app shows no button that settles a decision.
-- **Typing `yes` under a notice settles nothing.** The Bot answers with the link.
+- **The direct chat is one more way a push arrives.** It gets the alerts that the Runtime already computes for the phone, and a Bot whose notifications are muted sends none here either. There is no switch for each category, on the phone or here. A notice has the kind of decision, one line, and a link that opens it in Sigo. The link holds IDs only, and is left out when the computer is linked to no account service. With several chat accounts, the notice goes to the direct chat the owner used last. A chat app shows no button that settles a decision.
+- **Typing `yes` under a notice of a decision for a Trusted device settles nothing.** The Bot answers with the link. A reply to the notice of a `Question` that can be typed is its answer.
 - A group gets plain lines written by code: that the owner was asked, that the Task started, and how it ended. The text of a decision never goes to a group.
-- **The risk this accepts:** whoever takes over the owner's chat account can speak to the Bot as the owner. They can read what the Bot can read and have it start work on the computer, within what its agents are allowed there. They cannot pass a Guardrail or accept a delivery. Sigo marks every such message `via Telegram`, sends a push to the Trusted devices when a chat account is paired, and `Remove` ends it at once.
+- **Only a Trusted device names a directory.** ADR-0104 lets an agent work right in a directory whose full path the owner wrote to the Bot. A path from a chat account does not count, in a message or in an answer. The Bot then asks a `Question` that is answered on a Trusted device. Work in a new Worktree needs no such path and starts from the direct chat. The rule reads the recorded origin of each message, not how its text begins, so a path inside a quoted part does not count either.
+- **Where a `Question` can be answered is part of its type:** by typing anywhere the owner speaks, or on a Trusted device only. A proposed Task, a directory, and `Allow Ada in Payments?` are of the second kind.
+- **The risk this accepts:** whoever takes over the owner's chat account can speak to the Bot as the owner. They can read what the Bot can read and have it start work in a new Worktree, within what its agents are allowed there. They cannot pass a Guardrail or accept a delivery. Sigo marks every such message `via Telegram`, sends a push of its own kind to the Trusted devices when a chat account is paired, also for a muted Bot, and `Remove` ends it at once.
 - Messages in a chat app are stored by that app, are not end-to-end encrypted, and stay there after the chat account is removed. Setup says so.
 
 ### Sending
@@ -97,31 +99,40 @@ Until step 4 the chat account answers nobody. Sigo leaves Telegram's privacy mod
 - **The reply is sent when the turn ends.** While it works, the chat app shows its own typing indicator. There is no streaming and no message that is edited.
 - **The reply goes where the turn was spoken to.** A turn in the Bot conversation answers in the direct chat when any of its messages came from there, and always shows in Sigo.
 - Markdown becomes the chat app's own formatting, and a long reply is split at the app's limit (4,096 characters on Telegram) without breaking formatting.
-- **The target is the one saved** at pairing or with the Outside conversation, never one named in an incoming message.
-- A message to send is saved first and sent with a key that makes a repeat harmless. A rate limit is waited out as the platform says.
+- **The target is the one saved** at pairing or with the Outside conversation, never one named in the text of a message. One thing changes it: Telegram gives a group a new chat id when it becomes a supergroup, and reports it as `migrate_to_chat_id`. The allowed group, its threads and its unsent messages move to the new id in one transaction.
+- **A message is sent at least once.** It is saved first, and each part of a split reply is marked when Telegram confirms it. Telegram's `sendMessage` takes no key that makes a repeat harmless (Bot API reference, read on 2026-12-27). When the answer to a request is lost, by a crash or by the network, nobody can tell whether it was sent, and Sigo sends it again: a reply that appears twice costs less than one that never comes. A request Telegram refused is known not to be sent. A rate limit is waited out as the platform says.
+- The typing indicator lasts at most 5 seconds on Telegram, so it is sent again while the turn works.
 
 ### States of a chat account
 
 Each names what to do next (P1).
 
-| State              | Shown when                                                 | Action             |
-| ------------------ | ---------------------------------------------------------- | ------------------ |
-| `Connected`        | The connection is up                                       |                    |
-| `Connecting`       | The computer is reconnecting                               |                    |
-| `Not paired yet`   | The token is saved and nobody pressed `Start`              | `Open in Telegram` |
-| `Token rejected`   | The chat app refused it, or the Bot moved to this computer | `Enter token`      |
-| `Used elsewhere`   | Another program is polling with the same token             | `Use here`         |
-| `Computer offline` | Seen from another device                                   |                    |
+| State              | Shown when                                         | Action             |
+| ------------------ | -------------------------------------------------- | ------------------ |
+| `Connected`        | The connection is up                               |                    |
+| `Connecting`       | The computer is reconnecting                       |                    |
+| `Not paired yet`   | The token is saved and nobody pressed `Start`      | `Open in Telegram` |
+| `Token needed`     | The Bot moved to this computer without its token   | `Enter token`      |
+| `Token rejected`   | The chat app refused the token                     | `Enter token`      |
+| `Used elsewhere`   | A webhook or another program receives the messages | See below          |
+| `Computer offline` | Seen from another device                           |                    |
 
-- **A moved Bot leaves its tokens behind,** like its webhook secret ([ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md)). Its chat accounts, pairings, allowed groups and conversations move, and each account waits in `Token rejected` until the owner enters the token on the new computer.
+- **`Used elsewhere` has two causes.** A webhook can be removed, so the action is `Use here`, which deletes it. Another program that polls cannot be shut out: Telegram documents no call for that. Sigo then says to stop that program, or to make a new token in BotFather and `Enter token`. It keeps trying at growing intervals and is `Connected` when the other program is gone.
+- **A moved Bot leaves its tokens behind,** like its webhook secret ([ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md)). Its chat accounts, pairings, allowed groups and conversations move, and each account waits in `Token needed` until the owner enters the token on the new computer.
 - **Removing a chat account** ends its Outside conversations. Their transcripts stay in Bot home.
 
 ### In Sigo
 
-- Bot settings get a section `Chat apps`, beside `Connected services`, in the one-section pattern of [Design Decision 0135](../design/decisions/0135-bot-settings-one-section-pattern.md): one row per chat app with the account's state, its allowed groups with their access level under it, and `Add chat app`.
+- Bot settings get a section `Chat apps`, beside `Connectors` ([ADR-0110](./0110-connectors.md)), in the one-section pattern of [Design Decision 0135](../design/decisions/0135-bot-settings-one-section-pattern.md): one row per chat app with the account's state, its allowed groups with their access level under it, and `Add chat app`.
 - Bot home lists the Outside conversations (ADR-0105).
 - Desktop, Web and Mobile show the same. Setup needs the computer online, and can be done from any of them.
 - The boards are drawn before any UI is built ([design index](../design/README.md)).
+
+### Contracts (P4)
+
+- **The Environment protocol version goes up,** also for a service that is only added: it is the one answer to compatibility ([ADR-0108](./0108-one-answer-to-compatibility.md)). A Desktop that speaks it is released before the phone app and Web.
+- **The migration bundle gets the next version at that time.** It carries the chat accounts without their tokens.
+- **A link to one decision** is `/computers/<environment>/bots/<bot>` on the Web origin, with the id of the decision. It opens the phone app where that is installed. Today the route takes no decision and no phone opens it.
 
 ### First version
 
@@ -129,7 +140,8 @@ Each names what to do next (P1).
 
 - **Not in it:** attachments, images and voice; streaming; buttons; inviting single people; direct chats with anyone but the owner; reading group history; messages the Bot starts on its own, other than notices to its owner and the lines about a proposed Task.
 - **Then Lark, then Slack.** Orca's Lark integration alone is more than 80 files, most of them cards and attachments.
-- **It is built after SIGO-1320,** whose Task and Attempt model and three kinds of decision it uses.
+- **It is built after SIGO-1320,** whose Task and Attempt model and three kinds of decision it uses. The direct chat comes first: it needs only the first step of ADR-0105. Groups need all of ADR-0105.
+- **Groups need an isolated model** (ADR-0105). Without one the group is told once, in a line written by code, that the Bot cannot answer there, and the owner sees `Change model` at the allowed group.
 
 ## What this gives up
 
@@ -153,6 +165,7 @@ Each names what to do next (P1).
 ## Open
 
 - **Not tried yet:** whether Telegram delivers a plain mention to a bot with privacy mode on. Its documentation lists commands and replies only. It is tried with a real bot before the group part is built. If it does not, privacy mode is turned off and the computer drops what is not addressed to the Bot before it is kept or shown to the model, and setup says that Telegram then sends the bot every message of a group. Starting every thread with a command would cost each first message more than that.
+- **Not tried yet either:** what Telegram answers when two programs poll with one token, and whether replies in a group can still be followed after it became a supergroup. Both are tried with the same bot.
 - **Not measured:** the memory of a Runtime process that stays up, and the group limit (proposed: 20 turns an hour).
 - **Not confirmed in the documentation:** whether Slack sends again what it could not deliver while no Socket Mode connection was open, and whether Lark outside China offers the long connection.
 - **Later:** answering a `Question` with one choice in the direct chat, which is typing by another means.

@@ -250,6 +250,46 @@ describe("proto-routines client", () => {
     }
   });
 
+  it("reads a routine that Sigo turned off because its condition has no source left", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const condition = (source?: { sourceKind: string; repoPath: string; metric: string }) => ({
+      ...SAMPLE_ROUTINE_PROTO,
+      trigger: {
+        trigger: {
+          case: "condition" as const,
+          value: { ...(source && { source }), operator: "changed", pollIntervalMs: 60_000 },
+        },
+      },
+    });
+    server.handleUnary(RoutinesService.method.listRoutines, () => ({
+      routines: [
+        { ...condition(), enabled: false, hasDisabledReason: true, disabledReason: "Edit it." },
+        // A Host daemon of the previous version still sends the source that was removed.
+        condition({ sourceKind: "connector", repoPath: "", metric: "count" }),
+        condition({ sourceKind: "repository", repoPath: "/repo", metric: "open_prs" }),
+      ],
+    }));
+
+    try {
+      const { routines } = await listRoutines(rpc, { botId: SAMPLE_ROUTINE_PROTO.botId });
+      expect(routines.map(({ trigger, disabledReason }) => ({ trigger, disabledReason }))).toEqual([
+        { trigger: null, disabledReason: "Edit it." },
+        { trigger: null, disabledReason: null },
+        {
+          trigger: {
+            kind: "condition",
+            source: { sourceKind: "repository", repoPath: "/repo", metric: "open_prs" },
+            operator: "changed",
+            pollIntervalMs: 60_000,
+          },
+          disabledReason: null,
+        },
+      ]);
+    } finally {
+      close();
+    }
+  });
+
   it("preserves RPC domain errors", async () => {
     const { rpc, server, close } = await connectRpc();
 

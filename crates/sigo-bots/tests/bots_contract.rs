@@ -1,6 +1,5 @@
 //! Black-box contract tests for the `sigo-bots` public facade: Bot CRUD/materials with
 //! `FakeClock`, turn error cards, schema plan, and active-turn cancellation at durable checkpoints.
-use sigo_types::id::{BotId, CredentialId};
 
 mod common;
 
@@ -8,79 +7,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{FakeActivity, clock, open_state};
-use sigo_bots::{
-    BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ModelAccessPort,
-};
-use sigo_model_access::ModelReadiness;
-use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
+use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotRequest, SaveBotDocumentRequest,
     SendBotMessageRequest,
 };
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::BoxFuture;
-use sigo_types::secret::SecretString;
-use sigo_types::time::{Clock, UnixMs};
+use sigo_types::id::BotId;
+use sigo_types::time::Clock;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
-
-struct SlowModelAccess {
-    base_url: String,
-}
-
-impl ModelAccessPort for SlowModelAccess {
-    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
-        Box::pin(async move {
-            ModelReadiness {
-                state: "ready".to_owned(),
-                ..Default::default()
-            }
-        })
-    }
-
-    fn resolve_model_target<'a>(
-        &'a self,
-        _bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
-        Box::pin(async move {
-            Ok(ResolvedModelTarget::HttpApi {
-                credential_id: "cred_1".parse().unwrap(),
-                provider: "openai".to_owned(),
-                protocol: "openai-completions".to_owned(),
-                base_url: self.base_url.clone(),
-                api_key: SecretString::new("test-key".to_owned()),
-                model_id: "test-model".parse().unwrap(),
-            })
-        })
-    }
-
-    fn report_cli_quota_exhausted<'a>(
-        &'a self,
-        _cli_kind: &'a str,
-        _summary: &'a str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<BotId>,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn report_credential_runtime_failure<'a>(
-        &'a self,
-        _credential_id: &'a CredentialId,
-        _status: &'a str,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
-    }
-}
 
 async fn create_blank_bot(state: &BotsServiceState, name: &str) -> String {
     let created = state
@@ -287,7 +224,8 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
         Arc::new(common::SavedSocket(None)),
     )
     .with_clock(clock())
-    .with_model_access(Arc::new(SlowModelAccess {
+    .with_model_access(Arc::new(common::HttpModelAccess {
+        protocol: "openai-completions",
         base_url: format!("http://{addr}"),
     }));
     let state = Arc::new(BotsServiceState::open(config).await.unwrap());

@@ -26,7 +26,7 @@ Bots need an entry point, a session, and a place to see tasks and materials. Orc
   - Header: large avatar, name, and a status line, for example "3 tasks in progress · cloud environment".
   - "Tasks" tab: a single list grouped into Needs you, In progress, and Planned. Empty groups are not shown, and "Done N" is folded into one line. Each row shows only a status icon, number, and title, with at most one type tag. Clicking a row scrolls the session to the most recent card for that task. There is no separate task detail page. (Superseded by [0065](./0065-task-first-class.md) and [0066](./0066-task-detail.md): a row opens the Task detail.)
   - "Materials" tab: delivery evidence (PRs, screenshots, previews, in reverse chronological order), the rules file `SOUL.md`, and the memory file `MEMORY.md`.
-  - The gear in the header opens Bot settings as a fallback entry point. Its sections, in order: runtime environment, triggers and automations, connected services, guardrails and delegated-answer level, and delete Bot.
+  - The gear in the header opens Bot settings as a fallback entry point. Its sections, in order: runtime environment, triggers and automations, connected services (superseded by [0218](./0218-connectors.md): the section is `Connectors`), guardrails and delegated-answer level, and delete Bot.
 
 ## Rationale
 

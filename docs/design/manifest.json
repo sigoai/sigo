@@ -1936,6 +1936,34 @@
       "status": "partial"
     },
     {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "connectors",
+        "platform": "desktop",
+        "signedIn": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "connectors",
+        "platform": "web",
+        "signedIn": "true"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
+      "status": "partial",
+      "fixture": "gallery:settings"
+    },
+    {
       "board": "MainCards",
       "state": {
         "state": "terminal|otherPane"
@@ -5246,6 +5274,130 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open|resolved|resolvedElsewhere|stale"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect",
+        "state": "signingIn|notSignedIn"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "reconnect",
+        "state": "signingIn|notSignedIn"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "reconnect",
+        "state": "signingIn|notSignedIn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "question",
         "cause": "worktree|gaveUp|lost",
         "state": "open"
@@ -5301,6 +5453,67 @@
       },
       "status": "partial",
       "fixture": "mobile-gallery:FailedQuestionCard"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect",
+        "state": "signingIn|notSignedIn",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolvedElsewhere"
+          },
+          "what": "Only Not now names the device it was answered on. A service that was signed in to, connected or turned on has the time alone, wherever that was done.",
+          "reason": "The computer settles the card when it sees that the service works, and the call that made it work names no device"
+        },
+        {
+          "state": {
+            "state": "stale"
+          },
+          "what": "The line says what ended the wait, such as Linear was disconnected. A sign-in in Settings settles the card as done.",
+          "reason": "The Bot goes on after a sign-in wherever it was made, so the card did what it asked for"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -6154,6 +6367,28 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
+        "state": "reconnect|connect|turnOn"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "reconnect|connect|turnOn"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
         "state": "review|reviewOffline|superseded|leftover|failure",
         "width": "wide"
       },
@@ -6394,15 +6629,43 @@
           "state": {
             "view": "settings|settingsFix"
           },
-          "what": "Settings also has Thinking, and the remote MCP servers that the owner added",
-          "reason": "Both can be set today, and the board leaves them out"
+          "what": "Settings also has Thinking",
+          "reason": "It can be set today, and the board leaves it out"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "connectorsEmpty|connectorsMenu|connectorsOff|connectorsBroken|connectorsOffline|connectorsLoading|connectorsSlow|connectorsTurnedOff|connectorsReplaced|connectorsAdded"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsView"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors",
+      "exceptions": [
+        {
+          "state": {
+            "view": "connectorsMenu"
+          },
+          "what": "The check of the chosen level is at the end of its line",
+          "reason": "Every menu of the component library has it there"
         },
         {
           "state": {
-            "view": "settings|settingsFix"
+            "view": "connectorsAdded"
           },
-          "what": "Connected has no Add…",
-          "reason": "Every service that can be connected already has a row"
+          "what": "The new row stands where the catalog lists its service, not last",
+          "reason": "One fixed order: no row moves when a connection changes"
+        },
+        {
+          "state": {
+            "view": "connectorsOffline"
+          },
+          "what": "Linear stands before Sentry",
+          "reason": "The same fixed order"
         }
       ]
     },
@@ -6668,6 +6931,183 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "reconnect|reconnectWaiting|reconnectNotSignedIn|reconnected|turnOn|turnedOn|connect"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "reconnect|turnOn|connect"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "ios",
+        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "mobile-gallery:ConnectorsSheet",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "changed|reviewed|offline|noConnection"
+          },
+          "what": "Acme wiki has Read and write",
+          "reason": "A server that was added by URL has no Read only (decision 0218)"
+        },
+        {
+          "state": {
+            "state": "token"
+          },
+          "what": "The text says when a token is needed, not that an old one was refused",
+          "reason": "The computer does not say how a connection was signed in to"
+        }
+      ]
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "ios",
+        "state": "signIn|codeOpened"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "signIn|codeOpened"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "signIn|codeOpened"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The page Reconnect waits behind the window of the system, not the list",
+          "reason": "The computer needs a moment to find the page of the service, and the tap has to be answered at once"
+        }
+      ]
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "android",
+        "state": "list|expired|turnedOn|offline|manage|review|code"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "mobile-gallery:ConnectorsSheet",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|expired|turnedOn|offline|manage|review|code"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "list|expired|turnedOn|offline|manage|review|code"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "offline"
+          },
+          "what": "Acme wiki has Read and write",
+          "reason": "A server that was added by URL has no Read only (decision 0218)"
+        }
+      ]
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "android",
+        "state": "signIn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connectors-sheet.tsx#ConnectorsRow"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The sheet stands on surface-canvas and Turn off, Try again and Undo have the grays of Button",
+          "reason": "Sheet and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The way in is Bot settings instead of the More menu",
+          "reason": "The app has no menu in the Bot chat yet, as for a fresh start"
+        },
+        {
+          "state": {
+            "state": "signIn"
+          },
+          "what": "The page Reconnect waits behind the window of the system, not the list",
+          "reason": "The computer needs a moment to find the page of the service, and the tap has to be answered at once"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -12559,6 +12999,314 @@
       "status": "partial"
     },
     {
+      "board": "DeskBotConnectors",
+      "state": {
+        "platform": "desktop",
+        "view": "list|empty|menu|off|broken|offline|loading|slow|turnedOff|replaced|added"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsSection"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskBotConnectors",
+      "state": {
+        "platform": "web",
+        "view": "list|empty|menu|off|broken|offline|loading|slow|turnedOff|replaced|added"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsSection"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "catalog|first|kind|search|noMatch"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
+      },
+      "fixture": "gallery:connector-catalog",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "catalog|first|kind"
+          },
+          "what": "Cloudflare has the plug instead of its own mark",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0218)",
+          "ticket": "SIGO-1366"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/browser-step.tsx#BrowserStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "failed"
+          },
+          "what": "What the service said is its error code, without a sentence",
+          "reason": "The callback of the account service hands over the code only"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "code|codeOpened|codeExpired|repositories"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/device-code-step.tsx#DeviceCodeStep"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-sign-in"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "token|tokenRejected"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/token-step.tsx#TokenStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/url-step.tsx#UrlStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "review|reviewLong|reviewChanged"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/review-step.tsx#ReviewStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "reviewChanged"
+          },
+          "what": "A changed input is shown as what the tool took and what it takes",
+          "reason": "The board shows only the new names, so a name that was added is not told from the others"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "catalog|first|kind|search|noMatch"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
+      },
+      "fixture": "gallery:connector-catalog",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "catalog|first|kind"
+          },
+          "what": "Cloudflare has the plug instead of its own mark",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0218)",
+          "ticket": "SIGO-1366"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/browser-step.tsx#BrowserStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "failed"
+          },
+          "what": "What the service said is its error code, without a sentence",
+          "reason": "The callback of the account service hands over the code only"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "code|codeOpened|codeExpired|repositories"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/device-code-step.tsx#DeviceCodeStep"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-sign-in"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "token|tokenRejected"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/token-step.tsx#TokenStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/url-step.tsx#UrlStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "review|reviewLong|reviewChanged"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/review-step.tsx#ReviewStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "reviewChanged"
+          },
+          "what": "A changed input is shown as what the tool took and what it takes",
+          "reason": "The board shows only the new names, so a name that was added is not told from the others"
+        }
+      ]
+    },
+    {
+      "board": "DeskConnectors",
+      "state": {
+        "platform": "desktop",
+        "view": "list|menu|broken|empty|loading|slow|error|disconnect|disconnecting|disconnectUnused|notConfirmed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/ConnectorsSettingsPage.tsx#ConnectorsSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskConnectors.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "notConfirmed"
+          },
+          "what": "The note is titled `Linear is disconnected, with one thing left to do`, and its text comes from the computer",
+          "reason": "The service may also have refused, offer no way to end a sign-in, or still take a pasted token, so `did not confirm it` is not always true"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "menu"
+          },
+          "what": "A native menu without the line `To change what Linear shares with Sigo`; a service with a page for what it shares (GitHub) has `Choose repositories…` instead",
+          "reason": "NSMenu has no room for a note (decisions 0156 and 0183), and signing in to GitHub again does not change what it shares (SIGO-1367)"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "loading|slow"
+          },
+          "what": "The bars stand 40px apart instead of 52px",
+          "reason": "They are the loading rows that every native Settings page shares"
+        }
+      ]
+    },
+    {
+      "board": "DeskConnectors",
+      "state": {
+        "platform": "web",
+        "view": "list|menu|broken|empty|loading|slow|error|disconnect|disconnecting|disconnectUnused|notConfirmed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/settings/connectors-settings-page.tsx#ConnectorsSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "notConfirmed"
+          },
+          "what": "The note is titled `Linear is disconnected, with one thing left to do`, and its text comes from the computer",
+          "reason": "The service may also have refused, offer no way to end a sign-in, or still take a pasted token, so `did not confirm it` is not always true"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "view": "menu"
+          },
+          "what": "A service with a page for what it shares (GitHub) has `Choose repositories…` in place of `Sign in again`",
+          "reason": "Signing in to it again does not change what it shares (SIGO-1367)"
+        }
+      ]
+    },
+    {
       "board": "IOSModels",
       "state": {
         "view": "empty|connected|attention"
@@ -13937,10 +14685,52 @@
       "status": "not-started"
     },
     {
+      "board": "ConnectorMark",
+      "state": {
+        "platform": "desk",
+        "of": "github|linear|sentry|notion|vercel|cloudflare|url",
+        "quiet": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-mark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-mark"
+    },
+    {
+      "board": "ConnectorMark",
+      "state": {
+        "platform": "ios",
+        "of": "github|linear|sentry|notion|vercel|cloudflare|url",
+        "quiet": "true|false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/connector-mark/ConnectorMark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorMark"
+    },
+    {
+      "board": "ConnectorMark",
+      "state": {
+        "platform": "android",
+        "of": "github|linear|sentry|notion|vercel|cloudflare|url",
+        "quiet": "true|false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/connector-mark/ConnectorMark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ConnectorMark"
+    },
+    {
       "board": "MarkIcon",
       "state": {
         "platform": "desk",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|person",
+        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "desktop",
@@ -13951,7 +14741,7 @@
       "board": "MarkIcon",
       "state": {
         "platform": "ios",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|person",
+        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "ios",
@@ -13962,7 +14752,7 @@
       "board": "MarkIcon",
       "state": {
         "platform": "android",
-        "who": "claude|codex|agy|shell|iris|sentry|acceptance|person",
+        "who": "claude|codex|agy|shell|iris|sentry|acceptance|nova|person",
         "quiet": "true|false"
       },
       "platform": "android",

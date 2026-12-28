@@ -23,7 +23,7 @@ body{margin:0}
   <sc-if value="{{letter}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{letterStyle}}">{{letter}}</span></sc-if>
 </span>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"ios"},"who":{"editor":"enum","options":["claude","codex","agy","shell","iris","sentry","acceptance","person"],"default":"claude"},"quiet":{"editor":"boolean","default":false},"size":{"editor":null},"letter":{"editor":null},"$preview":{"width":48,"height":48}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"ios"},"who":{"editor":"enum","options":["claude","codex","agy","shell","iris","sentry","acceptance","nova","person"],"default":"claude"},"quiet":{"editor":"boolean","default":false},"size":{"editor":null},"letter":{"editor":null},"$preview":{"width":48,"height":48}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';

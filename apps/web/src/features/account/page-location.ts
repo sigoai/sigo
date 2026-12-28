@@ -32,6 +32,35 @@ export function leaveApp(href: string): void {
   window.location.assign(href);
 }
 
+/** A tab whose page is not known yet. */
+export interface OpenedTab {
+  readonly go: (href: string) => void;
+  readonly close: () => void;
+}
+
+/**
+ * Opens a tab while a press is handled, the only time a browser allows it. Undefined where the
+ * browser refuses.
+ */
+export function openTab(title: string): OpenedTab | undefined {
+  const tab = window.open("", "_blank");
+  if (!tab) return undefined;
+  // The page of another site must not reach this one.
+  tab.opener = null;
+  tab.document.title = title;
+  return { go: (href) => tab.location.replace(href), close: () => tab.close() };
+}
+
+/** Opens a page of another site beside this one. */
+export function openBeside(href: string): void {
+  window.open(href, "_blank", "noopener,noreferrer");
+}
+
+/** Closes this tab if a page opened it; does nothing in any other. */
+export function closeOwnTab(): void {
+  window.close();
+}
+
 /** Full page reload (after switching local core: all terminal streams, layouts, and directories start fresh for the new core). */
 export function reloadPage(): void {
   window.location.reload();

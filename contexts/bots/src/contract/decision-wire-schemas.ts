@@ -7,6 +7,7 @@ import {
   botAutonomyLevelSchema,
   botDecisionCardViewSchema,
   botGuardrailRuleSchema,
+  connectorDecisionAnswerSchema,
   errorDecisionAnswerSchema,
   guardrailDecisionAnswerSchema,
   localTaskInboxEntrySchema,
@@ -26,6 +27,7 @@ const botDecisionAnswerSchema: z.ZodType<BotDecisionAnswer> = z.union([
   guardrailDecisionAnswerSchema,
   errorDecisionAnswerSchema,
   settingDecisionAnswerSchema,
+  connectorDecisionAnswerSchema,
 ]);
 
 export interface AnswerDecisionCardRequest {

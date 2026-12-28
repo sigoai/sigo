@@ -15,7 +15,9 @@ use crate::attempt_machine::{
     AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
     RequestId, SystemEvent, TaskOutcome, TaskWork,
 };
-use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
+use crate::attempts::{
+    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, pending_effects,
+};
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::store::query_turn_by_op;
 use crate::turns::{EarlierTurn, TurnEngine, WAKE_TURNS, WakeTurn, wake_operation};
@@ -62,6 +64,11 @@ impl AttemptExecutor for BotWaker {
             // The decision is part of the stored state that clients read, and the commit that opened
             // it counted it for `Needs you` and announced it. There is nothing left to send.
             AttemptEffect::AskOwner(_) => Box::pin(std::future::ready(EffectOutcome::Done)),
+            AttemptEffect::AfterBotTurn { attempt } => Box::pin(std::future::ready(
+                EffectOutcome::Saw(SystemEvent::BotTurnOver {
+                    attempt: attempt.clone(),
+                }),
+            )),
             _ => Box::pin(std::future::ready(EffectOutcome::NotYet)),
         }
     }
@@ -70,7 +77,6 @@ impl AttemptExecutor for BotWaker {
         let takes = match &effect.effect {
             AttemptEffect::WakeBot(
                 BotWake::AttemptEnded(_)
-                | BotWake::WentQuiet(_)
                 | BotWake::StoodStill(_)
                 | BotWake::RanLong(_)
                 | BotWake::OwnerAnsweredFailure { .. },
@@ -79,6 +85,7 @@ impl AttemptExecutor for BotWaker {
             // The same for a Task that nobody else would write.
             AttemptEffect::WakeBot(BotWake::Asked(_) | BotWake::Lent(_))
             | AttemptEffect::AskOwner(_) => true,
+            AttemptEffect::AfterBotTurn { .. } => return Box::pin(self.has_had_its_turn(effect)),
             _ => false,
         };
         Box::pin(std::future::ready(takes))
@@ -86,6 +93,20 @@ impl AttemptExecutor for BotWaker {
 }
 
 impl BotWaker {
+    /// Whether the Bot was told and is finished. A paused Bot keeps its wake-up, and a question that it
+    /// asked the owner about the Task is something that waits.
+    async fn has_had_its_turn(&self, effect: &PendingEffect) -> bool {
+        let task = effect.task.clone();
+        let told = self.work.attempts.snapshot(move |_, conn| {
+            let pending = pending_effects(conn, &task)?;
+            Ok(!pending
+                .iter()
+                .any(|it| matches!(it.effect, AttemptEffect::WakeBot(_))))
+        });
+        matches!(told.await, Ok(true))
+            && self.turns.is_through_with(&effect.bot, &effect.task).await
+    }
+
     /// Has the Bot judge `request`, and passes it to the owner when the Bot does not. The effect
     /// stays until one of them answered, which removes it.
     async fn have_judged(&self, effect: &PendingEffect, request: &RequestId) -> EffectOutcome {
@@ -267,7 +288,7 @@ fn prompt(
     let again = made_before.is_some();
     let lent = matches!(
         why,
-        BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
+        BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
     );
     let look = if lent { LOOK_AND_TELL } else { LOOK_AND_DECIDE };
     let (what, next) = match why {
@@ -289,29 +310,6 @@ fn prompt(
             ),
             "Do what the owner says. You can start again once more with bot_restart_task.",
         ),
-        BotWake::WentQuiet(attempt) => {
-            if !runs(&state, attempt) {
-                return Ok(None);
-            }
-            (
-                format!(
-                    "The agent of Attempt {} on Task {task} stopped again without a report. Sigo has \
-                     asked it for one already.",
-                    attempt.as_str()
-                ),
-                if lent {
-                    "There is no result, so there is nothing to present. See with bot_read_tasks what \
-                     the agent does now. Tell the owner that the work is not finished and what the \
-                     agent seems to wait for. The owner lent you this terminal, so you cannot stop its \
-                     agent; they can take the terminal back."
-                } else {
-                    "There is no result, so there is nothing to present. See with bot_read_tasks what \
-                     the agent does now. Tell the owner that the work is not finished and what it seems \
-                     to wait for. An agent at its usage limit can go on after the reset, so leave it. \
-                     If it cannot go on, stop it with bot_stop_task."
-                },
-            )
-        }
         BotWake::StoodStill(attempt) => {
             if !runs(&state, attempt) {
                 return Ok(None);
@@ -438,9 +436,8 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
         }
         // The owner may have ended the agent or closed the terminal on purpose.
         Some(AttemptStatus::Ended(AttemptEnd::Lost(_))) if is_lent(work, attempt) => {
-            "The loan is over and nothing more is typed there. Start no agent by yourself: ask the \
-             owner whether you should start one with bot_restart_task, or whether they lend you a \
-             terminal again."
+            "The loan is over and nothing more is typed there. Start no agent by yourself: Sigo asks \
+             the owner how to go on."
         }
         Some(AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)))
             if work.restart_used() =>
@@ -449,8 +446,8 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
              before the owner answers."
         }
         Some(AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_))) => {
-            "If starting again can help, use bot_restart_task; you can do that once. If the owner has \
-             to do something first, tell them what."
+            "If starting again can help, use bot_restart_task; you can do that once. If you do not, \
+             Sigo asks the owner how to go on, so tell them what they have to do first."
         }
         _ => "There is nothing to do for this Attempt.",
     }

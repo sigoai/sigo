@@ -25,6 +25,7 @@ import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import { BotLendCards, type BotLendCardsProps } from "./bot-lend-cards.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
+import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
@@ -55,6 +56,7 @@ export interface BotChatTimelineView {
   readonly now: number;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
   readonly startersDisabled: boolean;
+  readonly connectorCards: ConnectorCards;
 }
 
 export interface BotChatTimelineActions {
@@ -84,7 +86,8 @@ export function BotChatTimeline({
 }) {
   const colors = useThemeColors();
   const { list, timeline, scrollProps, localTaskCards } = scroll;
-  const { items, notice, freshNotice, bot, now, cardsById, startersDisabled } = view;
+  const { items, notice, freshNotice, bot, now, cardsById, startersDisabled, connectorCards } =
+    view;
   const {
     onSelectStarter,
     onOpenBotSettings,
@@ -292,13 +295,20 @@ export function BotChatTimeline({
           if (item.kind === "decision_card") {
             const card = cardsById.get(item.cardId);
             if (!card) return null;
+            const timeLabel = formatBotRelativeTime(card.createdAt, now);
+            if (card.kind === "connector" && card.status === "pending")
+              return connectorCards.render(card, {
+                timeLabel,
+                answering: conversation.answeringCardId === card.id,
+                onNotNow: () => void answerCard(card, { decision: "not_now" }),
+              });
             return (
               <View>
                 <BotDecisionCard
                   key={card.id}
                   card={card}
                   currentDeviceLabel={mobileDeviceLabel().name}
-                  timeLabel={formatBotRelativeTime(card.createdAt, now)}
+                  timeLabel={timeLabel}
                   pending={conversation.answeringCardId === card.id}
                   onAnswer={(answer) => answerCard(card, answer)}
                   onReply={(text) => replyCard(card.id, text)}

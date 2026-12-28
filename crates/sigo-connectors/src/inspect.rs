@@ -86,10 +86,7 @@ pub(crate) fn inspect(
         if row.status == "disconnected" {
             continue;
         }
-        let recovery_action = format!(
-            "Reconnect {} in Connected services (sigo open)",
-            row.display_name
-        );
+        let recovery_action = format!("Reconnect {} in Connectors (sigo open)", row.display_name);
         if row.status == "reauth_required" {
             let detail = row
                 .last_error

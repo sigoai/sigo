@@ -182,13 +182,13 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         })
         .await
         .unwrap();
-    let checkpoint = turn_store
+    let started = turn_store
         .start_clean_context(&"bot_1".parse().unwrap(), 5_000)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    assert_eq!(checkpoint.compaction_epoch, 1);
+    assert_eq!(started.checkpoint.compaction_epoch, 1);
     assert!(
         turn_store
             .get_cli_cursor(&"bot_1".parse().unwrap(), "codex-app-server", 0)

@@ -5,7 +5,7 @@ use super::{
     DecisionCardView, InsertQuietTurnInput, JUDGE_TURN_KIND, QuietTurnOutcome, TurnContextError,
     TurnEngine, Value, WAKE_TURN_KIND, WakeTurn,
 };
-use sigo_types::id::{BotId, OperationId};
+use sigo_types::id::{BotId, OperationId, TaskId};
 
 /// A turn that no message of the owner starts.
 struct QuietTurn {
@@ -21,6 +21,15 @@ impl TurnEngine {
     pub(crate) async fn is_bot_active(&self, bot_id: &BotId) -> bool {
         let bot = self.core.bot_store.get_bot(bot_id).await;
         bot.is_ok_and(|bot| bot.is_some_and(|bot| bot.status == "active"))
+    }
+
+    /// Whether no turn of `bot` runs and no question of it about `task` waits for the owner.
+    pub(crate) async fn is_through_with(&self, bot: &BotId, task: &TaskId) -> bool {
+        let through = self.core.turn_store.is_through_with(bot, task).await;
+        through.unwrap_or_else(|error| {
+            tracing::error!(%bot, %error, "What a Bot does cannot be read");
+            false
+        })
     }
 
     /// Whether `bot` can judge what an agent asks: it is not paused and its own model is `Ready`.

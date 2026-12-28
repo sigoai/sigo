@@ -184,6 +184,7 @@ export function failedQuestionView(
 function failureCause(task: LocalTask, attempt: TaskAttempt): FailureCauseView {
   const about = { taskTitle: task.title, tries: triesUntil(task, attempt) };
   const said = attempt.endingNote || "No reason was given.";
+  if (attempt.state === "canceled") return { kind: "stopped", ...about };
   switch (attempt.failure ?? (attempt.state === "gave_up" ? "gave_up" : "terminal_gone")) {
     case "no_directory":
       return { kind: "worktree", said, ...about };

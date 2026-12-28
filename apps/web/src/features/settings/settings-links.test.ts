@@ -24,6 +24,7 @@ describe("settings sections", () => {
       "account",
       "plan",
       "models",
+      "connectors",
     ]);
     expect(settingsSections({ local: false, tokens: false })).toEqual([
       "appearance",
@@ -31,6 +32,7 @@ describe("settings sections", () => {
       "account",
       "plan",
       "models",
+      "connectors",
     ]);
   });
 
@@ -68,6 +70,7 @@ describe("settings sections", () => {
       "account",
       "plan",
       "models",
+      "connectors",
       "tokens",
     ]);
     expect(settingsSections({ local: true, tokens: true }).at(-1)).toBe("tokens");
@@ -92,6 +95,7 @@ describe("settings page Palette items (SIGO-739)", () => {
       "Account and devices",
       "Plan and usage",
       "Models",
+      "Connectors",
       "Personal access tokens",
     ]);
     expect(items[1]).toEqual({
