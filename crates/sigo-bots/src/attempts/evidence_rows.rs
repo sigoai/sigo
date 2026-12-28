@@ -1,4 +1,4 @@
-//! The stored **Delivery evidence** of Attempts, and what else came with checking their work.
+//! The baselines, feedback and Worktrees kept with Attempts.
 
 use std::path::{Path, PathBuf};
 
@@ -12,8 +12,8 @@ use sigo_store::row_id;
 
 use super::rows::json;
 use super::{Attempts, AttemptsError};
-use crate::attempt_machine::{Attempt, AttemptId, EvidenceId, RevisionNumber};
-use crate::evidence::{Baseline, CapturedChanges, Changes, Evidence, ItemCheck};
+use crate::attempt_machine::{Attempt, AttemptId};
+use crate::evidence::{Baseline, CapturedChanges, Changes};
 
 /// Migration 7 of the `bots` namespace.
 ///
@@ -85,79 +85,6 @@ fn text(value: &impl Serialize) -> Result<String, AttemptsError> {
 }
 
 impl Attempts {
-    pub(super) fn add_evidence(
-        conn: &Connection,
-        id: &EvidenceId,
-        attempt: &AttemptId,
-        evidence: &Evidence,
-        now_ms: i64,
-    ) -> Result<(), AttemptsError> {
-        conn.execute(
-            "INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at, changes,
-                commands, checks)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                id.as_str(),
-                attempt.as_str(),
-                evidence.summary,
-                now_ms,
-                text(&evidence.changes)?,
-                text(&evidence.commands)?,
-                text(&evidence.checks)?,
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// The evidence of the result that `attempt` delivered.
-    pub(crate) fn evidence_in(
-        conn: &Connection,
-        attempt: &AttemptId,
-    ) -> Result<Option<Evidence>, AttemptsError> {
-        Ok(conn
-            .query_row(
-                "SELECT summary, changes, commands, checks FROM bot_delivery_evidence
-                 WHERE attempt_id = ?1",
-                [attempt.as_str()],
-                |row| {
-                    Ok(Evidence {
-                        summary: row.get(0)?,
-                        changes: parsed(row, 1)?,
-                        commands: parsed(row, 2)?,
-                        checks: parsed(row, 3)?,
-                    })
-                },
-            )
-            .optional()?)
-    }
-
-    /// The change of `path` that Sigo keeps as text, for a result whose repository has no snapshot.
-    pub(crate) fn kept_patch_in(
-        conn: &Connection,
-        attempt: &AttemptId,
-        path: &str,
-    ) -> Result<Option<String>, AttemptsError> {
-        Ok(conn
-            .query_row(
-                "SELECT patch FROM bot_delivery_patches WHERE attempt_id = ?1 AND path = ?2",
-                [attempt.as_str(), path],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    pub(crate) fn set_checks(
-        conn: &Connection,
-        attempt: &AttemptId,
-        checks: &[ItemCheck],
-    ) -> Result<(), AttemptsError> {
-        conn.execute(
-            "UPDATE bot_delivery_evidence SET checks = ?2 WHERE attempt_id = ?1",
-            params![attempt.as_str(), text(&checks)?],
-        )?;
-        Ok(())
-    }
-
     /// Where the terminal that was started for `attempt` works. `None` also for work from before
     /// Local Tasks whose folder was not recorded.
     pub(crate) fn launch_directory(
@@ -281,7 +208,7 @@ impl Attempts {
         conn.execute(
             "INSERT INTO bot_kept_worktrees (attempt_id, directory, reason, base, changes,
                 content_token, kept_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (attempt_id) DO UPDATE SET reason = excluded.reason,
                 changes = excluded.changes, content_token = excluded.content_token",
             params![
@@ -423,34 +350,5 @@ impl Attempts {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?)
-    }
-
-    /// Notes where a person answered the Review of `revision`. A repeated answer changes nothing.
-    pub(crate) fn note_answer(
-        conn: &Connection,
-        task: &TaskId,
-        revision: RevisionNumber,
-        now_ms: i64,
-    ) -> Result<(), AttemptsError> {
-        conn.execute(
-            "UPDATE bot_delivery_revisions SET answered_at = ?3
-             WHERE task_id = ?1 AND number = ?2 AND answered_at IS NULL",
-            params![task.as_str(), revision.0, now_ms],
-        )?;
-        Ok(())
-    }
-
-    /// When `revision` was presented, and when a person answered it.
-    pub(crate) fn review_times_in(
-        conn: &Connection,
-        task: &TaskId,
-        revision: RevisionNumber,
-    ) -> Result<(i64, Option<i64>), AttemptsError> {
-        Ok(conn.query_row(
-            "SELECT presented_at, answered_at FROM bot_delivery_revisions
-             WHERE task_id = ?1 AND number = ?2",
-            params![task.as_str(), revision.0],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?)
     }
 }

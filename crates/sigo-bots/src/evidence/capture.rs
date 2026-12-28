@@ -57,7 +57,7 @@ impl EvidenceCapture {
                 Uuid::new_v4().simple()
             );
             let base = reporting.baseline.clone();
-            Changes::since(base, &self.state_dir, directory, &name, CAPTURE_TIMEOUT).await
+            super::changes::since(base, &self.state_dir, directory, &name, CAPTURE_TIMEOUT).await
         };
         let (changes, commands) = tokio::join!(changes, self.commands(reporting, bot_name));
         Evidence {
@@ -81,7 +81,7 @@ impl EvidenceCapture {
         );
         let read = terminals.record(terminal, reporting.created_at_ms);
         match tokio::time::timeout(CAPTURE_TIMEOUT, read).await {
-            Ok(Ok(record)) => Commands::from_record(record),
+            Ok(Ok(record)) => super::commands::from_record(record),
             Ok(Err(error)) => not_read(format!("{}.", error.to_string().trim_end_matches('.'))),
             Err(_) => not_read("Reading the agent's conversation took too long.".to_owned()),
         }

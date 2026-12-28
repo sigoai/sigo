@@ -33,7 +33,7 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
                 WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
             ) + (
                 SELECT COUNT(*) FROM bot_task_work work
-                JOIN bot_delivery_revisions revision USING (task_id)
+                JOIN task_delivery_revisions revision USING (task_id)
                 WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
             ) + (
                 SELECT COUNT(*) FROM bot_task_work work
@@ -537,6 +537,11 @@ impl BotStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
+                // Without LocalTaskWork, the Bot store still has to remove the Task-owned results.
+                tx.execute(
+                    "DELETE FROM task_tasks WHERE id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
+                    [bot_id.as_str()],
+                )?;
                 let deleted = delete_bot_in(&tx, &bot_id, extensions.as_deref())?;
                 tx.commit()?;
                 Ok(deleted)
@@ -925,6 +930,7 @@ mod tests {
         let old = SqliteStore::open_async(path, Some(&BEFORE_EVIDENCE), StoreConfig::default())
             .await
             .unwrap();
+        sigo_tasks::LocalTasks::open(&old).await.unwrap();
         old.write_async(|conn| {
             conn.execute_batch(
                 r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
@@ -933,6 +939,8 @@ mod tests {
                     soul_updated_by, memory_updated_at, memory_updated_by)
                  VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
                     1, 1, 1, '', 1, 'user', 1, 'user');
+                 INSERT INTO task_tasks (id, requirements_version, presented_revision, outcome, created_at, updated_at)
+                 VALUES ('t1', 1, 1, 'open', 1, 4);
                  INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1);
                  INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
                     requirements_version, status, ending, created_at, started_at, ended_at)
@@ -951,9 +959,7 @@ mod tests {
         let attempt = crate::AttemptId::from_static("a1");
         let evidence = upgraded
             .sqlite()
-            .read_async(move |conn| {
-                Ok(crate::attempts::Attempts::evidence_in(conn, &attempt).unwrap())
-            })
+            .read_async(move |conn| Ok(sigo_tasks::LocalTasks::evidence(conn, &attempt).unwrap()))
             .await
             .unwrap()
             .unwrap();

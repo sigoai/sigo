@@ -723,7 +723,7 @@ async fn an_older_revision_cannot_be_accepted() {
 async fn a_failure_at_any_write_stores_nothing() {
     for write in [
         "UPDATE ON task_tasks",
-        "INSERT ON bot_delivery_revisions",
+        "INSERT ON task_delivery_revisions",
         "INSERT ON bot_attempt_inputs",
         "INSERT ON bot_attempt_effects",
     ] {
@@ -866,8 +866,8 @@ async fn an_unreadable_row_is_an_error_and_never_a_default() {
             "UPDATE bot_attempts SET ending = '{\"delivered\":\"evidence\"}'",
         ),
         (
-            "UPDATE bot_delivery_revisions SET review = '\"pending\"'",
-            "UPDATE bot_delivery_revisions SET review = '\"open\"'",
+            "UPDATE task_delivery_revisions SET review = '\"pending\"'",
+            "UPDATE task_delivery_revisions SET review = '\"open\"'",
         ),
     ] {
         bench.sql(damage).unwrap();
@@ -920,7 +920,7 @@ async fn the_stored_form_is_pinned() {
                 "SELECT id || ' ' || terminal || ' ' || origin || ' ' || status || ' ' ||
                     COALESCE(ending, '-') || ' ' || COALESCE(directory, '-') FROM bot_attempts ORDER BY id",
                 "SELECT terminal || ' ' || hold FROM bot_task_terminals ORDER BY terminal",
-                "SELECT number || ' ' || review FROM bot_delivery_revisions",
+                "SELECT number || ' ' || review FROM task_delivery_revisions",
                 "SELECT effect FROM bot_attempt_effects ORDER BY id",
             ] {
                 let mut statement = conn.prepare(sql)?;

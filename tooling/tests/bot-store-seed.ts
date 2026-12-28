@@ -152,16 +152,17 @@ export function seedPresentedTask(
     { ending: (attempt) => ({ delivered: attempt }), presentedRevision: 1 },
     (insert, id, attempt) => {
       insert(
-        `INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at, changes, checks)
-         VALUES (?1, ?1, ?2, ?3, ?4, ?5)`,
+        `INSERT INTO task_delivery_evidence (task_id, id, attempt_id, summary, captured_at, changes, checks)
+         VALUES (?6, ?1, ?1, ?2, ?3, ?4, ?5)`,
         attempt,
         task.summary,
         Date.now(),
         JSON.stringify(changes),
         JSON.stringify(checks),
+        id,
       );
       insert(
-        `INSERT INTO bot_delivery_revisions (task_id, number, attempt_id, review, presented_at)
+        `INSERT INTO task_delivery_revisions (task_id, number, attempt_id, review, presented_at)
          VALUES (?, 1, ?, '"open"', ?)`,
         id,
         attempt,
@@ -169,7 +170,7 @@ export function seedPresentedTask(
       );
       if (task.preview)
         insert(
-          "INSERT INTO bot_delivery_previews (attempt_id, preview) VALUES (?, ?)",
+          "INSERT INTO task_delivery_previews (attempt_id, preview) VALUES (?, ?)",
           attempt,
           JSON.stringify(task.preview),
         );

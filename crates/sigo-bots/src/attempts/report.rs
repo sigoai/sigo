@@ -165,7 +165,14 @@ impl Attempts {
             let event = match evidence {
                 Some(captured) => {
                     let evidence = EvidenceId::new(Uuid::new_v4().to_string());
-                    Self::add_evidence(tx, &evidence, &attempt, &captured, now_ms)?;
+                    this.tasks.record_evidence(
+                        tx,
+                        &task,
+                        evidence.as_str(),
+                        &attempt,
+                        &captured,
+                        now_ms,
+                    )?;
                     SystemEvent::ReportedDone { attempt, evidence }
                 }
                 None => SystemEvent::ReportedGaveUp { attempt, summary },

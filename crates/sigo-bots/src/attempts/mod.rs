@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, Transaction};
 use sigo_store::{SqliteStore, StoreError};
-use sigo_tasks::{RequirementsVersion, TaskRequirements};
+use sigo_tasks::{LocalTaskError, RequirementsVersion, TaskRequirements};
 use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{BotId, TaskId};
@@ -61,8 +61,8 @@ use uuid::Uuid;
 
 use crate::attempt_machine::{
     AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, BotWake, EventId,
-    RequestId, RequestStatus, SystemEvent, TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
-    step_attempt,
+    OwnerCommand, RequestId, RequestStatus, SystemEvent, TaskOutcome, TaskWork, TerminalHold,
+    WorkDirectory, step_attempt,
 };
 use crate::store::sync_bot_task_counts_tx;
 
@@ -111,6 +111,17 @@ pub enum AttemptsError {
     },
     #[error(transparent)]
     Store(#[from] StoreError),
+}
+
+impl From<LocalTaskError> for AttemptsError {
+    fn from(error: LocalTaskError) -> Self {
+        match error {
+            LocalTaskError::Unreadable { task, what, source } => {
+                Self::Unreadable { task, what, source }
+            }
+            other => Self::Task(other.into()),
+        }
+    }
 }
 
 impl From<DomainError> for AttemptsError {
@@ -445,7 +456,9 @@ impl Attempts {
     ) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
         let rows = Rows { conn, task };
         rows.bot()?;
-        rows.load(self.tasks.decision(conn, task)?)
+        let (mut work, records) = rows.load(self.tasks.decision(conn, task)?)?;
+        work.revisions = self.tasks.revisions(conn, task)?;
+        Ok((work, records))
     }
 
     /// The work on `task` as it is stored now.
@@ -522,12 +535,26 @@ impl Attempts {
     ) -> Result<TaskWork, AttemptsError> {
         let rows = Rows { conn, task };
         let (before, _) = self.read_in(conn, task)?;
+        let changes = match &input {
+            AttemptInput::Owner(OwnerCommand::RequestChanges { revision, .. }) => Some(*revision),
+            _ => None,
+        };
         let (after, effects) = step_attempt(&before, id, input)?;
         if after == before {
             return Ok(after);
         }
-        for revision in after.revisions.iter().skip(before.revisions.len()) {
-            self.tasks.present(conn, task, revision.number, now_ms)?;
+        if let Some(revision) = after.revisions.get(before.revisions.len()) {
+            let presented = self.tasks.present(conn, task, &revision.attempt, now_ms)?;
+            if presented != *revision {
+                return Err(AttemptsError::unreadable(
+                    task,
+                    "review",
+                    "Task and Attempt disagree about the presented result",
+                ));
+            }
+        }
+        if let Some(revision) = changes {
+            self.tasks.request_changes(conn, task, revision, now_ms)?;
         }
         if after.outcome != before.outcome {
             self.tasks.close(conn, task, after.outcome, now_ms)?;

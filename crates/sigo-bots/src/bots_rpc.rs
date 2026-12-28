@@ -563,7 +563,7 @@ where
                 "The changes of this result were not captured.",
             ));
         };
-        let result = match changes.patch(&path).await {
+        let result = match crate::evidence::changes::patch(&changes, &path).await {
             Ok(patch) => ShownChange::Patch(patch),
             Err(NoPatch::NotChanged) => {
                 return Err(invalid_request("This file is not among the changes."));

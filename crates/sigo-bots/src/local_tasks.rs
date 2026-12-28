@@ -97,10 +97,10 @@ impl LocalTaskWork {
                 if work.attempt(&attempt).is_none() {
                     return Ok(None);
                 }
-                let Some(evidence) = Attempts::evidence_in(conn, &attempt)? else {
+                let Some(evidence) = LocalTasks::evidence(conn, &attempt)? else {
                     return Ok(None);
                 };
-                let kept = Attempts::kept_patch_in(conn, &attempt, &path)?;
+                let kept = LocalTasks::kept_patch(conn, &attempt, &path)?;
                 Ok(Some((evidence.changes, kept)))
             })
             .await

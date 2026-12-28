@@ -23,6 +23,18 @@ const OF_TASK: &str = "task_id IN (SELECT task_id FROM bot_task_work WHERE bot_i
 const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM bot_attempts JOIN bot_task_work
     USING (task_id) WHERE bot_id = ?1)";
 
+/// The encrypted bundle names these collections after their original tables. Keep the wire
+/// names stable across the ownership transfer. The local reviewer is always the computer owner.
+fn local_table(wire_name: &str) -> &str {
+    match wire_name {
+        "bot_delivery_evidence" => "task_delivery_evidence",
+        "bot_delivery_patches" => "task_delivery_patches",
+        "bot_delivery_previews" => "task_delivery_previews",
+        "bot_delivery_revisions" => "task_delivery_revisions",
+        other => other,
+    }
+}
+
 /// What moves, parents first. Left out is what only means something on the computer that has the
 /// terminals and repositories: launches, report tokens, baselines, kept Worktrees, loans and effects.
 const MOVES: [(&str, &str); 14] = [
@@ -65,7 +77,8 @@ UPDATE bot_task_terminals SET hold = 'let_go' WHERE json_extract(terminal, '$.le
 
 pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<MovedRows, StoreError> {
     let mut moved = MovedRows::new();
-    for (table, which) in MOVES {
+    for (wire_name, which) in MOVES {
+        let table = local_table(wire_name);
         let mut statement = conn.prepare(&format!(
             "SELECT * FROM {table} WHERE {which} ORDER BY rowid"
         ))?;
@@ -73,6 +86,11 @@ pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<Moved
         let rows = statement.query_map([bot_id.as_str()], |row| {
             let mut object = Map::new();
             for (at, column) in columns.iter().enumerate() {
+                if (table == "task_delivery_evidence" && column == "task_id")
+                    || (table == "task_delivery_revisions" && column == "reviewer")
+                {
+                    continue;
+                }
                 let value = match row.get_ref(at)? {
                     ValueRef::Null => continue,
                     ValueRef::Integer(number) => Value::from(number),
@@ -85,7 +103,7 @@ pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<Moved
             }
             Ok(object)
         })?;
-        moved.insert(table.to_owned(), rows.collect::<Result<_, _>>()?);
+        moved.insert(wire_name.to_owned(), rows.collect::<Result<_, _>>()?);
     }
     Ok(moved)
 }
@@ -105,13 +123,14 @@ pub(super) fn write_moved_rows(
     {
         return Err(unknown(table));
     }
-    for (table, _) in MOVES {
+    for (wire_name, _) in MOVES {
+        let table = local_table(wire_name);
         let known: Vec<String> = conn
             .prepare(&format!("SELECT * FROM {table} LIMIT 0"))?
             .column_names()
             .map(ToOwned::to_owned)
             .collect();
-        for row in moved.get(table).into_iter().flatten() {
+        for row in moved.get(wire_name).into_iter().flatten() {
             if let Some(column) = row.keys().find(|column| !known.contains(column)) {
                 return Err(unknown(column));
             }
@@ -146,6 +165,24 @@ pub(super) fn write_moved_rows(
             {
                 return Err(unknown("Bot"));
             }
+            let local = if table == "task_delivery_evidence" {
+                let attempt = row
+                    .get("attempt_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| unknown("Attempt"))?;
+                let task: String = conn.query_row(
+                    "SELECT task_id FROM bot_attempts JOIN bot_task_work USING (task_id)
+                     WHERE id = ?1 AND bot_id = ?2",
+                    [attempt, bot_id.as_str()],
+                    |row| row.get(0),
+                )?;
+                let mut evidence = row.clone();
+                evidence.insert("task_id".to_owned(), Value::String(task));
+                Some(evidence)
+            } else {
+                None
+            };
+            let row = local.as_ref().unwrap_or(row);
             let columns: Vec<&str> = row.keys().map(String::as_str).collect();
             let places = vec!["?"; columns.len()].join(", ");
             let values = row.values().map(|value| match value {

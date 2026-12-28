@@ -159,6 +159,65 @@ fn effects(store: &BotStore) -> Vec<(String, AttemptEffect)> {
 }
 
 #[tokio::test]
+async fn upgrading_local_tasks_preserves_pending_and_accepted_results() {
+    let folder = Folder::earlier(EARLIER_ROWS);
+    let before = SchemaPlan {
+        namespace: "bots",
+        migrations: BOTS_MIGRATIONS.split_at(21).0,
+    };
+    let tasks = SchemaPlan {
+        namespace: "tasks",
+        migrations: sigo_tasks::schema_plan().migrations.split_at(1).0,
+    };
+    for plan in [tasks, before] {
+        SqliteStore::open(folder.database(), Some(&plan), StoreConfig::default())
+            .unwrap()
+            .close();
+    }
+
+    let (store, work) = folder.open().await;
+    let task = "task_review".parse().unwrap();
+    let revisions = store
+        .sqlite()
+        .read(move |conn| Ok(work.tasks.revisions(conn, &task).unwrap()))
+        .unwrap();
+    assert_eq!(revisions[1].review, sigo_tasks::ReviewStatus::Open);
+    assert_eq!(revisions[1].reviewer, sigo_tasks::Reviewer::ComputerOwner);
+    let tasks = tasks_of(&work, "bot_iris").await;
+    let pending = &tasks["task_review"];
+    let accepted = &tasks["task_done"];
+    assert_eq!(
+        pending.revisions[1].review().as_str_name(),
+        "DELIVERY_REVIEW_STATE_OPEN"
+    );
+    assert_eq!(pending.revisions[1].number, 2);
+    assert_eq!(pending.revisions[1].answer, None);
+    assert_eq!(
+        accepted.revisions[0].review().as_str_name(),
+        "DELIVERY_REVIEW_STATE_ACCEPTED"
+    );
+    assert_eq!(accepted.accepted_revision, Some(1));
+    assert_eq!(accepted.revisions[0].answer.unwrap().answered_at, 390);
+    let evidence = pending.attempts[1].evidence.as_ref().unwrap();
+    assert_eq!(pending.revisions[1].summary, "Second");
+    assert_eq!(evidence.checks[0].item, "It is dark");
+    let evidence = accepted.attempts[1].evidence.as_ref().unwrap();
+    assert!(
+        accepted.revisions[0]
+            .summary
+            .starts_with("Fixed the button")
+    );
+    assert_eq!(
+        evidence.checks[0].note,
+        "Marked as verified before Sigo recorded what shows it. Clicked it"
+    );
+    store.close().await;
+    let (store, work) = folder.open().await;
+    assert_eq!(tasks_of(&work, "bot_iris").await, tasks);
+    store.close().await;
+}
+
+#[tokio::test]
 async fn a_finished_task_keeps_its_text_its_work_and_its_result() {
     let folder = Folder::earlier(EARLIER_ROWS);
     let (store, work) = folder.open().await;
@@ -570,7 +629,7 @@ async fn every_earlier_row_is_kept_whole() {
         .sqlite()
         .read(|conn| {
             Ok(conn.query_row(
-                "SELECT patch FROM bot_delivery_patches
+                "SELECT patch FROM task_delivery_patches
                  WHERE attempt_id = 'run_done2' AND path = 'src/login.ts'",
                 [],
                 |row| row.get(0),
@@ -743,8 +802,8 @@ async fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
         .read(|conn| {
             Ok(conn.query_row(
                 "SELECT (SELECT COUNT(*) FROM bot_earlier_records WHERE bot_id = 'bot_iris')
-                    + (SELECT COUNT(*) FROM bot_delivery_patches)
-                    + (SELECT COUNT(*) FROM bot_delivery_previews)",
+                    + (SELECT COUNT(*) FROM task_delivery_patches)
+                    + (SELECT COUNT(*) FROM task_delivery_previews)",
                 [],
                 |row| row.get(0),
             )?)

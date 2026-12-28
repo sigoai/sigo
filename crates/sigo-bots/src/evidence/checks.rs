@@ -1,7 +1,7 @@
 //! What the Bot found for each item of the **Acceptance checklist**. A `Met` cannot be made without
 //! something Sigo captured that shows it.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use thiserror::Error;
 
 use super::commands::{CommandOutcome, Commands};
@@ -10,33 +10,7 @@ use super::{Changes, Evidence};
 const MAX_NOTE_CHARS: usize = 1_000;
 const NOT_CHECKED: &str = "The Bot did not check this.";
 
-/// What shows a finding. Both name something in the same Delivery evidence.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Basis {
-    /// The number of a command, from 1.
-    Command(usize),
-    /// The path of a changed file.
-    File(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Finding {
-    Met { basis: Basis },
-    NotMet { basis: Option<Basis> },
-    NotVerified,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ItemCheck {
-    /// The item as the agent was given it.
-    pub item: String,
-    pub finding: Finding,
-    /// The Bot's words. Can be empty.
-    pub note: String,
-}
+pub(crate) use sigo_tasks::evidence::{Basis, Finding, ItemCheck};
 
 /// One finding as the model gives it.
 #[derive(Debug, Clone, Deserialize)]

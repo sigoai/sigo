@@ -771,7 +771,7 @@ impl Foreman<'_> {
             let (work, _) = attempts.read_in(conn, &of_task)?;
             // The ID may name an Attempt on a Task of another Bot.
             let evidence = match work.attempt(&attempt) {
-                Some(_) => Attempts::evidence_in(conn, &attempt)?,
+                Some(_) => sigo_tasks::LocalTasks::evidence(conn, &attempt)?,
                 None => None,
             };
             Ok((work, evidence))
@@ -799,7 +799,7 @@ impl Foreman<'_> {
             .attempts
             .transaction(move |attempts, tx, now_ms| {
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
-                Attempts::set_checks(tx, &result, &checks)?;
+                sigo_tasks::LocalTasks::set_checks(tx, &result, &checks)?;
                 Ok(work)
             })
             .await?;

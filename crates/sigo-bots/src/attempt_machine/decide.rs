@@ -668,17 +668,13 @@ fn ask_about_failure(work: &mut TaskWork, ended: AttemptId) -> AttemptEffect {
 
 /// Hands `result` in for a Review, in place of an earlier one.
 fn present(work: &mut TaskWork, result: AttemptId) -> AttemptEffect {
-    let latest = work
-        .revisions
-        .last()
-        .map_or(0, |revision| revision.number.0);
-    let number = RevisionNumber(latest + 1);
+    let revision = DeliveryRevision::next(
+        work.revisions.last().map(|revision| revision.number),
+        result,
+    );
+    let number = revision.number;
     close_reviews(work, ReviewStatus::Superseded { by: number });
-    work.revisions.push(DeliveryRevision {
-        number,
-        attempt: result,
-        review: ReviewStatus::Open,
-    });
+    work.revisions.push(revision);
     AttemptEffect::AskOwner(OwnerDecision::Review(number))
 }
 
