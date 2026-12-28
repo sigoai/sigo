@@ -255,6 +255,14 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
         now,
       });
 
+      sql.exec(`
+        INSERT OR IGNORE INTO task_followers (task_id, account_id, following)
+        SELECT id, created_by, 1 FROM tasks
+        UNION SELECT id, owner_id, 1 FROM tasks WHERE owner_id IS NOT NULL
+        UNION SELECT t.task_id, c.author_id, 1
+        FROM task_comments c JOIN task_comment_threads t ON t.id = c.thread_id
+      `);
+
       sql.exec(
         "INSERT INTO ws_counters (name, value) VALUES ('task_number', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
         input.count,

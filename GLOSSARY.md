@@ -419,8 +419,12 @@ _Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (
 A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
+**Task follower**:
+A Workspace member or Guest who hears about a Workspace Task. Whoever creates, owns, comments on, or is mentioned in a Task follows it until they stop, and only they can then follow it again. Every member sees who follows a Task.
+_Avoid_: Subscriber, watcher
+
 **Task update**:
-Something new on a Task a person is subscribed to, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+Something new on a Task a person follows, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:
