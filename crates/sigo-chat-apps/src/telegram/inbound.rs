@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::api;
 use crate::{
     ids::{ChatId, MessageId, PersonId, ThreadId},
-    inbox::{DirectMessage, GroupMessage, Incoming, Quote},
+    inbox::{DirectMessage, GroupMessage, Incoming, Quote, Words},
 };
 
 pub(super) enum Update {
@@ -202,15 +202,17 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
     Some(Incoming::Direct(DirectMessage {
         sender: person(m.from.id),
         chat: chat(m.chat.id),
-        sent_at_ms: m.date.saturating_mul(1000),
-        quote: m.quoted.map(|q| Quote {
-            message: message(q.message_id),
-            by_bot: q.by(bot),
-            text: q.text,
-        }),
-        text: m.text,
-        forwarded,
         pairing_code,
+        words: Words {
+            sent_at_ms: m.date.saturating_mul(1000),
+            quote: m.quoted.map(|q| Quote {
+                message: message(q.message_id),
+                by_bot: q.by(bot),
+                text: q.text,
+            }),
+            text: m.text,
+            forwarded,
+        },
     }))
 }
 

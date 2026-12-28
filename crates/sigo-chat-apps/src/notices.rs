@@ -1,7 +1,7 @@
 use crate::{
     Connection, Context, Result,
     ids::{EventId, MessageId},
-    inbox::DirectMessage,
+    inbox::Words,
     store::Owner,
 };
 use rusqlite::{OptionalExtension, params};
@@ -37,10 +37,10 @@ impl Context {
         &self,
         connection: &Connection,
         event: &EventId,
-        message: &DirectMessage,
+        words: &Words,
         owner: &Owner,
     ) -> Result<bool> {
-        let Some(quote) = &message.quote else {
+        let Some(quote) = &words.quote else {
             return Ok(false);
         };
         let quoted = quote.message.clone();
@@ -82,16 +82,10 @@ impl Context {
         let answered = if let Some((source, card, version)) = &target {
             verified
                 && source == NoticeSource::Decision.key()
-                && !message.forwarded
+                && !words.forwarded
                 && self
                     .host
-                    .answer(
-                        &connection.bot,
-                        connection.app,
-                        card,
-                        *version,
-                        &message.text,
-                    )
+                    .answer(&connection.bot, connection.app, card, *version, &words.text)
                     .await?
         } else {
             false
@@ -105,9 +99,7 @@ impl Context {
             let part = connection.platform.plain(&text);
             self.send_direct(connection, &owner.chat, &part).await?;
         }
-        self.store
-            .handled(connection.id.clone(), event.clone())
-            .await?;
+        self.store.finish(&connection.id, event).await?;
         Ok(true)
     }
 

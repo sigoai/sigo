@@ -17,7 +17,7 @@ use tokio::{
 };
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
-use super::{Boundary, Checkpoints};
+use super::{Boundary, Checkpoints, PATIENCE};
 use crate::lark::Frame;
 
 pub const APP_ID: &str = "cli_fixture";
@@ -298,7 +298,7 @@ impl FakeLark {
     }
 
     async fn wait(&self, otherwise: &str, until: impl Fn(&State) -> bool) {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(PATIENCE, async {
             while !until(&*self.api.state.lock().await) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }

@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     Connection, Error, Result,
     account::{Account, App, ConnectionState, Identity, Status},
-    ids::{ChatId, EventId, PersonId},
+    ids::{ChatId, PersonId},
     platform::Part,
 };
 
@@ -367,51 +367,6 @@ impl Store {
         self.sqlite
             .write_async(move |db| {
                 Ok(db.execute("DELETE FROM chatapp_accounts WHERE id = ?1", [id])?)
-            })
-            .await?;
-        Ok(())
-    }
-
-    pub(crate) async fn seen(&self, id: String, event: EventId) -> Result<bool> {
-        Ok(self
-            .sqlite
-            .read_async(move |db| {
-                Ok(db.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM chatapp_events WHERE account_id = ?1 AND event = ?2)",
-                    params![id, event],
-                    |row| row.get(0),
-                )?)
-            })
-            .await?)
-    }
-
-    /// The event is dealt with and starts no turn, however often it comes again.
-    pub(crate) async fn handled(&self, id: String, event: EventId) -> Result<()> {
-        self.sqlite
-            .write_async(move |db| {
-                Ok(db.execute(
-                    "INSERT INTO chatapp_events (account_id, event) VALUES (?1, ?2)",
-                    params![id, event],
-                )?)
-            })
-            .await?;
-        Ok(())
-    }
-
-    pub(crate) async fn accepted(&self, id: String, event: EventId, turn: TurnId) -> Result<()> {
-        self.sqlite
-            .write_async(move |db| {
-                let tx = db.transaction()?;
-                tx.execute(
-                    "INSERT INTO chatapp_events (account_id, event, turn_id) VALUES (?1, ?2, ?3)",
-                    params![id, event, turn.as_str()],
-                )?;
-                tx.execute(
-                    "INSERT INTO chatapp_replies (account_id, turn_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                    params![id, turn.as_str()],
-                )?;
-                tx.commit()?;
-                Ok(())
             })
             .await?;
         Ok(())

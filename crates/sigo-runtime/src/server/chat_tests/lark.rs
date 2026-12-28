@@ -71,7 +71,7 @@ impl Setup {
 
     /// Asks until Lark was asked again, since checks are at least four seconds apart.
     async fn check(&self, account: &str, until: impl Fn(&ChatAccount) -> bool) -> ChatAccount {
-        tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::time::timeout(PATIENCE, async {
             loop {
                 let checked = check(&self.runtime, account).await;
                 if until(&checked) {
@@ -350,7 +350,7 @@ async fn the_connection_comes_back_and_what_was_not_confirmed_is_confirmed_then(
     app.push_raw(vec![0x08, 0x80]).await;
     app.lose_confirmations(1).await;
     let second = app.push("im.message.receive_v1", json!({})).await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(PATIENCE, async {
         while app.confirmations().await.len() < 2 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -360,7 +360,7 @@ async fn the_connection_comes_back_and_what_was_not_confirmed_is_confirmed_then(
     assert_eq!(app.connections().await, 1);
 
     app.disconnect().await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(PATIENCE, async {
         while app.connections().await < 2 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -392,7 +392,7 @@ async fn the_connection_comes_back_and_what_was_not_confirmed_is_confirmed_then(
 async fn a_connection_that_no_longer_answers_is_given_up() {
     let (setup, _) = Setup::connected().await;
     setup.lark.go_silent().await;
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(PATIENCE, async {
         while setup.lark.connections().await < 2 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -408,7 +408,7 @@ async fn an_event_is_confirmed_after_a_crash_on_either_side_of_its_confirmation(
         let (setup, _) = Setup::connected().await;
         let reached = setup.lark.stop_at(boundary).await;
         setup.lark.push("im.message.receive_v1", json!({})).await;
-        tokio::time::timeout(Duration::from_secs(5), reached)
+        tokio::time::timeout(PATIENCE, reached)
             .await
             .unwrap()
             .unwrap();

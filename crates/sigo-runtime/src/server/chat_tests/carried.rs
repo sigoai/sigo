@@ -195,7 +195,7 @@ async fn an_upgrade_keeps_the_pairing_groups_threads_and_unsent_parts() {
     topic["update_id"] = json!(1001);
     telegram.push(topic).await;
     telegram.push(message(1002, 9, "Still my Bot?")).await;
-    telegram.wait_for_ack().await;
+    runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 6).await;
     let now = runtime.bot(&bot).await;
     assert_eq!(now.outside_conversations.len(), 1);

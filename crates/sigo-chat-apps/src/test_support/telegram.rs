@@ -1,6 +1,6 @@
 //! Loopback Bot API. An update remains on Telegram until a poll confirms it.
 
-use super::{Boundary, Checkpoints};
+use super::{Boundary, Checkpoints, PATIENCE};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +29,7 @@ struct State {
     deletions: Vec<Value>,
     disconnect_at: Option<usize>,
     attempts: Vec<Value>,
+    attempted_at: Vec<tokio::time::Instant>,
     retry_after: Option<u32>,
     upgrade: Option<i64>,
     refused: std::collections::HashMap<i64, u16>,
@@ -117,6 +118,10 @@ impl FakeTelegram {
         self.api.state.lock().await.attempts.clone()
     }
 
+    pub async fn attempted_at(&self) -> Vec<tokio::time::Instant> {
+        self.api.state.lock().await.attempted_at.clone()
+    }
+
     pub async fn set_conflict(&self, conflict: Conflict) {
         let mut state = self.api.state.lock().await;
         state.conflict = conflict;
@@ -145,8 +150,9 @@ impl FakeTelegram {
         self.api.state.lock().await.fail_sends = fail;
     }
 
+    /// Until Telegram has forgotten every update. The Bot may not have begun them yet.
     pub async fn wait_for_ack(&self) {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(PATIENCE, async {
             while !self.api.state.lock().await.updates.is_empty() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -245,6 +251,7 @@ impl Api {
             Some("sendMessage") => {
                 let mut state = self.state.lock().await;
                 state.attempts.push(input.clone());
+                state.attempted_at.push(tokio::time::Instant::now());
                 if state.fail_sends || state.disconnect_at == Some(state.attempts.len()) {
                     return;
                 }

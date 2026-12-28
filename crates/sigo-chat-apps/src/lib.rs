@@ -181,6 +181,8 @@ struct Connection {
     platform: Platform,
     /// The sealed credential. Work stops once the account has another one.
     sealed: String,
+    /// An event is stored for the Bot.
+    stored: Notify,
     /// Something is there to deliver.
     wake: Notify,
     send_after: Mutex<Instant>,
@@ -373,6 +375,7 @@ impl Context {
             app,
             platform,
             sealed: saved.sealed,
+            stored: Notify::new(),
             wake: Notify::new(),
             send_after: Mutex::new(Instant::now()),
         })
@@ -443,6 +446,7 @@ impl Context {
         let result = tokio::select! {
             biased;
             result = self.watch_account(connection) => result,
+            result = self.work(connection) => result,
             result = self.deliver(connection) => result,
             result = connection.platform.receive(self, connection) => result,
         };
@@ -555,6 +559,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 7,
                 name: "shared_core",
                 sql: include_str!("shared_core.sql"),
+            },
+            Migration {
+                version: 8,
+                name: "inbox",
+                sql: include_str!("inbox.sql"),
             },
         ],
     }

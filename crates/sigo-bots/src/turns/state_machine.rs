@@ -470,7 +470,7 @@ impl TurnEngine {
             }
 
             if self
-                .interrupted_inference(&initial_turn, &target, &step_outcome)
+                .interrupted_inference(&initial_turn, &step_outcome)
                 .await
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
@@ -478,10 +478,12 @@ impl TurnEngine {
             }
 
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
-            // it again.
+            // it again. So does an Outside turn, which can only read or propose.
+            let runs_again = matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
+                || *conversation != sigo_types::id::ConversationId::owner(&bot_id);
             if !rejected_tool
                 && turn_token.is_cancelled()
-                && matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
+                && runs_again
                 && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
@@ -618,12 +620,10 @@ impl TurnEngine {
     async fn interrupted_inference(
         &self,
         turn: &TurnRecord,
-        target: &ResolvedBrainTarget,
         outcome: &ProviderStepOutcome,
     ) -> bool {
         self.active_turns_token.is_cancelled()
             && matches!(outcome, ProviderStepOutcome::Aborted { .. })
-            && matches!(target, ResolvedBrainTarget::HttpApi { .. })
             && turn.kind == "user"
             && self
                 .core

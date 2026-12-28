@@ -1,5 +1,5 @@
 //! Long polling. An offset confirms every earlier update, so it is sent only after they are
-//! dealt with.
+//! stored.
 
 use std::time::Duration;
 
