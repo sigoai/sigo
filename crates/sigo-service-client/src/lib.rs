@@ -99,7 +99,7 @@ pub use workspaces::{
     UpdateWorkspaceInput, WORKSPACE_GUEST_MUTATIONS, WORKSPACE_SYNC_CONTRACT_HEADER,
     WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL,
     WORKSPACE_SYNC_REQUIRED_FIELDS, Workspace, WorkspaceChangeOp, WorkspaceChangeRecord,
-    WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
+    WorkspaceMember, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
     WorkspaceSnapshotCollection, WorkspaceSyncEvent,
 };
 

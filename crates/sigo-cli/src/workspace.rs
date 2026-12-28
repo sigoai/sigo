@@ -21,7 +21,7 @@ use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_service_client::{
-    WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
+    WorkspaceMember, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
 };
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
@@ -43,6 +43,7 @@ mod unsent;
 mod web;
 pub use defaults::{forget_workspace_default, read_workspace_default, save_workspace_default};
 use http::read_workspace_http;
+pub(crate) use http::read_workspace_members;
 pub use http::resolve_live_task;
 pub use picker::{PickerOption, can_choose_reference, choose_reference};
 pub use selection::{preferred_workspace_selector, select_workspace};

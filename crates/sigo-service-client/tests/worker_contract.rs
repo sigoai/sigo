@@ -387,6 +387,17 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .expect("seeded workspace missing");
     assert_eq!(ws.role, WorkspaceRole::Owner);
 
+    let members = client
+        .list_workspace_members(&f.session_token, &f.workspace_id)
+        .await
+        .unwrap();
+    let me = members
+        .iter()
+        .find(|member| member.account_id == f.account_id)
+        .expect("the owner is a member");
+    assert_eq!(me.role, WorkspaceRole::Owner);
+    assert!(me.email.is_some());
+
     let fetched_ws = client
         .get_workspace(&f.session_token, &f.workspace_id)
         .await
