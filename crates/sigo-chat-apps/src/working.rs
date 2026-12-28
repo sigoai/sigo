@@ -39,6 +39,9 @@ const CHANGEABLE_MS: i64 = 14 * 86_400_000;
 /// Lark knows the key of a send for an hour. After that the same card would show a second time.
 const REPEATABLE_MS: i64 = 55 * 60_000;
 
+/// How long the cards of an account that is removed may take to say how their turns ended.
+const FAREWELL: Duration = Duration::from_secs(2);
+
 /// What a card says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
@@ -176,6 +179,22 @@ impl Context {
         }
     }
 
+    /// Makes every card say that nothing more comes, before the account is removed. A turn of the
+    /// direct chat goes on in Sigo. What the chat app does not take in time stays as it is.
+    pub(crate) async fn settle_cards(&self, connection: &Connection) {
+        let Platform::Lark(session) = &connection.platform else {
+            return;
+        };
+        let Ok(turns) = self.store.working(&connection.id).await else {
+            return;
+        };
+        let cards = turns.into_iter().filter(|turn| turn.card.is_some());
+        let settling: FuturesUnordered<_> = cards
+            .map(|turn| Follower::new(self, connection, session, turn).end())
+            .collect();
+        let _ = tokio::time::timeout(FAREWELL, settling.collect::<Vec<()>>()).await;
+    }
+
     /// Saves that this person stops the turn, if they may. The turn is stopped beside this, since
     /// the chat app waits for the answer to the press.
     pub(crate) async fn ask_to_stop(
@@ -279,6 +298,22 @@ impl<'a> Follower<'a> {
                 () = news => self.gate.try_now(),
                 () = tokio::time::sleep(LOOK) => {}
             }
+        }
+    }
+
+    /// Settles the card, whether the turn is over or not.
+    async fn end(mut self) {
+        loop {
+            let outcome = match self.context.stand(self.connection, &self.turn).await {
+                Ok(Stand::Over(outcome)) => outcome,
+                _ => Outcome::Unfinished,
+            };
+            match Box::pin(self.settle(outcome)).await {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => self.gate.failed(&error),
+            }
+            tokio::time::sleep(LOOK).await;
         }
     }
 

@@ -24,7 +24,7 @@ impl Session {
         let mut retry = FIRST_RETRY;
         context.set_state(connection, state).await?;
         loop {
-            if !context.host.bot_exists(&connection.bot).await {
+            if context.is_gone(&connection.bot).await {
                 return Ok(());
             }
             let (next, delay) = match self.poll_once(context, connection, offset).await {

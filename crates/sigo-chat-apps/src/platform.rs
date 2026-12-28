@@ -168,7 +168,24 @@ pub(crate) enum Platform {
     Lark(Box<lark::Session>),
 }
 
+impl App {
+    /// A line written by code, sent as it is.
+    pub(crate) fn plain(self, text: &str) -> Part {
+        match self {
+            Self::Telegram => telegram::plain(text),
+            Self::Lark => lark::plain(text),
+        }
+    }
+}
+
 impl Platform {
+    fn app(&self) -> App {
+        match self {
+            Self::Telegram(_) => App::Telegram,
+            Self::Lark(_) => App::Lark,
+        }
+    }
+
     pub(crate) fn open(
         clients: &Clients,
         identity: &Identity,
@@ -208,10 +225,7 @@ impl Platform {
 
     /// A line written by code, sent as it is.
     pub(crate) fn plain(&self, text: &str) -> Part {
-        match self {
-            Self::Telegram(_) => telegram::plain(text),
-            Self::Lark(_) => lark::plain(text),
-        }
+        self.app().plain(text)
     }
 
     /// What tells the owner of a decision that is settled in Sigo only.
@@ -267,6 +281,24 @@ impl Platform {
             // Nothing that is sent there changes later.
             Self::Telegram(_) => Ok(()),
             Self::Lark(session) => session.change(message, part).await,
+        }
+    }
+
+    /// Whether an id names one message of the whole chat app. Where it does, a saved one needs no
+    /// other proof that the Bot wrote it.
+    pub(crate) fn has_unique_messages(&self) -> bool {
+        match self {
+            Self::Telegram(_) => false,
+            Self::Lark(_) => true,
+        }
+    }
+
+    /// Whether the Bot wrote this message. `None` when nobody says.
+    pub(crate) async fn wrote(&self, message: &MessageId) -> Option<bool> {
+        match self {
+            // Whoever quotes one there says so.
+            Self::Telegram(_) => Some(false),
+            Self::Lark(session) => session.wrote(message).await,
         }
     }
 

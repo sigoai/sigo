@@ -242,6 +242,16 @@ impl OwnerMessages {
         Ok(())
     }
 
+    /// The same as [`Self::outside_reply`], inside the transaction in which a Bot leaves.
+    pub fn read_outside_reply(
+        conn: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<OutsideReply, sigo_store::StoreError> {
+        super::store::outside_reply(conn, bot, conversation, turn)
+    }
+
     /// Close admission and keep the transcript available. An active reply is stopped.
     pub async fn end_outside(
         &self,
@@ -332,6 +342,8 @@ impl OwnerMessages {
             })
     }
 
+    /// Answers a Question that can be typed. Returns the turn in which the Bot goes on with it, if
+    /// there is one.
     pub async fn answer(
         &self,
         bot_id: BotId,
@@ -339,7 +351,7 @@ impl OwnerMessages {
         expected_version: u32,
         label: &str,
         text: &str,
-    ) -> Result<(), DomainError> {
+    ) -> Result<Option<TurnId>, DomainError> {
         let label = label.trim();
         let text = text.trim();
         let source = chat_source(label, text, None, 4_000)?;
@@ -350,7 +362,7 @@ impl OwnerMessages {
             .await
             .map_err(IntoDomainError::into_domain_error)?
         {
-            super::decisions::CardAnswer::Answered { .. } => Ok(()),
+            super::decisions::CardAnswer::Answered { turn, .. } => Ok(turn),
             super::decisions::CardAnswer::Rejected { reason, .. } => Err(DomainError::new(
                 ErrorKind::FailedPrecondition,
                 reason,

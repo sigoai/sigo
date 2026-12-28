@@ -8,6 +8,7 @@
 pub mod test_support;
 
 mod account;
+mod backoff;
 mod groups;
 mod http;
 mod ids;
@@ -64,7 +65,8 @@ struct PairingLink {
 }
 
 pub trait Host: GroupHost + Send + Sync {
-    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
+    /// An error says nothing about the Bot. Only `false` means that it is gone.
+    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool>>;
     fn acquire_lease(&self) -> Box<dyn Send + Sync>;
     fn changed(&self);
     fn answer<'a>(
@@ -74,7 +76,7 @@ pub trait Host: GroupHost + Send + Sync {
         card: &'a DecisionCardId,
         version: u32,
         text: &'a str,
-    ) -> BoxFuture<'a, Result<bool>>;
+    ) -> BoxFuture<'a, Result<Answer>>;
     /// The Question behind a decision, as it stands now. `None` when it is no Question.
     fn question<'a>(
         &'a self,
@@ -110,6 +112,14 @@ pub trait Host: GroupHost + Send + Sync {
     ) -> BoxFuture<'a, Result<Option<TurnId>>>;
     /// The page of the Bot in Sigo, if this computer can be reached from there.
     fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>>;
+}
+
+/// What became of words that were to answer a decision.
+pub enum Answer {
+    /// They count. The Bot may go on with them in a turn.
+    Taken { turn: Option<TurnId> },
+    /// They settled nothing: it cannot be answered by typing, or not any more.
+    Declined,
 }
 
 /// How far the reply to the owner is.
@@ -150,6 +160,8 @@ pub enum Error {
     RateLimited(Duration),
     /// The chat app will never take this message where it was sent.
     Refused,
+    /// The chat app did not take what a message was to say. Another try or other words may do.
+    NotTaken,
     ModelNotIsolated,
     Paused,
     Rejected,
@@ -204,7 +216,7 @@ impl From<Error> for DomainError {
                 return Self::new(ErrorKind::Unavailable, "", UNAVAILABLE)
                     .with_detail("http_status", status.to_string());
             }
-            Error::Unavailable | Error::RateLimited(_) | Error::Refused => {
+            Error::Unavailable | Error::RateLimited(_) | Error::Refused | Error::NotTaken => {
                 (ErrorKind::Unavailable, UNAVAILABLE)
             }
             Error::Paused | Error::ModelNotIsolated => (
@@ -260,6 +272,8 @@ struct Connection {
     platform: Platform,
     /// The sealed credential. Work stops once the account has another one.
     sealed: String,
+    /// When this computer began to work for the account.
+    since_ms: i64,
     /// An event is stored for the Bot.
     stored: Notify,
     /// Something is there to deliver.
@@ -346,17 +360,24 @@ impl ChatApps {
         })
     }
 
-    async fn stop_worker(&self, workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
+    /// Returns the connection that the worker had.
+    async fn stop_worker(
+        &self,
+        workers: &mut HashMap<String, Worker>,
+        id: &str,
+    ) -> Result<Option<Arc<Connection>>> {
+        let mut connection = None;
         if let Some(worker) = workers.remove(id) {
             worker.cancel.cancel();
             worker.task.await.map_err(|_| Error::Storage)?;
+            connection = Some(worker.connection);
         }
         self.context.keep_setup(id, None);
-        Ok(())
+        Ok(connection)
     }
 
     async fn connect(&self, bot: BotId, credential: Credential) -> Result<Account> {
-        if !self.context.host.bot_exists(&bot).await {
+        if !self.context.host.bot_exists(&bot).await? {
             return Err(Error::Missing);
         }
         if let Some((app, account)) = credential.names() {
@@ -394,7 +415,7 @@ impl ChatApps {
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.stopped(id.clone()).await?;
         let connection = self.context.connect(saved)?;
-        if !self.context.host.bot_exists(&connection.bot).await {
+        if !self.context.host.bot_exists(&connection.bot).await? {
             return Err(Error::Missing);
         }
         self.stop_worker(&mut workers, &id).await?;
@@ -465,8 +486,12 @@ impl ChatApps {
     async fn remove(&self, id: uuid::Uuid) -> Result<()> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        self.stop_worker(&mut workers, &id).await?;
+        let connection = self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
+        if let Some(connection) = connection {
+            // Nobody can change a card without the credential.
+            self.context.settle_cards(&connection).await;
+        }
         self.context.store.remove(id).await?;
         self.context.moved.send_replace(());
         self.context.host.changed();
@@ -484,6 +509,7 @@ impl Context {
             app,
             platform,
             sealed: saved.sealed,
+            since_ms: self.clock.now().0,
             stored: Notify::new(),
             wake: Notify::new(),
             began: Notify::new(),
@@ -600,11 +626,20 @@ impl Context {
         }
     }
 
+    /// Whether the Bot was deleted, which ends the connection for good. When that cannot be read, the
+    /// connection goes on, and whoever asks finds out later.
+    async fn is_gone(&self, bot: &BotId) -> bool {
+        matches!(self.host.bot_exists(bot).await, Ok(false))
+    }
+
     async fn set_state(&self, connection: &Connection, state: ConnectionState) -> Result<()> {
         self.store.state(connection, state).await?;
         self.moved.send_replace(());
         if state == ConnectionState::Connected {
+            // What failed without a network can go now.
             connection.news.notify_waiters();
+            connection.wake.notify_one();
+            connection.stored.notify_one();
         }
         self.host.changed();
         Ok(())

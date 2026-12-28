@@ -14,6 +14,8 @@ pub(super) enum CardAnswer {
     Answered {
         bot: Box<BotSummary>,
         card: DecisionCardView,
+        /// The turn in which the Bot goes on with the answer.
+        turn: Option<TurnId>,
     },
     Rejected {
         reason: &'static str,
@@ -287,13 +289,14 @@ impl TurnEngine {
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
                 {
                     self.start_retry_turn_from_card(&bot, &card).await;
-                } else if queued_answer {
+                } else if queued_answer.is_some() {
                     self.start_waiting(&bot_id).await;
                 }
 
                 Ok(CardAnswer::Answered {
                     bot: Box::new(bot),
                     card,
+                    turn: queued_answer,
                 })
             }
         }

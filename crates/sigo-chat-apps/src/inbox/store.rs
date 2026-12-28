@@ -49,6 +49,28 @@ pub(crate) fn finish(
     Ok(())
 }
 
+/// The event asks for something else now.
+pub(crate) fn replace(
+    db: &rusqlite::Connection,
+    account: &str,
+    event: &EventId,
+    work: &Work,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE chatapp_events SET work = ?3 WHERE account_id = ?1 AND event = ?2",
+        params![account, event, work],
+    )?;
+    Ok(())
+}
+
+fn expect_reply(db: &rusqlite::Connection, account: &str, turn: &TurnId) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO chatapp_replies (account_id, turn_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        params![account, turn.as_str()],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub(crate) async fn seen(&self, account: &str, event: &EventId) -> Result<bool> {
         let (account, event) = (account.to_owned(), event.clone());
@@ -103,19 +125,25 @@ impl Store {
     }
 
     /// The message has its turn, whose reply goes to the direct chat.
-    pub(super) async fn begun(&self, account: &str, event: &EventId, turn: TurnId) -> Result<()> {
+    pub(crate) async fn begun(&self, account: &str, event: &EventId, turn: TurnId) -> Result<()> {
         let (account, event) = (account.to_owned(), event.clone());
         self.sqlite
             .write_async(move |db| {
                 let tx = db.transaction()?;
                 finish(&tx, &account, &event, Some(&turn))?;
-                tx.execute(
-                    "INSERT INTO chatapp_replies (account_id, turn_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                    params![account, turn.as_str()],
-                )?;
+                expect_reply(&tx, &account, &turn)?;
                 tx.commit()?;
                 Ok(())
             })
+            .await?;
+        Ok(())
+    }
+
+    /// The reply of this turn goes to the direct chat too, without a message there that began it.
+    pub(crate) async fn reply_here(&self, account: &str, turn: TurnId) -> Result<()> {
+        let account = account.to_owned();
+        self.sqlite
+            .write_async(move |db| Ok(expect_reply(db, &account, &turn)?))
             .await?;
         Ok(())
     }

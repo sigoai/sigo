@@ -13,6 +13,7 @@ use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
+    groups::Refusal,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     platform::PairingCode,
     store::Owner,
@@ -149,6 +150,16 @@ pub(crate) enum Work {
         thread: Option<ThreadId>,
         message: MessageId,
         sent_at_ms: i64,
+    },
+    /// Somebody who spoke to the Bot in a group is told why there is no answer. The group's record
+    /// says already that it was, so this is what makes it true.
+    #[serde(rename_all = "camelCase")]
+    NoAnswer {
+        group: String,
+        chat: ChatId,
+        thread: Option<ThreadId>,
+        message: MessageId,
+        because: Refusal,
     },
     /// The owner has to say whether the Bot may answer in this group, or no longer has to.
     #[serde(rename_all = "camelCase")]

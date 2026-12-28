@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use sigo_types::id::BotId;
 use tokio::time::Instant;
 
 #[cfg(feature = "test-support")]
@@ -9,8 +10,10 @@ use crate::test_support::Boundary;
 use crate::{
     Connection, Context, DecisionNotice, Delivered, DirectReply, Error, NoticeKind, NoticeSource,
     Result,
+    backoff::Backoff,
     groups::Held,
     ids::{ChatId, EventId, MessageId},
+    notices::Refusals,
     platform::{Outbound, Part, Platform, SendKey},
     store::Owner,
 };
@@ -18,6 +21,54 @@ use crate::{
 const RETRY: Duration = Duration::from_millis(500);
 /// A chat app that keeps failing is asked less and less often, down to this.
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
+
+/// One kind of thing to deliver. After a failure it waits, and nothing else does.
+struct Lane {
+    backoff: Backoff,
+    failed_at: Instant,
+    /// `None` when the last attempt worked.
+    retry_at: Option<Instant>,
+}
+
+impl Lane {
+    fn new() -> Self {
+        Self {
+            backoff: Backoff::new(RETRY, LONGEST_RETRY),
+            failed_at: Instant::now(),
+            retry_at: None,
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.retry_at.is_none_or(|at| at <= Instant::now())
+    }
+
+    /// Takes note of how an attempt ended: `None` when it failed and waits for the next one. Only a
+    /// refused credential is an error for the whole account.
+    fn record<T>(&mut self, result: Result<T>) -> Result<Option<T>> {
+        match result {
+            Ok(done) => {
+                self.backoff.reset();
+                self.retry_at = None;
+                Ok(Some(done))
+            }
+            Err(Error::Rejected) => Err(Error::Rejected),
+            Err(_) => {
+                self.failed_at = Instant::now();
+                self.retry_at = Some(self.failed_at + self.backoff.wait());
+                Ok(None)
+            }
+        }
+    }
+
+    /// Something is new, so the next attempt is worth it soon.
+    fn try_soon(&mut self) {
+        if self.retry_at.is_some() {
+            self.backoff.reset();
+            self.retry_at = Some(self.failed_at + RETRY);
+        }
+    }
+}
 
 impl Context {
     pub(crate) async fn send_direct<'a>(
@@ -113,104 +164,81 @@ impl Context {
         let mut notices = self.notices.clone();
         let mut moved = self.moved.subscribe();
         let mut proposals = self.host.watch_proposals();
-        let mut check_notices = true;
-        let mut retry = RETRY;
-        // Changing a card is tried again beside the rest, since nothing that is sent waits for it.
-        let mut settle_retry = RETRY;
-        let mut settle_at = None;
+        // Each of them fails and waits for itself, so a direct chat that takes nothing leaves the
+        // groups alone, and a card that cannot be changed holds up nothing that is sent.
+        let [mut questions, mut decisions, mut replies, mut groups] = [(); 4].map(|()| Lane::new());
+        let (mut unsettled, mut untold) = (true, true);
+        let mut refusals = Refusals::default();
         let mut held = Held::default();
-        loop {
-            if !self.host.bot_exists(&connection.bot).await {
-                return Ok(());
+        while !self.is_gone(&connection.bot).await {
+            if notices.has_changed().unwrap_or(false) {
+                notices.mark_unchanged();
+                (unsettled, untold) = (true, true);
             }
-            let changed = check_notices || notices.has_changed().unwrap_or(false);
-            if changed || settle_at.is_some_and(|at| at <= Instant::now()) {
-                match self.settle_questions(connection).await {
-                    Ok(()) => (settle_at, settle_retry) = (None, RETRY),
-                    Err(Error::Rejected) => return Err(Error::Rejected),
-                    Err(_) => {
-                        settle_at = Some(Instant::now() + settle_retry);
-                        settle_retry = (settle_retry * 2).min(LONGEST_RETRY);
+            if unsettled && questions.is_open() {
+                let settled = self.settle_questions(connection, &mut refusals).await;
+                unsettled = questions.record(settled)?.is_none();
+            }
+            if untold && decisions.is_open() {
+                let active = self.active_notices(&connection.bot);
+                let told = self.flush_notices(connection, active).await;
+                untold = decisions.record(told)?.is_none();
+            }
+            let mut working = false;
+            if groups.is_open() {
+                let flushed = self.flush_groups(connection, &mut held).await;
+                working |= groups.record(flushed)?.unwrap_or(false);
+            }
+            if replies.is_open() {
+                let flushed = self.flush(connection, &mut next_typing).await;
+                working |= replies.record(flushed)?.unwrap_or(false);
+            }
+            let lanes = [&questions, &decisions, &replies, &groups];
+            let retry_at = lanes.into_iter().filter_map(|lane| lane.retry_at);
+            let look_again = retry_at
+                .chain(working.then(|| Instant::now() + RETRY))
+                .min();
+            tokio::select! {
+                // Something new to deliver, or a new connection.
+                () = connection.wake.notified() => {
+                    (unsettled, untold) = (true, true);
+                    for lane in [&mut questions, &mut decisions, &mut replies, &mut groups] {
+                        lane.try_soon();
                     }
+                    held.try_now();
                 }
-            }
-            if changed {
-                check_notices = false;
-                let active = notices
-                    .borrow_and_update()
-                    .iter()
-                    .filter(|notice| notice.bot == connection.bot)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if let Err(error) = self.flush_notices(connection, active).await {
-                    check_notices = true;
-                    if matches!(error, Error::Rejected) {
-                        return Err(error);
-                    }
-                    self.pause_delivery(connection, &mut retry).await;
-                    continue;
-                }
-            }
-            match self.flush(connection, &mut next_typing, &mut held).await {
-                Ok(false) => {
-                    retry = RETRY;
-                    next_typing = Instant::now();
-                    tokio::select! {
-                        () = connection.wake.notified() => check_notices = true,
-                        () = async {
-                            if let Some(rx) = proposals.as_mut() {
-                                if rx.changed().await.is_err() {
-                                    proposals = None;
-                                }
-                            } else {
-                                std::future::pending::<()>().await;
-                            }
-                        } => {},
-                        _ = moved.changed() => check_notices = true,
-                        () = tokio::time::sleep_until(settle_at.unwrap_or_else(Instant::now)),
-                            if settle_at.is_some() => {}
-                        changed = notices.changed() => {
-                            if changed.is_err() {
-                                return Ok(());
-                            }
-                            check_notices = true;
+                () = async {
+                    if let Some(rx) = proposals.as_mut() {
+                        if rx.changed().await.is_err() {
+                            proposals = None;
                         }
+                    } else {
+                        std::future::pending::<()>().await;
                     }
-                }
-                Err(Error::Rejected) => return Err(Error::Rejected),
-                Ok(true) => {
-                    retry = RETRY;
-                    tokio::select! {
-                        () = connection.wake.notified() => {
-                            check_notices = true;
-                            held.try_now();
-                        }
-                        () = tokio::time::sleep(RETRY) => {}
+                } => {},
+                _ = moved.changed() => (unsettled, untold) = (true, true),
+                () = tokio::time::sleep_until(look_again.unwrap_or_else(Instant::now)),
+                    if look_again.is_some() => {}
+                changed = notices.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
                     }
+                    (unsettled, untold) = (true, true);
                 }
-                Err(_) => self.pause_delivery(connection, &mut retry).await,
             }
         }
+        Ok(())
     }
 
-    /// Waits after a failure. Something new to deliver, or a new connection, ends the wait.
-    async fn pause_delivery(&self, connection: &Connection, retry: &mut Duration) {
-        tokio::time::sleep(RETRY).await;
-        let more = retry.saturating_sub(RETRY);
-        tokio::select! {
-            () = connection.wake.notified() => *retry = RETRY,
-            () = tokio::time::sleep(more) => *retry = (*retry * 2).min(LONGEST_RETRY),
-        }
+    pub(crate) fn active_notices(&self, bot: &BotId) -> Vec<DecisionNotice> {
+        let notices = self.notices.borrow();
+        let active = notices.iter().filter(|notice| notice.bot == *bot);
+        active.cloned().collect()
     }
 
-    async fn flush(
-        &self,
-        connection: &Connection,
-        next_typing: &mut Instant,
-        held: &mut Held,
-    ) -> Result<bool> {
+    /// Sends the replies that are ready. `true` while a turn still works on one.
+    async fn flush(&self, connection: &Connection, next_typing: &mut Instant) -> Result<bool> {
         let mut waiting = false;
-        let group_work = self.flush_groups(connection, held).await;
         for pending in self.store.pending(connection.id.clone()).await? {
             let turn = pending.turn;
             let parts = if let Some(parts) = pending.parts {
@@ -262,7 +290,10 @@ impl Context {
                 connection.pause(Boundary::Confirmed(index)).await;
             }
         }
-        if waiting && Instant::now() >= *next_typing {
+        if !waiting {
+            // The next turn shows at once that it works.
+            *next_typing = Instant::now();
+        } else if Instant::now() >= *next_typing {
             let owner = self.paired_owner(connection).await?;
             self.store.current(connection).await?;
             *next_typing = Instant::now() + Duration::from_secs(4);
@@ -274,7 +305,7 @@ impl Context {
                 *next_typing = Instant::now() + delay;
             }
         }
-        Ok(waiting || group_work?)
+        Ok(waiting)
     }
 
     /// Whether the reply of a turn tells about the failure that this notice is about.

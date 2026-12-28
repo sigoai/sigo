@@ -2,7 +2,7 @@ mod delivery;
 mod overheard;
 mod store;
 
-pub(crate) use delivery::Held;
+pub(crate) use delivery::{Held, UNFINISHED};
 pub(crate) use overheard::Buffer;
 pub use overheard::Overheard;
 use overheard::{Line, Taken};
@@ -13,6 +13,7 @@ use crate::{
     inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation, quote},
     platform::{Outbound, SendKey},
 };
+use serde::{Deserialize, Serialize};
 use sigo_types::{
     BoxFuture,
     error::ErrorKind,
@@ -154,8 +155,10 @@ pub trait GroupHost {
 const TURNS_PER_HOUR: u32 = 60;
 const HOUR: i64 = 3_600_000;
 
-#[derive(Clone, Copy)]
-enum Refusal {
+/// Why somebody who spoke to the Bot in a group gets no answer. It is saved until it was said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Refusal {
     OwnerRequired,
     HourlyLimit,
     Model,
@@ -499,8 +502,8 @@ impl Context {
         }
         match group {
             Some(group) if fresh && group.state != State::Allowed && !group.warned => {
-                let refusal = Refusal::OwnerRequired;
-                self.refuse(connection, event, &group, place, refusal, now)
+                let because = Refusal::OwnerRequired;
+                self.refuse(connection, event, &group.id, place, because, now)
                     .await
             }
             _ => self.store.finish(&connection.id, event).await,
@@ -567,47 +570,66 @@ impl Context {
         };
         // Nobody may have asked the Bot anything, so it does not say why it is silent.
         let Some(refusal) = refusal.filter(|_| mentioned) else {
-            return self
-                .store
-                .finish_refusal(&connection.id, event, &group.id, None, now)
-                .await;
+            self.store.abandon(&connection.id, event).await?;
+            return self.store.finish(&connection.id, event).await;
         };
         let place = (&message.chat, message.thread.as_ref(), &message.message);
-        self.refuse(connection, event, &group, place, refusal, now)
+        self.refuse(connection, event, &group.id, place, refusal, now)
             .await
     }
 
-    /// Says why there is no answer, at most once.
+    /// Leaves the event with only its reason to say, which [`Self::explain`] then does.
     async fn refuse(
         &self,
         connection: &Connection,
         event: &EventId,
-        group: &Group,
+        group: &str,
         (chat, thread, message): Place<'_>,
-        refusal: Refusal,
+        because: Refusal,
         now: i64,
     ) -> Result<()> {
+        let line = Work::NoAnswer {
+            group: group.to_owned(),
+            chat: chat.clone(),
+            thread: thread.cloned(),
+            message: message.clone(),
+            because,
+        };
         self.store
-            .finish_refusal(&connection.id, event, &group.id, Some(refusal), now)
+            .refuse(&connection.id, event, group, because, line, now)
             .await?;
         self.host.changed();
-        let part = connection.platform.plain(refusal.text());
-        let sent = self
-            .group_send(
-                connection,
-                Outbound {
-                    chat,
-                    thread,
-                    reply: Some(message),
-                    part: &part,
-                    key: &SendKey::line(event),
-                },
-            )
-            .await;
-        match sent {
-            Err(error @ (Error::Rejected | Error::Missing | Error::Storage)) => Err(error),
-            _ => Ok(()),
+        connection.stored.notify_one();
+        Ok(())
+    }
+
+    /// Says why there is no answer, unless that is no longer so.
+    pub(super) async fn explain(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        (chat, thread, message): Place<'_>,
+        because: Refusal,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        let group = self.store.group_by_id(group, now).await?;
+        let holds = group.is_some_and(|group| {
+            (group.state == State::Allowed) != (because == Refusal::OwnerRequired)
+        });
+        if holds {
+            let part = connection.platform.plain(because.text());
+            let line = Outbound {
+                chat,
+                thread,
+                reply: Some(message),
+                part: &part,
+                key: &SendKey::line(event),
+            };
+            let _sent = self.group_send(connection, line).await?;
         }
+        self.store.finish(&connection.id, event).await
     }
 
     async fn refresh_admission(&self, bot: &BotId, group: &mut Group) -> Result<()> {

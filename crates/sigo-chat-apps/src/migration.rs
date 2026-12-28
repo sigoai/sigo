@@ -14,6 +14,7 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 use crate::{
     account::Identity,
+    groups::GroupReply,
     ids::{ChatId, EventId, MessageId, PersonId},
     inbox::Work,
 };
@@ -102,8 +103,15 @@ impl ChatAccounts {
     }
 }
 
+/// How far the reply of a turn in a group is, as Bots says inside the transaction of the export.
+pub type ReplyOf<'a> = dyn Fn(&ConversationId, &TurnId) -> Result<GroupReply, StoreError> + 'a;
+
 /// `None` for a Bot without a chat account.
-pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, StoreError> {
+pub fn export(
+    conn: &Connection,
+    bot: &BotId,
+    reply_of: &ReplyOf<'_>,
+) -> Result<Option<ChatAccounts>, StoreError> {
     let mut query = conn.prepare(&format!(
         "SELECT id, owner, owner_chat, paired_at_ms, used_at_ms, {}
          FROM chatapp_accounts WHERE bot_id = ?1 ORDER BY app",
@@ -132,12 +140,16 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, St
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for account in &mut accounts {
-        read_records(conn, account)?;
+        read_records(conn, account, reply_of)?;
     }
     Ok((!accounts.is_empty()).then_some(ChatAccounts { accounts }))
 }
 
-fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreError> {
+fn read_records(
+    conn: &Connection,
+    account: &mut Account,
+    reply_of: &ReplyOf<'_>,
+) -> Result<(), StoreError> {
     account.events = conn
         .prepare(
             "SELECT event, turn_id, work FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid",
@@ -182,7 +194,7 @@ fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreErr
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    account.groups = groups::export(conn, &account.id)?;
+    account.groups = groups::export(conn, &account.id, account.identity.app(), reply_of)?;
     account.cards = conn
         .prepare(
             "SELECT turn, thread, chat, message, begun_ms FROM chatapp_working_cards

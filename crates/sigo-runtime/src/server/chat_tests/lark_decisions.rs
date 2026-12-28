@@ -8,11 +8,11 @@ use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, FakeLark, Sent, direct_me
 use sigo_protocol::bots::v1::AnswerDecisionCardRequest;
 use sigo_service_client::RuntimeRelay;
 
-const NOW: i64 = 1_800_000_000_000;
+pub(super) const NOW: i64 = 1_800_000_000_000;
 
 /// A Bot with a direct chat in Lark, and where a test wants it one in Telegram.
-struct Chats {
-    lark: FakeLark,
+pub(super) struct Chats {
+    pub(super) lark: FakeLark,
     telegram: FakeTelegram,
     relay: Option<Arc<dyn RuntimeRelay>>,
     model: Arc<dyn ModelAccessPort>,
@@ -22,7 +22,7 @@ struct Chats {
 }
 
 impl Chats {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let (model, brain) = brain(None).await;
         Self {
             lark: FakeLark::start().await,
@@ -67,7 +67,7 @@ impl Chats {
         account.id
     }
 
-    async fn paired(&self) -> (Runtime, String) {
+    pub(super) async fn paired(&self) -> (Runtime, String) {
         let runtime = self.start();
         let bot = runtime.create_bot().await;
         self.pair_lark(&runtime, &bot).await;
@@ -84,7 +84,7 @@ impl Chats {
     }
 
     /// The notice at this place, once the Bot knows its id.
-    async fn notice(&self, index: usize) -> Sent {
+    pub(super) async fn notice(&self, index: usize) -> Sent {
         let sent = self.lark.wait_until_sent(index + 1).await.remove(index);
         until("the Bot never saved the id of its notice", async || {
             let db = rusqlite::Connection::open(self.dir.join("bots.sqlite")).unwrap();
@@ -101,7 +101,7 @@ impl Chats {
     }
 
     /// The card at this place, once it is changed to say this.
-    async fn wait_until_it_says(&self, index: usize, words: &str) -> Value {
+    pub(super) async fn wait_until_it_says(&self, index: usize, words: &str) -> Value {
         until(words, async || {
             says(&self.lark.sent().await[index].content).contains(&words.to_owned())
         })
@@ -113,10 +113,11 @@ impl Chats {
     async fn quote(&self, id: &str, to: &str, text: &str) {
         let mut reply = direct_message(id, OWNER, "text", &json!({"text": text}));
         reply["message"]["parent_id"] = json!(to);
+        reply["message"]["create_time"] = json!(self.clock.now().0.to_string());
         self.lark.push(MESSAGE, reply).await;
     }
 
-    async fn end(self, runtime: Runtime) {
+    pub(super) async fn end(self, runtime: Runtime) {
         runtime.stop().await;
         for task in self.tasks {
             task.abort();
@@ -125,7 +126,7 @@ impl Chats {
     }
 }
 
-async fn until(otherwise: &str, mut done: impl AsyncFnMut() -> bool) {
+pub(super) async fn until(otherwise: &str, mut done: impl AsyncFnMut() -> bool) {
     tokio::time::timeout(PATIENCE, async {
         while !done().await {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -136,7 +137,7 @@ async fn until(otherwise: &str, mut done: impl AsyncFnMut() -> bool) {
 }
 
 /// Everything that a card shows, from its title down.
-fn says(card: &Value) -> Vec<String> {
+pub(super) fn says(card: &Value) -> Vec<String> {
     let elements = card["body"]["elements"].as_array().unwrap().iter();
     let words = elements.map(|element| match element["tag"].as_str().unwrap() {
         "button" => &element["text"]["content"],
@@ -156,13 +157,13 @@ fn buttons(card: &Value) -> Vec<&Value> {
         .collect()
 }
 
-fn how_far() -> Value {
+pub(super) fn how_far() -> Value {
     json!({"title": "Receipts", "prompt": "How far back should I look?", "allowFreeText": true,
         "options": [{"key": "a", "label": "Only Friday"}, {"key": "b", "label": "The last 30 days"},
             {"key": "c", "label": "Another time", "typed": true}]})
 }
 
-fn choice(index: usize) -> Value {
+pub(super) fn choice(index: usize) -> Value {
     json!({"action": "answer", "choice": index})
 }
 
@@ -556,5 +557,124 @@ async fn a_notice_goes_only_to_the_chat_that_was_used_last() {
         told().await.contains(&"Telegram Fourth?".to_owned())
     })
     .await;
+    chats.end(runtime).await;
+}
+
+/// The Bot sent its notice, and was cut off before it saved which message that is.
+async fn cut_off_after(
+    chats: &Chats,
+    runtime: &Runtime,
+    bot: &str,
+    kind: &str,
+    payload: Value,
+) -> Value {
+    let reached = chats.lark.stop_at(Boundary::NoticeSent).await;
+    let decision = notices::open(runtime, bot, kind, payload).await;
+    tokio::time::timeout(PATIENCE, reached)
+        .await
+        .unwrap()
+        .unwrap();
+    decision
+}
+
+async fn said_by_the_owner(runtime: &Runtime, bot: &str) -> usize {
+    let items = runtime.bot(bot).await.items;
+    items
+        .iter()
+        .filter(|item| item.kind == "user_message")
+        .count()
+}
+
+#[tokio::test]
+async fn a_quote_of_a_notice_whose_message_was_not_saved_is_no_word_for_the_bot() {
+    let chats = Chats::new().await;
+    let (runtime, bot) = chats.paired().await;
+    chats.lark.say("om_0", OWNER, "Hello").await;
+    chats.lark.wait_until_sent(2).await;
+    let color = json!({"prompt": "Which color?"});
+    let question = cut_off_after(&chats, &runtime, &bot, "question", color).await;
+    let notice = chats.lark.wait_until_sent(3).await[2].id.clone();
+    chats.quote("om_1", &notice, "Blue").await;
+    chats.lark.wait_until_confirmed().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(said_by_the_owner(&runtime, &bot).await, 1);
+    // The restart sends the notice again, which tells Sigo its message.
+    runtime.stop().await;
+    let runtime = chats.start();
+    chats.settled(&runtime).await;
+    let card = notices::card(&runtime, &bot, &question["id"]).await;
+    assert_eq!(card["answer"]["text"], "Blue");
+    assert_eq!(said_by_the_owner(&runtime, &bot).await, 1);
+    // What the Bot said before is still something to quote.
+    let answer = chats.lark.sent().await[1].id.clone();
+    chats.quote("om_2", &answer, "Go on").await;
+    chats.settled(&runtime).await;
+    assert_eq!(said_by_the_owner(&runtime, &bot).await, 2);
+    chats.end(runtime).await;
+}
+
+#[tokio::test]
+async fn a_quote_waits_a_minute_for_its_notice_and_then_points_to_sigo() {
+    let chats = Chats::new().await;
+    let (runtime, bot) = chats.paired().await;
+    let merge = json!({"title": "Merge", "detail": "Merge to main?"});
+    let decision = cut_off_after(&chats, &runtime, &bot, "guardrail", merge).await;
+    let notice = chats.lark.wait_until_sent(2).await[1].id.clone();
+    chats.quote("om_1", &notice, "yes").await;
+    chats.lark.wait_until_confirmed().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(chats.lark.sent().await.len(), 2);
+    chats.clock.advance(Duration::from_secs(61));
+    let sent = chats.lark.wait_until_sent(3).await;
+    assert_eq!(sent[2].words(), "Open Sigo to review this decision.");
+    chats.settled(&runtime).await;
+    assert_eq!(said_by_the_owner(&runtime, &bot).await, 0);
+    let card = notices::card(&runtime, &bot, &decision["id"]).await;
+    assert_eq!(card["status"], "pending");
+    chats.end(runtime).await;
+}
+
+#[tokio::test]
+async fn what_the_bot_says_to_an_answer_goes_to_the_chat_that_gave_it() {
+    let chats = Chats::new().await;
+    let runtime = chats.start();
+    let (bot, _, _) = pair(&runtime, &chats.telegram).await;
+    chats.clock.advance(Duration::from_secs(1));
+    chats.pair_lark(&runtime, &bot).await;
+    // What an agent asks about a Task goes on in a turn of the Bot.
+    let mut asked = how_far();
+    asked["taskId"] = json!("task_1");
+    notices::open(&runtime, &bot, "question", asked.clone()).await;
+    let notice = chats.notice(1).await;
+    press(&chats.lark, OWNER, &notice.id, choice(1)).await;
+    let sent = chats.lark.wait_until_sent(3).await;
+    assert_eq!(sent[2].words(), "Hello from Ada.");
+    assert_eq!(sent[2].chat, "oc_ou_owner");
+
+    notices::open(&runtime, &bot, "question", asked.clone()).await;
+    let notice = chats.notice(3).await;
+    chats.quote("om_1", &notice.id, "Only Friday").await;
+    let sent = chats.lark.wait_until_sent(5).await;
+    assert_eq!(sent[4].words(), "Hello from Ada.");
+    assert_eq!(chats.telegram.sent().await, Vec::<Value>::new());
+
+    // The same on Telegram, and Lark hears nothing of it.
+    chats.clock.advance(Duration::from_secs(10));
+    chats.telegram.push(on_telegram(701, 5)).await;
+    wait_for_replies(&chats.telegram, 1).await;
+    notices::open(&runtime, &bot, "question", asked).await;
+    wait_for_replies(&chats.telegram, 2).await;
+    let mut reply = on_telegram(702, 6);
+    reply["message"]["text"] = json!("Only Friday");
+    reply["message"]["reply_to_message"] = json!({"message_id": 2,
+        "chat": {"id": 9, "type": "private"}, "from": {"id": 123_456_789, "is_bot": true},
+        "text": "Question: How far back should I look?"});
+    chats.telegram.push(reply).await;
+    wait_for_replies(&chats.telegram, 3).await;
+    assert_eq!(
+        chats.telegram.sent().await[2],
+        json!({"chat_id": 9, "text": "Hello from Ada."})
+    );
+    assert_eq!(chats.lark.sent().await.len(), 5);
     chats.end(runtime).await;
 }

@@ -30,9 +30,9 @@ fn queue_answer_tx(
     card: &super::DecisionCardView,
     answer: &Value,
     now_ms: i64,
-) -> Result<bool, StoreError> {
+) -> Result<Option<TurnId>, StoreError> {
     let Some(text) = answer_for_bot(card, answer) else {
-        return Ok(false);
+        return Ok(None);
     };
     let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
     let prompt_text = format!(
@@ -52,8 +52,9 @@ fn queue_answer_tx(
         only_when_idle: false,
         now_ms,
     };
-    super::turns::insert_quiet_turn_tx(tx, input, crate::turn_machine::TurnStatus::Queued)?;
-    Ok(true)
+    let turn =
+        super::turns::insert_quiet_turn_tx(tx, input, crate::turn_machine::TurnStatus::Queued)?;
+    Ok(Some(turn.id))
 }
 
 /// Whether another turn waits for the card too, so that it has to stay open.

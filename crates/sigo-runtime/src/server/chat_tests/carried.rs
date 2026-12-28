@@ -448,3 +448,58 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
     runtime.stop().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_mention_that_failed_before_the_move_still_gets_its_word() {
+    let telegram = FakeTelegram::start().await;
+    let source = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    // No words and nothing done is no answer.
+    let (model, task) = brain(Some(says(""))).await;
+    let runtime = Runtime::start(source.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(groups::added(9)).await;
+    runtime.settled(&telegram).await;
+    // From here on nothing is delivered.
+    let reached = telegram.stop_at(Boundary::NoticeSent).await;
+    notices::open(
+        &runtime,
+        &bot,
+        "question",
+        json!({"prompt": "Which color?"}),
+    )
+    .await;
+    tokio::time::timeout(PATIENCE, reached)
+        .await
+        .unwrap()
+        .unwrap();
+    telegram
+        .push(groups::addressed(702, "@ada_bot hello"))
+        .await;
+    runtime.settled(&telegram).await;
+    tokio::time::timeout(PATIENCE, async {
+        while runtime.bot(&bot).await.outside_conversations[0].working {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let bundle = runtime.check_migration(&bot).await;
+    runtime.stop().await;
+    assert_eq!(telegram.sent().await.len(), 1);
+    let (runtime, dir) = moved(&telegram, &bundle).await;
+    runtime.submit(&bot, TOKEN).await.unwrap();
+    let told = json!({"chat_id": -100, "text": "I could not finish this. My owner can see why in Sigo.",
+        "reply_parameters": {"message_id": 702}});
+    tokio::time::timeout(PATIENCE, async {
+        while !telegram.sent().await.contains(&told) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the group never got a word");
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(source).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -47,7 +47,7 @@ impl Held {
 }
 
 /// The details stay in Sigo, because they can name files or tools.
-const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
+pub(crate) const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
 
 struct Destination {
     chat: ChatId,

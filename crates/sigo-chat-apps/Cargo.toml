@@ -22,6 +22,7 @@ sha2.workspace = true
 # The connector takes our own root certificates, as in sigo-service-client.
 tokio-tungstenite = { workspace = true, features = ["connect", "__rustls-tls"] }
 tokio-util.workspace = true
+tracing.workspace = true
 unicode-segmentation.workspace = true
 url.workspace = true
 webpki-roots.workspace = true

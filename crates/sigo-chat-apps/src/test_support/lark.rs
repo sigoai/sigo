@@ -7,6 +7,7 @@
 
 mod cards;
 mod groups;
+mod refusals;
 
 pub use groups::InGroup;
 
@@ -172,6 +173,10 @@ struct State {
     without_threads: Vec<String>,
     /// Groups in which every send fails.
     broken: Vec<String>,
+    /// Chats that take nothing, each with the code that says why.
+    closed: Vec<(String, i64)>,
+    /// Words that no card may be changed to.
+    disliked: Vec<String>,
     longest_page: usize,
     ping_seconds: f64,
     edits: Vec<Edit>,
@@ -223,6 +228,8 @@ impl FakeLark {
                 groups: Vec::new(),
                 without_threads: Vec::new(),
                 broken: Vec::new(),
+                closed: Vec::new(),
+                disliked: Vec::new(),
                 longest_page: 50,
                 ping_seconds: 0.1,
                 edits: Vec::new(),
@@ -727,6 +734,9 @@ impl State {
         if self.broken.contains(&chat) {
             return json!({"code": 2_200, "msg": "Internal error"});
         }
+        if let Some((_, code)) = self.closed.iter().find(|(closed, _)| *closed == chat) {
+            return json!({"code": code, "msg": "The chat takes no messages."});
+        }
         let uuid = body["uuid"].as_str().unwrap_or_default().to_owned();
         if !(1..=50).contains(&uuid.len()) {
             return json!({"code": 99_992_402, "msg": "field validation failed"});
@@ -762,6 +772,14 @@ impl State {
     /// Puts another card in the place of one.
     fn change(&mut self, message: &str, body: &Value) -> Value {
         let content: Value = serde_json::from_str(body["content"].as_str().unwrap()).unwrap();
+        let words = content.to_string();
+        if self
+            .disliked
+            .iter()
+            .any(|disliked| words.contains(disliked))
+        {
+            return Value::Null;
+        }
         let mut messages = self.messages.iter_mut();
         let Some(sent) = messages.find(|sent| sent.id == message) else {
             return json!({"code": 230_011, "msg": "The message was withdrawn."});
@@ -781,6 +799,14 @@ impl State {
         json!({"code": 0, "msg": "success", "data": {}})
     }
 
+    /// A message of the Bot, as Lark gives it when it is asked for. What a card says is not in it.
+    fn listed(&self, sent: &Sent) -> Value {
+        let mut item = listed(&sent.id, "", "", 1_800_000_000_000);
+        item["chat_id"] = json!(sent.chat);
+        item["sender"] = json!({"id": APP_ID, "id_type": "app_id", "sender_type": "app"});
+        item
+    }
+
     /// A page of a chat or of a thread. A chat is listed without the replies in its threads.
     fn list(&self, query: &str) -> Value {
         let query: std::collections::HashMap<_, _> =
@@ -788,12 +814,7 @@ impl State {
         let get = |name: &str| query.get(name).map_or("", |value| value.as_ref());
         let container = get("container_id");
         let time = |item: &Value| -> i64 { item["create_time"].as_str().unwrap().parse().unwrap() };
-        let bots = self.messages.iter().map(|sent| {
-            let mut item = listed(&sent.id, "", "", 1_800_000_000_000);
-            item["chat_id"] = json!(sent.chat);
-            item["sender"] = json!({"id": APP_ID, "id_type": "app_id", "sender_type": "app"});
-            item
-        });
+        let bots = self.messages.iter().map(|sent| self.listed(sent));
         let mut found: Vec<Value> = match get("container_id_type") {
             "chat" => {
                 let since: i64 = get("start_time").parse().unwrap();
@@ -893,6 +914,9 @@ impl State {
                     }
                     None => json!({"code": 232_006, "msg": "Your request specifies a chat_id which is invalid."}),
                 }
+            }
+            _ if let Some(sent) = self.messages.iter().find(|sent| path == format!("{SEND}/{}", sent.id)) => {
+                json!({"code": 0, "msg": "success", "data": {"items": [self.listed(sent)]}})
             }
             _ if path.starts_with(SEND) => {
                 let mut said = self.in_groups.iter().map(|(message, _)| message);
@@ -1040,6 +1064,8 @@ impl Api {
                 let status = match answer["code"].as_i64() {
                     _ if fine => 200,
                     Some(2_200) => 500,
+                    // What the gateway answers to words that it does not like.
+                    None => 403,
                     _ => 400,
                 };
                 (status, String::new(), answer)
