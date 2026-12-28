@@ -7,6 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import {
   isEditableShortcutTarget,
   useOpenWorkspaceMentions,
@@ -159,17 +160,20 @@ function useTyping(): boolean {
 }
 
 /**
- * The card has the focus when the page opens with it (rule A16), and after `Later` the next one has it. One
- * that comes while the person does something here moves no focus.
+ * The card has the focus when its page comes on the screen (rule A16), and after `Later` the next one has it.
+ * One that comes while the person does something here moves no focus, and nobody loses the caret to it.
  */
 function useCardFocus(shownKey: string | undefined) {
   const cardRef = useRef<HTMLElement>(null);
   const takesFocusRef = useRef(true);
+  const onScreen = usePageOnScreen();
   useEffect(() => {
-    if (shownKey === undefined || !takesFocusRef.current) return;
+    if (!onScreen) takesFocusRef.current = true;
+    if (!onScreen || shownKey === undefined || !takesFocusRef.current) return;
     takesFocusRef.current = false;
+    if (isEditableShortcutTarget(document.activeElement)) return;
     cardRef.current?.focus({ preventScroll: true });
-  }, [shownKey]);
+  }, [onScreen, shownKey]);
   useEffect(() => {
     const onUse = () => {
       takesFocusRef.current = false;
