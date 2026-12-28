@@ -427,6 +427,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       .toContain(following);
     const final = JSON.parse(runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout);
     const written = {
+      taskId,
       threadId: replay.id,
       authorId: account.accountId,
       authorName: expect.any(String),

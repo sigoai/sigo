@@ -40,6 +40,8 @@ pub struct TaskCommentThreadResolution {
 #[serde(rename_all = "camelCase")]
 pub struct TaskComment {
     pub id: TaskCommentId,
+    /// The Task of its thread.
+    pub task_id: TaskId,
     pub thread_id: TaskCommentId,
     /// Markdown. `None` when the comment is deleted.
     pub body: Option<String>,
@@ -63,11 +65,11 @@ pub struct TaskCommentThreadView {
 }
 
 impl TaskCommentThreadView {
-    fn started_by(comment: TaskComment, task_id: TaskId) -> Self {
+    fn started_by(comment: TaskComment) -> Self {
         Self {
             thread: TaskCommentThread {
                 id: comment.thread_id.clone(),
-                task_id,
+                task_id: comment.task_id.clone(),
                 resolution: None,
             },
             comments: vec![comment],
@@ -144,7 +146,7 @@ pub fn optimistic_task_comment_threads(
         if entry.mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
             continue;
         }
-        let Some(comment) = posted_comment(entry, account_id) else {
+        let Some(comment) = posted_comment(entry, task_id, account_id) else {
             continue;
         };
         let starts = comment.id == comment.thread_id;
@@ -158,7 +160,7 @@ pub fn optimistic_task_comment_threads(
             }
             view.insert(comment);
         } else if starts && text(&entry.mutation.payload, "taskId") == Some(task_id.as_str()) {
-            threads.push(TaskCommentThreadView::started_by(comment, task_id.clone()));
+            threads.push(TaskCommentThreadView::started_by(comment));
         } else {
             continue;
         }
@@ -174,7 +176,12 @@ fn text<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
     payload.get(key).and_then(Value::as_str)
 }
 
-fn posted_comment(entry: &OutboxEntry, account_id: &AccountId) -> Option<TaskComment> {
+/// `task_id` is the Task that is read. A reply does not name its own.
+fn posted_comment(
+    entry: &OutboxEntry,
+    task_id: &TaskId,
+    account_id: &AccountId,
+) -> Option<TaskComment> {
     if let Some(confirmed) = entry
         .result
         .as_ref()
@@ -191,6 +198,7 @@ fn posted_comment(entry: &OutboxEntry, account_id: &AccountId) -> Option<TaskCom
     };
     Some(TaskComment {
         id,
+        task_id: task_id.clone(),
         thread_id,
         body: Some(text(payload, "body")?.trim().to_owned()),
         author_id: account_id.clone(),

@@ -1694,6 +1694,11 @@
                       "minLength": 1,
                       "maxLength": 64
                     },
+                    "taskId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
                     "threadId": {
                       "type": "string",
                       "minLength": 1,
@@ -1766,6 +1771,7 @@
                   },
                   "required": [
                     "id",
+                    "taskId",
                     "threadId",
                     "body",
                     "authorId",
@@ -2058,6 +2064,11 @@
               "minLength": 1,
               "maxLength": 64
             },
+            "taskId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
             "threadId": {
               "type": "string",
               "minLength": 1,
@@ -2130,6 +2141,7 @@
           },
           "required": [
             "id",
+            "taskId",
             "threadId",
             "body",
             "authorId",

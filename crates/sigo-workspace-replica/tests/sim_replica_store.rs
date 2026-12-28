@@ -591,6 +591,7 @@ impl Model {
                 },
                 comments: vec![TaskComment {
                     id: id.clone(),
+                    task_id: task_id.parse().unwrap(),
                     thread_id: id,
                     body: obj.get("body").and_then(Value::as_str).map(str::to_owned),
                     author_id: account_id.parse().unwrap(),
