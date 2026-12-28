@@ -75,6 +75,9 @@ export function workspaceNotificationTitle(notification: AccountNotification): s
   }
 }
 
+/** Where `Next that needs you` puts the focus. */
+export const workspaceInboxItemElementId = (itemId: string) => `inbox-workspace-item-${itemId}`;
+
 export interface WorkspaceInboxItemRowProps {
   readonly item: WorkspaceInboxItem;
   readonly now: number;
@@ -113,12 +116,14 @@ export function WorkspaceInboxItemRow({
     case "ownership_transfer":
       return (
         <article
+          id={workspaceInboxItemElementId(item.id)}
+          tabIndex={-1}
           aria-label={title}
           data-slot="inbox-workspace-item"
           data-kind={item.kind}
           data-workspace-id={item.workspace.id}
           data-transfer-id={item.id}
-          className="flex flex-col rounded-row"
+          className="flex flex-col rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <button
             type="button"
@@ -150,12 +155,14 @@ export function WorkspaceInboxItemRow({
     case "invitation":
       return (
         <article
+          id={workspaceInboxItemElementId(item.id)}
+          tabIndex={-1}
           aria-label={title}
           data-slot="inbox-workspace-item"
           data-kind={item.kind}
           data-workspace-id={item.workspace.id}
           data-invitation-id={item.id}
-          className="flex flex-col rounded-row"
+          className="flex flex-col rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
             <InitialTile
@@ -212,12 +219,14 @@ export function WorkspaceInboxItemRow({
       const roleLabel = ROLE_LABEL[requestRole];
       return (
         <article
+          id={workspaceInboxItemElementId(item.id)}
+          tabIndex={-1}
           aria-label={title}
           data-slot="inbox-workspace-item"
           data-kind={item.kind}
           data-workspace-id={item.workspace.id}
           data-access-request-id={item.id}
-          className="flex flex-col rounded-row"
+          className="flex flex-col rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
             <InitialTile
@@ -315,7 +324,7 @@ export function WorkspaceNotificationRow({
       data-slot="inbox-workspace-notification"
       data-kind={notification.kind}
       data-notification-id={notification.id}
-      className="flex flex-col rounded-row"
+      className="flex flex-col rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
     >
       <button
         type="button"
