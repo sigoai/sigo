@@ -55,14 +55,15 @@ function OfOpenWorkspace({
   readonly inbox: readonly WorkspaceInboxMention[];
   readonly floats: boolean;
 }) {
-  const here = useOpenWorkspaceMentions(open);
+  const { waiting: here, isCurrent } = useOpenWorkspaceMentions(open);
   const { id } = open.workspace;
-  useInboxFollowsReplica(id, here);
-  const waiting = here
-    ? [...here, ...inbox.filter(({ workspace }) => workspace.id !== id)].sort(
-        (a, b) => a.since - b.since,
-      )
-    : inbox;
+  useInboxFollowsReplica(id, isCurrent ? here : undefined);
+  const known = new Set(here.map(keyOf));
+  // A replica that has not caught up takes nothing away from what the Inbox knows.
+  const others = inbox.filter((mention) =>
+    mention.workspace.id === id ? !isCurrent && !known.has(keyOf(mention)) : true,
+  );
+  const waiting = [...here, ...others].sort((a, b) => a.since - b.since);
   return <OneCard waiting={waiting} openId={id} floats={floats} />;
 }
 
