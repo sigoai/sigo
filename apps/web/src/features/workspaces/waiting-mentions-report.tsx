@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
-import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
-import type { DesktopHost } from "./desktop-host.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useAccountWorkspaceInbox } from "./workspace-inbox-items.tsx";
 
 /**
  * Tells native whether somebody who mentioned the person waits, for the red dot on Workspaces. It needs the

@@ -5,6 +5,7 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
@@ -22,7 +23,6 @@ import {
 } from "./desktop-web-tab-pool-state.ts";
 import { TabInFrontContext } from "./page-on-screen.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
-import { WaitingMentionsReport } from "./waiting-mentions-report.tsx";
 
 interface DesktopHostSurfaceProps {
   readonly desktopHost: DesktopHost;
