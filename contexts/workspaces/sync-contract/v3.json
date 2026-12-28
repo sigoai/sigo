@@ -13408,6 +13408,10 @@
               }
             ]
           },
+          "descriptionMarkdown": {
+            "maxLength": 524288,
+            "type": "string"
+          },
           "dueDate": {
             "anyOf": [
               {
@@ -13419,6 +13423,10 @@
               }
             ]
           },
+          "expectedDescriptionMarkdown": {
+            "maxLength": 524288,
+            "type": "string"
+          },
           "id": {
             "maxLength": 64,
             "minLength": 1,
@@ -13428,6 +13436,18 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
+          },
+          "parentTaskId": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "priority": {
             "enum": [

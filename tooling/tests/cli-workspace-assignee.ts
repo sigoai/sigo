@@ -53,7 +53,7 @@ export async function checkTaskAssignment(
   for (const [email, reason] of [
     [guest.email, "Guests cannot be assigned"],
     ["missing@example.test", "No Workspace member"],
-  ]) {
+  ] as const) {
     const invalid = runSigoCapture(env, ["task", "edit", "PAY-2", "--assignee", email, "--json"]);
     expect(invalid.code, invalid.output).toBe(2);
     expect(JSON.parse(invalid.stdout).error.message).toContain(reason);

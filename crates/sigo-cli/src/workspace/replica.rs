@@ -109,6 +109,17 @@ pub(super) async fn call_daemon_replica(
                 workspace,
                 tasks,
                 statuses,
+                labels: resp
+                    .labels
+                    .into_iter()
+                    .map(|label| sigo_workspace_replica::TaskLabel {
+                        id: label.id,
+                        name: label.name,
+                        archived_at: label.archived.then_some(0),
+                        deleted_at: None,
+                        merged_into_id: None,
+                    })
+                    .collect(),
                 cache: resp.cache.map(cache_from_proto),
             }))
         }

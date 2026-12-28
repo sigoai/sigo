@@ -1,3 +1,4 @@
+import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
 import {
   WorkspaceStoreError,
   readActiveProject,
@@ -56,6 +57,7 @@ export function applyTaskUpdate(
   const hasField =
     options?.work !== undefined ||
     options?.batch !== undefined ||
+    input.descriptionMarkdown !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
@@ -80,6 +82,29 @@ export function applyTaskUpdate(
   if (existing.deleted_at !== null) {
     throw buildDeletedTaskConflictError(existing, ctx.workspaceKey);
   }
+
+  if (
+    (input.descriptionMarkdown === undefined) !==
+    (input.expectedDescriptionMarkdown === undefined)
+  ) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Provide both the new and previous description.",
+    );
+  }
+  if (
+    input.expectedDescriptionMarkdown !== undefined &&
+    existing.description_markdown !== input.expectedDescriptionMarkdown
+  ) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "The description changed. Read the Task again before editing.",
+    );
+  }
+  const descriptionMarkdown =
+    input.descriptionMarkdown === undefined
+      ? existing.description_markdown
+      : redactExplainerMentionMarkdown(input.descriptionMarkdown);
 
   let nextStatusRow: TaskStatusRow | null = null;
   let resolvedStatusWrite: ReturnType<typeof resolveTaskStatusForTaskWrite>;
@@ -187,7 +212,12 @@ export function applyTaskUpdate(
     input,
     options,
   );
-  if (events.length === 0 && changedLabelIds === null && options?.work === undefined) {
+  if (
+    events.length === 0 &&
+    changedLabelIds === null &&
+    options?.work === undefined &&
+    descriptionMarkdown === existing.description_markdown
+  ) {
     return taskBeforeUpdate;
   }
 
@@ -201,7 +231,7 @@ export function applyTaskUpdate(
   ctx.tx.run(
     `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, assignee = ?, due_date = ?,
-         project_id = ?, work_json = ?, updated_at = ?
+         project_id = ?, work_json = ?, description_markdown = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
@@ -210,6 +240,7 @@ export function applyTaskUpdate(
     nextDueDate,
     parentTaskId === null ? nextProjectId : null,
     workJson,
+    descriptionMarkdown,
     ctx.now,
     existing.id,
   );
@@ -253,6 +284,7 @@ export function applyTaskUpdate(
     priority: nextPriority,
     assignee: nextAssignee,
     work_json: workJson,
+    description_markdown: descriptionMarkdown,
     due_date: nextDueDate,
     project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,

@@ -240,6 +240,9 @@ export const updateTaskInputSchema: z.ZodObject<{
   assignee: z.ZodOptional<typeof taskAssigneeSchema>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  descriptionMarkdown: z.ZodOptional<z.ZodString>;
+  expectedDescriptionMarkdown: z.ZodOptional<z.ZodString>;
   labelOperationId: z.ZodOptional<typeof taskLabelOperationIdSchema>;
   addLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
   removeLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
@@ -251,6 +254,9 @@ export const updateTaskInputSchema: z.ZodObject<{
   assignee: taskAssigneeSchema.optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
+  parentTaskId: taskIdSchema.nullable().optional(),
+  descriptionMarkdown: z.string().max(524_288).optional(),
+  expectedDescriptionMarkdown: z.string().max(524_288).optional(),
   labelOperationId: taskLabelOperationIdSchema.optional(),
   addLabelIds: taskLabelIdsSchema.optional(),
   removeLabelIds: taskLabelIdsSchema.optional(),

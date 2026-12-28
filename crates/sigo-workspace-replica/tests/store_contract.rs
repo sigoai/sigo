@@ -90,6 +90,78 @@ fn status_entities() -> Vec<ReplicaEntity> {
 }
 
 #[test]
+fn task_writes_reject_unknown_fields_and_invalid_values_before_queueing() {
+    for (kind, payload, field) in [
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","titel":"wrong"}),
+            "titel",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","descriptionMarkdown":"Text"}),
+            "descriptionMarkdown",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","parentTaskId":42}),
+            "parentTaskId",
+        ),
+        (
+            CREATE_TASK_MUTATION,
+            json!({"id":"a","title":"Test","labelIds":[""]}),
+            "labelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","projectId":false}),
+            "projectId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","parentTaskId":"a"}),
+            "parentTaskId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","descriptionMarkdown":null}),
+            "descriptionMarkdown",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","addLabelIds":"bug"}),
+            "addLabelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","removeLabelIds":[null]}),
+            "removeLabelIds",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","labelIds":["bug"]}),
+            "labelIds",
+        ),
+        (UPDATE_TASK_MUTATION, json!({"id":"a"}), "field"),
+        (
+            COMMENT_TASK_MUTATION,
+            json!({"id":"a","taskId":"b","body":"test","title":"bad"}),
+            "title",
+        ),
+    ] {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: kind.to_owned(),
+            payload,
+        };
+        let error = validate_replica_mutation(&mutation)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(field), "{error} should identify {field}");
+    }
+}
+
+#[test]
 fn invalid_assignees_are_rejected_before_queueing() {
     for payload in [
         json!({"id": "task-1", "ownerId": "acct-a"}),

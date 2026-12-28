@@ -2,8 +2,8 @@ use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
 use crate::store::invalid_data;
 use crate::types::WorkspaceScopeKey;
 use crate::types::{
-    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskRow,
-    TaskStatusRow, format_task_identifier,
+    TASK_COMMENTS_COLLECTION, TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskComment, TaskLabel, TaskRow, TaskStatusRow, format_task_identifier,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_service_client::{Workspace, WorkspaceRole};
@@ -141,6 +141,30 @@ pub(super) fn parse_replica_task(workspace: &Workspace, raw: &str) -> Result<Tas
         .number
         .map(|num| format_task_identifier(&workspace.key, num));
     Ok(task)
+}
+
+pub(super) fn read_task_labels(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+) -> Result<Vec<TaskLabel>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id.as_str(), TASK_LABELS_COLLECTION],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut labels = Vec::new();
+    for raw in rows {
+        let label: TaskLabel = serde_json::from_str(&raw?)
+            .map_err(|err| invalid_data(format!("invalid task label: {err}")))?;
+        if label.is_live() {
+            labels.push(label);
+        }
+    }
+    Ok(labels)
 }
 
 pub(super) fn read_task_statuses(

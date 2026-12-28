@@ -168,6 +168,18 @@ export class SyncStore {
     });
   }
 
+  hasMutationReceipt(mutationId: string, actorAccountId: string, type: string): boolean {
+    this.ensureMigrated();
+    return (
+      this.options.store.get(
+        `SELECT 1 FROM ${this.tables.mutations} WHERE mutation_id = ? AND actor_account_id = ? AND mutation_type = ?`,
+        mutationId,
+        actorAccountId,
+        type,
+      ) !== undefined
+    );
+  }
+
   async mutate<Access>(input: SyncMutateInput<Access>): Promise<SyncMutationResult> {
     this.ensureMigrated();
     const now = this.now();

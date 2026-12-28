@@ -4,6 +4,7 @@ use sigo_types::id::{AccountId, TaskCommentId, TaskId};
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::io::Read;
 use std::path::Path;
 
 use serde::Serialize;
@@ -11,7 +12,7 @@ use serde_json::{Map, Value, json};
 use sigo_service_client::{ServiceClient, WorkspaceRole};
 use sigo_workspace_replica::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskAssignee,
-    TaskComment, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
+    TaskComment, TaskFilters, TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
     TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
     find_task_status_by_name, parse_task_identifier, resolve_task_status, suggest_task_statuses,
     task_status_for_role, validate_replica_mutation,
@@ -24,8 +25,8 @@ use crate::failure::{FailureContext, service_failure};
 use crate::local_state::{cli_state_dir, read_active_account_link};
 use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
-    MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
-    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
+    MutationData, PickerOption, TaskListData, TaskViewData, Workspace, WorkspaceOperation,
+    WorkspaceReply, cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
@@ -39,25 +40,36 @@ pub struct TaskListOptions {
     pub search: Option<String>,
 }
 
-#[derive(Debug, Default)]
-pub struct TaskCreateOptions {
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskWriteOptions {
+    #[arg(long)]
     pub workspace: Option<String>,
+    #[arg(long)]
     pub no_wait: bool,
+    #[arg(long)]
     pub status: Option<String>,
+    #[arg(long)]
     pub priority: Option<String>,
+    /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
+    #[arg(long)]
     pub assignee: Option<String>,
+    #[arg(long)]
     pub due_date: Option<String>,
-}
-
-#[derive(Debug, Default)]
-pub struct TaskEditOptions {
-    pub workspace: Option<String>,
-    pub no_wait: bool,
-    pub title: Option<String>,
-    pub status: Option<String>,
-    pub priority: Option<String>,
-    pub assignee: Option<String>,
-    pub due_date: Option<String>,
+    /// Markdown description. Pass an empty string to clear it.
+    #[arg(long, conflicts_with = "description_file")]
+    pub description: Option<String>,
+    /// Read the Markdown description from a UTF-8 file, or use - for stdin.
+    #[arg(long)]
+    pub description_file: Option<std::path::PathBuf>,
+    /// Add a label by name or ID. Repeat to add more labels.
+    #[arg(long)]
+    pub add_label: Vec<String>,
+    /// Project name, ID, short reference, or none to clear.
+    #[arg(long)]
+    pub project: Option<String>,
+    /// Parent Task number or ID, or none to make this a top-level Task.
+    #[arg(long)]
+    pub parent: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -149,10 +161,10 @@ fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
     Ok(())
 }
 
-async fn read_statuses(
+async fn read_task_list(
     state_dir: &Path,
     workspace_id: &WorkspaceId,
-) -> Result<Vec<TaskStatusRow>, CliError> {
+) -> Result<TaskListData, CliError> {
     match workspace_request(
         state_dir,
         WorkspaceOperation::TaskList {
@@ -162,10 +174,10 @@ async fn read_statuses(
     )
     .await?
     {
-        WorkspaceReply::TaskList(data) => Ok(data.statuses),
+        WorkspaceReply::TaskList(data) => Ok(data),
         _ => Err(CliError::new(
             ErrorCode::Failed,
-            "Could not read Task statuses.",
+            "Could not read Tasks.",
             "sigo task list",
         )),
     }
@@ -273,42 +285,255 @@ async fn assignee_argument(
     }
 }
 
+fn read_description(options: &TaskWriteOptions) -> Result<Option<String>, CliError> {
+    // UTF-8 is at most three bytes per UTF-16 unit. Bound the read before decoding.
+    const MAX_BYTES: u64 = 3 * 524_288;
+    let Some(path) = &options.description_file else {
+        return Ok(options.description.clone());
+    };
+    let mut text = String::new();
+    let read = if path == Path::new("-") {
+        std::io::stdin()
+            .take(MAX_BYTES + 1)
+            .read_to_string(&mut text)
+    } else {
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_BYTES + 1).read_to_string(&mut text))
+    };
+    if read.is_err() || text.encode_utf16().count() > 524_288 {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Read a UTF-8 description of up to 524288 UTF-16 units from --description-file.",
+            "sigo task edit --help",
+        ));
+    }
+    Ok(Some(text))
+}
+
+fn resolve_labels(
+    labels: &[TaskLabel],
+    values: &[String],
+    adding: bool,
+) -> Result<Vec<String>, CliError> {
+    let mut ids = Vec::new();
+    for value in values {
+        let reference = value.trim();
+        let normalized = reference.to_lowercase();
+        let label = labels
+            .iter()
+            .find(|label| label.id == reference)
+            .or_else(|| {
+                labels
+                    .iter()
+                    .find(|label| label.name.to_lowercase() == normalized)
+            })
+            .filter(|label| !adding || label.archived_at.is_none())
+            .ok_or_else(|| {
+                CliError::new(
+                    ErrorCode::Usage,
+                    format!(
+                        "No available label matches \"{}\". Use a label name or ID.",
+                        sanitize_display(reference)
+                    ),
+                    "sigo task edit --help",
+                )
+            })?;
+        if !ids.contains(&label.id) {
+            ids.push(label.id.clone());
+        }
+    }
+    Ok(ids)
+}
+
+fn resolve_parent<'a>(
+    tasks: &'a [TaskListRow],
+    raw: &str,
+    current: Option<&TaskRow>,
+) -> Result<&'a TaskListRow, CliError> {
+    let find = |reference: &str| tasks.iter().find(|task| task.id.as_str() == reference);
+    let parent = find(raw)
+        .or_else(|| {
+            tasks.iter().find(|task| {
+                task.identifier
+                    .as_deref()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(raw))
+            })
+        })
+        .ok_or_else(|| {
+            CliError::new(
+                ErrorCode::Usage,
+                "Choose a parent Task in the same Workspace.",
+                "sigo task list",
+            )
+        })?;
+    let mut seen = std::collections::HashSet::new();
+    let mut ancestor = Some(parent);
+    while let Some(task) = ancestor {
+        if !seen.insert(&task.id) || current.is_some_and(|current| current.id == task.id) {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "That parent would create a cycle.",
+                "sigo task list",
+            ));
+        }
+        ancestor = task
+            .parent_task_id
+            .as_ref()
+            .and_then(|id| find(id.as_str()));
+    }
+    Ok(parent)
+}
+
 async fn resolve_task_fields(
     state_dir: &Path,
     workspace: &Workspace,
-    status: Option<&str>,
-    priority: Option<&str>,
-    assignee: Option<&str>,
-    due_date: Option<&str>,
+    options: &TaskWriteOptions,
+    current: Option<&TaskRow>,
+    remove_labels: &[String],
 ) -> Result<Map<String, Value>, CliError> {
+    let assignee = assignee_argument(state_dir, options.assignee.as_deref()).await?;
+    let list = if options.status.is_some()
+        || options.parent.is_some()
+        || !options.add_label.is_empty()
+        || !remove_labels.is_empty()
+    {
+        Some(read_task_list(state_dir, &workspace.id).await?)
+    } else {
+        None
+    };
     let mut map = Map::new();
-    if let Some(raw_status) = status {
-        let statuses = read_statuses(state_dir, &workspace.id).await?;
-        let resolved = resolve_status_argument(&statuses, raw_status)?;
+    if let Some(raw_status) = options.status.as_deref() {
+        let statuses = list
+            .as_ref()
+            .map_or(&[][..], |list| list.statuses.as_slice());
+        let resolved = resolve_status_argument(statuses, raw_status)?;
         map.insert(
             "statusId".to_owned(),
             Value::String(resolved.id.to_string()),
         );
     }
     if let Some(raw) = assignee {
-        let resolved = resolve_assignee(state_dir, workspace, raw).await?;
+        let resolved = resolve_assignee(state_dir, workspace, &raw).await?;
         map.insert(
             "assignee".to_owned(),
             json!(resolved.map(|account_id| TaskAssignee::Member { account_id })),
         );
     }
-    if let Some(raw_priority) = priority {
+    if let Some(raw_priority) = options.priority.as_deref() {
         map.insert(
             "priority".to_owned(),
             Value::String(raw_priority.to_lowercase()),
         );
     }
-    if let Some(raw_due) = due_date {
+    if let Some(raw_due) = options.due_date.as_deref() {
         if raw_due == "none" {
             map.insert("dueDate".to_owned(), Value::Null);
         } else {
             map.insert("dueDate".to_owned(), Value::String(raw_due.to_owned()));
         }
+    }
+    if let Some(description) = read_description(options)? {
+        map.insert("descriptionMarkdown".to_owned(), Value::String(description));
+        if let Some(task) = current {
+            map.insert(
+                "expectedDescriptionMarkdown".to_owned(),
+                json!(task.description_markdown),
+            );
+        } else {
+            map.insert("descriptionSource".to_owned(), json!("markdown"));
+        }
+    }
+    if let Some(list) = list {
+        let add = resolve_labels(&list.labels, &options.add_label, true)?;
+        let remove = resolve_labels(&list.labels, remove_labels, false)?;
+        if add.iter().any(|id| remove.contains(id)) {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "A label cannot be added and removed together.",
+                "sigo task edit --help",
+            ));
+        }
+        let remaining = current.map_or(0, |task| {
+            task.label_ids
+                .iter()
+                .filter(|id| !remove.contains(id) && !add.contains(id))
+                .count()
+        });
+        if remaining + add.len() > 20 {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "A Task can have up to 20 labels.",
+                "sigo task edit --help",
+            ));
+        }
+        if !add.is_empty() {
+            let key = if current.is_some() {
+                "addLabelIds"
+            } else {
+                "labelIds"
+            };
+            map.insert(key.to_owned(), json!(add));
+        }
+        if !remove.is_empty() {
+            map.insert("removeLabelIds".to_owned(), json!(remove));
+        }
+        if let Some(raw) = options.parent.as_deref() {
+            let parent = if raw == "none" {
+                None
+            } else {
+                Some(resolve_parent(&list.tasks, raw, current)?)
+            };
+            map.insert("parentTaskId".to_owned(), json!(parent.map(|row| &row.id)));
+        }
+    }
+    if let Some(reference) = options.project.as_deref() {
+        let is_child = options.parent.as_deref().map_or_else(
+            || current.is_some_and(|task| task.parent_task_id.is_some()),
+            |parent| parent != "none",
+        );
+        if is_child {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "A sub-task follows its parent's Project. Use --parent none to set its own Project.",
+                "sigo task edit --help",
+            ));
+        }
+        let project = if reference == "none" {
+            Value::Null
+        } else {
+            let WorkspaceReply::ProjectList(data) = workspace_request(
+                state_dir,
+                WorkspaceOperation::ProjectList {
+                    workspace_id: workspace.id.clone(),
+                },
+            )
+            .await?
+            else {
+                return Err(CliError::new(
+                    ErrorCode::Failed,
+                    "Could not read Projects.",
+                    "sigo project list",
+                ));
+            };
+            let matches =
+                sigo_workspace_replica::matching_workspace_projects(&data.projects, reference);
+            let [project] = matches.as_slice() else {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "Choose a unique Project name or ID.",
+                    "sigo project list",
+                ));
+            };
+            if project.deleted_at.is_some() {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "Choose an active Project.",
+                    "sigo project list",
+                ));
+            }
+            json!(project.id)
+        };
+        map.insert("projectId".to_owned(), project);
     }
     Ok(map)
 }
@@ -536,10 +761,10 @@ async fn write_task(
         mutation_type: mutation_type.to_owned(),
         payload,
     };
-    if validate_replica_mutation(&mutation).is_err() {
+    if let Err(error) = validate_replica_mutation(&mutation) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Invalid Task fields. Check the supported values.",
+            format!("Invalid Task fields: {error}."),
             format!("sigo task {operation} --help"),
         ));
     }
@@ -678,13 +903,13 @@ pub async fn run_list(
     let search = normalized_filter(opts.search.as_deref(), 500)?;
 
     let state_dir = cli_state_dir();
-    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let catalog = read_catalog(&state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
 
+    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let assignee = match assignee.as_deref() {
         Some(raw) => Some(
             resolve_assignee(&state_dir, &workspace, raw)
@@ -831,6 +1056,58 @@ pub async fn run_view(
     };
     sections.push(format!("Assignee: {assignee}"));
 
+    if let Some(id) = &result.task.project_id {
+        let reply = workspace_request(
+            &state_dir,
+            WorkspaceOperation::ProjectView {
+                workspace_id: result.workspace.id.clone(),
+                reference: id.to_string(),
+            },
+        )
+        .await;
+        let name = match reply {
+            Ok(WorkspaceReply::ProjectView(project)) => sanitize_display(&project.project.name),
+            _ => sanitize_display(id.as_str()),
+        };
+        sections.push(format!("Project: {name}"));
+    }
+    if let Some(id) = &result.task.parent_task_id {
+        let reply = workspace_request(
+            &state_dir,
+            WorkspaceOperation::TaskView {
+                workspace_id: result.workspace.id.clone(),
+                number: None,
+                task_id: Some(id.clone()),
+            },
+        )
+        .await;
+        let parent = match reply {
+            Ok(WorkspaceReply::TaskView(parent)) => format!(
+                "{}  {}",
+                parent.task.identifier.as_deref().unwrap_or(id.as_str()),
+                sanitize_display(&parent.task.title)
+            ),
+            _ => sanitize_display(id.as_str()),
+        };
+        sections.push(format!("Parent: {parent}"));
+    }
+    if !result.task.label_ids.is_empty() {
+        let list = read_task_list(&state_dir, &result.workspace.id).await;
+        let names: Vec<_> = result
+            .task
+            .label_ids
+            .iter()
+            .map(|id| {
+                let label = list
+                    .as_ref()
+                    .ok()
+                    .and_then(|list| list.labels.iter().find(|label| label.id == *id));
+                sanitize_display(label.map_or(id, |label| &label.name))
+            })
+            .collect();
+        sections.push(format!("Labels: {}", names.join(", ")));
+    }
+
     let desc: String = result
         .task
         .description_markdown
@@ -876,11 +1153,10 @@ pub async fn run_view(
 
 pub async fn run_create(
     title: String,
-    opts: TaskCreateOptions,
+    opts: TaskWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let catalog = read_catalog(&state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
@@ -889,15 +1165,7 @@ pub async fn run_create(
     assert_can_write(&workspace)?;
 
     let id: TaskId = new_id()?;
-    let mut payload = resolve_task_fields(
-        &state_dir,
-        &workspace,
-        opts.status.as_deref(),
-        opts.priority.as_deref(),
-        assignee.as_deref(),
-        opts.due_date.as_deref(),
-    )
-    .await?;
+    let mut payload = resolve_task_fields(&state_dir, &workspace, &opts, None, &[]).await?;
     payload.insert("id".to_owned(), Value::String(id.to_string()));
     payload.insert("title".to_owned(), Value::String(title));
 
@@ -918,11 +1186,12 @@ pub async fn run_create(
 
 pub async fn run_edit(
     selector: String,
-    opts: TaskEditOptions,
+    title: Option<String>,
+    remove_label: Vec<String>,
+    opts: TaskWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let viewed = read_task_reference(
         &state_dir,
         opts.workspace.as_deref(),
@@ -935,13 +1204,12 @@ pub async fn run_edit(
     let mut fields = resolve_task_fields(
         &state_dir,
         &viewed.workspace,
-        opts.status.as_deref(),
-        opts.priority.as_deref(),
-        assignee.as_deref(),
-        opts.due_date.as_deref(),
+        &opts,
+        Some(&viewed.task),
+        &remove_label,
     )
     .await?;
-    if let Some(title) = opts.title {
+    if let Some(title) = title {
         fields.insert("title".to_owned(), Value::String(title));
     }
     if fields.is_empty() {
@@ -979,7 +1247,9 @@ pub async fn run_done(
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
     assert_can_write(&viewed.workspace)?;
 
-    let statuses = read_statuses(&state_dir, &viewed.workspace.id).await?;
+    let statuses = read_task_list(&state_dir, &viewed.workspace.id)
+        .await?
+        .statuses;
     let Some(status) = completed_status(&statuses) else {
         return Err(CliError::new(
             ErrorCode::Usage,

@@ -25,6 +25,11 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { checkTaskAssignment } from "./cli-workspace-assignee.ts";
+import {
+  checkOfflineTaskFields,
+  checkSyncedTaskFields,
+  seedTaskFields,
+} from "./cli-workspace-fields.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
@@ -297,6 +302,10 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       ).status,
     ).toBe(200);
 
+    const { projectId, file } = await seedTaskFields(root, (type, payload) =>
+      mutateTask(service, id, headers, type, payload),
+    );
+
     const issued = await service.fetch("/api/auth/personal-access-token/create", {
       method: "POST",
       headers,
@@ -330,20 +339,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
     const following = "The later write is delivered after replay.";
     let replay: z.infer<typeof queuedWrite> | undefined;
     await service.restart(async () => {
-      const create = runSigoCapture(cliEnv, [
-        "task",
-        "create",
-        "Queued Task",
-        "--no-wait",
-        "--json",
-      ]);
-      expect(create.code, create.output).toBe(0);
-      const pending = queuedWrite.parse(JSON.parse(create.stdout));
-      const optimistic = runSigoCapture(cliEnv, ["task", "view", pending.id, "--json"]);
-      expect(optimistic.code, optimistic.output).toBe(0);
-      expect(JSON.parse(optimistic.stdout)).toMatchObject({
-        task: { id: pending.id, title: "Queued Task", number: null },
-      });
+      await checkOfflineTaskFields(cliEnv, projectId, file, taskId);
 
       const edit = runSigoCapture(cliEnv, [
         "task",
@@ -407,6 +403,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
     await expect
       .poll(() => runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout)
       .toContain(following);
+    await checkSyncedTaskFields(liveEnv, projectId, file, taskId);
     const final = JSON.parse(runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout);
     expect(final.comments).toEqual([
       { id: replay.id, taskId, body, authorId: account.accountId, createdAt: expect.any(Number) },
@@ -548,6 +545,18 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
     expect(guest.code, guest.output).toBe(0);
     expect(guest.stdout).toContain(otherTask.title);
     expect(guest.stdout).toContain("Guest (can view only)");
+    const rejectedEdit = runSigoCapture(env, [
+      "task",
+      "edit",
+      "OPS-1",
+      "--description",
+      "Refused edit",
+      "--json",
+    ]);
+    expect(rejectedEdit.code).toBe(2);
+    expect(JSON.parse(rejectedEdit.stdout)).toMatchObject({
+      error: { message: "Guests can only view this Workspace." },
+    });
     const rejectedComment = runSigoCapture(env, [
       "task",
       "comment",

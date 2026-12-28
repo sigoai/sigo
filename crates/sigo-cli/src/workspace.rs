@@ -81,6 +81,7 @@ pub struct TaskListData {
     pub workspace: Workspace,
     pub tasks: Vec<TaskListRow>,
     pub statuses: Vec<TaskStatusRow>,
+    pub labels: Vec<sigo_workspace_replica::TaskLabel>,
     pub cache: Option<CacheInfo>,
 }
 

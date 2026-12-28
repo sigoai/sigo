@@ -123,6 +123,15 @@ where
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
             statuses: snapshot.statuses.iter().map(status_to_proto).collect(),
+            labels: snapshot
+                .labels
+                .into_iter()
+                .map(|label| sigo_protocol::workspaces::v1::TaskLabelEntry {
+                    id: label.id,
+                    name: label.name,
+                    archived: label.archived_at.is_some(),
+                })
+                .collect(),
             cache: Some(cache_to_proto(snapshot.cache)),
         })
     }

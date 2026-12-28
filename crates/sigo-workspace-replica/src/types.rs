@@ -12,6 +12,7 @@ use unicode_normalization::UnicodeNormalization;
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
 pub const TASKS_COLLECTION: &str = "tasks";
+pub const TASK_LABELS_COLLECTION: &str = "task_labels";
 pub const TASK_STATUSES_COLLECTION: &str = "task_statuses";
 pub const TASK_COMMENTS_COLLECTION: &str = "task_comments";
 pub const DOCUMENTS_COLLECTION: &str = "documents";
@@ -61,6 +62,7 @@ pub fn is_replica_collection(collection: &str) -> bool {
     matches!(
         collection,
         TASKS_COLLECTION
+            | TASK_LABELS_COLLECTION
             | TASK_STATUSES_COLLECTION
             | TASK_COMMENTS_COLLECTION
             | DOCUMENTS_COLLECTION
@@ -754,6 +756,23 @@ pub fn suggest_task_statuses<'a>(
 pub enum TaskAssignee {
     Member { account_id: AccountId },
     Bot { bot_id: String },
+}
+
+/// Label catalog entry used for Task writes and display.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskLabel {
+    pub id: String,
+    pub name: String,
+    pub archived_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+    pub merged_into_id: Option<String>,
+}
+
+impl TaskLabel {
+    pub fn is_live(&self) -> bool {
+        self.deleted_at.is_none() && self.merged_into_id.is_none()
+    }
 }
 
 /// Full Task row matching `taskRowSchema`.

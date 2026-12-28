@@ -47,6 +47,12 @@ fn valid_row(collection: &str) -> Value {
             "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
             "deletedBy": null
         }),
+        "task_labels" => json!({
+            "id": "label-1", "name": "Bug", "nameKey": "bug", "description": "",
+            "color": "label-red", "groupId": null, "mergedIntoId": null, "archivedAt": null,
+            "deletedAt": null, "createdBy": "acct-1", "updatedBy": "acct-1",
+            "createdAt": 1, "updatedAt": 1
+        }),
         "task_statuses" => json!({
             "id": "status_planned", "name": "Planned", "nameKey": "planned", "description": "",
             "color": "label-gray", "category": "unstarted", "position": 0, "roles": [],

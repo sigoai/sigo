@@ -292,11 +292,26 @@ async fn task_list(
     };
     let mut tasks = Vec::new();
     let mut statuses = Vec::new();
+    let mut labels = Vec::new();
     for col in collections {
         if col.collection == TASKS_COLLECTION {
             for item in col.items {
                 if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
                     tasks.push(task);
+                }
+            }
+        } else if col.collection == sigo_workspace_replica::TASK_LABELS_COLLECTION {
+            for item in col.items {
+                let label: sigo_workspace_replica::TaskLabel = serde_json::from_value(item)
+                    .map_err(|_| {
+                        CliError::new(
+                            ErrorCode::Failed,
+                            "Could not read Task labels.",
+                            "sigo task list",
+                        )
+                    })?;
+                if label.is_live() {
+                    labels.push(label);
                 }
             }
         } else if col.collection == TASK_STATUSES_COLLECTION {
@@ -315,6 +330,7 @@ async fn task_list(
         workspace,
         tasks: selected,
         statuses,
+        labels,
         cache: None,
     }))
 }

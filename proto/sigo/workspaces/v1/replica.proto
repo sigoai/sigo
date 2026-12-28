@@ -153,11 +153,18 @@ message ListTasksRequest {
   TaskListFilters filters = 3;
 }
 
+message TaskLabelEntry {
+  string id = 1;
+  string name = 2;
+  bool archived = 3;
+}
+
 message ListTasksResponse {
   WorkspaceEntry workspace = 1;
   repeated TaskEntry tasks = 2;
   repeated TaskStatusEntry statuses = 3;
   ReplicaCacheInfo cache = 4;
+  repeated TaskLabelEntry labels = 5;
 }
 
 message GetTaskRequest {

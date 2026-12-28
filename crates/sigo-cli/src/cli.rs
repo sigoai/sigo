@@ -425,38 +425,18 @@ enum TaskCommand {
     /// Create a Task in a Workspace.
     Create {
         title: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        priority: Option<String>,
-        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
-        #[arg(long)]
-        assignee: Option<String>,
-        #[arg(long)]
-        due_date: Option<String>,
+        #[command(flatten)]
+        fields: crate::task::TaskWriteOptions,
     },
     /// Edit Task fields.
     Edit {
         task: String,
         #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        #[arg(long)]
         title: Option<String>,
         #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        priority: Option<String>,
-        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
-        #[arg(long)]
-        assignee: Option<String>,
-        #[arg(long)]
-        due_date: Option<String>,
+        remove_label: Vec<String>,
+        #[command(flatten)]
+        fields: crate::task::TaskWriteOptions,
     },
     /// Move a Task to the status that holds the accepted role.
     #[command(alias = "close")]
@@ -839,5 +819,59 @@ fn handle_clap_error(err: &clap::Error, output: &mut OutputWriter<'_>) -> ExitCo
                 .trim();
             output.failure(&CliError::new(ErrorCode::Usage, first_line, "sigo --help"))
         }
+    }
+}
+
+#[cfg(test)]
+mod task_tests {
+    use super::Cli;
+    use clap::Parser;
+
+    #[test]
+    fn task_writes_accept_description_sources_and_relationships() {
+        for (verb, target) in [("create", "Invoice"), ("edit", "PAY-1")] {
+            for source in [
+                ["--description", "Review"],
+                ["--description-file", "notes.md"],
+                ["--description-file", "-"],
+            ] {
+                let mut args = vec![
+                    "sigo",
+                    "task",
+                    verb,
+                    target,
+                    "--add-label",
+                    "bug",
+                    "--add-label",
+                    "urgent",
+                    "--project",
+                    "Ledger",
+                    "--parent",
+                    "PAY-2",
+                ];
+                args.extend(source);
+                if verb == "edit" {
+                    args.extend(["--remove-label", "legacy"]);
+                }
+                Cli::try_parse_from(args).unwrap();
+            }
+            assert!(
+                Cli::try_parse_from([
+                    "sigo",
+                    "task",
+                    verb,
+                    target,
+                    "--description",
+                    "first",
+                    "--description-file",
+                    "-"
+                ])
+                .is_err()
+            );
+        }
+        assert!(
+            Cli::try_parse_from(["sigo", "task", "create", "Invoice", "--remove-label", "bug"])
+                .is_err()
+        );
     }
 }

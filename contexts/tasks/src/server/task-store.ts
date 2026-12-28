@@ -122,7 +122,12 @@ import {
   taskCompletionEventJoin,
   taskCompletionEventPredicate,
 } from "./task-store-queries.ts";
-import { emitTask, clearAssignments, emitTaskDescendants } from "./task-store-records.ts";
+import {
+  emitTask,
+  clearAssignments,
+  emitTaskDescendants,
+  projectForTask,
+} from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
@@ -155,7 +160,16 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   let labelChanges: TaskLabelChanges | undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
   const statusMoves: TaskStatusMoveNotice[] = [];
-  const task = applyTaskUpdate(ctx, parsed.data, {
+  const { parentTaskId, ...fields } = parsed.data;
+  if (parentTaskId !== undefined) {
+    handleMoveTask(ctx, { ids: [fields.id], parentTaskId, keepPositionInParent: true });
+    if (Object.keys(fields).length === 1) {
+      const moved = readStoredTask(ctx.tx, fields.id);
+      if (!moved) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+      return { task: toTaskRow(moved, ctx.workspaceKey, projectForTask(ctx.tx, moved)) };
+    }
+  }
+  const task = applyTaskUpdate(ctx, fields, {
     ...(parsed.data.labelOperationId && {
       onLabelChanges: (changes) => {
         labelChanges = changes;

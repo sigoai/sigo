@@ -351,6 +351,10 @@ export class WorkspaceStoreKernel {
     return applyRosterSnapshotToStore(this.runtime, snapshot, options);
   }
 
+  hasMutationReceipt(mutationId: string, accountId: string, type: string): boolean {
+    return this.sync.hasMutationReceipt(mutationId, accountId, type);
+  }
+
   /**
    * Executes a single content-module mutation inside one SQLite transaction:
    * checks live Workspace + membership + role, deduplicates by `mutationId`, invokes the handler,

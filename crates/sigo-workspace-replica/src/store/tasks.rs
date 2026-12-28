@@ -9,7 +9,7 @@ use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 
 use super::helpers::{
-    parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comments,
+    parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comments, read_task_labels,
     read_task_statuses, read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
@@ -85,6 +85,7 @@ impl WorkspaceReplicaStore {
                     workspace,
                     tasks: selected,
                     statuses,
+                    labels: read_task_labels(conn, &scope_id, &workspace_id)?,
                     cache,
                 }))
             })
@@ -180,6 +181,7 @@ impl WorkspaceReplicaStore {
 
                 let needs_tree = overlay.iter().any(|entry| {
                     entry.mutation.mutation_type == MOVE_TASK_MUTATION
+                        || entry.mutation.payload.get("parentTaskId").is_some()
                         || entry.mutation.mutation_type == CREATE_TASK_MUTATION
                         || entry.mutation.mutation_type == "tasks.manualOrder"
                         || entry.mutation.mutation_type == "tasks.boardMove"

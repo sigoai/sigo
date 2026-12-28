@@ -95,6 +95,71 @@ function createHarness(options?: { readonly startTime?: number }) {
 }
 
 describe("createTasksWorkspaceModule", () => {
+  it("edits a Task description and parent together and rejects stale or cyclic edits atomically", async () => {
+    const h = createHarness();
+    try {
+      await h.kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [
+          { accountId: "owner-1", role: "owner", name: "Ada" },
+          { accountId: "guest-1", role: "guest", name: "Guest" },
+        ],
+      });
+      const mutate = (type: string, payload: object, accountId = "owner-1") =>
+        h.kernel.executeMutation({ accountId, mutationId: crypto.randomUUID(), type, payload });
+      await mutate(CREATE_TASK_MUTATION, { id: "parent", title: "Parent" });
+      await mutate(CREATE_TASK_MUTATION, { id: "child", title: "Child" });
+      const edit = {
+        id: "child",
+        parentTaskId: "parent",
+        descriptionMarkdown: "## Steps",
+        expectedDescriptionMarkdown: "",
+      };
+      await expect(mutate(UPDATE_TASK_MUTATION, edit, "guest-1")).rejects.toMatchObject({
+        code: "GUEST_READ_ONLY",
+      });
+      const result = await mutate(UPDATE_TASK_MUTATION, edit);
+      expect(result.result).toMatchObject({
+        task: { parentTaskId: "parent", descriptionMarkdown: "## Steps" },
+      });
+      await expect(
+        mutate(UPDATE_TASK_MUTATION, {
+          ...edit,
+          title: "Stale",
+          descriptionMarkdown: "New",
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(
+        mutate(UPDATE_TASK_MUTATION, {
+          id: "parent",
+          title: "Cyclic",
+          parentTaskId: "child",
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+      const snapshot = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
+      expect(snapshot).toMatchObject({
+        collections: expect.arrayContaining([
+          {
+            collection: TASKS_COLLECTION,
+            items: expect.arrayContaining([
+              expect.objectContaining({ id: "parent", title: "Parent", parentTaskId: null }),
+              expect.objectContaining({
+                id: "child",
+                title: "Child",
+                descriptionMarkdown: "## Steps",
+              }),
+            ]),
+          },
+        ]),
+      });
+    } finally {
+      h.store.close();
+    }
+  });
+
   it("seeds all 8 default statuses on Workspace init, defaults new Tasks to Planned, and enforces descriptionSource rules", async () => {
     const h = createHarness();
     try {

@@ -259,13 +259,13 @@ impl WorkspaceReplicaManager {
             .await?;
         let mutation = mutation?;
         let mutation_id = mutation.mutation_id.clone();
-        validate_replica_mutation(&mutation).map_err(|_| {
+        validate_replica_mutation(&mutation).map_err(|error| {
             if mutation.mutation_type == CREATE_DOCUMENT_MUTATION {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")
             } else if mutation.mutation_type.starts_with("projects.") {
                 ReplicaError::usage("Check the Project name and metadata.")
             } else {
-                ReplicaError::usage("Invalid Task fields. Check the supported values.")
+                ReplicaError::usage(format!("Invalid Task fields: {error}."))
             }
         })?;
 

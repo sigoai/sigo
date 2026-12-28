@@ -6,9 +6,17 @@ import {
   setRoomEntityDeletedSockets,
   updateRoomMemberRoleSockets,
 } from "./room-connect.ts";
+import { TaskRoomWriteQueue } from "./room-description-conversion.ts";
+import type { DocumentEditHost } from "./room-document-edit.ts";
 import { CollabRoomHooks } from "./room-hooks.ts";
 import type { RoomSnapshots } from "./room-snapshots.ts";
 import type { CollabMemberRole, CollabRoomIdentity } from "./room-support.ts";
+import {
+  applyTaskEdit,
+  type TaskEdit,
+  type TaskEditResult,
+  type TaskEditHost,
+} from "./room-task-edit.ts";
 import type { CollabRoomStats, CollabWireMessage } from "./schema.ts";
 import type { CollabRoomStorage } from "./server.ts";
 
@@ -20,6 +28,49 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   protected abstract resetRoomSeed(): void;
   protected abstract sendWireMessage(connection: Connection, message: CollabWireMessage): void;
   protected purged = false;
+
+  protected abstract rpcHost(): DocumentEditHost;
+  protected readonly taskWrites: TaskRoomWriteQueue = new TaskRoomWriteQueue();
+
+  protected taskRoomWriteReservation(): ((accountId: string) => Promise<boolean>) | undefined {
+    const identity = this.resolveIdentity();
+    return identity?.entityType === "task"
+      ? async (accountId: string) => {
+          return (
+            !this.purged &&
+            !this.collabStorage.descriptionConversions.preparedUndoId() &&
+            !this.collabStorage.taskEdits.read() &&
+            this.reserveBodyWrite(identity, accountId)
+          );
+        }
+      : undefined;
+  }
+
+  protected hasTaskEditReceipt(
+    _identity: CollabRoomIdentity,
+    _mutationId: string,
+    _accountId: string,
+  ): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  protected async withTaskEdit<T>(
+    input: TaskEdit,
+    commit: () => Promise<T>,
+  ): Promise<TaskEditResult<T>> {
+    await this.__unsafe_ensureInitialized();
+    return this.taskWrites.enqueue(() => applyTaskEdit(this.taskEditHost(), input, commit));
+  }
+
+  protected taskEditHost(): TaskEditHost {
+    return {
+      ...this.rpcHost(),
+      snapshots: this.snapshots,
+      storage: this.ctx.storage,
+      hasReceipt: (identity, mutationId, accountId) =>
+        this.hasTaskEditReceipt(identity, mutationId, accountId),
+    };
+  }
 
   /** Returns observable room generation, Yjs state size, and compaction stats. */
   async getRoomStats(): Promise<CollabRoomStats> {

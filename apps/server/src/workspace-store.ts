@@ -3,14 +3,16 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
-import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
+import { type CollabRevisionDetail, type CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
+import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncRpcBasePath,
   type WorkspaceRole,
+  type WorkspaceSyncErrorCode,
 } from "@sigo/workspaces/contract";
 import {
   buildInitialSyncEvents,
@@ -22,6 +24,7 @@ import {
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
+  type WorkspaceSyncRpcContext,
 } from "@sigo/workspaces/server";
 
 import {
@@ -34,6 +37,7 @@ import { adaptSyncStorage } from "./sync-store-durable-object.ts";
 import {
   applyCollabBodySnapshot,
   evaluateCollabAdmission,
+  executeCollabTaskMutation,
   recordCollabRevisionWithMemberNames,
   registerCollabAttachmentUpload,
   reserveCollabTaskDescriptionWrite,
@@ -71,18 +75,8 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
   private readonly attachmentRefs: CollabAttachmentRefStore;
-  private readonly wsRpcHandler: WebSocketRPCHandler<{
-    readonly kernel: WorkspaceStoreKernel;
-    readonly accountId: string | undefined;
-    readonly socketId?: string | undefined;
-    readonly onSyncStreamOpened?:
-      | ((streamId: string, initial: Parameters<typeof buildInitialSyncEvents>[0]) => void)
-      | undefined;
-  }>;
-  private readonly httpRpcHandler: FetchRPCHandler<{
-    readonly kernel: WorkspaceStoreKernel;
-    readonly accountId: string | undefined;
-  }>;
+  private readonly wsRpcHandler: WebSocketRPCHandler<WorkspaceSyncRpcContext>;
+  private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
   private migratedInInstance = false;
   private syncedD1InInstance = false;
 
@@ -359,6 +353,34 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     return this.revisions.getRevision(revisionId, roomId);
   }
 
+  async hasTaskEditReceipt(
+    workspaceId: string,
+    mutationId: string,
+    accountId: string,
+  ): Promise<boolean> {
+    await this.ensureReady(workspaceId);
+    return this.kernel.hasMutationReceipt(mutationId, accountId, UPDATE_TASK_MUTATION);
+  }
+
+  async commitTaskEdit(
+    workspaceId: string,
+    input: Parameters<WorkspaceStoreKernel["executeMutation"]>[0],
+  ): Promise<
+    | { output: string }
+    | { code: WorkspaceSyncErrorCode; message: string; data?: string | undefined }
+  > {
+    await this.ensureReady(workspaceId);
+    try {
+      return { output: JSON.stringify(await this.kernel.executeMutation(input)) };
+    } catch (error) {
+      if (!(error instanceof WorkspaceStoreError)) throw error;
+      return { code: error.code, message: error.message, data: JSON.stringify(error.data) };
+    }
+  }
+
+  private readonly executeMutation: WorkspaceStoreKernel["executeMutation"] = (input) =>
+    executeCollabTaskMutation(this.kernel, this.env.COLLAB_ROOM, input);
+
   override async fetch(request: Request): Promise<Response> {
     const workspaceId = request.headers.get(WORKSPACE_STORE_HEADER_WORKSPACE_ID);
     const accountId = request.headers.get(WORKSPACE_STORE_HEADER_ACCOUNT_ID);
@@ -389,6 +411,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
       prefix,
       context: {
         kernel: this.kernel,
+        executeMutation: this.executeMutation,
         accountId,
       },
     });
@@ -413,6 +436,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     await this.wsRpcHandler.message(ws, message, {
       context: {
         kernel: this.kernel,
+        executeMutation: this.executeMutation,
         accountId: attachment.accountId,
         socketId: attachment.socketId,
         onSyncStreamOpened: (streamId, initial) => {

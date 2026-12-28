@@ -12,12 +12,15 @@ import { admitRoomConnection, handleRoomFetch } from "./room-connect.ts";
 import {
   changeDescriptionConversion,
   resumeDescriptionConversionUndo,
-  TaskRoomWriteQueue,
 } from "./room-description-conversion.ts";
-import { readDocumentEdit, saveDocumentEdit } from "./room-document-edit.ts";
+import { readDocumentEdit, saveDocumentEdit, type DocumentEditHost } from "./room-document-edit.ts";
 import { CollabRoomLifecycle } from "./room-lifecycle.ts";
 import { handleRoomMessage } from "./room-message.ts";
-import { syncOfflineRoomState, type SyncOfflineRoomStateResult } from "./room-offline-sync.ts";
+import {
+  syncOfflineRoomState,
+  type SyncOfflineRoomStateResult,
+  type OfflineSyncRoomHost,
+} from "./room-offline-sync.ts";
 import { restoreCollabRevision } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import {
@@ -28,6 +31,7 @@ import {
   type CollabRoomIdentity,
   type RestoreCollabRevisionResult,
 } from "./room-support.ts";
+import { finishTaskEdit } from "./room-task-edit.ts";
 import {
   COLLAB_INITIAL_GENERATION,
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
@@ -65,21 +69,6 @@ export abstract class BaseCollabRoom<
   private pendingSeedTitle: string | null | undefined = undefined;
   private roomGeneration = COLLAB_INITIAL_GENERATION;
   private disposeDocListeners: (() => void) | undefined = undefined;
-  private readonly taskWrites = new TaskRoomWriteQueue();
-
-  private taskRoomWriteReservation() {
-    const identity = this.resolveIdentity();
-    return identity?.entityType === "task"
-      ? async (accountId: string) => {
-          return (
-            !this.purged &&
-            !this.collabStorage.descriptionConversions.preparedUndoId() &&
-            this.reserveBodyWrite(identity, accountId)
-          );
-        }
-      : undefined;
-  }
-
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.roomEnv = env;
@@ -106,7 +95,10 @@ export abstract class BaseCollabRoom<
       getAlarm: () => this.ctx.storage.getAlarm(),
       setAlarm: (target) => this.ctx.storage.setAlarm(target),
       deleteAlarm: async () => {
-        if (!this.collabStorage.descriptionConversions.preparedUndoId())
+        if (
+          !this.collabStorage.descriptionConversions.preparedUndoId() &&
+          !this.collabStorage.taskEdits.read()
+        )
           await this.ctx.storage.deleteAlarm();
       },
       getConnections: () => this.getConnections(),
@@ -262,6 +254,9 @@ export abstract class BaseCollabRoom<
         resumeDescriptionConversionUndo(this.descriptionConversionHost(identity)),
       );
     }
+    if (identity?.entityType === "task" && this.collabStorage.taskEdits.read()) {
+      await this.taskWrites.enqueue(() => finishTaskEdit(this.taskEditHost()));
+    }
     await this.snapshots.alarm();
   }
 
@@ -285,7 +280,11 @@ export abstract class BaseCollabRoom<
   }
 
   private async compactGenerationIfNeeded(now: number): Promise<boolean> {
-    if (this.taskWrites.busy || this.collabStorage.descriptionConversions.preparedUndoId())
+    if (
+      this.taskWrites.busy ||
+      this.collabStorage.descriptionConversions.preparedUndoId() ||
+      this.collabStorage.taskEdits.read()
+    )
       return false;
     const result = await compactRoomGeneration(
       {
@@ -368,7 +367,7 @@ export abstract class BaseCollabRoom<
     return reserveWrite ? this.taskWrites.enqueue(sync) : sync();
   }
 
-  private rpcHost() {
+  protected rpcHost(): DocumentEditHost & OfflineSyncRoomHost {
     return {
       document: this.document,
       getDocument: () => this.document,

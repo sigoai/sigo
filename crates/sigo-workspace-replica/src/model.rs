@@ -1,7 +1,7 @@
 use crate::mutations::CacheInfo;
 use crate::projects::{ProjectProgress, WorkspaceProject};
 use crate::types::{
-    TaskComment, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
+    TaskComment, TaskLabel, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
     WorkspaceDocumentListItem,
 };
 use sigo_service_client::Workspace;
@@ -33,6 +33,7 @@ pub struct TaskListSnapshot {
     pub workspace: Workspace,
     pub tasks: Vec<TaskRow>,
     pub statuses: Vec<TaskStatusRow>,
+    pub labels: Vec<TaskLabel>,
     pub cache: CacheInfo,
 }
 
