@@ -39,7 +39,8 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         below: [1, 0, 0],
     },
     screen: ScreenFacts {
-        marks: &['\u{203a}'],
+        // It marks its field with the second one at Ultra effort.
+        marks: &['\u{203a}', '\u{bb}'],
         examples: &[],
         suggests: false,
         command_box: None,

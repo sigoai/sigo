@@ -273,7 +273,7 @@ fn hint_rows(texts: &[String]) -> Vec<(usize, Vec<Hint>)> {
         .take(4);
     for (at, line) in bottom {
         // A narrow terminal wraps the line, so the part above belongs to it.
-        if hides_more(line) {
+        if hides_more(line) || scrolls_back(line) {
             continue;
         }
         let mut hints = read_hints(inside_box(line));
@@ -482,6 +482,13 @@ fn read_row(line: &str, facts: &ScreenFacts) -> Line {
 fn hides_more(line: &str) -> bool {
     let line = line.trim();
     matches!(line, "↑" | "↓") || (line.starts_with(['↑', '↓']) && line.ends_with(" more"))
+}
+
+/// Codex says so while its conversation is scrolled up and its message field stays open:
+/// `↓ Back to bottom · esc` above the field, `esc latest` below it.
+fn scrolls_back(line: &str) -> bool {
+    line.trim_end().ends_with("ottom · esc")
+        || line.split('·').any(|part| part.trim() == "esc latest")
 }
 
 fn list_above(screen: &Screen, texts: &[String], end: usize, facts: &ScreenFacts) -> Option<List> {
@@ -804,12 +811,6 @@ pub(crate) mod tests {
         suggests: true,
         command_box: None,
     };
-    const CODEX: ScreenFacts = ScreenFacts {
-        marks: &['›'],
-        examples: &[],
-        suggests: false,
-        command_box: None,
-    };
     const AGY: ScreenFacts = ScreenFacts {
         marks: &['>'],
         examples: &[],
@@ -824,7 +825,7 @@ pub(crate) mod tests {
         let screens: serde_json::Value = serde_json::from_str(raw).unwrap();
         let facts = match &name[..2] {
             "cc" => &CLAUDE,
-            "cx" => &CODEX,
+            "cx" => &crate::codex::ADAPTER.screen,
             _ => &AGY,
         };
         look(&Screen::parse(screens[name].as_str().unwrap()), facts)
@@ -861,6 +862,66 @@ pub(crate) mod tests {
                 },
                 "{name}"
             );
+        }
+    }
+
+    /// Codex 0.178.0 draws these lines while its conversation is scrolled up.
+    #[test]
+    fn a_message_field_stays_open_while_the_conversation_is_scrolled_up() {
+        let field = |mark: &str, text: &str, above: &str, below: &str| {
+            look(
+                &Screen::parse(&format!(
+                    "row 19\r\n{above}\r\n\r\n\x1b[48;2;243;243;243m{mark} {text}\x1b[0m\r\n\r\n  \
+                     GPT-6.3-Astra ultra · ~/work/app\r\n  {below}\x1b[4;3H"
+                )),
+                &crate::codex::ADAPTER.screen,
+            )
+        };
+        let ready = |draft: Option<&str>| Look::Ready {
+            draft: draft.map(str::to_owned),
+            suggestion: None,
+            example: None,
+        };
+        for mark in ["›", "»"] {
+            for (above, empty, written) in [
+                ("", "? for shortcuts", "? for shortcuts"),
+                (
+                    "        ↓ Back to bottom · esc ",
+                    "enter/esc latest · ? shortcuts",
+                    "esc latest",
+                ),
+                (
+                    " New activity · ↓ Back to bottom · esc",
+                    "New activity · enter/esc latest",
+                    "New activity · esc latest",
+                ),
+                (" ↓ Bottom · esc", "enter/esc latest", "esc latest"),
+            ] {
+                let placeholder = "\x1b[2mAsk Codex to do anything";
+                assert_eq!(field(mark, placeholder, above, empty), ready(None));
+                assert_eq!(field(mark, "fix it", above, written), ready(Some("fix it")));
+            }
+        }
+        // A key that decides something still opens the panel.
+        assert!(matches!(
+            field("›", "text", "", "enter confirm · esc cancel"),
+            Look::List(_) | Look::Panel { .. }
+        ));
+    }
+
+    /// Claude Code and Antigravity draw a rule above and below the field, and keys around it mean nothing for it.
+    #[test]
+    fn a_message_field_between_rules_is_open_whatever_keys_stand_around_it() {
+        let rule = "─".repeat(40);
+        for facts in [&crate::claude::ADAPTER.screen, &crate::agy::ADAPTER.screen] {
+            let mark = facts.marks[0];
+            let screen = Screen::parse(&format!(
+                "row 19\r\n  ↓ Back to bottom · esc\r\n{rule}\r\n{mark} \r\n{rule}\r\n  esc to cancel"
+            ));
+            assert!(matches!(
+                look(&screen, facts),
+                Look::Ready { draft: None, .. }
+            ));
         }
     }
 
