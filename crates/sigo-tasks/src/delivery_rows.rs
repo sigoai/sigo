@@ -2,7 +2,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use sigo_types::id::{AttemptId, TaskId};
+use sigo_types::id::{AttemptId, EvidenceId, TaskId};
 
 use crate::evidence::{Evidence, ItemCheck};
 use crate::{LocalTaskError, LocalTasks, RevisionNumber};
@@ -25,7 +25,7 @@ impl LocalTasks {
     pub fn record_evidence(
         conn: &Transaction<'_>,
         task: &TaskId,
-        id: &str,
+        id: &EvidenceId,
         attempt: &AttemptId,
         evidence: &Evidence,
         now_ms: i64,
@@ -36,7 +36,7 @@ impl LocalTasks {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 task.as_str(),
-                id,
+                id.as_str(),
                 attempt.as_str(),
                 evidence.summary,
                 now_ms,
@@ -49,11 +49,14 @@ impl LocalTasks {
     }
 
     /// What the agent reported, without reading the captured changes and commands.
-    pub fn summary(conn: &Connection, evidence_id: &str) -> Result<Option<String>, LocalTaskError> {
+    pub fn summary(
+        conn: &Connection,
+        evidence_id: &EvidenceId,
+    ) -> Result<Option<String>, LocalTaskError> {
         Ok(conn
             .query_row(
                 "SELECT summary FROM task_delivery_evidence WHERE id = ?1",
-                [evidence_id],
+                [evidence_id.as_str()],
                 |row| row.get(0),
             )
             .optional()?)

@@ -236,7 +236,7 @@ fn started(id: &str) -> System {
 fn done(id: &str) -> System {
     System::ReportedDone {
         attempt: attempt(id),
-        evidence: EvidenceId::new(format!("evidence-{id}")),
+        evidence: EvidenceId::try_from(format!("evidence-{id}")).unwrap(),
     }
 }
 
@@ -261,7 +261,9 @@ fn start_failed(id: &str) -> System {
 }
 
 fn delivered(id: &str) -> Status {
-    Status::Ended(End::Delivered(EvidenceId::new(format!("evidence-{id}"))))
+    Status::Ended(End::Delivered(
+        EvidenceId::try_from(format!("evidence-{id}")).unwrap(),
+    ))
 }
 
 /// The Bot has its turn, and what it leaves undone does not stay so.
@@ -366,7 +368,7 @@ fn a_quiet_agent_is_asked_for_its_report_once() {
     // Work that was sent back has its own report to give.
     driver.system(System::ReportedDone {
         attempt: attempt("a1"),
-        evidence: EvidenceId::new("e1"),
+        evidence: EvidenceId::from_static("e1"),
     });
     driver.bot(send_back("a1", "a2"));
     driver.system(started("a2"));

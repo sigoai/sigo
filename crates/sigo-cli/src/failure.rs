@@ -180,10 +180,10 @@ impl CliError {
 /// A sandbox can deny access while inspecting the socket or while connecting to it.
 /// A permission error returned by the daemon itself is a separate failure.
 pub(crate) fn sandbox_blocked(error: &LocalClientError, prefix: &str) -> Option<CliError> {
-    let io_error = match error {
-        LocalClientError::Connect(error)
-        | LocalClientError::Permissions(SocketPermissionError::Unreadable(error)) => error,
-        _ => return None,
+    let (LocalClientError::Connect(io_error)
+    | LocalClientError::Permissions(SocketPermissionError::Unreadable(io_error))) = error
+    else {
+        return None;
     };
     (io_error.kind() == io::ErrorKind::PermissionDenied).then(|| {
         failed(

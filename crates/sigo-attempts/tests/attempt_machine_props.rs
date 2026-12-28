@@ -313,7 +313,7 @@ impl Walk {
             Op::LimitReset => Input::System(System::LimitReset { attempt: old }),
             Op::WentOn => Input::System(System::WentOn { attempt: old }),
             Op::ReportedDone => Input::System(System::ReportedDone {
-                evidence: EvidenceId::new(old.as_str()),
+                evidence: EvidenceId::try_from(old.as_str()).unwrap(),
                 attempt: old,
             }),
             Op::ReportedGaveUp => Input::System(System::ReportedGaveUp {

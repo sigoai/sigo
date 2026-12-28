@@ -178,7 +178,7 @@ fn limit_reached(id: &str, resets_at_ms: i64) -> Input {
 fn reported(id: &str) -> Input {
     Input::System(System::ReportedDone {
         attempt: attempt(id),
-        evidence: EvidenceId::new("evidence"),
+        evidence: EvidenceId::from_static("evidence"),
     })
 }
 
@@ -946,7 +946,7 @@ async fn the_stored_form_is_pinned() {
     );
     assert_eq!(
         bench.work("t1").await.attempts[0].status,
-        Status::Ended(End::Delivered(EvidenceId::new("evidence")))
+        Status::Ended(End::Delivered(EvidenceId::from_static("evidence")))
     );
 }
 

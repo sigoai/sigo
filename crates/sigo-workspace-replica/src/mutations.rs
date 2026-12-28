@@ -13,7 +13,7 @@ use crate::types::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
-use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::{TaskLabelId, WorkspaceId, WorkspaceMutationId};
 use sigo_types::time::UnixMs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -168,18 +168,10 @@ pub fn parse_replica_entity(
             if task.id.as_str().len() > 64 {
                 return Err(ReplicaValidationError::Rule("invalid task id"));
             }
-            if task
-                .assignee
-                .as_ref()
-                .is_some_and(|assignee| match assignee {
-                    TaskAssignee::Member { account_id } => {
-                        account_id.as_str().encode_utf16().count() > 128
-                    }
-                    TaskAssignee::Bot { bot_id } => {
-                        bot_id.is_empty() || bot_id.chars().count() > 128
-                    }
-                })
-            {
+            if task.assignee.as_ref().is_some_and(|assignee| {
+                matches!(assignee, TaskAssignee::Member { account_id }
+                    if account_id.as_str().encode_utf16().count() > 128)
+            }) {
                 return Err(ReplicaValidationError::Rule("invalid assignee"));
             }
             let data_json = serde_json::to_string(&task).map_err(|source| {
@@ -202,15 +194,12 @@ pub fn parse_replica_entity(
                     source,
                 }
             })?;
-            if label.id.is_empty()
-                || label.id.encode_utf16().count() > 64
-                || label.name.trim().is_empty()
-            {
+            if label.name.trim().is_empty() {
                 return Err(ReplicaValidationError::Invalid("task label"));
             }
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: label.id,
+                id: label.id.into_inner(),
                 number: None,
                 data_json: value.to_string(),
             }))
@@ -683,11 +672,7 @@ fn validate_task_fields(
 
 fn validate_label_ids(key: &str, value: &Value) -> Result<(), ReplicaValidationError> {
     let valid = value.as_array().is_some_and(|ids| {
-        ids.len() <= 20
-            && ids.iter().all(|id| {
-                id.as_str()
-                    .is_some_and(|s| !s.is_empty() && s.encode_utf16().count() <= 64)
-            })
+        ids.len() <= 20 && ids.iter().all(|id| TaskLabelId::deserialize(id).is_ok())
     });
     if valid {
         Ok(())

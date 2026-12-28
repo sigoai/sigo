@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 pub use sigo_tasks::{DeliveryRevision, ReviewStatus, RevisionNumber, TaskOutcome};
-pub use sigo_types::id::AttemptId;
+pub use sigo_types::id::{AttemptId, EvidenceId};
 use sigo_types::id::{ChatRequestId, CliSessionId, IdError, TerminalRef};
 use thiserror::Error;
 
@@ -37,8 +37,6 @@ macro_rules! text_ids {
 text_ids! {
     /// The ID an input carries from its source, so a repeated one does nothing.
     EventId;
-    /// The **Delivery evidence** Sigo captured at the end of an Attempt.
-    EvidenceId;
 }
 
 /// A **Request** from an agent. Named after the request in the terminal, and by its time too when

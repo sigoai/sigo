@@ -124,7 +124,7 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
     let review = attempts.read(&task("review")).await.unwrap().0;
     assert_eq!(
         review.attempts[0].status,
-        Status::Ended(End::Delivered(EvidenceId::new("evidence")))
+        Status::Ended(End::Delivered(EvidenceId::from_static("evidence")))
     );
     assert_eq!(review.revisions[0].review, sigo_bots::ReviewStatus::Open);
     let lent = attempts.read(&task("lent")).await.unwrap().0;
@@ -154,7 +154,7 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
             sigo_bots::EventId::new("report"),
             sigo_bots::AttemptInput::System(sigo_bots::SystemEvent::ReportedDone {
                 attempt: "a1".parse().unwrap(),
-                evidence: EvidenceId::new("evidence"),
+                evidence: EvidenceId::from_static("evidence"),
             }),
         )
         .await
