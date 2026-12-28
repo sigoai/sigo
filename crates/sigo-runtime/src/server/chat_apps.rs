@@ -17,6 +17,7 @@ use sigo_types::{
 
 struct Ports {
     bots: Option<Arc<BotsServiceState>>,
+    snapshots: Option<sigo_bots::BotSnapshotPublisher>,
     activity: RuntimeActivityTracker,
     publisher: RuntimeStatePublisher,
     relay: Arc<dyn RuntimeRelay>,
@@ -151,6 +152,26 @@ impl GroupHost for Ports {
                 .map_err(|e| Error::Bot(e.kind))
         })
     }
+    fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            let summary = bots
+                .summaries()
+                .await
+                .map_err(|_| Error::Storage)?
+                .into_iter()
+                .find(|s| s.id == *bot)
+                .ok_or(Error::Missing)?;
+            if matches!(summary.status.as_str(), "paused" | "quota_exhausted") {
+                return Err(Error::Paused);
+            }
+            if !self.messages()?.isolated_for_outside(bot).await {
+                return Err(Error::ModelNotIsolated);
+            }
+            Ok(())
+        })
+    }
+
     fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             match self.messages() {
@@ -368,6 +389,9 @@ impl Host for Ports {
     }
 
     fn changed(&self) {
+        if let Some(snapshots) = &self.snapshots {
+            snapshots.schedule_publish();
+        }
         self.publisher.notify();
     }
 }
@@ -394,6 +418,7 @@ pub(super) async fn open(
     let relay = lifecycle.relay.clone().unwrap_or(relay);
     let ports = Ports {
         bots: bots.map(|b| Arc::clone(&b.state)),
+        snapshots: bots.map(|b| b.snapshots.clone()),
         activity,
         publisher,
         relay,

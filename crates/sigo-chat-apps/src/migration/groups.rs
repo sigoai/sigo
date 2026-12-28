@@ -1,4 +1,4 @@
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
@@ -100,10 +100,10 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                     continue;
                 }
                 // A transfer retains history, but the destination does not reconstruct settled turn rows.
-                let text=conn.query_row("SELECT COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'')
+                let Some(text)=conn.query_row("SELECT COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'')
                     FROM bot_turns t LEFT JOIN bot_conversation_items i ON i.turn_id=t.id AND i.kind='assistant_message'
                     WHERE t.id=?1 AND t.conversation_id=?2 AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
-                    params![turn.id.as_str(),thread.id.as_str()],|row|row.get::<_,String>(0))?;
+                    params![turn.id.as_str(),thread.id.as_str()],|row|row.get::<_,String>(0)).optional()? else {continue;};
                 turn.sent = text.is_empty();
                 turn.parts = Some(
                     serde_json::to_string(&crate::format::render(&text))
