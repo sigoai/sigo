@@ -19,7 +19,7 @@ use crate::mutations::{ReplicaMutation, TaskFilters};
 use crate::proto::{
     cache_to_proto, comment_to_proto, document_list_item_to_proto, document_to_proto,
     project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
-    task_to_proto, workspace_to_proto,
+    task_label_to_proto, task_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -126,11 +126,7 @@ where
             labels: snapshot
                 .labels
                 .into_iter()
-                .map(|label| sigo_protocol::workspaces::v1::TaskLabelEntry {
-                    id: label.id,
-                    name: label.name,
-                    archived: label.archived_at.is_some(),
-                })
+                .map(task_label_to_proto)
                 .collect(),
             cache: Some(cache_to_proto(snapshot.cache)),
         })

@@ -847,15 +847,16 @@ async fn task_commands_stop_when_the_sandbox_blocks_the_daemon() {
     fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).unwrap();
     let actual = on_worker(move || {
         let mut output = String::new();
-        for args in [
-            &["task", "list"][..],
-            &["task", "view", "PAY-1"],
-            &["task", "create", "Pay", "--no-wait"],
-            &["task", "edit", "PAY-1", "--title", "Pay"],
-            &["task", "done", "PAY-1"],
-            &["task", "comment", "PAY-1", "Ready"],
+        for (verb, tail) in [
+            ("list", &[][..]),
+            ("view", &["PAY-1"]),
+            ("create", &["Pay", "--no-wait"]),
+            ("edit", &["PAY-1", "--title", "Pay"]),
+            ("done", &["PAY-1"]),
+            ("comment", &["PAY-1", "Ready"]),
         ] {
-            output += &fixture.run(args[1], args, "");
+            let args = [&["task", verb][..], tail].concat();
+            output += &fixture.run(verb, &args, "");
         }
         output += &fixture.run("json", &["task", "create", "Pay", "--json"], "");
         fs::set_permissions(blocked, fs::Permissions::from_mode(0o700)).unwrap();

@@ -164,7 +164,7 @@ pub(crate) fn record_proposal_lines(
     }
     let (kind, pr) = match first.map(|attempt| &attempt.status) {
         Some(AttemptStatus::Ended(AttemptEnd::Delivered(evidence))) => {
-            let summary = sigo_tasks::LocalTasks::summary(conn, evidence.as_str())?;
+            let summary = sigo_tasks::LocalTasks::summary(conn, evidence)?;
             (
                 "delivered",
                 summary

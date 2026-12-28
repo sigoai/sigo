@@ -6,7 +6,9 @@ use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 use sigo_types::id::ReceiptId;
-use sigo_types::id::{DocumentId, ProjectId, TaskCommentId, TaskId, TaskStatusId};
+use sigo_types::id::{
+    DocumentId, ProjectId, TaskCommentId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId,
+};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
@@ -755,18 +757,18 @@ pub fn suggest_task_statuses<'a>(
 )]
 pub enum TaskAssignee {
     Member { account_id: AccountId },
-    Bot { bot_id: String },
+    Bot { bot_id: WorkspaceBotId },
 }
 
 /// Label catalog entry used for Task writes and display.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskLabel {
-    pub id: String,
+    pub id: TaskLabelId,
     pub name: String,
     pub archived_at: Option<i64>,
     pub deleted_at: Option<i64>,
-    pub merged_into_id: Option<String>,
+    pub merged_into_id: Option<TaskLabelId>,
 }
 
 impl TaskLabel {
@@ -797,7 +799,7 @@ pub struct TaskRow {
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
-    pub label_ids: Vec<String>,
+    pub label_ids: Vec<TaskLabelId>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -823,7 +825,7 @@ pub struct TaskListRow {
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
-    pub label_ids: Vec<String>,
+    pub label_ids: Vec<TaskLabelId>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,

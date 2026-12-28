@@ -117,7 +117,7 @@ impl Bench {
             .unwrap();
         self.apply(Input::System(System::ReportedDone {
             attempt: AttemptId::try_from(attempt).unwrap(),
-            evidence: EvidenceId::new(attempt),
+            evidence: EvidenceId::try_from(attempt).unwrap(),
         }))
         .await;
         self.apply(Input::Supervisor(Bot::Present {

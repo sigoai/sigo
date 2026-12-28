@@ -6,7 +6,7 @@ use sigo_tasks::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::{AttemptId, BotId, TaskId};
+use sigo_types::id::{AttemptId, BotId, EvidenceId, TaskId};
 
 use super::{Attempts, EffectOutcome, PendingEffect};
 use crate::attempt_machine::{AttemptEffect, AttemptEnd, AttemptStatus, RequestId, SupervisorWake};
@@ -114,7 +114,7 @@ pub trait TaskPort: Send + Sync + 'static {
         &self,
         conn: &Transaction<'_>,
         task: &TaskId,
-        id: &str,
+        id: &EvidenceId,
         attempt: &AttemptId,
         evidence: &Evidence,
         now_ms: i64,
@@ -215,7 +215,7 @@ impl TaskPort for LocalTasks {
         &self,
         conn: &Transaction<'_>,
         task: &TaskId,
-        id: &str,
+        id: &EvidenceId,
         attempt: &AttemptId,
         evidence: &Evidence,
         now_ms: i64,

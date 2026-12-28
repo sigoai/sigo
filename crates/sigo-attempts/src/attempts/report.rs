@@ -151,15 +151,10 @@ impl Attempts {
             let id = format!("report:{}", attempt.as_str());
             let event = match evidence {
                 Some(captured) => {
-                    let evidence = EvidenceId::new(Uuid::new_v4().to_string());
-                    this.tasks.record_evidence(
-                        tx,
-                        &task,
-                        evidence.as_str(),
-                        &attempt,
-                        &captured,
-                        now_ms,
-                    )?;
+                    let evidence = EvidenceId::try_from(Uuid::new_v4().to_string())
+                        .map_err(|error| AttemptsError::Task(error.into()))?;
+                    this.tasks
+                        .record_evidence(tx, &task, &evidence, &attempt, &captured, now_ms)?;
                     SystemEvent::ReportedDone { attempt, evidence }
                 }
                 None => SystemEvent::ReportedGaveUp { attempt, summary },

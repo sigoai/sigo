@@ -72,8 +72,8 @@ pub use proto::{
     document_list_item_from_proto, document_list_item_to_proto, document_to_proto,
     project_context_from_proto, project_context_to_proto, project_from_proto,
     project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
-    status_to_proto, task_from_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
-    workspace_role_to_str, workspace_to_proto,
+    status_to_proto, task_from_proto, task_label_from_proto, task_to_proto, workspace_from_proto,
+    workspace_role_from_str, workspace_role_to_str, workspace_to_proto,
 };
 pub use rpc::WorkspaceReplicaRpc;
 pub use sort_key::{

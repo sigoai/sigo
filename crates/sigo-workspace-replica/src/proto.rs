@@ -2,13 +2,14 @@ use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::types::{
-    TaskAssignee, TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
-    TaskStatusRole, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskAssignee, TaskComment, TaskLabel, TaskPriority, TaskProjectContext, TaskRow,
+    TaskStatusCategory, TaskStatusRole, TaskStatusRow, WorkspaceDocument,
+    WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
-    TaskAssignee as WireAssignee, TaskCommentEntry, TaskEntry, TaskProjectContextEntry,
-    TaskStatusEntry, WorkspaceEntry, task_assignee::Target,
+    TaskAssignee as WireAssignee, TaskCommentEntry, TaskEntry, TaskLabelEntry,
+    TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry, task_assignee::Target,
 };
 use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_types::id::IdError;
@@ -121,6 +122,24 @@ pub fn status_from_proto(entry: TaskStatusEntry) -> Result<TaskStatusRow, IdErro
     })
 }
 
+pub fn task_label_from_proto(entry: TaskLabelEntry) -> Result<TaskLabel, IdError> {
+    Ok(TaskLabel {
+        id: entry.id.parse()?,
+        name: entry.name,
+        archived_at: entry.archived.then_some(0),
+        deleted_at: None,
+        merged_into_id: None,
+    })
+}
+
+pub(crate) fn task_label_to_proto(label: TaskLabel) -> TaskLabelEntry {
+    TaskLabelEntry {
+        id: label.id.into_inner(),
+        name: label.name,
+        archived: label.archived_at.is_some(),
+    }
+}
+
 pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
     TaskEntry {
         id: task.id.to_string(),
@@ -134,7 +153,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         assignee: task.assignee.as_ref().map(|assignee| WireAssignee {
             target: Some(match assignee {
                 TaskAssignee::Member { account_id } => Target::AccountId(account_id.to_string()),
-                TaskAssignee::Bot { bot_id } => Target::BotId(bot_id.clone()),
+                TaskAssignee::Bot { bot_id } => Target::BotId(bot_id.to_string()),
             }),
         }),
         has_due_date: task.due_date.is_some(),
@@ -167,7 +186,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         has_sub_task_order_key: task.sub_task_order_key.is_some(),
         sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
         manual_order_key: task.manual_order_key.clone(),
-        label_ids: task.label_ids.clone(),
+        label_ids: task.label_ids.iter().map(ToString::to_string).collect(),
         ..TaskEntry::default()
     }
 }
@@ -184,7 +203,9 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
             Some(Target::AccountId(id)) => Some(TaskAssignee::Member {
                 account_id: id.parse()?,
             }),
-            Some(Target::BotId(bot_id)) => Some(TaskAssignee::Bot { bot_id }),
+            Some(Target::BotId(id)) => Some(TaskAssignee::Bot {
+                bot_id: id.parse()?,
+            }),
             None => None,
         },
         due_date: entry.has_due_date.then_some(entry.due_date),
@@ -208,7 +229,11 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
         } else {
             entry.manual_order_key
         },
-        label_ids: entry.label_ids,
+        label_ids: entry
+            .label_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()?,
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,

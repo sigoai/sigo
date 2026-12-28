@@ -1,4 +1,4 @@
-use sigo_types::id::{AccountId, OperationId, ProjectId, TaskCommentId, TaskId};
+use sigo_types::id::{AccountId, OperationId, ProjectId, TaskCommentId, TaskId, TaskLabelId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
@@ -223,8 +223,7 @@ pub fn optimistic_task_rows(
                             .and_then(Value::as_array)
                             .map(|ids| {
                                 ids.iter()
-                                    .filter_map(Value::as_str)
-                                    .map(ToOwned::to_owned)
+                                    .filter_map(|id| TaskLabelId::deserialize(id).ok())
                                     .collect()
                             })
                             .unwrap_or_default(),
@@ -289,9 +288,12 @@ fn apply_label_edits(task: &mut TaskRow, fields: &Value, queued_at: i64) {
         task.updated_at = queued_at;
     }
     if let Some(adds) = fields.get("addLabelIds").and_then(Value::as_array) {
-        for label in adds.iter().filter_map(Value::as_str) {
-            if !task.label_ids.iter().any(|id| id == label) {
-                task.label_ids.push(label.to_owned());
+        for label in adds
+            .iter()
+            .filter_map(|id| TaskLabelId::deserialize(id).ok())
+        {
+            if !task.label_ids.contains(&label) {
+                task.label_ids.push(label);
             }
         }
         task.label_ids.sort();

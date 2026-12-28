@@ -513,7 +513,7 @@ impl Sim {
             }),
             Op::LimitReset => Input::System(System::LimitReset { attempt: last }),
             Op::Delivered => Input::System(System::ReportedDone {
-                evidence: EvidenceId::new(last.as_str()),
+                evidence: EvidenceId::try_from(last.as_str()).unwrap(),
                 attempt: last,
             }),
             Op::GaveUp => Input::System(System::ReportedGaveUp {

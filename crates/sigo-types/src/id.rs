@@ -57,6 +57,15 @@ fn is_opaque(value: &str) -> bool {
     !value.chars().any(char::is_control)
 }
 
+// Workspace contracts limit string lengths in UTF-16 units.
+fn is_workspace_bot_id(value: &str) -> bool {
+    value.encode_utf16().count() <= 128
+}
+
+fn is_task_label_id(value: &str) -> bool {
+    value.encode_utf16().count() <= 64
+}
+
 /// Visible ASCII, as required by the Noise handshake identifier encoding.
 fn is_visible_ascii(value: &str) -> bool {
     value.bytes().all(|b| b.is_ascii_graphic())
@@ -202,10 +211,14 @@ define_ids! {
     TerminalId: 256, is_opaque;
     /// A **Bot**.
     BotId: 64, is_slug;
+    /// A Bot reference in a Workspace Task assignment.
+    WorkspaceBotId: 384, is_workspace_bot_id;
     /// A **Task**.
     TaskId: 128, is_opaque;
     /// A Task status in a Workspace.
     TaskStatusId: 128, is_opaque;
+    /// A Task label in a Workspace.
+    TaskLabelId: 192, is_task_label_id;
     /// A comment on a Task.
     TaskCommentId: 128, is_opaque;
     /// A **Project**.
@@ -227,6 +240,8 @@ define_ids! {
     OperationId: 128, is_opaque;
     /// An **Attempt** of a Bot on a Local Task.
     AttemptId: 128, is_opaque;
+    /// Delivery evidence captured at the end of an Attempt.
+    EvidenceId: 128, is_opaque;
     CliSessionId: 1024, is_opaque;
     /// A detected coding CLI, distinct from its individual conversation sessions.
     CliAgentId: 128, is_opaque;
