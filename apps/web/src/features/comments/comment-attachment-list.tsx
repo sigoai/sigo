@@ -1,6 +1,6 @@
 import { isInlineAttachmentType } from "@sigo/collab/schema";
 import { File } from "lucide-react";
-import { use, useEffect, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { downloadFile } from "../../ui/lib/csv.ts";
@@ -74,6 +74,8 @@ function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url"
 export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "url">) {
   const files = use(CommentFilesContext);
   const canLoad = files !== null;
+  const tile = useRef<HTMLButtonElement>(null);
+  const [near, setNear] = useState(false);
   const load = useEffectEvent((signal: AbortSignal) => files?.load(url, signal));
   const [image, setImage] = useState<{ readonly url: string; readonly shown: string | null }>();
   const [attempt, setAttempt] = useState(0);
@@ -81,8 +83,21 @@ export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "ur
   const current = image?.url === url ? image : undefined;
   const failed = current?.shown === null;
 
+  // A long discussion has every comment in the page, and must not ask for all of its images at once.
   useEffect(() => {
-    if (!canLoad) return;
+    if (!tile.current || near) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) setNear(true);
+      },
+      { rootMargin: "100%" },
+    );
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [near]);
+
+  useEffect(() => {
+    if (!canLoad || !near) return;
     const controller = new AbortController();
     const { signal } = controller;
     let shown: string | null = null;
@@ -99,7 +114,7 @@ export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "ur
       controller.abort();
       if (shown !== null) URL.revokeObjectURL(shown);
     };
-  }, [url, canLoad, attempt]);
+  }, [url, canLoad, near, attempt]);
 
   const retry = useEffectEvent(() => {
     setImage(undefined);
@@ -116,6 +131,7 @@ export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "ur
   return (
     <>
       <button
+        ref={tile}
         type="button"
         data-slot="comment-image"
         aria-label={`Open ${name}`}

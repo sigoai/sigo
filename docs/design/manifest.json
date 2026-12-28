@@ -10346,6 +10346,13 @@
           },
           "what": "The bullets of a list stand 3px further left and are larger.",
           "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
         }
       ]
     },
@@ -10773,6 +10780,13 @@
           },
           "what": "The bullets of a list stand 3px further left and are larger.",
           "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A file in the field has a button to remove it.",
+          "reason": "The board draws only its name and how far it is. SIGO-1381 asks for a way to remove a file, also one that failed."
         }
       ]
     },
