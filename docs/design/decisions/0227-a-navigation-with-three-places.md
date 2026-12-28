@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0227 A navigation at the left edge: Bots, Terminals and Workspaces, each with what waits there
 
-> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). Every Desktop and Web board has it. The owner decided on 2026-12-28 that the browser and Desktop have one design, not two. No code follows this decision yet.
+> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). Every Desktop and Web board has it. The owner decided on 2026-12-28 that the browser and Desktop have one design, not two. Built in Desktop and the browser with SIGO-1422.
 
 ## Background
 
@@ -102,7 +102,6 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 - The phone and iPad.
 - Shortcuts for the three places.
-- The code of the navigation. Desktop already lists and opens the Bots of this computer without an account, in its present sidebar (SIGO-1423).
 
 ## Superseded old decisions
 

@@ -330,7 +330,7 @@ A named product operation the user can invoke on its own, registered once and re
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Computer filter**:
-The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+The one Computer whose Spaces and agents the **Terminals** list of Desktop shows, and where Search starts, or all of them. **Bots** always lists every Computer ([Design Decision 0227](./docs/design/decisions/0227-a-navigation-with-three-places.md)). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
 _Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
 
 **Command palette**:
