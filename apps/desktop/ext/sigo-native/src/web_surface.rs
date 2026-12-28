@@ -773,7 +773,7 @@ impl WebSurfaceController {
             service_origin: service_origin.into(),
             id: None,
         });
-        self.projection.workbench().reset_web_bridge_summaries();
+        self.projection.reset_web_bridge_summaries();
         let wipe = previous_account_id.and_then(StoreWipe::for_account);
         let controller = self.clone();
         self.surface
