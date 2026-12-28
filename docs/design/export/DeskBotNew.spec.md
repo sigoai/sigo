@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:9b7b0b028ea4fb20`
+- Source hash: `sha256:3ec6cf9a909d3899`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900

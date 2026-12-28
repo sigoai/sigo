@@ -31,19 +31,21 @@ body{margin:0}
 <div class="{{themeClass}}" style="width: 100%; height: 900px; background: var(--surface-ground)">
 <div style="position: relative; width: {{windowWidth}}; {{windowShadow}} height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
   <sc-if value="{{showTrafficLights}}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; z-index: 7; top: 24px; left: {{lightsLeft}}; display: flex; gap: 8px" aria-hidden="true">
+    <div style="position: absolute; z-index: 7; top: 24px; left: 12px; display: flex; gap: 8px" aria-hidden="true">
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
     </div>
   </sc-if>
+  <sc-if value="{{onWeb}}" hint-placeholder-val="{{ false }}">
+    <!-- A browser tab has no window controls. The mark stands in their place and leads to the first page -->
+    <a href="#" class="shell-ib" aria-label="Sigo, first page" style="position: absolute; z-index: 7; top: 8px; left: 14px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-card); color: var(--fg)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.500l1.500-4 2 7 1.500-3H15" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+  </sc-if>
   <button type="button" class="shell-ib" aria-label="{{sidebarToggleLabel}}" title="{{sidebarToggleTooltip}}" aria-pressed="{{sidebarOpen}}" style="{{sidebarToggleStyle}}">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.sidebar}}"></path></svg>
-    <sc-if value="{{toggleDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{needsLabel}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
   </button>
 
-  <sc-if value="{{hasNav}}" hint-placeholder-val="{{ false }}">
-  <!-- Navigation: three places, always in view, also while the list beside it is folded. Each says how many wait for you there, so a place that is not open never hides it. The account is at its foot, with Settings in its menu -->
+  <!-- Navigation, the same on Desktop and in the browser (decision 0227): three places, always in view, also while the list beside it is folded. Each says how many wait for you there, so a place that is not open never hides it. The account is at its foot, with Settings in its menu -->
   <nav aria-label="Main" style="position: relative; z-index: 6; width: 72px; flex: none; box-sizing: border-box; padding: 56px 14px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px">
     <sc-for list="{{navItems}}" as="n" hint-placeholder-count="3">
       <a href="{{n.href}}" class="nav-item" aria-label="{{n.label}}" aria-current="{{n.current}}" style="{{n.style}}">
@@ -57,7 +59,6 @@ body{margin:0}
     <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><button type="button" class="shell-ib" aria-label="Settings" title="Settings ⌘," style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--fg-muted)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.gear}}"></path></svg></button></sc-if>
     <button type="button" class="shell-ib" aria-label="{{accountName}}" title="{{accountName}}" aria-haspopup="{{accountPopup}}" style="position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--fg-muted)"><sc-if value="{{hasAccount}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font-size: 12px; font-weight: 600">Z</span></sc-if><sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.user}}"></path></svg></sc-if><sc-if value="{{accountDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></button>
   </nav>
-  </sc-if>
 
   <sc-if value="{{sidebarOpen}}" hint-placeholder-val="{{ true }}">
   <aside aria-label="Sidebar" style="{{sidebarStyle}}">
@@ -84,7 +85,7 @@ body{margin:0}
     </nav>
     </sc-if>
     <sc-if value="{{showTree}}" hint-placeholder-val="{{ true }}">
-    <nav aria-label="{{treeLabel}}" style="{{navStyle}}">
+    <nav aria-label="Spaces and agents" style="{{navStyle}}">
       <!-- A row has a tooltip only while its name is cut off, and then it is the name (decision 0197): a title here stands for that -->
       <!-- Two lists, as in herdr-app: above are the places (Bots, Spaces by computer), below is who works there, in groups by state. A place shows the state of its agents only while it hides them. Each list scrolls by itself and fades where it goes on; there is no line between them, and their border still drags -->
       <sc-for list="{{regions}}" as="region" hint-placeholder-count="2">
@@ -97,7 +98,7 @@ body{margin:0}
             <div class="tree-head" style="{{g.headStyle}}">
               <!-- An empty state keeps its place, so nothing moves when the first agent comes. There is nothing to fold -->
               <sc-if value="{{g.none}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; display: flex; gap: 6px"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="font-variant-numeric: tabular-nums; color: var(--fg-subtle)">0</span></span></sc-if>
-              <sc-if value="{{g.folds}}" hint-placeholder-val="{{ false }}"><button type="button" class="tree-fold" aria-expanded="{{g.expanded}}" style="flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="flex: 1; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{g.count}}</span><sc-if value="{{g.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.tailLabel}}" style="flex: none; {{g.tailColor}}"><svg width="{{tailWidth}}" height="14" viewBox="0 0 {{tailWidth}} 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{g.tail}}"></path></svg></span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{g.foldIcon}}"></path></svg></button></sc-if>
+              <sc-if value="{{g.folds}}" hint-placeholder-val="{{ false }}"><button type="button" class="tree-fold" aria-expanded="{{g.expanded}}" style="flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="flex: 1; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{g.count}}</span><sc-if value="{{g.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.tailLabel}}" style="flex: none; {{g.tailColor}}"><svg width="27" height="14" viewBox="0 0 27 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{g.tail}}"></path></svg></span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{g.foldIcon}}"></path></svg></button></sc-if>
               <sc-if value="{{g.title}}" hint-placeholder-val="{{ true }}"><span style="flex: 1; display: flex; gap: 6px">{{g.title}}<span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.total}}</span><sc-if value="{{g.note}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 500">{{g.note}}</span></sc-if></span></sc-if>
               <sc-if value="{{g.filter}}" hint-placeholder-val="{{ false }}">
                 <button type="button" class="shell-ib" aria-label="{{g.filter}}" title="{{g.filter}}" aria-haspopup="menu" style="position: relative; width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"></path></svg><sc-if value="{{g.filterDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.filterDot}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></button>
@@ -135,7 +136,7 @@ body{margin:0}
                 <sc-if value="{{r.lent}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.lentLabel}}" title="{{r.lentLabel}}" style="flex: none; width: 14px; height: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.lent}}" size="14" hint-size="14px,14px"></dc-import></span></sc-if>
                 <sc-if value="{{r.hover}}" hint-placeholder-val="{{ false }}"><span class="tree-hover" style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.hover}}</span></sc-if>
                 <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="tree-rest" style="flex: none; max-width: {{r.extraMax}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
-                <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="{{tailWidth}}" height="14" viewBox="0 0 {{tailWidth}} 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
+                <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="27" height="14" viewBox="0 0 27 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
                 <sc-if value="{{r.chevron}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 20px"><path d="{{r.chevronIcon}}"></path></svg></sc-if>
                 <!-- What the agent does, the same four states as in herdr-app: a red dot, a green dot, a ring, and moving dots while it works. A Space that hides one that needs you has the red dot too (rule M4) -->
                 <sc-if value="{{r.state}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 8px; height: 14px; margin: 0 3px"><dc-import name="StateMark" theme="{{theme}}" state="{{r.state}}" hint-size="8px,14px"></dc-import></span></sc-if>
@@ -144,7 +145,7 @@ body{margin:0}
               </a>
               <sc-if value="{{r.hasMenu}}" hint-placeholder-val="{{ false }}">
                 <!-- Native NSMenu on macOS (decision 0156), one row anatomy (decision 0166) -->
-                <div role="menu" aria-label="{{r.name}}" style="position: absolute; z-index: 3; {{r.menuAt}}; left: {{rowMenuLeft}}; box-sizing: border-box; width: 196px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+                <div role="menu" aria-label="{{r.name}}" style="position: absolute; z-index: 3; {{r.menuAt}}; left: 16px; box-sizing: border-box; width: 196px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
                   <sc-for list="{{rowMenu}}" as="rm" hint-placeholder-count="4">
                     <button type="button" role="menuitem" aria-disabled="{{rm.disabled}}" style="{{rm.style}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{rm.icon}}"></path></svg>
@@ -170,33 +171,12 @@ body{margin:0}
       </sc-for>
     </nav>
     </sc-if>
-
-    <!-- Account row: Settings, Add phone, Explainers and Sign out are in its menu; Explainers and Workspaces are icons beside it -->
-    <sc-if value="{{noNav}}" hint-placeholder-val="{{ true }}">
-    <div style="flex: none; margin-top: 8px; display: flex; align-items: center; gap: 2px">
-      <button type="button" class="tree-row" aria-haspopup="{{accountPopup}}" style="flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 9px; border: 0; border-radius: var(--radius-row); background-color: transparent; color: var(--fg); font: inherit; text-align: left">
-        <span aria-hidden="true" style="{{avatarStyle}}">
-          <sc-if value="{{hasAccount}}" hint-placeholder-val="{{ true }}">Z</sc-if>
-          <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.user}}"></path></svg></sc-if>
-        </span>
-        <span style="flex: 1">{{accountName}}</span>
-        <sc-if value="{{accountDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="flex: none; width: 7px; height: 7px; margin: 0 2.5px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-      </button>
-      <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}">
-        <button type="button" class="shell-ib" aria-label="Settings" title="Settings ⌘," style="{{iconBtn}}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.gear}}"></path></svg>
-          <sc-if value="{{computerNotice}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-        </button>
-      </sc-if>
-      <sc-for list="{{footLinks}}" as="f" hint-placeholder-count="1"><a href="{{f.href}}" class="shell-ib" aria-label="{{f.name}}" title="{{f.name}}" aria-current="{{f.current}}" style="{{f.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{f.icon}}"></path></svg><sc-if value="{{f.waits}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{f.waits}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></a></sc-for>
-    </div>
-    </sc-if>
   </aside>
   </sc-if>
 
   <sc-if value="{{sidebarOver}}" hint-placeholder-val="{{ false }}">
     <!-- What lies under the sidebar is veiled: a press there closes the sidebar and does nothing else (rule M15) -->
-    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 8px 8px 8px {{veilLeft}}; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 8px 8px 8px 72px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
   </sc-if>
   <main style="{{mainStyle}}">
     <sc-if value="{{hasTabs}}" hint-placeholder-val="{{ true }}">
@@ -358,16 +338,15 @@ class Component extends DCLogic {
     // tries: 'running' | 'asking' | 'done' | 'kept' = several agents on one task, one row with their number, or the one that was kept; without: computers that are not added yet }
     // asks: [title, time], what Iris waits for instead of the index
     const inbox = this.props.inbox ?? {};
-    // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account row says Sign in; the other modes are signed in
+    // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account at the foot of the navigation is Sign in; the other modes are signed in
     const botsMode = this.props.bots ?? 'populated';
     const hasAccount = botsMode !== 'signedOut';
     // unavailable = reading the Bots of this computer keeps failing; needsFix = its Bots data does not fit this version, which only that computer can fix. Desktop is on it, so it opens Settings; a browser says where to go
     const onWeb = this.props.platform === 'web';
     const botsProblem = { unavailable: { problem: 'Bots unavailable', problemAction: 'Try again', problemNote: '' }, needsFix: { problem: 'Bots unavailable', problemAction: onWeb ? 'Try again' : 'Open Settings', problemNote: onWeb ? 'Run sigo doctor on MacBook Pro to fix it.' : '' } }[botsMode];
-    // nav: which place of the navigation is open (decision 0227): 'bots' | 'terminals' | 'workspaces'. Desktop always has it and the page says which; the browser keeps the one sidebar for now
-    const onDesktop = (this.props.platform ?? 'desktop') === 'desktop';
-    const botsMissing = onDesktop && !this.props.workEmpty && !this.props.botSelected && !!botsProblem;
-    const nav = !onDesktop ? '' : this.props.nav ? this.props.nav : this.props.workspacesActive || this.props.explainerEntry === 'active' ? 'workspaces' : this.props.botSelected || botsMissing ? 'bots' : 'terminals';
+    // nav: which place of the navigation is open (decision 0227): 'bots' | 'terminals' | 'workspaces'. The page says which, unless a board does
+    const botsMissing = !this.props.workEmpty && !this.props.botSelected && !!botsProblem;
+    const nav = this.props.nav ? this.props.nav : this.props.workspacesActive || this.props.explainerEntry === 'active' ? 'workspaces' : this.props.botSelected || botsMissing ? 'bots' : 'terminals';
     // Bots that cannot be read are the page of Bots; the list has nothing to show
     const workEmpty = this.props.workEmpty ?? (botsMissing ? { shape: 'power', title: botsProblem.problem, detail: botsProblem.problemNote || 'Your terminals are not affected.', primary: botsProblem.problemAction } : undefined);
     // off = Workspaces turned off in Labs; solo = only the Personal Workspace; shared = there are shared Workspaces
@@ -408,14 +387,14 @@ class Component extends DCLogic {
       return circle(2 + 20 / 3 * (i + 0.5), 2 + 20 / 3 * (j + 0.5), 20 / 3 * (0.17 + 0.32 * (1 - step / 4)) * (moving ? [0.6, 0.85, 1.2][i] : 1));
     })).join('');
     // tailDots stands on what is folded: 11 by 3, growing to the right. Its color is the most urgent state inside, and it flows (1.8 s) while an agent works there; without one it stands still at full size, so what only waits for you is never the faintest
-    const tailDots = (moving, cols = 11) => Array.from({ length: cols * 3 }, (_, n) => {
+    const tailDots = (moving, cols) => Array.from({ length: cols * 3 }, (_, n) => {
       const i = Math.floor(n / 3), size = 0.35 + 1.3 * ((i + 1) / cols) ** 1.5;
       return circle(2 + i * 4.6, 2.4 + (n % 3) * 4.6, size * (moving ? 0.72 + 0.33 * Math.cos((i + 2 - cols) * 0.7) : 1));
     }).join('');
-    // Six columns in the narrower list beside the navigation, so the name of a folded computer is not cut
+    // Six columns, so the name of a folded computer is not cut
     const tail = (members) => {
       const needs = members.filter(([, o]) => o.kind === 'needs').length, work = members.filter(([, o]) => o.kind === 'work').length;
-      return !needs && !work ? { tail: '' } : { tail: tailDots(work > 0, nav ? 6 : 11), tailColor: 'color: var(' + (needs ? '--status-attention' : '--status-active') + ')',
+      return !needs && !work ? { tail: '' } : { tail: tailDots(work > 0, 6), tailColor: 'color: var(' + (needs ? '--status-attention' : '--status-active') + ')',
         tailLabel: [needs ? needs + (needs === 1 ? ' needs you' : ' need you') : '', work ? work + ' working' : ''].filter(Boolean).join(', ') };
     };
     const botFills = ['', 'fill: var(--fg-bot-1);', 'fill: var(--fg-bot-2);', 'fill: var(--fg-bot-3);', 'fill: var(--fg-bot-4);', 'fill: var(--fg-bot-5);'];
@@ -595,7 +574,7 @@ class Component extends DCLogic {
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
     // What fits at 132px each; the front one is always among them
-    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (nav ? (collapsed ? 146 : 326) : collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
+    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 146 : 326) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
     const shownTabs = openHere.length <= fits ? openHere : openHere.slice(0, fits - 1).some((t) => t.name === front) ? openHere.slice(0, fits) : [...openHere.slice(0, fits - 1), openHere.find((t) => t.name === front)];
     const moreTabs = openHere.filter((t) => !shownTabs.includes(t)).map((t, i) => ({ ...t, state: t.needs ? 'needs' : t.works ? 'working' : t.done ? 'done' : '', img: agentIcons[t.agent]?.img ?? '',
@@ -679,21 +658,18 @@ class Component extends DCLogic {
     const botAdd = this.props.botAdd;
     const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, seed, tone, on]) => ({ name, bot: [seed, tone], off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
-    const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
-    // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces or Explainers (inbox.waiting, inbox.waitingOn)
-    const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
     // Agents: Pinned, then by state (agentSort need) or by Space. The four states are always there in one order, so nothing appears and disappears; an empty one says 0 and has nothing to fold. Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', [nav ? 'under' : 'lead']: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', under: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';
-    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at) && !(nav && botDefs.some(([b]) => b === o.at)));
+    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at) && !botDefs.some(([b]) => b === o.at));
     const waitElsewhere = everyone.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !lists(o.at)).length;
     const parked = ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at));
     const agentNeeds = listed.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name)).length;
@@ -715,9 +691,7 @@ class Component extends DCLogic {
     const box = ' position: relative; display: flex; flex-direction: column;', scroll = 'min-height: 0; box-sizing: border-box; overflow: hidden;', fade = (h) => ' mask-image: linear-gradient(to bottom, var(--fg) calc(100% - ' + h + 'px), transparent);';
     const regions = [
       { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 12px;' + fade(12), groups: [
-        // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        ...(nav ? [] : [group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') })]),
-        group('Spaces', computerRows, { ...(nav ? { style: list.replace('12px', '0') } : {}), says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
+        group('Spaces', computerRows, { style: list.replace('12px', '0'), says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
           // Its native menu is in DeskSidebarMenus. The dot says that somebody waits where the list does not reach
           filter: canFilter ? 'Filter by computer: ' + (only === 'MacBook Pro' ? 'This computer' : only || 'All computers') : '', filterDot: waitElsewhere ? waitElsewhere + (waitElsewhere === 1 ? ' needs you' : ' need you') + ' on other computers' : '' })
       ] },
@@ -736,7 +710,7 @@ class Component extends DCLogic {
     // none = signed in without a Workspace. Signed out, the places stay where they are and their pages lead to signing in
     const noWorkspaces = !hasAccount || workspacesMode === 'none';
     const workspaceWaits = noWorkspaces ? 0 : inbox.waiting ?? (workspacesMode === 'shared' && !inbox.calm ? 1 : 0);
-    const navItems = !nav ? [] : [
+    const navItems = [
       ['bots', 'Bots', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2', 'DeskBotChat.dc.html', waitsFor(true)],
       ['terminals', 'Terminals', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 8l3 3-3 3M12.500 15h4.500', '#', waitsFor(false)],
       ['workspaces', 'Workspaces', icons.layers, 'DeskTaskList.dc.html', workspaceWaits]
@@ -763,14 +737,7 @@ class Component extends DCLogic {
       : nav === 'workspaces' ? { title: 'Workspaces', add: hasAccount ? 'New Workspace' : 'Sign in to create Workspaces', says: noWorkspaces ? 'Where a team keeps its work.' : '', rows: [...workspaceRows,
         // An Explainer belongs to a person first (ADR-0075): a Workspace lists those shared with it, this row the person's own
         ...(hasAccount ? [navRow('My Explainers', { icon: icons.page, href: 'DeskExplainerList.dc.html', gap: true, on: mine, state: workspaceWaits && inbox.waitingOn === 'Explainers' ? 'needs' : '' })] : [])] } : null;
-    const listWidth = nav ? 232 : 264;
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
-    // Agents lists agents only: an invitation or a review waits on Workspaces, a request on Explainers, each with the red dot on its icon. Explainers shows up for it even when it is hidden otherwise
-    const waitsOn = inbox.waiting ? inbox.waitingOn ?? 'Workspaces' : '';
-    const footLinks = [
-      ...(this.props.explainerEntry || waitsOn === 'Explainers' ? [['Explainers', icons.page, 'DeskExplainerList.dc.html']] : []),
-      ...(hasAccount && workspacesMode !== 'off' ? [['Workspaces', icons.layers, 'DeskTaskList.dc.html']] : [])
-    ].map(([name, icon, href]) => ({ name, icon, href, waits: waitsOn === name ? inbox.waiting + ' waiting' : '', current: page === name ? 'page' : 'false', style: page === name ? iconBtn.replace('background: transparent; color: var(--fg-subtle)', 'background: var(--fill-selected); color: var(--fg)') : iconBtn }));
 
     // Row menu (decision 0166): none of these affects another; mark as unread is only for something already opened
     const menuTarget = tasks.find(([name]) => name === inbox.menu);
@@ -783,7 +750,7 @@ class Component extends DCLogic {
     ].map(([key, icon, label, note, disabled]) => ({ icon, label, note: note ?? '', disabled: String(!!disabled),
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (disabled ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (inbox.menuOn === key ? 'var(--fill-strong)' : 'transparent') + ';' }));
 
-    // An open row menu floats over the rows and the account row; otherwise the list scrolls
+    // An open row menu floats over the rows; otherwise the list scrolls
     const navStyle = 'flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; display: flex; flex-direction: column;' + (inbox.menu ? ' position: relative; z-index: 3;' : ' overflow: hidden;');
 
     // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field. A toast can be closed; workNotice stays as long as it is true
@@ -791,10 +758,9 @@ class Component extends DCLogic {
     const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy, closes: !!this.props.toast,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: ' + (said.detail ? '8px ' + (said.action || this.props.toast ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-panel)' : '4px ' + (said.action || this.props.toast ? 4 : 16) + 'px 4px 16px; border-radius: var(--radius-capsule)') + '; background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
-      hasNav: !!nav, rowMenuLeft: nav ? '16px' : '44px', tailWidth: nav ? '27' : '50', veilLeft: nav ? '72px' : '8px', lightsLeft: nav ? '12px' : '18px', noNav: !nav, navItems, navList, showTree: !navList, treeLabel: nav ? 'Spaces and agents' : 'Bots, Spaces and agents',
-      icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
+      onWeb, navItems, navList, showTree: !navList,
+      icons, regions, navStyle, rowMenu, panes, iconBtn,
       hasAccount, noAccount: !hasAccount, accountName: hasAccount ? 'zio-314' : 'Sign in', accountPopup: hasAccount ? 'menu' : 'dialog',
-      avatarStyle: hasAccount ? 'width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600;' : 'width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
       // Decision 0152: a degraded module of this computer puts the notice dot on the way to Settings
       computerNotice: this.props.computerNotice ?? false, accountDot: hasAccount && !!this.props.computerNotice,
       // dividers = [{ axis: 'x' | 'y', style: box of the 8px gap, at: middle of the edge of the pane being resized, a, b, active, limit: '' | 'prev' | 'next' }]
@@ -810,13 +776,13 @@ class Component extends DCLogic {
           lineStyle: (x ? 'width: ' + (d.active ? 3 : 2) + 'px; height: calc(100% - 24px);' : 'height: ' + (d.active ? 3 : 2) + 'px; width: calc(100% - 24px);') + ' border-radius: var(--radius-capsule); background: ' + (d.active ? 'var(--accent)' : 'var(--line-control)') + ';',
           capStyle: 'position: absolute; z-index: 6; ' + d.at + ' transform: translate(-50%, -50%); height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px ' + (d.active ? 'var(--accent)' : 'var(--line-overlay)') + '; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; ' + (d.active ? 'font-weight: 600; color: var(--fg-on-popover);' : 'font-weight: 400; color: var(--fg-muted);') };
       }),
-      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + (collapsed && !nav ? 8 : 0) + 'px;',
+      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + '0;',
       hasTabs, tabs, tabSpace, createOpen, createMenu, createAt: small || moreTabs.length ? 'right' : 'left', toggleCreate: () => this.setState({ tabCreateOpen: !createOpen }),
       moreTabs, hasMoreTabs: hasTabs && !bare && moreTabs.length > 0, moreTabsCount: String(moreTabs.length), moreTabsLabel: moreTabs.length + ' more tabs' + (moreNeed ? ', ' + moreNeed + (moreNeed === 1 ? ' needs you' : ' need you') : '') + (moreWork ? ', ' + moreWork + ' working' : ''),
       moreTabsTail: moreNeed || moreWork ? tailDots(moreWork > 0, 6) : '', moreTabsTailStyle: 'display: block; color: var(' + (moreNeed ? '--status-attention' : '--status-active') + ')', moreTabsOpen: tabsMode === 'list',
       moreTabsStyle: 'height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (tabsMode === 'list' ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;',
       stripFiles, railTabs,
-      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights && !nav ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
+      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? 50 : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
       sheetStyle: 'flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;' + (blank ? ' border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : ''),
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
       gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
@@ -827,11 +793,11 @@ class Component extends DCLogic {
       showTrafficLights,
       windowShadow: small ? 'box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : '', sidebarOver: over,
       windowWidth: { medium: '1000px', narrow: '720px' }[width] ?? '100%',
-      sidebarStyle: 'width: ' + listWidth + 'px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: ' + (nav ? 72 : 8) + 'px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
+      sidebarStyle: 'width: 232px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: 72px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
       stripHeight: over ? '44px' : '52px', stripTop: over ? '0' : '8px',
       sidebarToggleLabel: collapsed && !over ? 'Show sidebar' : 'Hide sidebar', sidebarToggleTooltip: collapsed && !over ? 'Show sidebar' : 'Hide sidebar',
-      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: 16px; left: ' + (nav ? (over || !collapsed ? 266 : 86) : over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
-      sidebarOpen: !collapsed || over, toggleDot: collapsed && !over && !nav && needsCount > 0,
+      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: 16px; left: ' + (over || !collapsed ? 266 : 86) + 'px'),
+      sidebarOpen: !collapsed || over,
       closeTabCreate: () => this.setState({ tabCreateOpen: false }) };
   }
 }

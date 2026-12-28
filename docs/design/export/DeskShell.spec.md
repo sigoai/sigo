@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6582aa654c88a561`
+- Source hash: `sha256:7760899bb4798beb`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -230,27 +230,27 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - if `{{showTrafficLights}}`
+- if `{{onWeb}}`
+  - a aria-label=“Sigo, first page”
+    - svg
 - button aria-label=“{{sidebarToggleLabel}}” aria-pressed=“{{sidebarOpen}}” type=“button” title=“{{sidebarToggleTooltip}}”
   - svg
-  - if `{{toggleDot}}`
-    - span role=“img” aria-label=“{{needsLabel}}”
-- if `{{hasNav}}`
-  - nav aria-label=“Main”
-    - each `{{navItems}}` as `n`
-      - a aria-label=“{{n.label}}” aria-current=“{{n.current}}”
-        - svg
-        - if `{{n.tip}}`
-          - span role=“tooltip” “{{n.tip}}”
-        - if `{{n.count}}` “{{n.count}}”
+- nav aria-label=“Main”
+  - each `{{navItems}}` as `n`
+    - a aria-label=“{{n.label}}” aria-current=“{{n.current}}”
+      - svg
+      - if `{{n.tip}}`
+        - span role=“tooltip” “{{n.tip}}”
+      - if `{{n.count}}` “{{n.count}}”
+  - if `{{noAccount}}`
+    - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
+      - svg
+  - button aria-label=“{{accountName}}” type=“button” title=“{{accountName}}”
+    - if `{{hasAccount}}` “Z”
     - if `{{noAccount}}`
-      - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
-        - svg
-    - button aria-label=“{{accountName}}” type=“button” title=“{{accountName}}”
-      - if `{{hasAccount}}` “Z”
-      - if `{{noAccount}}`
-        - svg
-      - if `{{accountDot}}`
-        - span role=“img” aria-label=“This computer needs attention”
+      - svg
+    - if `{{accountDot}}`
+      - span role=“img” aria-label=“This computer needs attention”
 - if `{{sidebarOpen}}`
   - aside aria-label=“Sidebar”
     - button aria-label=“Search” type=“button” title=“Search ⌘K”
@@ -277,7 +277,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
             - if `{{r.line}}` “{{r.line}}”
     - if `{{showTree}}`
-      - nav aria-label=“{{treeLabel}}”
+      - nav aria-label=“Spaces and agents”
         - each `{{regions}}` as `region`
           - if `{{region.thumb}}`
             - component **Scrollbar**
@@ -358,24 +358,6 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{r.retry}}`
                   - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
                     - svg
-    - if `{{noNav}}`
-      - button type=“button”
-        - if `{{hasAccount}}` “Z”
-        - if `{{noAccount}}`
-          - svg
-        - “{{accountName}}”
-        - if `{{accountDot}}`
-          - span role=“img” aria-label=“This computer needs attention”
-      - if `{{noAccount}}`
-        - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
-          - svg
-          - if `{{computerNotice}}`
-            - span role=“img” aria-label=“This computer needs attention”
-      - each `{{footLinks}}` as `f`
-        - a aria-label=“{{f.name}}” aria-current=“{{f.current}}” title=“{{f.name}}”
-          - svg
-          - if `{{f.waits}}`
-            - span role=“img” aria-label=“{{f.waits}}”
 - if `{{sidebarOver}}`
 - main
   - if `{{hasTabs}}`
@@ -485,6 +467,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “Sigo, first page”
 - “Main”
 - “Settings”
 - “Settings ⌘,”
@@ -493,6 +476,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sidebar”
 - “Search”
 - “Search ⌘K”
+- “Spaces and agents”
 - “0”
 - “·”
 - “Reminder set”
@@ -642,7 +626,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “this computer”
 - “Try”
 - “New in”
-- “Paused”
 - “Delete”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
@@ -654,10 +637,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Working”
 - “Idle”
 - “Without a tab”
-- “Bots”
-- “They work while you are away.”
-- “New Bot”
-- “Sign in to create Bots”
 - “Spaces”
 - “The folders you work in.”
 - “New Space or computer”
@@ -669,11 +648,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Group by: Space”
 - “Group by: State”
 - “Pinned”
+- “Bots”
 - “M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2”
 - “Terminals”
 - “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 8l3 3-3 3M12.500 15h4.500”
 - “Add an index to orders?”
 - “Checking error 8F21”
+- “Paused”
 - “Nothing to do”
 - “Payments”
 - “Design Crit”
@@ -683,6 +664,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Projects”
 - “Documents”
 - “Designs”
+- “New Bot”
+- “Sign in to create Bots”
+- “They work while you are away.”
 - “New Workspace”
 - “Sign in to create Workspaces”
 - “Where a team keeps its work.”
@@ -693,10 +677,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cancel reminder”
 - “Remind in 1 hour”
 - “Mute (push only)”
-- “Spaces and agents”
-- “Bots, Spaces and agents”
-- “thing needs you”
-- “things need you”
 - “Sign in”
 - “Left”
 - “Top”

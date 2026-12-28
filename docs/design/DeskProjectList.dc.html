@@ -92,7 +92,7 @@ class Component extends DCLogic {
       ...(closed ? [group('Completed', 'done', [row('Webhook queue', ['list', 1], 'No webhook is lost when a server restarts', 'Leen', 'Dec 11', '2 of 2 done')])] : [])
     ];
     return { windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (small ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? (this.props.platform !== 'web' ? '72px' : '0') : (this.props.platform !== 'web') ? '304px' : '264px', left: small ? (this.props.platform !== 'web' ? '72px' : '8px') : (this.props.platform !== 'web') ? '304px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', workspace: empty ? 'design-crit' : 'payments', primary: !empty, guest: state === 'guest',
       groups: empty ? null : groups, empty, closedOpen: String(closed), closedLabel: closed ? 'Hide finished' : 'Show 1 finished', closedArrow: 'display: grid;' + (closed ? ' transform: rotate(-90deg);' : '') };
   }

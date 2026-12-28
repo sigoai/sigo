@@ -3,7 +3,7 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:8d1bf112ba45a039`
+- Source hash: `sha256:3064f85026ee16b1`
 - Page title: Desktop · Explainers
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,68 +16,45 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | mine / needs-you / older / card-menu / after-delete / recently-deleted / shared / search / no-match / empty / workspace | "mine" |
+| `view` | enum | mine / needs-you / older / card-menu / after-delete / recently-deleted / search / no-match / empty / workspace | "mine" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | desktop | partial | 4 |
-| platform=web, view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | web | partial | 4 |
-| platform=desktop, view=needs-you / no-match | desktop | not-started | 0 |
-| platform=web, view=needs-you / no-match | web | not-started | 0 |
+| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | desktop | partial | 4 |
+| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | web | partial | 4 |
+| view=needs-you / no-match | desktop | not-started | 0 |
+| view=needs-you / no-match | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/export/DeskExplainerList/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, view=mine | dark | `DeskExplainerList/platform-desktop__view-mine.dark.png` |
-| platform=desktop, view=mine | light | `DeskExplainerList/platform-desktop__view-mine.light.png` |
-| platform=desktop, view=older | dark | `DeskExplainerList/platform-desktop__view-older.dark.png` |
-| platform=desktop, view=older | light | `DeskExplainerList/platform-desktop__view-older.light.png` |
-| platform=desktop, view=card-menu | dark | `DeskExplainerList/platform-desktop__view-card-menu.dark.png` |
-| platform=desktop, view=card-menu | light | `DeskExplainerList/platform-desktop__view-card-menu.light.png` |
-| platform=desktop, view=after-delete | dark | `DeskExplainerList/platform-desktop__view-after-delete.dark.png` |
-| platform=desktop, view=after-delete | light | `DeskExplainerList/platform-desktop__view-after-delete.light.png` |
-| platform=desktop, view=recently-deleted | dark | `DeskExplainerList/platform-desktop__view-recently-deleted.dark.png` |
-| platform=desktop, view=recently-deleted | light | `DeskExplainerList/platform-desktop__view-recently-deleted.light.png` |
-| platform=desktop, view=search | dark | `DeskExplainerList/platform-desktop__view-search.dark.png` |
-| platform=desktop, view=search | light | `DeskExplainerList/platform-desktop__view-search.light.png` |
-| platform=desktop, view=empty | dark | `DeskExplainerList/platform-desktop__view-empty.dark.png` |
-| platform=desktop, view=empty | light | `DeskExplainerList/platform-desktop__view-empty.light.png` |
-| platform=desktop, view=workspace | dark | `DeskExplainerList/platform-desktop__view-workspace.dark.png` |
-| platform=desktop, view=workspace | light | `DeskExplainerList/platform-desktop__view-workspace.light.png` |
-| platform=web, view=mine | dark | `DeskExplainerList/platform-web__view-mine.dark.png` |
-| platform=web, view=mine | light | `DeskExplainerList/platform-web__view-mine.light.png` |
-| platform=web, view=older | dark | `DeskExplainerList/platform-web__view-older.dark.png` |
-| platform=web, view=older | light | `DeskExplainerList/platform-web__view-older.light.png` |
-| platform=web, view=card-menu | dark | `DeskExplainerList/platform-web__view-card-menu.dark.png` |
-| platform=web, view=card-menu | light | `DeskExplainerList/platform-web__view-card-menu.light.png` |
-| platform=web, view=after-delete | dark | `DeskExplainerList/platform-web__view-after-delete.dark.png` |
-| platform=web, view=after-delete | light | `DeskExplainerList/platform-web__view-after-delete.light.png` |
-| platform=web, view=recently-deleted | dark | `DeskExplainerList/platform-web__view-recently-deleted.dark.png` |
-| platform=web, view=recently-deleted | light | `DeskExplainerList/platform-web__view-recently-deleted.light.png` |
-| platform=web, view=shared | dark | `DeskExplainerList/platform-web__view-shared.dark.png` |
-| platform=web, view=shared | light | `DeskExplainerList/platform-web__view-shared.light.png` |
-| platform=web, view=search | dark | `DeskExplainerList/platform-web__view-search.dark.png` |
-| platform=web, view=search | light | `DeskExplainerList/platform-web__view-search.light.png` |
-| platform=web, view=empty | dark | `DeskExplainerList/platform-web__view-empty.dark.png` |
-| platform=web, view=empty | light | `DeskExplainerList/platform-web__view-empty.light.png` |
-| platform=web, view=workspace | dark | `DeskExplainerList/platform-web__view-workspace.dark.png` |
-| platform=web, view=workspace | light | `DeskExplainerList/platform-web__view-workspace.light.png` |
-| platform=desktop, view=needs-you | dark | `DeskExplainerList/platform-desktop__view-needs-you.dark.png` |
-| platform=desktop, view=needs-you | light | `DeskExplainerList/platform-desktop__view-needs-you.light.png` |
-| platform=desktop, view=no-match | dark | `DeskExplainerList/platform-desktop__view-no-match.dark.png` |
-| platform=desktop, view=no-match | light | `DeskExplainerList/platform-desktop__view-no-match.light.png` |
-| platform=web, view=needs-you | dark | `DeskExplainerList/platform-web__view-needs-you.dark.png` |
-| platform=web, view=needs-you | light | `DeskExplainerList/platform-web__view-needs-you.light.png` |
-| platform=web, view=no-match | dark | `DeskExplainerList/platform-web__view-no-match.dark.png` |
-| platform=web, view=no-match | light | `DeskExplainerList/platform-web__view-no-match.light.png` |
+| view=mine | dark | `DeskExplainerList/view-mine.dark.png` |
+| view=mine | light | `DeskExplainerList/view-mine.light.png` |
+| view=older | dark | `DeskExplainerList/view-older.dark.png` |
+| view=older | light | `DeskExplainerList/view-older.light.png` |
+| view=card-menu | dark | `DeskExplainerList/view-card-menu.dark.png` |
+| view=card-menu | light | `DeskExplainerList/view-card-menu.light.png` |
+| view=after-delete | dark | `DeskExplainerList/view-after-delete.dark.png` |
+| view=after-delete | light | `DeskExplainerList/view-after-delete.light.png` |
+| view=recently-deleted | dark | `DeskExplainerList/view-recently-deleted.dark.png` |
+| view=recently-deleted | light | `DeskExplainerList/view-recently-deleted.light.png` |
+| view=search | dark | `DeskExplainerList/view-search.dark.png` |
+| view=search | light | `DeskExplainerList/view-search.light.png` |
+| view=empty | dark | `DeskExplainerList/view-empty.dark.png` |
+| view=empty | light | `DeskExplainerList/view-empty.light.png` |
+| view=workspace | dark | `DeskExplainerList/view-workspace.dark.png` |
+| view=workspace | light | `DeskExplainerList/view-workspace.light.png` |
+| view=needs-you | dark | `DeskExplainerList/view-needs-you.dark.png` |
+| view=needs-you | light | `DeskExplainerList/view-needs-you.light.png` |
+| view=no-match | dark | `DeskExplainerList/view-no-match.dark.png` |
+| view=no-match | light | `DeskExplainerList/view-no-match.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}}, workspace-page=explainers)
+- **DeskShell** (theme={{theme}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}}, workspace-page=explainers)
 - **ExplainerPage** (theme={{theme}}, paper={{c.paper}}, sample={{c.sample}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{c.letter}}, size=16)
 - **StateMark** (theme={{theme}}, state=working)
@@ -85,7 +62,7 @@ State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/
 - **ExplainerPage** (theme={{theme}}, sample=build)
 - **ExplainerPage** (theme={{theme}}, sample=plan)
 - **ExplainerPage** (theme={{theme}}, sample=sign-in)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, explainer-tab={{workspace}})
+- **DeskWorkspaceBar** (theme={{theme}}, explainer-tab={{workspace}})
 
 ## Token
 
@@ -100,11 +77,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - header
     - if `{{personal}}`
       - if `{{listing}}`
-        - h1 “{{title}}”
-        - if `{{onWeb}}`
-          - div role=“tablist” aria-label=“Explainers”
-            - button role=“tab” aria-selected=“{{mineOn}}” type=“button” “Mine”
-            - button role=“tab” aria-selected=“{{sharedOn}}” type=“button” “Shared with me”
+        - h1 “My Explainers”
       - if `{{deletedView}}`
         - button aria-label=“Back to Explainers” type=“button” title=“Back to Explainers”
           - svg
@@ -207,9 +180,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Explainers”
-- “Mine”
-- “Shared with me”
+- “My Explainers”
 - “Back to Explainers”
 - “Recently deleted”
 - “Kept for 30 days”
@@ -285,8 +256,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “acme-app, Oct 2”
 - “Three places can turn a flag on. The last one wins.”
 - “Draft: who gets a question”
-- “Explainers”
-- “My Explainers”
 - “Payments Explainers”
+- “My Explainers”
 - “Audit terminal shortcuts”
 - “Kerberos”

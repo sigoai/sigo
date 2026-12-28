@@ -27,8 +27,8 @@ body{margin:0}
 <!-- A link into a Workspace the person is not in, or no longer in. Before they are let in, the page names neither the Workspace nor the thing, so a link that got out gives nothing away (decision 0105) -->
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" workspaces="shared" workspaces-active="true" workspace-open="none" hint-size="100%,900px"></dc-import></div>
-  <div aria-hidden="true" style="position: absolute; inset: 0 0 0 {{edge}}; background: var(--surface-ground)"></div>
-  <main class="na-main" style="left: {{edge}}" aria-label="{{place}}">
+  <div aria-hidden="true" style="position: absolute; inset: 0 0 0 304px; background: var(--surface-ground)"></div>
+  <main class="na-main" style="left: 304px" aria-label="{{place}}">
     <header class="na-top"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"></path></svg>{{place}}</header>
     <section class="na" aria-labelledby="na-title">
       <h1 id="na-title">{{title}}</h1>
@@ -53,7 +53,7 @@ class Component extends DCLogic {
       // The page does not say whether the person was taken out or the Workspace was deleted
       removed: { ...ask, place: 'Payments', title: 'You are no longer in Payments', body: 'What you wrote there stays. Ask its Owner if you think this is a mistake.', action: 'Go to Workspaces', account: false }
     }[state];
-    return { edge: this.props.platform !== 'web' ? '304px' : '264px', theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', ...page };
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', ...page };
   }
 }
 </script>

@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0227 A navigation at the left edge: Bots, Terminals and Workspaces, each with what waits there
 
-> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). The other Desktop boards have it too. No code follows this decision yet.
+> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). Every Desktop and Web board has it. The owner decided on 2026-12-28 that the browser and Desktop have one design, not two. No code follows this decision yet.
 
 ## Background
 
@@ -36,6 +36,14 @@ date: 2026-12-28
 - **An Explainer can be in two places.** Under a Workspace are those shared with it. `My Explainers`, at the end, has the person's own, shared or not, because a new one belongs to no Workspace ([ADR-0075](../../adr/0075-explainers.md)). It has no `Shared with me`: those are under their Workspace.
 - **The title row of a Workspace page is its place, `Payments / Tasks`.** `Payments` opens the menu of Workspaces, with `Recently deleted` and the settings, as before. While the list is folded `Tasks` is a menu of the pages too, so changing the page never needs the list. There are no tabs.
 
+### The browser
+
+**It is the same frame, from the same boards.** Only what a browser has or lacks differs:
+
+- It has no window controls, so the mark of Sigo stands in their corner and leads to the first page.
+- It runs on none of the computers: they have their names, none is `This computer`, and there is no filter ([0212](./0212-the-sidebar-lists-one-computer.md)).
+- Its shortcuts are those a page can have.
+
 ### Menus
 
 - **The name of the list of Bots** has `New Bot` and `Show hidden Bots`; a Bot has `Hide` and `Delete…`. There is no sidebar to hide them from any more.
@@ -60,6 +68,7 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 ## Rejected alternatives
 
+- **The old sidebar in the browser.** Workspaces are the same pages in both, so every page would be drawn and built for two frames.
 - **Words under the icons.** Drawn and turned down by the owner. They need 88px.
 - **56px.** The window controls of macOS then stand on the edge of the page while the list is folded.
 - **More places**, for Explainers, Search or Settings. A navigation that takes everything is the old column again.
@@ -67,7 +76,7 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 ## Not covered
 
-- The browser and the phone. In the browser the sidebar, the tabs of a Workspace and `Shared with me` stay as they are.
+- The phone and iPad.
 - Shortcuts for the three places.
 - The code.
 

@@ -7,7 +7,7 @@ date: 2026-12-11
 
 # 0123 Projects: a Projects tab, a Project page with Overview, Tasks, and Documents, and a Project on every Task
 
-> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): on Desktop the pages of a Workspace are in the list beside the navigation, not in tabs.
+> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the pages of a Workspace are in the list beside the navigation, not in tabs.
 
 > Revised 2026-12-15 by [0146](./0146-explainers.md). The top bar gains a fifth tab, `Explainers`, after `Designs`.
 

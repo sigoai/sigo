@@ -773,6 +773,26 @@
       "status": "not-started"
     },
     {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "bots|terminals|workspaces",
+        "state": "normal|narrow|empty|signedOut"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "terminals",
+        "state": "folded|tooltip|narrowList"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",
@@ -14343,7 +14363,6 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "platform": "desktop",
         "view": "mine|older|card-menu|after-delete|recently-deleted|search|empty|workspace"
       },
       "platform": "desktop",
@@ -14390,8 +14409,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "platform": "web",
-        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+        "view": "mine|older|card-menu|after-delete|recently-deleted|search|empty|workspace"
       },
       "platform": "web",
       "target": {
@@ -14410,7 +14428,7 @@
         },
         {
           "state": {
-            "view": "mine|older|card-menu|shared"
+            "view": "mine|older|card-menu"
           },
           "what": "Repository metadata and recovery thumbnails",
           "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",
@@ -14437,7 +14455,6 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "platform": "desktop",
         "view": "needs-you|no-match"
       },
       "platform": "desktop",
@@ -14447,7 +14464,6 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "platform": "web",
         "view": "needs-you|no-match"
       },
       "platform": "web",

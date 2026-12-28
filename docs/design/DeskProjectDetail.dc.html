@@ -123,7 +123,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', page: !gone, gone, canEdit: !guest,
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? (this.props.platform !== 'web' ? '72px' : '0') : (this.props.platform !== 'web') ? '304px' : '264px', left: small ? (this.props.platform !== 'web' ? '72px' : '8px') : (this.props.platform !== 'web') ? '304px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '54px') : '10px',
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? '54px' : '10px',
       // The sidebar agrees: with every Task done, Iris asks for nothing
       inbox: { answered: done || empty ? ['Add an index to the orders table'] : [] },
       name: empty ? 'Tap to Pay' : 'Payments v2', look: P(...(empty ? ['flag', 2] : ['card', 1])), about: empty ? 'Shops take cards on an iPhone, without a reader' : 'All card payments run on the new ledger',

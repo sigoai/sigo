@@ -331,7 +331,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? (this.props.platform !== 'web' ? '72px' : '0') : (this.props.platform !== 'web') ? '304px' : '264px', left: small ? (this.props.platform !== 'web' ? '72px' : '8px') : (this.props.platform !== 'web') ? '304px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '54px') : '10px',
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? '54px' : '10px',
       // The sidebar agrees with the page: Iris has a red dot only while it asks or its result waits for you
       // While Iris works it has the gray mark and is not counted
       inbox: ['running', 'changes'].includes(phase) ? { running: ['Iris'] } : { answered: WORK || LOOSE || PARENT && !allDone || ['question', 'reviewer'].includes(phase) && state !== 'answered' || !hasPage ? [] : ['Add an index to the orders table'] },
