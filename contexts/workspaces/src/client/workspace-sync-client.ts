@@ -4,6 +4,7 @@ import {
   openSyncSession,
   type SyncMutationRejection,
 } from "@sigo/sync-client";
+import { z } from "zod";
 
 import { workspaceRoleSchema } from "../contract.ts";
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
@@ -62,8 +63,11 @@ export {
   defineSyncCollection as defineWorkspaceCollection,
 };
 
+/** Tells people. Refusals that earlier versions stored have only this text, so it stays as it is. */
 const OUTDATED_CHANGE_MESSAGE =
   "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.";
+const OUTDATED_CHANGE = "outdated_change";
+const outdatedChangeSchema = z.object({ reason: z.literal(OUTDATED_CHANGE) });
 
 export function openWorkspaceSyncSession(
   options: OpenWorkspaceSyncSessionOptions,
@@ -104,6 +108,7 @@ export function openWorkspaceSyncSession(
     outdatedMutation: {
       code: WORKSPACE_SYNC_ERROR_CODES.invalidMutation,
       reason: OUTDATED_CHANGE_MESSAGE,
+      data: { reason: OUTDATED_CHANGE },
     },
     permanentRejectionCodes: workspacePermanentRejectionCodes,
     onMutationRejected: onMutationRejected && workspaceRejectionListener(onMutationRejected),
@@ -137,7 +142,10 @@ export function openWorkspaceSyncSession(
 
 /** Another version of Sigo made this change, so it was never sent (ADR-0090). */
 export function isOutdatedWorkspaceChange(rejection: WorkspaceMutationRejection): boolean {
-  return rejection.reason === OUTDATED_CHANGE_MESSAGE;
+  const { data, reason } = rejection;
+  return data === undefined
+    ? reason === OUTDATED_CHANGE_MESSAGE
+    : outdatedChangeSchema.safeParse(data).success;
 }
 
 function normalizeRole(role: unknown) {

@@ -105,8 +105,8 @@ export interface SyncOutboxPort {
 export interface OpenSyncSessionOptions {
   readonly scope: SyncScope;
   readonly transport: SyncTransport;
-  /** Code and reason for a queued change that another contract version wrote. */
-  readonly outdatedMutation?: { readonly code: string; readonly reason: string } | undefined;
+  /** The refusal of a queued change that another contract version wrote. `data` names it for code. */
+  readonly outdatedMutation?: Pick<SyncMutationRejection, "code" | "reason" | "data"> | undefined;
   readonly permanentRejectionCodes?: ReadonlySet<string> | undefined;
   /**
    * Mutation types whose refused input must not be lost. The outbox archives it in the same write that
