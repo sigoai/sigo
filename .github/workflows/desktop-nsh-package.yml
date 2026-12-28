@@ -11,11 +11,6 @@ on:
         required: false
         default: "0.1.0"
         type: string
-      signed-rehearsal:
-        description: Sign and notarize this version and run the upgrade gate. Publishes nothing.
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -73,8 +68,8 @@ jobs:
       ${{ !cancelled() &&
           (github.event_name == 'workflow_dispatch' ||
            (github.event_name == 'push' && needs.release-tag.result == 'success')) }}
-    # The protection rules of the environment decide which refs may sign, a rehearsal included.
-    environment: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && 'desktop-signing' || null }}
+    # The protection rules of the environment decide which refs may sign.
+    environment: ${{ github.event_name == 'push' && 'desktop-signing' || null }}
     permissions:
       contents: read
     runs-on: macos-15
@@ -87,7 +82,7 @@ jobs:
     env:
       VERSION: ${{ needs.release-tag.outputs.version || inputs.version || '0.1.0' }}
       TARGET: aarch64-apple-darwin
-      SIGO_DESKTOP_SIGNED: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && 'true' || 'false' }}
+      SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -100,20 +95,10 @@ jobs:
       - uses: ./.github/actions/setup-nsh
         with:
           cache: "false"
-      - name: Require a rehearsal version that upgrades every published one
-        if: github.event_name != 'push' && inputs.signed-rehearsal
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          newest=$(printf '%s\n' 0.1.30 "$VERSION" | sort -V | tail -1)
-          if [[ "$VERSION" == 0.1.30 || "$newest" != "$VERSION" ]]; then
-            echo "::error::A signed rehearsal needs a version above 0.1.30."
-            exit 1
-          fi
       - name: Build arm64 Rust Host daemon (sigo)
         env:
           SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
-          SIGO_RUNTIME_PUBLIC_KEY: ${{ (github.event_name == 'push' || inputs.signed-rehearsal) && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
         run: |
           set -euo pipefail
           if [[ "$SIGO_DESKTOP_SIGNED" == true ]]; then
@@ -160,7 +145,7 @@ jobs:
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || inputs.signed-rehearsal && 'rehearsal' || 'preview' }}-macos-aarch64
+          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || 'preview' }}-macos-aarch64
           path: |
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz.sha256
@@ -322,19 +307,19 @@ jobs:
   upgrade-gate:
     needs: [release-tag, package-macos-arm64]
     if: >-
-      ${{ !cancelled() && (github.event_name == 'push' || inputs.signed-rehearsal) &&
+      ${{ !cancelled() && github.event_name == 'push' &&
           needs.package-macos-arm64.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 90
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.release-tag.outputs.version || inputs.version }}
-      COMMIT: ${{ needs.release-tag.outputs.commit || github.sha }}
+      VERSION: ${{ needs.release-tag.outputs.version }}
+      COMMIT: ${{ needs.release-tag.outputs.commit }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.release-tag.outputs.commit || github.sha }}
+          ref: ${{ needs.release-tag.outputs.commit }}
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:

@@ -84,17 +84,9 @@ Every job in a workflow run can replace the run's artifacts, including `upgrade-
 
 Rerunning only the failed jobs keeps the package job's outputs, so a resumed publication uses the same binding. If the artifact was replaced or has expired, the download or the digest check fails: do not bypass it. Find out what replaced the artifact, then release a new version.
 
-### Upgrade gate and signed rehearsal (ADR-0101)
+### Upgrade gate (ADR-0101)
 
 Only a signed release of Desktop upgrades the Host daemon, so the `upgrade-gate` job of `desktop-nsh-package.yml` installs the signed candidate over the published 0.1.25 and 0.1.30 on a hosted Mac before `publish-nsh`. Every computer in `tooling/tests/desktop-upgrade-gate.spec.ts` has a private `HOME`, launchd label and `herdr-core`.
-
-To run the gate before a release, dispatch a signed rehearsal. It signs and notarizes the candidate, runs the gate, and publishes nothing. It uses the signing credentials, so get approval for every run:
-
-```sh
-gh workflow run desktop-nsh-package.yml --ref <ref> -f version=<version above 0.1.30> -f signed-rehearsal=true
-```
-
-The `desktop-signing` environment accepts only the refs of its deployment policy, today the tags `desktop-v*`. A maintainer either adds the branch to that policy for the rehearsal, or dispatches from a tag such as `desktop-v0.1.31-rehearsal.1`, which matches the policy and does not start a release.
 
 Without a signed app, `SIGO_GATE_DRIVER=updater` runs the same scenarios with the bundled updater. It proves the updater and not Desktop, so it does not replace the gate:
 

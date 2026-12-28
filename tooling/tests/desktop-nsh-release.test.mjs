@@ -627,15 +627,16 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       publishJob,
       /needs: \[release-tag, package-macos-arm64, idle-recovery-gate, upgrade-gate\]/,
     );
-    // ADR-0101: the signed app takes over published versions before anything is published, and a
-    // signed rehearsal runs the same job without the publication.
+    // ADR-0101: the signed app takes over published versions before anything is published.
     assert.match(publishJob, /needs\.upgrade-gate\.result == 'success' &&/);
     assert.match(publishJob, /github\.event_name == 'push' &&/);
     const upgradeGate = workflow.slice(
       workflow.indexOf("  upgrade-gate:"),
       workflow.indexOf("  publish-nsh:"),
     );
-    assert.match(upgradeGate, /github\.event_name == 'push' \|\| inputs\.signed-rehearsal/);
+    assert.match(upgradeGate, /!cancelled\(\) && github\.event_name == 'push' &&/);
+    // Only the protected tag signs: a manual run builds an unsigned preview.
+    assert.doesNotMatch(workflow, /rehearsal/);
     // Without built workspace packages Playwright loads no spec, and the gate finds no tests.
     const build = upgradeGate.indexOf("turbo run build --filter=@sigo/server...");
     assert.ok(build > 0 && build < upgradeGate.indexOf("--project=desktop-upgrade"));

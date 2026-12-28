@@ -47,4 +47,4 @@ A **candidate** is one signed and notarized package, bound to a version and to a
 1. The Desktop smoke test is green, and the NSH CLI is prebuilt.
 2. The candidate workflow exists next to the tagged one and signs from `main`.
 3. The idle gate uses the shorter windows. Three reference runs are recorded and the maintainer has signed off the limits.
-4. The first candidate that passes everything replaces the old path in one change: the preview, the build after the tag, the signed rehearsal and `release-waiver.ts` are deleted. 0.1.33 still uses the old path, under the third waiver of ADR-0093; a later version is the first one released this way.
+4. The first candidate that passes everything replaces the old path in one change: the preview, the build after the tag and `release-waiver.ts` are deleted. (The signed rehearsal was removed earlier, on 2026-12-28.) 0.1.33 still uses the old path, under the third waiver of ADR-0093; a later version is the first one released this way.
