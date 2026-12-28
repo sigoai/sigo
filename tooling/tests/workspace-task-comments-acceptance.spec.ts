@@ -227,6 +227,7 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
           buffer: Buffer.from(name),
         });
       await expect(button(page, `Remove ${name}.zip`)).toBeVisible();
+      await expect(activity(page).getByRole("progressbar")).toHaveCount(0);
       await comment(page, said(name));
     }
     for (const { name, page, others } of people) {
