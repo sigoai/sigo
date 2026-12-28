@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::{sync::mpsc, time::Instant};
 
-use super::{Config, Problem, Session, frame::Outcome, inbound, jitter, press};
+use super::{Config, Problem, Session, frame::Outcome, inbound, jitter, press, wake::Wake};
 use crate::{
     Connection, Context, Error, Result,
     account::{self, ConnectionState},
@@ -18,8 +18,6 @@ const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
 /// A connection that lived this long was a good one, and the waits start from the beginning.
 const STEADY: Duration = Duration::from_secs(10);
-/// How often Sigo looks whether an app that was turned off is on again.
-const TURNED_OFF_RETRY: Duration = Duration::from_secs(120);
 
 /// The wait before the next attempt. The server's times are for a fleet of clients, so here they
 /// are the longest ones: one computer comes back sooner after a short interruption.
@@ -37,6 +35,7 @@ fn retry(attempt: u32, config: Config) -> Duration {
 impl Session {
     /// Receives until the account ends or Lark refuses its App Secret.
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
+        // Unbounded: it holds ids of messages that are stored, and must not hold up their confirmation.
         let (seen, mut to_mark) = mpsc::unbounded_channel();
         let mark = async {
             while let Some(message) = to_mark.recv().await {
@@ -60,21 +59,30 @@ impl Session {
     ) -> Outcome {
         match inbound::read(payload) {
             Some(inbound::Event::Message(message)) => {
-                let event = message.event();
-                match context.accept(connection, event, message.incoming).await {
-                    Ok(begins) => {
-                        if begins {
-                            // Beside the work, so that a slow Lark holds up nothing.
-                            let _ = seen.send(message.id);
-                        }
-                        Outcome::Done
-                    }
+                match self.pass_on(context, connection, seen, *message).await {
+                    Ok(()) => Outcome::Done,
                     Err(_) => Outcome::Failed,
                 }
             }
             Some(inbound::Event::Press) => Outcome::Answered(press::answer()),
             None => Outcome::Done,
         }
+    }
+
+    /// Gives a message to the core, whichever way it came, and shows on it that the Bot has it.
+    pub(super) async fn pass_on(
+        &self,
+        context: &Context,
+        connection: &Connection,
+        seen: &Seen,
+        message: inbound::Received,
+    ) -> Result<()> {
+        let event = message.event();
+        if context.accept(connection, event, message.incoming).await? {
+            // Beside the work, so that a slow Lark holds up nothing.
+            let _ = seen.send(message.id);
+        }
+        Ok(())
     }
 
     async fn stay_connected(
@@ -84,6 +92,7 @@ impl Session {
         seen: &Seen,
     ) -> Result<()> {
         let mut config = Config::default();
+        let mut wake = Wake::new(&*context.clock);
         let mut attempt = 0;
         let mut opened = self.opened.lock().await.take();
         let mut state = opened
@@ -109,9 +118,10 @@ impl Session {
                         .await?;
                     // What could not be sent without a network can be sent now.
                     connection.wake.notify_one();
+                    connection.stored.notify_one();
                     let since = Instant::now();
                     config = tokio::select! {
-                        config = socket.run(self, context, connection, seen) => config,
+                        config = socket.run(self, context, connection, seen, &mut wake) => config,
                         () = look_once(context, connection) => config,
                     };
                     if since.elapsed() >= STEADY {
@@ -121,9 +131,10 @@ impl Session {
                     (ConnectionState::Connecting(None), retry(attempt, config))
                 }
                 Err(Error::Rejected) => return Err(Error::Rejected),
-                Err(Error::TurnedOff) => (
+                // Turned off or gone. It can be back at any time, and nobody says when.
+                Err(Error::TurnedOff | Error::UnknownAccount) => (
                     ConnectionState::Connecting(Some(account::Problem::Lark(Problem::TurnedOff))),
-                    TURNED_OFF_RETRY,
+                    config.interval,
                 ),
                 Err(Error::RateLimited(delay)) => {
                     (ConnectionState::Connecting(None), delay + jitter(delay / 4))
@@ -135,7 +146,11 @@ impl Session {
                 context.set_state(connection, next).await?;
                 state = Some(next);
             }
-            tokio::time::sleep(delay).await;
+            tokio::select! {
+                () = tokio::time::sleep(delay) => {}
+                // The network is probably there again.
+                () = wake.happened() => attempt = 0,
+            }
         }
     }
 }

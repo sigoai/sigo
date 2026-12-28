@@ -8,7 +8,7 @@ import type {
 } from "../contract.ts";
 import { accountHandle, CHAT_APPS } from "./apps.ts";
 import type { GroupRow } from "./group-rows.ts";
-import type { LarkStep } from "./lark-setup.ts";
+import type { LarkConnectProblem, LarkStep } from "./lark-setup.ts";
 import { retry } from "./telegram-token.ts";
 
 export type Step =
@@ -57,7 +57,7 @@ export interface DialogState {
   readonly unread: boolean;
   readonly problem: string | undefined;
   readonly token: string;
-  readonly secret: { readonly value: string; readonly problem: string | undefined };
+  readonly secret: { readonly value: string; readonly problem: LarkConnectProblem | undefined };
   readonly expired: boolean;
   readonly waiting: boolean;
 }
@@ -231,6 +231,11 @@ function secretDialog(
   { computerName, busy, secret }: DialogState,
   actions: DialogActions,
 ): Dialog {
+  // Lark does not say when the App Secret belongs to another app.
+  const problem =
+    secret.problem?.kind === "refused"
+      ? `Lark refused it. Copy the App Secret of ${account.name}, not of another app.`
+      : secret.problem?.text;
   return {
     title: "Enter App Secret",
     lead: `It is in Credentials & Basic Info of the app ${account.name} in Lark.`,
@@ -242,9 +247,9 @@ function secretDialog(
       placeholder: "Paste the App Secret",
       value: secret.value,
       edit: actions.editSecret,
-      bad: secret.problem !== undefined,
+      bad: problem !== undefined,
       help:
-        secret.problem ??
+        problem ??
         `It stays on ${computerName}.${account.status === "credential_needed" ? " You stay paired." : ""}`,
       disclosure: [],
     },

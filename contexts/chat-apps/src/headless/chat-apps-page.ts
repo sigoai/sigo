@@ -365,13 +365,7 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
               unread: isError,
               problem,
               token,
-              secret: {
-                value: lark.appSecret,
-                problem:
-                  lark.problem?.kind === "refused"
-                    ? "Lark refused this App Secret. Copy it again from Credentials & Basic Info."
-                    : lark.problem?.text,
-              },
+              secret: { value: lark.appSecret, problem: lark.problem },
               expired,
               waiting,
             },

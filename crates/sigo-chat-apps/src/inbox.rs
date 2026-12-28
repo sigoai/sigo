@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// A message in a direct chat is answered for a day.
-const DIRECT_AGE_MS: i64 = 86_400_000;
+pub(crate) const DIRECT_AGE_MS: i64 = 86_400_000;
 /// A group has moved on after half an hour.
 const GROUP_AGE_MS: i64 = 1_800_000;
 
@@ -244,6 +244,11 @@ impl Context {
                 _ => Ok(false),
             };
         };
+        // It was written while the Bot answered nobody, however late it arrives.
+        if matches!(&incoming, Incoming::Direct(message) if message.said.sent_at_ms() < owner.since_ms)
+        {
+            return Ok(false);
+        }
         if self.store.seen(&connection.id, &event).await? {
             return Ok(false);
         }
@@ -308,6 +313,7 @@ impl Context {
         let owner = Owner {
             person: message.sender,
             chat: message.chat,
+            since_ms: message.said.sent_at_ms(),
         };
         if self
             .store
