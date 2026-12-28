@@ -20,6 +20,7 @@ import {
   parseDesktopWebRoute,
   type MountedWebTab,
 } from "./desktop-web-tab-pool-state.ts";
+import { TabInFrontContext } from "./page-on-screen.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
 
 interface DesktopHostSurfaceProps {
@@ -288,14 +289,16 @@ export function DesktopHostSurface({
                   : "pointer-events-none invisible absolute inset-0 z-0 overflow-auto"
               }
             >
-              <DesktopWebTabContent
-                desktopHost={desktopHost}
-                tab={tab}
-                active={active}
-                onReplaceRoute={(route) => replaceTabRoute(tab, route)}
-                service={service}
-                accountName={accountName}
-              />
+              <TabInFrontContext value={active}>
+                <DesktopWebTabContent
+                  desktopHost={desktopHost}
+                  tab={tab}
+                  active={active}
+                  onReplaceRoute={(route) => replaceTabRoute(tab, route)}
+                  service={service}
+                  accountName={accountName}
+                />
+              </TabInFrontContext>
             </div>
           );
         })}

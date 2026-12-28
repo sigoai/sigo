@@ -328,13 +328,32 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       ).toBe(true);
     }).toPass({ timeout: 10_000 });
     await client.windowScreenshot({ path: test.info().outputPath("task-comments-unread.png") });
+    const unread = async () => {
+      const pulled = await service.pull({ sinceSeq: 0 });
+      if (pulled.mode !== "snapshot") return undefined;
+      return pulled.collections
+        .find(({ collection }) => collection === "task_updates")
+        ?.items.map((row) => row["id"]);
+    };
+    await expect.poll(unread).toEqual([]);
+
+    // Behind another tab the Task stays unread, although it is there with its full size.
+    await client.webviewOpenTab({ tabId: "computers", route: "/", title: "My computers" });
+    const behind = `document.querySelector('[data-tab-id="updates"]')`;
+    await expect.poll(() => read(`${behind}?.dataset.active`)).toBe("false");
+    await say("behind", "Said behind another tab.", { taskId: "news", via: "Codex" });
     await expect
-      .poll(async () => {
-        const pulled = await service.pull({ sinceSeq: 0 });
-        if (pulled.mode !== "snapshot") return undefined;
-        return pulled.collections.find(({ collection }) => collection === "task_updates")?.items;
-      })
-      .toEqual([]);
+      .poll(() => read(`Boolean(${behind}.querySelector('[data-comment-id="behind"]'))`))
+      .toBe(true);
+    // Long enough for a reading to arrive, had there been one.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await unread()).toEqual(["news"]);
+    await client.webviewOpenTab({
+      tabId: "updates",
+      route: String(await read(`${behind}.dataset.route`)),
+      title: "Payments",
+    });
+    await expect.poll(unread).toEqual([]);
   } finally {
     await cleanUp(...stops);
   }

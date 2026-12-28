@@ -17,17 +17,20 @@ export function useNewComments({
   root,
   threads,
   known,
+  onScreen,
   accountId,
 }: {
   readonly root: RefObject<HTMLElement | null>;
   readonly threads: readonly TaskDiscussionThread[];
   readonly known: boolean;
+  /** Somebody can see the page. Behind another tab nothing counts as seen. */
+  readonly onScreen: boolean;
   readonly accountId: string | null;
 }): NewComments | undefined {
   const [seen, setSeen] = useState<ReadonlySet<string>>();
   const [isAbove, setIsAbove] = useState(false);
   const comments = threads.flatMap((thread) => thread.comments);
-  if (known && seen === undefined) setSeen(new Set(comments.map(({ id }) => id)));
+  if (known && onScreen && seen === undefined) setSeen(new Set(comments.map(({ id }) => id)));
 
   const newIds = comments.flatMap(({ id, body, authorId, via }) =>
     seen === undefined || seen.has(id) || body === null || (authorId === accountId && via === null)
@@ -38,7 +41,7 @@ export function useNewComments({
 
   const look = useEffectEvent(() => {
     const page = root.current;
-    if (!page || seen === undefined) return;
+    if (!page || !onScreen || seen === undefined) return;
     const positions = newIds.map((id) => commentPosition(page, id));
     const seenNow = newIds.filter((_, index) => positions[index] === "seen");
     if (seenNow.length > 0) setSeen(new Set([...seen, ...seenNow]));
@@ -48,8 +51,8 @@ export function useNewComments({
   // Before the paint: what arrives in front of the reader is never announced.
   useLayoutEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect, react-hooks-js/set-state-in-effect -- Only the layout after the commit tells what is on the screen.
-    if (arrived) look();
-  }, [arrived]);
+    if (arrived && onScreen) look();
+  }, [arrived, onScreen]);
 
   useEffect(() => {
     const scroller = root.current && scrollerOf(root.current);
