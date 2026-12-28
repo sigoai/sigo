@@ -24,9 +24,9 @@ use crate::manager::{
 };
 use crate::mutations::{ReplicaMutation, TaskFilters};
 use crate::proto::{
-    cache_to_proto, comment_thread_to_proto, document_list_item_to_proto, document_to_proto,
-    project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
-    task_to_proto, unsent_change_to_proto, workspace_to_proto,
+    cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
+    document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
+    status_to_proto, task_to_proto, unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -176,6 +176,13 @@ where
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             task: Some(task_to_proto(&snapshot.task)),
             status: snapshot.status.as_ref().map(status_to_proto),
+            comments: snapshot
+                .comment_threads
+                .iter()
+                .flat_map(|view| &view.comments)
+                .filter(|comment| comment.body.is_some())
+                .map(comment_to_proto)
+                .collect(),
             comment_threads: snapshot
                 .comment_threads
                 .iter()

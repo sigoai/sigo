@@ -103,10 +103,8 @@ message TaskEntry {
 }
 
 message TaskCommentEntry {
-  // A flat comment named its Task before threads (SIGO-1372).
-  reserved 2;
-
   string id = 1;
+  string task_id = 2;
   // Empty when the comment is deleted.
   string body = 3;
   string author_id = 4;
@@ -189,11 +187,11 @@ message GetTaskRequest {
 
 message GetTaskResponse {
   WorkspaceEntry workspace = 1;
-  // Flat comments before threads (SIGO-1372).
-  reserved 4;
-
   TaskEntry task = 2;
   TaskStatusEntry status = 3;
+  // The comments without their threads, for a CLI from before threads (SIGO-1372). It goes when the
+  // Environment protocol is raised for another reason (ADR-0108).
+  repeated TaskCommentEntry comments = 4;
   TaskProjectContextEntry project = 5;
   string content_trust = 6;
   ReplicaCacheInfo cache = 7;

@@ -15,7 +15,7 @@ use sigo_protocol::workspaces::v1::{
     TaskProjectContextEntry, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
 };
 use sigo_service_client::{Workspace, WorkspaceRole};
-use sigo_types::id::{IdError, TaskCommentId, TaskId};
+use sigo_types::id::{IdError, TaskCommentId};
 
 // ---- Protobuf conversions ----
 
@@ -242,7 +242,6 @@ pub fn comment_thread_from_proto(
     entry: TaskCommentThreadEntry,
 ) -> Result<TaskCommentThreadView, IdError> {
     let id: TaskCommentId = entry.id.parse()?;
-    let task_id: TaskId = entry.task_id.parse()?;
     let resolution = entry
         .resolution
         .map(|resolution| {
@@ -258,19 +257,20 @@ pub fn comment_thread_from_proto(
         comments: entry
             .comments
             .into_iter()
-            .map(|comment| comment_from_proto(comment, &task_id, &id))
+            .map(|comment| comment_from_proto(comment, &id))
             .collect::<Result<_, _>>()?,
         thread: TaskCommentThread {
             id,
-            task_id,
+            task_id: entry.task_id.parse()?,
             resolution,
         },
     })
 }
 
-fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
+pub(crate) fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
     TaskCommentEntry {
         id: comment.id.to_string(),
+        task_id: comment.task_id.to_string(),
         body: comment.body.clone().unwrap_or_default(),
         author_id: comment.author_id.to_string(),
         created_at: comment.created_at,
@@ -283,12 +283,11 @@ fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
 
 fn comment_from_proto(
     entry: TaskCommentEntry,
-    task_id: &TaskId,
     thread_id: &TaskCommentId,
 ) -> Result<TaskComment, IdError> {
     Ok(TaskComment {
         id: entry.id.parse()?,
-        task_id: task_id.clone(),
+        task_id: entry.task_id.parse()?,
         thread_id: thread_id.clone(),
         body: entry.deleted_at.is_none().then_some(entry.body),
         author_id: entry.author_id.parse()?,
