@@ -1,6 +1,6 @@
 use super::*;
 
-fn added(actor: i64) -> Value {
+pub(super) fn added(actor: i64) -> Value {
     json!({"update_id":701,"my_chat_member":{
         "date":1800000000, "chat":{"id":-100,"type":"supergroup","title":"Payments"},
         "from":{"id":actor,"is_bot":false},
@@ -9,7 +9,7 @@ fn added(actor: i64) -> Value {
     }})
 }
 
-fn addressed(id: i64, text: &str) -> Value {
+pub(super) fn addressed(id: i64, text: &str) -> Value {
     json!({"update_id":id,"message":{
         "date":1800000000, "message_id":id, "chat":{"id":-100,"type":"supergroup","title":"Payments"},
         "from":{"id":7,"first_name":"Kim","is_bot":false},
@@ -194,5 +194,166 @@ async fn a_group_upgrade_moves_queued_replies_and_access_across_restart() {
     );
     runtime.stop().await;
     task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn privacy_off_accepts_mentions_and_migration_errors_retarget_without_reusing_ids() {
+    let telegram = FakeTelegram::start().await;
+    telegram.disable_privacy().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    telegram.migrate_next_send(-200).await;
+    telegram.push(addressed(702, "@ada_bot hello")).await;
+    wait_for_replies(&telegram, 1).await;
+    let sent = telegram.sent().await;
+    assert_eq!(sent[0]["chat_id"], -200);
+    assert!(sent[0].get("reply_parameters").is_none());
+    let mut reply = addressed(703, "follow up");
+    reply["message"]["chat"]["id"] = json!(-200);
+    reply["message"]["reply_to_message"] = json!({"chat":{"id":-200,"type":"supergroup"},"message_id":1,"from":{"id":123456789,"is_bot":true},"text":"Hello from Ada."});
+    telegram.push(reply).await;
+    wait_for_replies(&telegram, 2).await;
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 1);
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_hourly_limit_counts_turns_across_threads_and_drops_expired_messages() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    let mut old = addressed(702, "@ada_bot late");
+    old["message"]["date"] = json!(1799998199);
+    telegram.push(old).await;
+    telegram.wait_for_ack().await;
+    assert!(runtime.bot(&bot).await.outside_conversations.is_empty());
+    assert!(telegram.sent().await.is_empty());
+    assert!(
+        !std::fs::read(dir.join("bots.sqlite"))
+            .unwrap()
+            .windows(13)
+            .any(|bytes| bytes == b"@ada_bot late")
+    );
+    for id in 703..=724 {
+        telegram.push(addressed(id, "@ada_bot new question")).await;
+    }
+    telegram.wait_for_ack().await;
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 20);
+    assert_eq!(
+        telegram
+            .sent()
+            .await
+            .iter()
+            .filter(|m| m["text"] == "This group has reached its hourly limit. Try again later.")
+            .count(),
+        1
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_proposal_routes_only_the_fixed_notice_to_the_requesting_thread() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let args = json!({"messageSeq":1,"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+    let (model, task) = brain(Some(json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{
+        "id":"call_1","type":"function","function":{"name":"bot_propose_task","arguments":args.to_string()}
+    }]}}]}))).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    telegram.push(addressed(702, "@ada_bot fix login")).await;
+    wait_for_replies(&telegram, 1).await;
+    let cards = runtime.bot(&bot).await.decision_cards_json;
+    let card: Value = serde_json::from_str(&cards[0]).unwrap();
+    assert_eq!(card["origin"]["speaker"], "Kim");
+    assert_eq!(card["origin"]["title"], "Payments");
+    assert_eq!(card["origin"]["sourceLabel"], "Payments (Telegram)");
+    let sent = telegram.sent().await;
+    assert!(sent.iter().any(|m| m["text"] == "I asked the owner."
+        && m["chat_id"] == -100
+        && m["reply_parameters"]["message_id"] == 702));
+    assert!(
+        !sent
+            .iter()
+            .filter(|m| m["chat_id"] == -100)
+            .any(|m| m.to_string().contains("Fix the redirect"))
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn crash_between_turn_and_receipt_recovers_the_same_chain_even_after_expiry() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock.clone(), Some(model.clone()));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(9)).await;
+    let committed = telegram.stop_at(Boundary::BotCommitted).await;
+    telegram.push(addressed(702, "@ada_bot first")).await;
+    tokio::time::timeout(Duration::from_secs(5), committed)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while runtime.bot(&bot).await.outside_conversations[0].working {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    runtime.stop().await;
+    clock.advance(Duration::from_secs(1900));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    telegram.wait_for_ack().await;
+    assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 1);
+    wait_for_replies(&telegram, 1).await;
+    assert_eq!(telegram.sent().await.len(), 1);
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn removing_the_account_invalidates_a_pending_group_question() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
+    let (bot, account, _) = pair(&runtime, &telegram).await;
+    telegram.push(added(6)).await;
+    telegram.wait_for_ack().await;
+    runtime
+        .chats()
+        .remove_chat_account(
+            &RemoveChatAccountRequest {
+                account_id: account.id,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let cards = runtime.bot(&bot).await.decision_cards_json;
+    let card: Value = serde_json::from_str(&cards[0]).unwrap();
+    assert_eq!(card["status"], "superseded");
+    runtime.stop().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -29,19 +29,19 @@ struct User {
 struct Membership {
     chat: Chat,
     from: User,
-    old_chat_member: Member,
-    new_chat_member: Member,
+    old_chat_member: Participant,
+    new_chat_member: Participant,
 }
 
 #[derive(Deserialize)]
-struct Member {
+struct Participant {
     user: User,
     status: String,
     #[serde(default)]
     is_member: bool,
 }
 
-impl Member {
+impl Participant {
     fn present(&self) -> bool {
         matches!(self.status.as_str(), "member" | "administrator" | "creator")
             || self.status == "restricted" && self.is_member
@@ -98,7 +98,7 @@ struct Quote {
 }
 
 #[derive(Deserialize)]
-struct Message {
+struct Incoming {
     chat: Chat,
     from: User,
     message_id: i64,
@@ -141,6 +141,10 @@ fn addressed(entity: &Entity, text: &str, username: &str) -> bool {
     handle.is_some_and(|s| s.eq_ignore_ascii_case(username))
 }
 
+fn fresh(date: i64, now: i64) -> bool {
+    date.saturating_mul(1000) >= now.saturating_sub(1_800_000)
+}
+
 pub(super) fn normalize(raw: Value, bot: i64, username: &str, now: i64) -> Option<Inbound> {
     let forwarded = [
         "forward_origin",
@@ -152,13 +156,13 @@ pub(super) fn normalize(raw: Value, bot: i64, username: &str, now: i64) -> Optio
     ]
     .iter()
     .any(|key| raw.get(key).is_some());
-    let m: Message = serde_json::from_value(raw).ok()?;
+    let m: Incoming = serde_json::from_value(raw).ok()?;
     if !m.chat.group()
         || m.from.is_bot
         || m.from.id <= 0
         || m.message_id <= 0
         || m.text.trim().is_empty()
-        || m.date.saturating_mul(1000) < now.saturating_sub(1_800_000)
+        || !fresh(m.date, now)
     {
         return None;
     }

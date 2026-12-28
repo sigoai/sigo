@@ -199,6 +199,22 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
     if (account.status === "connected") setNotice(`Paired. Send ${botName} a message in Telegram.`);
   }
   if (slow && account?.status !== "connecting") setSlow(false);
+  if (
+    (step?.name === "group" || step?.name === "removeGroup") &&
+    !busy &&
+    !offline &&
+    !api.accounts.isError
+  ) {
+    const current = account?.groups.find((group) => group.id === step.group.id);
+    if (!current || current.name !== step.group.name || current.access !== step.group.access) {
+      close();
+      setNotice(
+        current
+          ? "Group settings changed. Check the current access."
+          : "This group is no longer allowed.",
+      );
+    }
+  }
 
   const wake = `Wake ${computerName} or turn it on, then try again.`;
   const row = ((): AccountRow => {

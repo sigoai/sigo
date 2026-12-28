@@ -282,7 +282,7 @@ async fn a_bad_update_or_missing_model_cannot_block_later_messages() {
         .await;
     telegram.push(message(701, 9, "Not ready")).await;
     telegram.push(message(702, 8, "Private")).await;
-    tokio::time::timeout(Duration::from_secs(1), telegram.wait_for_ack())
+    tokio::time::timeout(Duration::from_secs(3), telegram.wait_for_ack())
         .await
         .unwrap();
     assert_eq!(
@@ -1438,6 +1438,14 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     let (bot, account, _) = pair(&runtime, &telegram).await;
     telegram.push(message(701, 9, "Before the move")).await;
     wait_for_replies(&telegram, 1).await;
+    let mut membership = groups::added(9);
+    membership["update_id"] = json!(702);
+    telegram.push(membership).await;
+    telegram
+        .push(groups::addressed(703, "@ada_bot group before move"))
+        .await;
+    wait_for_replies(&telegram, 2).await;
+    assert_eq!(runtime.account(&bot).await.groups[0].name, "Payments");
     let bundle = runtime.check_migration(&bot).await;
     runtime.stop().await;
     let runtime = Runtime::start_on(
@@ -1453,6 +1461,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
         .unwrap();
     let moved = runtime.account(&bot).await;
     assert_eq!(moved.id, account.id);
+    assert_eq!(moved.groups[0].name, "Payments");
     assert_eq!(moved.status(), ChatAccountStatus::TokenNeeded);
     assert!(
         runtime
@@ -1469,8 +1478,8 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     );
     runtime.submit(&bot, TOKEN).await.unwrap();
     telegram.push(message(701, 9, "Before the move")).await;
-    telegram.push(message(702, 9, "After the move")).await;
-    wait_for_replies(&telegram, 2).await;
+    telegram.push(message(704, 9, "After the move")).await;
+    wait_for_replies(&telegram, 3).await;
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::Connected

@@ -50,7 +50,8 @@ pub(crate) struct Identity {
 
 #[derive(Deserialize)]
 pub(crate) struct Update {
-    pub update_id: i64,
+    #[serde(rename = "update_id")]
+    pub id: i64,
     pub message: Option<Value>,
     pub my_chat_member: Option<Value>,
 }
@@ -231,10 +232,15 @@ impl Telegram {
     ) -> Result<i64> {
         let mut body = json!({"chat_id": message.recipient, "text": message.text});
         if let Some(message_id) = message.reply {
-            body["reply_parameters"] = json!({"message_id":message_id});
+            body.as_object_mut().ok_or(Error::Storage)?.insert(
+                "reply_parameters".to_owned(),
+                json!({"message_id":message_id}),
+            );
         }
         if let Some(topic) = message.topic {
-            body["message_thread_id"] = json!(topic);
+            body.as_object_mut()
+                .ok_or(Error::Storage)?
+                .insert("message_thread_id".to_owned(), json!(topic));
         }
         if !message.entities.is_empty() {
             body.as_object_mut()
@@ -260,7 +266,7 @@ impl Telegram {
         Ok(updates
             .into_iter()
             .filter_map(|raw| serde_json::from_value::<Update>(raw).ok())
-            .filter(|update| update.update_id > 0 && update.update_id < i64::MAX)
+            .filter(|update| update.id > 0 && update.id < i64::MAX)
             .collect())
     }
 }

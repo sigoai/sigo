@@ -94,15 +94,21 @@ impl Context {
                         .iter()
                         .find(|t| t.turn == line.turn && t.thread == target.thread)
                     {
-                        self.group_send(
-                            connection,
-                            origin.chat,
-                            origin.topic,
-                            origin.reply,
-                            &line.text,
-                            &[],
-                        )
-                        .await?;
+                        let sent = self
+                            .group_send(
+                                connection,
+                                origin.chat,
+                                origin.topic,
+                                origin.reply,
+                                &line.text,
+                                &[],
+                            )
+                            .await?;
+                        let key = target.thread.clone();
+                        self.store.sqlite.write_async(move |db| Ok(db.execute(
+                            "INSERT OR IGNORE INTO chatapp_group_replies(thread,chat,message)
+                            SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
+                            params![key.as_str(),sent])?)).await?;
                         self.host
                             .confirm_proposal(&connection.bot, &target.thread, &line.id)
                             .await?;
@@ -113,7 +119,7 @@ impl Context {
                 waiting = true;
             }
         }
-        Ok(waiting || !targets.is_empty())
+        Ok(waiting)
     }
 
     async fn deliver_group(&self, connection: &Connection, target: &Destination) -> Result<bool> {
@@ -160,7 +166,7 @@ impl Context {
                     SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
                     params![key.as_str(),sent])?;
                 tx.execute("UPDATE chatapp_group_turns SET next_part=?3,sent=?4 WHERE thread=?1 AND update_id=?2",
-                    params![key.as_str(),update,index as i64+1,last])?;
+                    params![key.as_str(),update,i64::try_from(index+1).map_err(|_|rusqlite::Error::InvalidQuery)?,last])?;
                 tx.commit()?;
                 Ok(())
             }).await?;

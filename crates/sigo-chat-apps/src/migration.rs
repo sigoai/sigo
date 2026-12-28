@@ -1,6 +1,8 @@
 //! Only account identity, pairing and delivery records travel. Credentials, pairing
 //! links and connection state belong to the source Environment.
 
+mod groups;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
@@ -19,6 +21,8 @@ pub struct TelegramAccount {
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
     notice_replies: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<groups::SavedGroup>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +62,7 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<TelegramAccount>,
                     replies: Vec::new(),
                     notices: Vec::new(),
                     notice_replies: Vec::new(),
+                    groups: Vec::new(),
                 })
             },
         )
@@ -106,6 +111,7 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<TelegramAccount>,
     account.notice_replies = quoted
         .query_map([&account.id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    account.groups = groups::export(conn, &account.id)?;
     Ok(Some(account))
 }
 
@@ -138,6 +144,7 @@ pub fn import(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![account.id, bot.as_str(), account.telegram_id, account.name, account.username, account.owner_id, account.paired_at_ms],
     )?;
+    groups::import(conn, &account.id, &account.groups)?;
     for notice in &account.notices {
         conn.execute(
             "INSERT INTO chatapp_decision_notices (account_id, owner_id, source, card_id, version, message_id)

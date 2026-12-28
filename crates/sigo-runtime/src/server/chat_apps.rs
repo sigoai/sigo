@@ -54,6 +54,10 @@ fn outside_error(error: OutsideError) -> Error {
 }
 
 impl GroupHost for Ports {
+    fn watch_proposals(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        self.messages().ok()?.subscribe_proposals().ok()
+    }
+
     fn ask<'a>(
         &'a self,
         request: GroupRequest<'a>,
@@ -90,19 +94,24 @@ impl GroupHost for Ports {
     ) -> BoxFuture<'a, Result<Admission, Error>> {
         Box::pin(async move {
             let bots = self.bots.as_ref().ok_or(Error::Missing)?;
-            let card = bots
+            let Some(card) = bots
                 .turns
                 .turn_store()
                 .get_decision_card(card)
                 .await
                 .map_err(|_| Error::Storage)?
                 .filter(|c| c.bot_id == *bot)
-                .ok_or(Error::Missing)?;
+            else {
+                return Ok(Admission::Declined);
+            };
             Ok(match card.status.as_str() {
                 "pending" => Admission::Pending,
                 "answered"
                     if card.answer.is_some_and(|a| {
-                        a["optionKey"] == "allow" && a["source"]["kind"] == "trusted_device"
+                        a.get("optionKey").and_then(serde_json::Value::as_str) == Some("allow")
+                            && a.pointer("/source/kind")
+                                .and_then(serde_json::Value::as_str)
+                                == Some("trusted_device")
                     }) =>
                 {
                     Admission::Granted
@@ -112,6 +121,36 @@ impl GroupHost for Ports {
         })
     }
 
+    fn cancel_question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+        now: i64,
+    ) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            bots.turns
+                .turn_store()
+                .mark_decision_card_stale(bot, card, 1, "The Bot left this group.", now)
+                .await
+                .map_err(|_| Error::Storage)?;
+            bots.turns.emit_bots_updated().await;
+            Ok(())
+        })
+    }
+    fn recover_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        op: &'a OperationId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .recover_outside(bot, thread, op)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
     fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             match self.messages() {
@@ -129,7 +168,12 @@ impl GroupHost for Ports {
     ) -> BoxFuture<'a, Result<ConversationId, Error>> {
         Box::pin(async move {
             self.messages()?
-                .open_outside(bot, title, "Telegram", access(level))
+                .open_outside(
+                    bot,
+                    title,
+                    &format!("{} (Telegram)", title.chars().take(74).collect::<String>()),
+                    access(level),
+                )
                 .await
                 .map_err(outside_error)
         })

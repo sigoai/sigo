@@ -59,6 +59,8 @@ struct State {
     disconnect_at: Option<usize>,
     attempts: Vec<Value>,
     retry_after: Option<u32>,
+    upgrade: Option<i64>,
+    privacy_off: Option<bool>,
 }
 
 #[derive(Default)]
@@ -123,6 +125,14 @@ impl FakeTelegram {
 
     pub async fn disconnect_at(&self, attempt: usize) {
         self.api.state.lock().await.disconnect_at = Some(attempt);
+    }
+
+    pub async fn migrate_next_send(&self, chat: i64) {
+        self.api.state.lock().await.upgrade = Some(chat);
+    }
+
+    pub async fn disable_privacy(&self) {
+        self.api.state.lock().await.privacy_off = Some(true);
     }
 
     pub async fn limit_next_send(&self, seconds: u32) {
@@ -205,7 +215,7 @@ impl Api {
         };
         let result = match path.strip_prefix(&format!("/bot{token}/")) {
             Some("getMe") => {
-                json!({"id": 123_456_789, "is_bot": true, "first_name": "Ada", "username": "ada_bot", "can_read_all_group_messages": false})
+                json!({"id": 123_456_789, "is_bot": true, "first_name": "Ada", "username": "ada_bot", "can_read_all_group_messages": self.state.lock().await.privacy_off.unwrap_or(false)})
             }
             Some("getWebhookInfo") => {
                 let state = self.state.lock().await;
@@ -262,6 +272,15 @@ impl Api {
                 let mut state = self.state.lock().await;
                 state.attempts.push(input.clone());
                 if state.fail_sends || state.disconnect_at == Some(state.attempts.len()) {
+                    return;
+                }
+                if let Some(chat) = state.upgrade.take() {
+                    let body=json!({"ok":false,"error_code":400,"parameters":{"migrate_to_chat_id":chat}}).to_string();
+                    let response = format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = reader.into_inner().write_all(response.as_bytes()).await;
                     return;
                 }
                 if let Some(seconds) = state.retry_after.take() {

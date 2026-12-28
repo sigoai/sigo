@@ -224,6 +224,32 @@ impl OwnerMessages {
         Ok(())
     }
 
+    pub async fn recover_outside(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        operation: &OperationId,
+    ) -> Result<Option<TurnId>, DomainError> {
+        let Some(summary) = self
+            .0
+            .core
+            .bot_store
+            .get_bot(bot)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+        else {
+            return Ok(None);
+        };
+        self.0
+            .turn_store()
+            .replay_message(summary, conversation, operation)
+            .await
+            .map(|outcome| outcome.map(|o| o.turn.id))
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub async fn send_outside(
         &self,
         bot_id: &BotId,

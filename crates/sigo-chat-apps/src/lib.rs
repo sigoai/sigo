@@ -428,15 +428,16 @@ impl Context {
         let updates = self.telegram.poll(&connection.token, offset).await?;
         // Only this batch's last update determines the next acknowledgement. A week
         // without updates can reset Telegram's sequence, so no high-water mark is stored.
-        let next = updates.last().and_then(|u| u.update_id.checked_add(1));
+        let next = updates.last().and_then(|u| u.id.checked_add(1));
         for update in updates {
             self.store.current(connection).await?;
             let now = self.clock.now().0;
-            if let Some(owner) = self.store.owner(connection.id.clone()).await? {
-                if self.receive_group(connection, owner, &update, now).await? {
-                    wake.notify_one();
-                    continue;
-                }
+            let owner = self.store.owner(connection.id.clone()).await?;
+            if let Some(owner) = owner
+                && self.receive_group(connection, owner, &update, now).await?
+            {
+                wake.notify_one();
+                continue;
             }
             let Some(message) = update
                 .message
@@ -444,7 +445,7 @@ impl Context {
             else {
                 continue;
             };
-            let Some(owner) = self.store.owner(connection.id.clone()).await? else {
+            let Some(owner) = owner else {
                 if let Some(hash) = message.pairing_hash()
                     && self
                         .store
@@ -462,22 +463,19 @@ impl Context {
                 continue;
             }
             if message.pairing_hash().is_some()
-                || self
-                    .store
-                    .seen(connection.id.clone(), update.update_id)
-                    .await?
+                || self.store.seen(connection.id.clone(), update.id).await?
             {
                 continue;
             }
             if self
-                .reply_to_notice(connection, update.update_id, &message)
+                .reply_to_notice(connection, update.id, &message)
                 .await?
             {
                 continue;
             }
             // The Bot records this operation ID with the message itself, including when
             // it steers an active turn. A crash before the receipt commits replays that turn.
-            let operation = format!("telegram:{}:{}", connection.id, update.update_id)
+            let operation = format!("telegram:{}:{}", connection.id, update.id)
                 .parse()
                 .map_err(|_| Error::Storage)?;
             let turn = match self
@@ -487,17 +485,13 @@ impl Context {
             {
                 Ok(turn) => turn,
                 Err(error) if error.code == sigo_types::error::codes::BOT_PAUSED => {
-                    self.store
-                        .handled(connection.id.clone(), update.update_id)
-                        .await?;
+                    self.store.handled(connection.id.clone(), update.id).await?;
                     self.private_notice(connection, owner, now, "This Bot is paused.")
                         .await?;
                     continue;
                 }
                 Err(error) if error.code == sigo_types::error::codes::MODEL_NOT_READY => {
-                    self.store
-                        .handled(connection.id.clone(), update.update_id)
-                        .await?;
+                    self.store.handled(connection.id.clone(), update.id).await?;
                     self.private_notice(
                         connection,
                         owner,
@@ -515,7 +509,7 @@ impl Context {
                 .pause(Boundary::BotCommitted)
                 .await;
             self.store
-                .accepted(connection.id.clone(), update.update_id, turn)
+                .accepted(connection.id.clone(), update.id, turn)
                 .await?;
             wake.notify_one();
         }
@@ -569,6 +563,7 @@ impl Context {
     async fn deliver(&self, connection: &Connection, wake: &Notify) -> Result<()> {
         let mut next_typing = tokio::time::Instant::now();
         let mut notices = self.notices.clone();
+        let mut proposals = self.host.watch_proposals();
         let mut check_notices = true;
         loop {
             if !self.host.bot_exists(&connection.bot).await {
@@ -597,6 +592,11 @@ impl Context {
                     next_typing = tokio::time::Instant::now();
                     tokio::select! {
                         () = wake.notified() => check_notices = true,
+                        () = async {
+                            if let Some(rx)=proposals.as_mut() {
+                                if rx.changed().await.is_err() { proposals=None; }
+                            } else {std::future::pending::<()>().await;}
+                        } => {},
                         changed = notices.changed() => {
                             if changed.is_err() {
                                 return Ok(());
@@ -753,6 +753,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 5,
                 name: "telegram_groups",
                 sql: include_str!("groups.sql"),
+            },
+            Migration {
+                version: 6,
+                name: "telegram_group_recovery",
+                sql: include_str!("group_recovery.sql"),
             },
         ],
     }

@@ -44,12 +44,25 @@ pub struct Proposal {
 }
 
 pub trait GroupHost {
+    fn watch_proposals(&self) -> Option<tokio::sync::watch::Receiver<()>>;
     fn ask<'a>(&'a self, request: GroupRequest<'a>) -> BoxFuture<'a, Result<DecisionCardId>>;
     fn admission<'a>(
         &'a self,
         bot: &'a BotId,
         card: &'a DecisionCardId,
     ) -> BoxFuture<'a, Result<Admission>>;
+    fn cancel_question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+        now: i64,
+    ) -> BoxFuture<'a, Result<()>>;
+    fn recover_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        op: &'a OperationId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
     fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
     fn open_thread<'a>(
         &'a self,
@@ -120,6 +133,12 @@ fn admit(group: &Group, now: i64) -> Action {
     Action::Answer
 }
 
+fn operation(account: &str, id: i64) -> Result<OperationId> {
+    format!("telegram:{account}:{id}")
+        .parse()
+        .map_err(|_| Error::Storage)
+}
+
 impl Context {
     pub(super) async fn receive_group(
         &self,
@@ -128,7 +147,7 @@ impl Context {
         update: &Update,
         now: i64,
     ) -> Result<bool> {
-        let id = update.update_id;
+        let id = update.id;
         if let Some(member) = &update.my_chat_member {
             let Some(change) = inbound::membership(member.clone(), connection.telegram_id, owner)
             else {
@@ -176,8 +195,30 @@ impl Context {
             self.store.migrate(&connection.id, old, new).await?;
             return Ok(true);
         }
-        if raw["chat"]["type"] == "private" {
+        if raw
+            .pointer("/chat/type")
+            .and_then(serde_json::Value::as_str)
+            == Some("private")
+        {
             return Ok(false);
+        }
+        let _guard = self.groups.lock().await;
+        if self.store.seen(connection.id.clone(), id).await? {
+            return Ok(true);
+        }
+        if let Some(pending) = self.store.inflight(&connection.id, id).await? {
+            let op = operation(&connection.id, id)?;
+            if let Some(turn) = self
+                .host
+                .recover_turn(&connection.bot, &pending.thread, &op)
+                .await?
+            {
+                self.store
+                    .accept_group(&connection.id, id, &turn, pending)
+                    .await?;
+                return Ok(true);
+            }
+            self.store.abandon(&connection.id, id).await?;
         }
         let Some(message) = inbound::normalize(
             raw.clone(),
@@ -187,10 +228,6 @@ impl Context {
         ) else {
             return Ok(true);
         };
-        let _guard = self.groups.lock().await;
-        if self.store.seen(connection.id.clone(), id).await? {
-            return Ok(true);
-        }
         let mut group = match self
             .store
             .group(&connection.id, message.chat.id, now)
@@ -203,6 +240,14 @@ impl Context {
                     .await?
             }
         };
+        if let Some(title) = &message.chat.title {
+            let name = inbound::label(title, "Telegram group");
+            if name != group.name {
+                self.store.rename(&group.id, &name).await?;
+                group.name = name;
+                self.host.changed();
+            }
+        }
         self.refresh_admission(&connection.bot, &mut group).await?;
         let action = admit(&group, now);
         let notice = match action {
@@ -227,8 +272,6 @@ impl Context {
                 Err(error) => return Err(error),
             },
         };
-        self.store.warn(&group.id, notice, now).await?;
-        self.host.changed();
         self.group_send(
             connection,
             message.chat.id,
@@ -238,6 +281,8 @@ impl Context {
             &[],
         )
         .await?;
+        self.store.warn(&group.id, notice, now).await?;
+        self.host.changed();
         Ok(true)
     }
 
@@ -268,20 +313,24 @@ impl Context {
         if group.model_blocked && !self.host.isolated(&connection.bot).await {
             return Err(Error::ModelNotIsolated);
         }
-        let thread = match self.store.thread(&group.id, message).await? {
-            Some(thread) => thread,
-            None => {
-                let thread = self
-                    .host
-                    .open_thread(&connection.bot, &group.name, group.access)
-                    .await?;
-                self.store.bind(&group.id, &thread, message.topic).await?;
-                thread
-            }
+        let thread = if let Some(thread) = self.store.thread(&group.id, message).await? {
+            thread
+        } else {
+            let thread = self
+                .host
+                .open_thread(&connection.bot, &group.name, group.access)
+                .await?;
+            self.store.bind(&group.id, &thread, message.topic).await?;
+            thread
         };
-        let operation = format!("telegram:{}:{id}", connection.id)
-            .parse()
-            .map_err(|_| Error::Storage)?;
+        let operation = operation(&connection.id, id)?;
+        self.host
+            .set_access(&connection.bot, &thread, group.access)
+            .await?;
+        let pending = self
+            .store
+            .reserve(&connection.id, &thread, id, message, now)
+            .await?;
         let turn = self
             .host
             .send_group(GroupTurn {
@@ -292,8 +341,13 @@ impl Context {
                 text: &message.text,
             })
             .await?;
+        #[cfg(feature = "test-support")]
+        self.telegram
+            .checkpoints
+            .pause(crate::test_support::Boundary::BotCommitted)
+            .await;
         self.store
-            .accept_group(&connection.id, &thread, &turn, message, id, now)
+            .accept_group(&connection.id, id, &turn, pending)
             .await?;
         if group.model_blocked {
             self.host.changed();
@@ -302,6 +356,11 @@ impl Context {
     }
 
     async fn revoke(&self, bot: &BotId, group: &str) -> Result<()> {
+        if let Some(card) = self.store.pending_question(group).await? {
+            self.host
+                .cancel_question(bot, &card, self.clock.now().0)
+                .await?;
+        }
         for thread in self.store.threads(group).await? {
             self.host.end_thread(bot, &thread).await?;
         }
@@ -356,10 +415,10 @@ impl Context {
         let Some(access) = access else {
             return self.revoke(&bot, &id).await;
         };
+        self.store.set_access(id.clone(), access).await?;
         for thread in self.store.threads(&id).await? {
             self.host.set_access(&bot, &thread, access).await?;
         }
-        self.store.set_access(id, access).await?;
         self.host.changed();
         Ok(())
     }
@@ -367,9 +426,7 @@ impl Context {
     pub(super) async fn end_groups(&self, account: &str) -> Result<()> {
         let _guard = self.groups.lock().await;
         for chat in self.store.chats(account).await? {
-            if let Some(group) = self.store.group(account, chat, self.clock.now().0).await?
-                && group.state == State::Allowed
-            {
+            if let Some(group) = self.store.group(account, chat, self.clock.now().0).await? {
                 let bot = self
                     .store
                     .group_bot(account.to_owned(), group.id.clone())
