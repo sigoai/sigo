@@ -409,6 +409,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     { version: 31, name: "thread_task_comments", sql: migrateTaskCommentThreads },
     { version: 32, name: "delete_task_comments", sql: DELETE_TASK_COMMENTS_SQL },
-    { version: 34, name: "react_to_task_comments", sql: TASK_COMMENT_REACTIONS_SQL },
+    { version: 33, name: "react_to_task_comments", sql: TASK_COMMENT_REACTIONS_SQL },
   ],
 };

@@ -104,8 +104,8 @@ export function deleteTaskCommentOptimistically(
 }
 
 /**
- * Brings a comment and its reactions back to where it stood in `before`, the thread as it was when it was deleted. Its Task
- * has to be open.
+ * Brings a comment and its reactions back to where they stood in `before`, the thread as it was when it was
+ * deleted. Its Task has to be open.
  */
 export function restoreTaskCommentOptimistically(
   session: WorkspaceSyncSession,
