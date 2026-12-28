@@ -137,6 +137,14 @@ pub fn listed(message: &str, person: &str, text: &str, at_ms: i64) -> Value {
         "body": {"content": json!({"text": text}).to_string()}})
 }
 
+/// A message of the Bot, as Lark gives it when it is asked for. What a card says is not in it.
+fn listed_from_bot(sent: &Sent) -> Value {
+    let mut item = listed(&sent.id, "", "", 1_800_000_000_000);
+    item["chat_id"] = json!(sent.chat);
+    item["sender"] = json!({"id": APP_ID, "id_type": "app_id", "sender_type": "app"});
+    item
+}
+
 #[derive(PartialEq, Eq)]
 enum Presence {
     On,
@@ -799,14 +807,6 @@ impl State {
         json!({"code": 0, "msg": "success", "data": {}})
     }
 
-    /// A message of the Bot, as Lark gives it when it is asked for. What a card says is not in it.
-    fn listed(&self, sent: &Sent) -> Value {
-        let mut item = listed(&sent.id, "", "", 1_800_000_000_000);
-        item["chat_id"] = json!(sent.chat);
-        item["sender"] = json!({"id": APP_ID, "id_type": "app_id", "sender_type": "app"});
-        item
-    }
-
     /// A page of a chat or of a thread. A chat is listed without the replies in its threads.
     fn list(&self, query: &str) -> Value {
         let query: std::collections::HashMap<_, _> =
@@ -814,7 +814,7 @@ impl State {
         let get = |name: &str| query.get(name).map_or("", |value| value.as_ref());
         let container = get("container_id");
         let time = |item: &Value| -> i64 { item["create_time"].as_str().unwrap().parse().unwrap() };
-        let bots = self.messages.iter().map(|sent| self.listed(sent));
+        let bots = self.messages.iter().map(listed_from_bot);
         let mut found: Vec<Value> = match get("container_id_type") {
             "chat" => {
                 let since: i64 = get("start_time").parse().unwrap();
@@ -916,7 +916,7 @@ impl State {
                 }
             }
             _ if let Some(sent) = self.messages.iter().find(|sent| path == format!("{SEND}/{}", sent.id)) => {
-                json!({"code": 0, "msg": "success", "data": {"items": [self.listed(sent)]}})
+                json!({"code": 0, "msg": "success", "data": {"items": [listed_from_bot(sent)]}})
             }
             _ if path.starts_with(SEND) => {
                 let mut said = self.in_groups.iter().map(|(message, _)| message);

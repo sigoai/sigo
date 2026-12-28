@@ -1,0 +1,218 @@
+//! What the chat apps ask of Bots, and what Bots says. The Runtime wires the two together.
+
+use sigo_types::{
+    BoxFuture,
+    error::DomainError,
+    id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
+};
+
+use crate::{App, Overheard, Question, Result};
+
+pub trait Host: GroupHost + Send + Sync {
+    /// An error says nothing about the Bot. Only `false` means that it is gone.
+    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool>>;
+    fn acquire_lease(&self) -> Box<dyn Send + Sync>;
+    fn changed(&self);
+    fn answer<'a>(
+        &'a self,
+        bot: &'a BotId,
+        app: App,
+        card: &'a DecisionCardId,
+        version: u32,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<Answer>>;
+    /// The Question behind a decision, as it stands now. `None` when it is no Question.
+    fn question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<Question>>>;
+    fn decision_link<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Option<String>>;
+    fn send<'a>(
+        &'a self,
+        bot: &'a BotId,
+        app: App,
+        operation: OperationId,
+        text: &'a str,
+        forwarded: bool,
+    ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
+    /// `None` for a turn that this computer does not have.
+    fn direct_reply<'a>(
+        &'a self,
+        bot: &'a BotId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<Option<DirectReply>>>;
+    /// Stops a turn of the direct chat or of a group. One that is over stays as it is.
+    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<()>>;
+    /// The turn whose failure this decision is about.
+    fn failed_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
+    /// The page of the Bot in Sigo, if this computer can be reached from there.
+    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>>;
+}
+
+/// What became of words that were to answer a decision.
+pub enum Answer {
+    /// They count. The Bot may go on with them in a turn.
+    Taken { turn: Option<TurnId> },
+    /// They settled nothing: it cannot be answered by typing, or not any more.
+    Declined,
+}
+
+/// How far the reply to the owner is.
+pub enum DirectReply {
+    /// At work, with the step in words for the owner.
+    Working {
+        step: &'static str,
+    },
+    /// Over. Without text the turn has nothing to say.
+    Replied(String),
+    /// Somebody stopped it. Nothing follows.
+    Stopped,
+    Failed(TurnFailure),
+}
+
+pub struct TurnFailure {
+    pub cause: FailureCause,
+    /// The decision that tells the owner about it in Sigo.
+    pub card: Option<DecisionCardId>,
+}
+
+pub enum FailureCause {
+    /// The model gave no answer.
+    NoAnswer,
+    /// The model has no quota left, or no longer takes its key.
+    ModelUnavailable,
+    /// Sigo restarted, and what was under way cannot be repeated.
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupAccess {
+    AnswerOnly,
+    Read,
+}
+
+pub enum Admission {
+    Pending,
+    Granted,
+    Declined,
+}
+
+/// Why the owner no longer has to say whether the Bot may answer in a group.
+#[derive(Clone, Copy)]
+pub enum Withdrawn {
+    /// The Bot is not in the group any more, or not allowed to be.
+    Left,
+    /// The owner added the Bot to it.
+    AddedByOwner,
+}
+
+pub struct GroupRequest<'a> {
+    pub bot: &'a BotId,
+    pub app: App,
+    pub group: &'a str,
+    pub name: &'a str,
+}
+
+pub struct GroupTurn<'a> {
+    pub bot: &'a BotId,
+    pub conversation: &'a ConversationId,
+    pub operation: OperationId,
+    pub speaker: &'a str,
+    pub text: &'a str,
+    /// Whether the message was surely for the Bot. The turn of any other one may end in silence.
+    pub mentioned: bool,
+    /// What was written in the thread since its last turn. It must never be saved.
+    pub overheard: &'a [Overheard],
+}
+
+/// How far the reply to a group is.
+pub enum GroupReply {
+    /// The turn may still end without a word, so nothing may show in the group.
+    Undecided,
+    /// The turn is at work and known to reply.
+    Replying,
+    Replied(String),
+    /// The turn is over and has nothing to say.
+    Silent,
+    /// Somebody stopped the turn. Nothing follows.
+    Stopped,
+    /// The turn is over without the reply that it owed.
+    Unfinished,
+}
+
+pub struct Proposal {
+    pub id: String,
+    pub turn: TurnId,
+    pub text: String,
+}
+
+pub trait GroupHost {
+    fn watch_proposals(&self) -> Option<tokio::sync::watch::Receiver<()>>;
+    fn ask<'a>(&'a self, request: GroupRequest<'a>) -> BoxFuture<'a, Result<DecisionCardId>>;
+    fn admission<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Admission>>;
+    fn cancel_question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+        because: Withdrawn,
+        now: i64,
+    ) -> BoxFuture<'a, Result<()>>;
+    fn recover_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        op: &'a OperationId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
+    fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;
+    fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
+    fn open_thread<'a>(
+        &'a self,
+        bot: &'a BotId,
+        app: App,
+        title: &'a str,
+        access: GroupAccess,
+    ) -> BoxFuture<'a, Result<ConversationId>>;
+    fn set_access(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        thread: &ConversationId,
+        access: GroupAccess,
+    ) -> Result<()>;
+    fn end_thread<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+    ) -> BoxFuture<'a, Result<()>>;
+    fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId>>;
+    fn group_reply<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<GroupReply>>;
+    fn proposals<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+    ) -> BoxFuture<'a, Result<Vec<Proposal>>>;
+    fn confirm_proposal<'a>(
+        &'a self,
+        bot: &'a BotId,
+        thread: &'a ConversationId,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<()>>;
+}

@@ -8,147 +8,26 @@ pub use overheard::Overheard;
 use overheard::{Line, Taken};
 
 use crate::{
-    App, Connection, Context, Error, Result,
+    Admission, App, Connection, Context, Error, GroupAccess, GroupRequest, GroupTurn, Result,
+    Withdrawn,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation, quote},
+    inbox::{
+        Addressee, GroupMessage, PAUSED, TOO_LONG, Verdict, Work, group_is_fresh, operation, quote,
+    },
     platform::{Outbound, SendKey},
 };
 use serde::{Deserialize, Serialize};
 use sigo_types::{
-    BoxFuture,
     error::ErrorKind,
-    id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
+    id::{BotId, ConversationId, DecisionCardId},
 };
 use store::{Group, State};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GroupAccess {
-    AnswerOnly,
-    Read,
-}
 
 pub(super) struct AllowedGroup {
     pub id: String,
     pub name: String,
     pub access: GroupAccess,
     pub change_model: bool,
-}
-
-pub enum Admission {
-    Pending,
-    Granted,
-    Declined,
-}
-
-/// Why the owner no longer has to say whether the Bot may answer in a group.
-#[derive(Clone, Copy)]
-pub enum Withdrawn {
-    /// The Bot is not in the group any more, or not allowed to be.
-    Left,
-    /// The owner added the Bot to it.
-    AddedByOwner,
-}
-
-pub struct GroupRequest<'a> {
-    pub bot: &'a BotId,
-    pub app: App,
-    pub group: &'a str,
-    pub name: &'a str,
-}
-
-pub struct GroupTurn<'a> {
-    pub bot: &'a BotId,
-    pub conversation: &'a ConversationId,
-    pub operation: OperationId,
-    pub speaker: &'a str,
-    pub text: &'a str,
-    /// Whether the message was surely for the Bot. The turn of any other one may end in silence.
-    pub mentioned: bool,
-    /// What was written in the thread since its last turn. It must never be saved.
-    pub overheard: &'a [Overheard],
-}
-
-/// How far the reply to a group is.
-pub enum GroupReply {
-    /// The turn may still end without a word, so nothing may show in the group.
-    Undecided,
-    /// The turn is at work and known to reply.
-    Replying,
-    Replied(String),
-    /// The turn is over and has nothing to say.
-    Silent,
-    /// Somebody stopped the turn. Nothing follows.
-    Stopped,
-    /// The turn is over without the reply that it owed.
-    Unfinished,
-}
-
-pub struct Proposal {
-    pub id: String,
-    pub turn: TurnId,
-    pub text: String,
-}
-
-pub trait GroupHost {
-    fn watch_proposals(&self) -> Option<tokio::sync::watch::Receiver<()>>;
-    fn ask<'a>(&'a self, request: GroupRequest<'a>) -> BoxFuture<'a, Result<DecisionCardId>>;
-    fn admission<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Result<Admission>>;
-    fn cancel_question<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-        because: Withdrawn,
-        now: i64,
-    ) -> BoxFuture<'a, Result<()>>;
-    fn recover_turn<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        op: &'a OperationId,
-    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
-    fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;
-    fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
-    fn open_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
-        app: App,
-        title: &'a str,
-        access: GroupAccess,
-    ) -> BoxFuture<'a, Result<ConversationId>>;
-    fn set_access(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-        bot: &BotId,
-        thread: &ConversationId,
-        access: GroupAccess,
-    ) -> Result<()>;
-    fn end_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-    ) -> BoxFuture<'a, Result<()>>;
-    fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId>>;
-    fn group_reply<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<GroupReply>>;
-    fn proposals<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-    ) -> BoxFuture<'a, Result<Vec<Proposal>>>;
-    fn confirm_proposal<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        id: &'a str,
-    ) -> BoxFuture<'a, Result<()>>;
 }
 
 /// Turns that end in silence count too.
@@ -174,8 +53,8 @@ impl Refusal {
             }
             Self::HourlyLimit => "This group has reached its hourly limit. Try again later.",
             Self::Model => "I cannot answer here with my current model.",
-            Self::Paused => "This Bot is paused.",
-            Self::TooLong => "This message is too long. Send it in shorter parts.",
+            Self::Paused => PAUSED,
+            Self::TooLong => TOO_LONG,
         }
     }
 }
@@ -199,7 +78,7 @@ impl Group {
 #[derive(Clone, Copy)]
 pub(crate) struct Asked<'a> {
     pub message: &'a GroupMessage,
-    pub from: Option<&'a PersonId>,
+    pub from: &'a PersonId,
     /// Whether it was surely for the Bot.
     pub mentioned: bool,
 }
@@ -297,7 +176,7 @@ impl Context {
             Verdict::work(Work::Group {
                 group: group.id,
                 message,
-                from: Some(from.clone()),
+                from: from.clone(),
                 mentioned: true,
             })
         } else if group.warned {
@@ -336,7 +215,7 @@ impl Context {
             return Ok(Verdict::work(Work::Group {
                 group: joined.group,
                 message,
-                from: Some(from.clone()),
+                from: from.clone(),
                 mentioned: false,
             }));
         }
@@ -379,16 +258,13 @@ impl Context {
         &self,
         connection: &Connection,
         chat: &ChatId,
-        from: Option<&PersonId>,
+        from: &PersonId,
         said: Option<&str>,
     ) -> String {
         if let Some(name) = said.and_then(label) {
             return name;
         }
-        let known = match from {
-            Some(person) => connection.platform.person_name(chat, person).await,
-            None => None,
-        };
+        let known = connection.platform.person_name(chat, from).await;
         known
             .as_deref()
             .and_then(label)
@@ -405,7 +281,7 @@ impl Context {
         for line in taken.lines() {
             let said = line.speaker.as_deref();
             heard.push(Overheard {
-                speaker: self.speaker(connection, chat, Some(&line.from), said).await,
+                speaker: self.speaker(connection, chat, &line.from, said).await,
                 text: line.text.clone(),
             });
         }

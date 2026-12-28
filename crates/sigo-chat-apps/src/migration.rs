@@ -13,8 +13,8 @@ use sigo_store::StoreError;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 use crate::{
+    GroupReply,
     account::Identity,
-    groups::GroupReply,
     ids::{ChatId, EventId, MessageId, PersonId},
     inbox::Work,
 };

@@ -48,7 +48,7 @@ use crate::{
     account::{Identity, Profile, Region},
     ids::{AppAccountId, PersonId},
     notices::{DecisionNotice, Question},
-    platform::{PairingCode, PairingOffer, Part},
+    platform::{CardLimits, PairingCode, PairingOffer, Part},
     working::Face,
 };
 
@@ -78,6 +78,14 @@ pub(crate) fn is_app_id(id: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
+
+pub(crate) const CARD_LIMITS: CardLimits = CardLimits {
+    // Lark takes five changes a second, and a step that nobody can read is worth none of them.
+    pace: Duration::from_secs(3),
+    changeable_ms: 14 * 86_400_000,
+    // Lark knows the key of a send for an hour.
+    repeatable_ms: 55 * 60_000,
+};
 
 /// So that no answer of the server makes Sigo ask it without a pause.
 const SHORTEST_INTERVAL: Duration = Duration::from_millis(100);

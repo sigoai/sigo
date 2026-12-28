@@ -5,8 +5,9 @@ use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
 use super::ReplyOf;
 use crate::{
+    GroupReply,
     account::App,
-    groups::{GroupReply, UNFINISHED},
+    groups::UNFINISHED,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
 };
 

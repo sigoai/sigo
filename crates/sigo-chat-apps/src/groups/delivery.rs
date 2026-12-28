@@ -1,6 +1,6 @@
 use crate::{
-    Connection, Context, Delivered, Error, Result,
-    groups::GroupReply,
+    Connection, Context, Delivered, Error, GroupReply, Result,
+    backoff::Backoff,
     ids::{ChatId, EventId, MessageId, ThreadId},
     platform::{Outbound, Part, SendKey},
 };
@@ -22,7 +22,7 @@ pub(crate) struct Held(HashMap<ChatId, Retry>);
 
 struct Retry {
     at: Instant,
-    wait: Duration,
+    backoff: Backoff,
 }
 
 impl Held {
@@ -38,11 +38,12 @@ impl Held {
     }
 
     fn failed(&mut self, chat: &ChatId) {
-        let wait = self.0.get(chat).map_or(FIRST_RETRY, |retry| {
-            retry.wait.saturating_mul(2).min(LONGEST_RETRY)
+        let now = Instant::now();
+        let retry = self.0.entry(chat.clone()).or_insert_with(|| Retry {
+            at: now,
+            backoff: Backoff::new(FIRST_RETRY, LONGEST_RETRY),
         });
-        let at = Instant::now() + wait;
-        self.0.insert(chat.clone(), Retry { at, wait });
+        retry.at = now + retry.backoff.wait();
     }
 }
 

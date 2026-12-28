@@ -7,7 +7,7 @@ use super::{
     lark_groups::{MEI, NOT_ALLOWED, TEAM, Team, mei},
     *,
 };
-use sigo_chat_apps::test_support::FakeLark;
+use sigo_chat_apps::test_support::{FakeLark, Sent};
 
 const TOO_LONG: &str = "This message is too long. Send it in shorter parts.";
 
@@ -143,7 +143,7 @@ async fn a_message_that_is_too_long_is_told_after_a_limit_and_holds_up_no_other(
         .await;
     app.say_in_group(mei("om_2", "@Ada hello")).await;
     let sent = team.heard(2).await;
-    let mut words: Vec<_> = sent.iter().map(|sent| sent.words()).collect();
+    let mut words: Vec<_> = sent.iter().map(Sent::words).collect();
     words.sort_unstable();
     assert_eq!(words, ["Hello from Ada.", TOO_LONG]);
     team.end().await;

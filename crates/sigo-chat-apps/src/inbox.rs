@@ -19,6 +19,9 @@ use crate::{
     store::Owner,
 };
 
+pub(crate) const PAUSED: &str = "This Bot is paused.";
+pub(crate) const TOO_LONG: &str = "This message is too long. Send it in shorter parts.";
+
 /// A message in a direct chat is answered for a day.
 pub(crate) const DIRECT_AGE_MS: i64 = 86_400_000;
 /// A group has moved on after half an hour.
@@ -137,8 +140,8 @@ pub(crate) enum Work {
     Group {
         group: String,
         message: GroupMessage,
-        /// Who may stop the answer. A message that was stored before this was kept has nobody.
-        from: Option<PersonId>,
+        /// Who may stop the answer.
+        from: PersonId,
         /// Whether it was surely for the Bot. If not, the Bot may stay silent.
         mentioned: bool,
     },

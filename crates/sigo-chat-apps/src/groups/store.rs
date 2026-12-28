@@ -1,6 +1,6 @@
-use super::{GroupAccess, Refusal};
+use super::Refusal;
 use crate::{
-    Error, Result,
+    Error, GroupAccess, Result,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{
         GroupMessage, Work,
@@ -416,11 +416,11 @@ impl Store {
         account: &str,
         event: &EventId,
         turn: &TurnId,
-        asker: Option<&PersonId>,
+        asker: &PersonId,
         pending: Inflight,
     ) -> Result<()> {
         let (account, event, turn) = (account.to_owned(), event.clone(), turn.clone());
-        let asker = asker.cloned();
+        let asker = asker.clone();
         let Inflight {
             thread,
             chat,
@@ -434,10 +434,8 @@ impl Store {
             tx.execute("INSERT INTO chatapp_group_turns(thread,event,turn,original_chat,message,created)
                 SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM chatapp_group_turns WHERE thread=?1 AND turn=?3)",
                 params![thread.as_str(),event,turn.as_str(),chat,message,now])?;
-            if let Some(asker)=asker {
-                tx.execute("INSERT INTO chatapp_turn_askers(thread,turn,person) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
-                    params![thread.as_str(),turn.as_str(),asker])?;
-            }
+            tx.execute("INSERT INTO chatapp_turn_askers(thread,turn,person) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
+                params![thread.as_str(),turn.as_str(),asker])?;
             tx.execute("UPDATE chatapp_groups SET model_blocked=0 WHERE id=(SELECT group_id FROM chatapp_threads WHERE id=?1)",[thread.as_str()])?;
             tx.commit()?;
             Ok(())

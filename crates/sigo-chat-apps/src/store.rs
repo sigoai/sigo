@@ -142,24 +142,29 @@ impl Store {
         })
     }
 
-    /// Accounts that should be connected: paired ones, those with an open pairing link, and on
-    /// Lark all of them.
+    /// Accounts that should be connected: paired ones, those with an open pairing link, and all of
+    /// them on a chat app where an account connects before it is paired.
     pub(crate) async fn active(&self, now: i64) -> Result<Vec<SavedAccount>> {
         let rows = self
             .sqlite
             .read_async(move |db| {
                 let mut query = db.prepare(&format!(
-                    "SELECT id, bot_id, credential_envelope, {} FROM chatapp_accounts
-                     WHERE credential_envelope IS NOT NULL AND connection_state IN ('connecting', 'connected')
-                       AND (owner IS NOT NULL OR pairing_expires_ms > ?1 OR app = 'lark')",
+                    "SELECT id, bot_id, credential_envelope, {},
+                         owner IS NOT NULL OR COALESCE(pairing_expires_ms > ?1, 0)
+                     FROM chatapp_accounts
+                     WHERE credential_envelope IS NOT NULL
+                       AND connection_state IN ('connecting', 'connected')",
                     Identity::COLUMNS
                 ))?;
                 Ok(query
-                    .query_map([now], sealed_row)?
+                    .query_map([now], |row| Ok((sealed_row(row)?, row.get::<_, bool>(8)?)))?
                     .collect::<rusqlite::Result<Vec<_>>>()?)
             })
             .await?;
-        rows.into_iter().map(|row| self.unseal(row)).collect()
+        rows.into_iter()
+            .filter(|((_, _, _, identity), paired)| *paired || identity.app().connects_unpaired())
+            .map(|(row, _)| self.unseal(row))
+            .collect()
     }
 
     /// An account that waits for the owner to act on its problem.

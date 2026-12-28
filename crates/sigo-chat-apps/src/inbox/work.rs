@@ -8,11 +8,12 @@ use sigo_types::{
     id::ConversationId,
 };
 
-use super::{Words, Work, direct_is_fresh, group_is_fresh, operation};
+use super::{PAUSED, TOO_LONG, Words, Work, direct_is_fresh, group_is_fresh, operation};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
+    backoff::Backoff,
     groups::Asked,
     ids::{ChatId, EventId},
     platform::SendKey,
@@ -51,18 +52,18 @@ impl Work {
 impl Context {
     /// Runs until the Bot is gone or the chat app refuses the credential.
     pub(crate) async fn work(&self, connection: &Connection) -> Result<()> {
-        let mut retry = FIRST_RETRY;
+        let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
         while !self.is_gone(&connection.bot).await {
             match self.work_through(connection).await {
                 Ok(true) => {
-                    retry = FIRST_RETRY;
+                    retry.reset();
                     connection.stored.notified().await;
                 }
                 Err(Error::Rejected) => return Err(Error::Rejected),
                 Ok(false) | Err(_) => {
                     tokio::select! {
                         () = connection.stored.notified() => {}
-                        () = tokio::time::sleep(retry) => retry = (retry * 2).min(LONGEST_RETRY),
+                        () = tokio::time::sleep(retry.wait()) => {}
                     }
                 }
             }
@@ -115,7 +116,7 @@ impl Context {
             } => {
                 let asked = Asked {
                     message,
-                    from: from.as_ref(),
+                    from,
                     mentioned: *mentioned,
                 };
                 self.answer_group(connection, event, group, asked, now)
@@ -226,14 +227,12 @@ impl Context {
                 connection.pause(Boundary::BotCommitted).await;
                 return self.store.begun(&connection.id, event, turn).await;
             }
-            Err(error) if error.code == codes::BOT_PAUSED => "This Bot is paused.",
+            Err(error) if error.code == codes::BOT_PAUSED => PAUSED,
             Err(error) if error.code == codes::MODEL_NOT_READY => {
                 "This Bot needs a model. Check Models in Sigo and send your message again."
             }
             // The Bot will never take it, so trying again would hold up the next messages.
-            Err(error) if error.kind == ErrorKind::InvalidArgument => {
-                "This message is too long. Send it in shorter parts."
-            }
+            Err(error) if error.kind == ErrorKind::InvalidArgument => TOO_LONG,
             Err(error) => return Err(Error::Bot(error.kind)),
         };
         self.store.finish(&connection.id, event).await?;

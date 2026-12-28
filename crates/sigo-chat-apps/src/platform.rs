@@ -1,6 +1,8 @@
 //! Where the core meets the chat apps. Each match is exhaustive, so a new chat app does not
 //! compile until every one of these questions has its answer.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_types::{
@@ -10,12 +12,13 @@ use sigo_types::{
 
 use crate::{
     Connection, Context, Error, FailureCause, Result,
-    account::{App, Identity, Profile},
+    account::{Account, App, Identity, Profile, Status},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question, REPLY},
     store::Store,
     telegram::{self, Telegram},
+    working::Face,
 };
 
 /// The way to each chat app from this computer.
@@ -69,6 +72,23 @@ impl Credential {
             }
         }
     }
+}
+
+/// How far the owner has come with what a chat app asks of them outside of Sigo.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Setup {
+    Lark(lark::Setup),
+}
+
+/// What a chat app allows with the card of a turn at work.
+#[derive(Clone, Copy)]
+pub(crate) struct CardLimits {
+    /// The least time between two steps on one card.
+    pub pace: Duration,
+    /// For how long a card can be changed after it was sent.
+    pub changeable_ms: i64,
+    /// For how long sending it again shows no second one.
+    pub repeatable_ms: i64,
 }
 
 /// One message as the chat app takes it: formatted, and within its size. Only the module that
@@ -178,6 +198,24 @@ impl App {
     }
 }
 
+impl Account {
+    /// The account with the state that its setup shows, where the chat app has one to finish.
+    pub(crate) fn with_setup(self, setup: Option<&Setup>) -> Self {
+        let status = match (self.identity.app(), self.status) {
+            (App::Lark, Status::NotPaired) => {
+                // Before the first check nobody knows, and there is usually something left.
+                let stage = match setup {
+                    Some(Setup::Lark(setup)) => setup.stage(),
+                    None => Some(lark::Stage::Unfinished),
+                };
+                stage.map_or(Status::NotPaired, Status::LarkSetup)
+            }
+            (App::Telegram | App::Lark, status) => status,
+        };
+        Self { status, ..self }
+    }
+}
+
 impl Platform {
     fn app(&self) -> App {
         match self {
@@ -205,6 +243,27 @@ impl Platform {
                 &identity.id,
                 credential,
             )))),
+        }
+    }
+
+    /// Goes on with a connection that is open already.
+    pub(crate) async fn adopt(&self, socket: lark::Socket) {
+        match self {
+            // It has none.
+            Self::Telegram(_) => {}
+            Self::Lark(session) => session.adopt(socket).await,
+        }
+    }
+
+    /// Reads the setup, and the name of the account if that was not known yet. `None` where there is
+    /// nothing to finish on the chat app.
+    pub(crate) async fn check_setup(&self) -> Option<(Setup, Option<String>)> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(session) => {
+                let setup = session.check().await;
+                Some((Setup::Lark(setup), session.learn_name().await))
+            }
         }
     }
 
@@ -259,6 +318,38 @@ impl Platform {
         match self {
             Self::Telegram(_) => Vec::new(),
             Self::Lark(_) => vec![lark::failure(cause, link)],
+        }
+    }
+
+    /// Whether the reply of a turn says why it failed, so that the notice about that is left out.
+    pub(crate) fn replies_tell_failures(&self) -> bool {
+        match self {
+            Self::Telegram(_) => false,
+            Self::Lark(_) => true,
+        }
+    }
+
+    /// `None` where the typing indicator shows that a turn works, and no card does.
+    pub(crate) fn card_limits(&self) -> Option<CardLimits> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(_) => Some(lark::CARD_LIMITS),
+        }
+    }
+
+    /// The card of a turn, where there are cards.
+    pub(crate) fn working(&self, face: &Face, turn: &TurnId) -> Option<Part> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(_) => Some(lark::working(face, turn)),
+        }
+    }
+
+    /// Sends the card of a turn. Unlike [`Self::send`] it tries no other form of it.
+    pub(crate) async fn show(&self, message: Outbound<'_>) -> Result<MessageId> {
+        match self {
+            Self::Telegram(_) => Err(Error::Refused),
+            Self::Lark(session) => session.show(message).await,
         }
     }
 

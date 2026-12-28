@@ -18,6 +18,7 @@ use super::{
 };
 use crate::{
     Connection, Context, Error, Result,
+    backoff::Backoff,
     ids::{ChatId, ThreadId},
     inbox::DIRECT_AGE_MS,
     store::Owner,
@@ -77,7 +78,7 @@ impl Session {
             .since_ms
             .max(to.0.clock.now().0.saturating_sub(DIRECT_AGE_MS));
         let mut token = String::new();
-        let mut retry = FIRST_RETRY;
+        let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
         loop {
             let wait = match self.page(place, since_ms, &token).await {
                 Ok(page) => {
@@ -86,27 +87,26 @@ impl Session {
                         match page.page_token {
                             Some(next) if page.has_more && !next.is_empty() && next != token => {
                                 token = next;
-                                retry = FIRST_RETRY;
+                                retry.reset();
                                 continue;
                             }
                             _ => return Ok(()),
                         }
                     }
-                    retry
+                    retry.wait()
                 }
                 Err(Failure::Core(error)) if error.ends_connection() => return Err(error),
                 Err(Failure::Core(Error::RateLimited(wait))) => wait,
-                Err(Failure::Core(_) | Failure::StaleToken | Failure::WordsRefused) => retry,
+                Err(Failure::Core(_) | Failure::StaleToken | Failure::WordsRefused) => retry.wait(),
                 // A token for the next page does not live for ever.
                 Err(Failure::Refused(_)) if !token.is_empty() => {
                     token.clear();
-                    retry
+                    retry.wait()
                 }
                 // The app may not read this. What was missed then comes with Lark's repeats.
                 Err(Failure::NotPermitted | Failure::Refused(_)) => return Ok(()),
             };
             tokio::time::sleep(wait).await;
-            retry = (retry * 2).min(LONGEST_RETRY);
         }
     }
 

@@ -17,27 +17,19 @@ use tokio::time::Instant;
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, DirectReply, Error, Result,
-    groups::GroupReply,
+    Connection, Context, DirectReply, Error, GroupReply, Result,
+    backoff::Backoff,
     ids::{ChatId, MessageId, PersonId, ThreadId},
-    lark,
-    platform::{Outbound, Platform, SendKey},
+    platform::{CardLimits, Outbound, SendKey},
 };
 
 /// A turn that ends sooner has only its answer.
 const UNNOTICED: Duration = Duration::from_secs(3);
 /// How often a turn at work is looked at.
 const LOOK: Duration = Duration::from_millis(500);
-/// The least time between two steps on one card. Lark takes five changes a second, and a step that
-/// nobody can read is worth none of them.
-const PACE: Duration = Duration::from_secs(3);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 /// A new connection or a press ends such a wait early.
 const LONGEST_RETRY: Duration = Duration::from_secs(3600);
-/// Lark changes no card that is older.
-const CHANGEABLE_MS: i64 = 14 * 86_400_000;
-/// Lark knows the key of a send for an hour. After that the same card would show a second time.
-const REPEATABLE_MS: i64 = 55 * 60_000;
 
 /// How long the cards of an account that is removed may take to say how their turns ended.
 const FAREWELL: Duration = Duration::from_secs(2);
@@ -59,7 +51,7 @@ pub(crate) enum Face {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StoppedBy {
     Name(String),
-    /// Lark did not tell the name of the owner, who reads this in the direct chat.
+    /// The chat app did not tell the name of the owner, who reads this in the direct chat.
     You,
     /// The same in a group.
     Owner,
@@ -114,7 +106,7 @@ struct Gate {
     not_before: Instant,
     /// After a failure, which something new can end.
     retry_at: Instant,
-    retry: Duration,
+    backoff: Backoff,
 }
 
 impl Gate {
@@ -123,7 +115,7 @@ impl Gate {
         Self {
             not_before: now,
             retry_at: now,
-            retry: FIRST_RETRY,
+            backoff: Backoff::new(FIRST_RETRY, LONGEST_RETRY),
         }
     }
 
@@ -136,24 +128,21 @@ impl Gate {
         if let Error::RateLimited(wait) = error {
             self.not_before = now + *wait;
         } else {
-            self.retry_at = now + self.retry;
-            self.retry = (self.retry * 2).min(LONGEST_RETRY);
+            self.retry_at = now + self.backoff.wait();
         }
     }
 
     fn try_now(&mut self) {
         self.retry_at = Instant::now();
-        self.retry = FIRST_RETRY;
+        self.backoff.reset();
     }
 }
 
 impl Context {
     /// Runs as long as the account is connected. A failure here is nobody else's.
     pub(crate) async fn show_work(&self, connection: &Connection) -> Result<()> {
-        let session = match &connection.platform {
-            Platform::Lark(session) => session,
-            // It has the typing indicator.
-            Platform::Telegram(_) => return std::future::pending().await,
+        let Some(limits) = connection.platform.card_limits() else {
+            return std::future::pending().await;
         };
         let mut known = HashSet::new();
         let mut following = FuturesUnordered::new();
@@ -165,7 +154,7 @@ impl Context {
                 known.retain(|turn| still.contains(turn));
                 for turn in turns {
                     if known.insert(turn.id.clone()) {
-                        let follower = Follower::new(self, connection, session, turn);
+                        let follower = Follower::new(self, connection, limits, turn);
                         following.push(follower.run());
                     }
                 }
@@ -182,7 +171,7 @@ impl Context {
     /// Makes every card say that nothing more comes, before the account is removed. A turn of the
     /// direct chat goes on in Sigo. What the chat app does not take in time stays as it is.
     pub(crate) async fn settle_cards(&self, connection: &Connection) {
-        let Platform::Lark(session) = &connection.platform else {
+        let Some(limits) = connection.platform.card_limits() else {
             return;
         };
         let Ok(turns) = self.store.working(&connection.id).await else {
@@ -190,7 +179,7 @@ impl Context {
         };
         let cards = turns.into_iter().filter(|turn| turn.card.is_some());
         let settling: FuturesUnordered<_> = cards
-            .map(|turn| Follower::new(self, connection, session, turn).end())
+            .map(|turn| Follower::new(self, connection, limits, turn).end())
             .collect();
         let _ = tokio::time::timeout(FAREWELL, settling.collect::<Vec<()>>()).await;
     }
@@ -247,7 +236,7 @@ impl Context {
 struct Follower<'a> {
     context: &'a Context,
     connection: &'a Connection,
-    session: &'a lark::Session,
+    limits: CardLimits,
     turn: Turn,
     seen: Instant,
     begun_ms: i64,
@@ -263,7 +252,7 @@ impl<'a> Follower<'a> {
     fn new(
         context: &'a Context,
         connection: &'a Connection,
-        session: &'a lark::Session,
+        limits: CardLimits,
         turn: Turn,
     ) -> Self {
         let now = Instant::now();
@@ -274,7 +263,7 @@ impl<'a> Follower<'a> {
         Self {
             context,
             connection,
-            session,
+            limits,
             turn,
             seen: now,
             begun_ms,
@@ -369,7 +358,8 @@ impl<'a> Follower<'a> {
             Outcome::Stopped => Face::Stopped(match self.stopped_by().await? {
                 None => StoppedBy::Sigo,
                 Some((person, owner)) => {
-                    let name = self.session.name_of(&self.turn.chat, &person).await;
+                    let platform = &self.connection.platform;
+                    let name = platform.person_name(&self.turn.chat, &person).await;
                     match (name, &self.turn.place, owner) {
                         (Some(name), _, _) => StoppedBy::Name(name),
                         (None, Place::Direct, _) => StoppedBy::You,
@@ -397,14 +387,19 @@ impl<'a> Follower<'a> {
             Some(Card {
                 message: None,
                 begun_ms,
-            }) if now.saturating_sub(*begun_ms) <= REPEATABLE_MS => self.send(face, false).await,
+            }) if now.saturating_sub(*begun_ms) <= self.limits.repeatable_ms => {
+                self.send(face, false).await
+            }
             Some(Card {
                 message: Some(message),
                 begun_ms,
-            }) if now.saturating_sub(*begun_ms) <= CHANGEABLE_MS => {
+            }) if now.saturating_sub(*begun_ms) <= self.limits.changeable_ms => {
                 self.context.store.current(self.connection).await?;
-                let part = lark::working(&face, &self.turn.id);
-                match self.session.change(message, &part).await {
+                let platform = &self.connection.platform;
+                let Some(part) = platform.working(&face, &self.turn.id) else {
+                    return self.give_up().await;
+                };
+                match platform.change(message, &part).await {
                     Ok(()) => {}
                     // The card is gone, or nobody can change it any more.
                     Err(Error::Refused) => return self.give_up().await,
@@ -419,7 +414,7 @@ impl<'a> Follower<'a> {
 
     fn is_shown(&mut self, face: Face) {
         self.shown = Some(face);
-        self.next_step = Instant::now() + PACE;
+        self.next_step = Instant::now() + self.limits.pace;
         self.gate.try_now();
     }
 
@@ -436,6 +431,9 @@ impl<'a> Follower<'a> {
                 .begin_card(&connection.id, &self.turn, self.begun_ms);
             begin.await?;
         }
+        let Some(part) = connection.platform.working(&face, &self.turn.id) else {
+            return self.give_up().await;
+        };
         let (thread, reply) = match &self.turn.place {
             Place::Direct => (None, None),
             Place::Group {
@@ -445,12 +443,13 @@ impl<'a> Follower<'a> {
             } => (chat_thread.as_ref(), answers.as_ref()),
         };
         let sent = self
-            .session
+            .connection
+            .platform
             .show(Outbound {
                 chat: &self.turn.chat,
                 thread,
                 reply,
-                part: &lark::working(&face, &self.turn.id),
+                part: &part,
                 key: &SendKey::working(&self.turn.id),
             })
             .await;
@@ -473,7 +472,7 @@ impl<'a> Follower<'a> {
                 Ok(false)
             }
             Err(Error::Refused) => self.give_up().await,
-            // Lark answered, and there is no card. The answer of the turn may come before the next
+            // The chat app answered, and there is no card. The answer of the turn may come before the next
             // try, and then nothing is left to settle.
             Err(
                 error @ (Error::RateLimited(_)

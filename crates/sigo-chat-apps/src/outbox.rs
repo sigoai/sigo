@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use sigo_types::id::BotId;
+use sigo_types::{BoxFuture, id::BotId};
 use tokio::time::Instant;
 
 #[cfg(feature = "test-support")]
@@ -14,7 +14,7 @@ use crate::{
     groups::Held,
     ids::{ChatId, EventId, MessageId},
     notices::Refusals,
-    platform::{Outbound, Part, Platform, SendKey},
+    platform::{Outbound, Part, SendKey},
     store::Owner,
 };
 
@@ -78,32 +78,25 @@ impl Context {
         part: &Part,
         key: &SendKey,
     ) -> Result<Delivered<'a>> {
-        let mut send_after = connection.send_after.lock().await;
-        loop {
-            tokio::time::sleep_until(*send_after).await;
-            self.store.current(connection).await?;
-            let message = Outbound {
-                chat,
-                thread: None,
-                reply: None,
-                part,
-                key,
-            };
-            let sending = connection.sending.read().await;
-            match connection
-                .platform
-                .send(&self.store, &connection.id, message)
-                .await
-            {
-                Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
-                result => {
-                    return result.map(|id| Delivered {
-                        id,
-                        _sending: sending,
-                    });
-                }
-            }
-        }
+        let message = Outbound {
+            chat,
+            thread: None,
+            reply: None,
+            part,
+            key,
+        };
+        self.in_turn(connection, || {
+            Box::pin(async move {
+                let sending = connection.sending.read().await;
+                let platform = &connection.platform;
+                let sent = platform.send(&self.store, &connection.id, message);
+                sent.await.map(|id| Delivered {
+                    id,
+                    _sending: sending,
+                })
+            })
+        })
+        .await
     }
 
     /// Changes a message in the direct chat, in turn with what is sent there.
@@ -113,11 +106,23 @@ impl Context {
         message: &MessageId,
         part: &Part,
     ) -> Result<()> {
+        self.in_turn(connection, || {
+            Box::pin(connection.platform.change(message, part))
+        })
+        .await
+    }
+
+    /// Makes one call after the other, and each again once a limit that the chat app names is over.
+    async fn in_turn<'a, T>(
+        &self,
+        connection: &Connection,
+        call: impl Fn() -> BoxFuture<'a, Result<T>>,
+    ) -> Result<T> {
         let mut send_after = connection.send_after.lock().await;
         loop {
             tokio::time::sleep_until(*send_after).await;
             self.store.current(connection).await?;
-            match connection.platform.change(message, part).await {
+            match call().await {
                 Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
                 result => return result,
             }
@@ -314,11 +319,10 @@ impl Context {
         connection: &Connection,
         notice: &DecisionNotice,
     ) -> Result<bool> {
-        match connection.platform {
-            Platform::Telegram(_) => return Ok(false),
-            Platform::Lark(_) => {}
-        }
-        if notice.kind != NoticeKind::Error || notice.source != NoticeSource::Decision {
+        if !connection.platform.replies_tell_failures()
+            || notice.kind != NoticeKind::Error
+            || notice.source != NoticeSource::Decision
+        {
             return Ok(false);
         }
         let turn = self.host.failed_turn(&connection.bot, &notice.card).await?;

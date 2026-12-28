@@ -14,8 +14,8 @@ use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 use crate::{
     ChatApps, Error,
     account::{Account, Problem, Profile, Region, Status},
-    lark::{self, AppCredential, Setup, Stage, Version},
-    platform::Credential,
+    lark::{self, AppCredential, Stage, Version},
+    platform::{Credential, Setup},
     telegram::Conflict,
 };
 
@@ -23,16 +23,9 @@ impl crate::Context {
     async fn account(&self, account: Account) -> crate::Result<ChatAccount> {
         let groups = self.allowed_groups(&account).await?;
         let setup = self.setup(&account.id);
-        let mut account = account;
-        if account.identity.app() == crate::App::Lark && matches!(account.status, Status::NotPaired)
-        {
-            // Before the first check nobody knows, and there is usually something left.
-            let stage = setup.as_ref().map_or(Some(Stage::Unfinished), Setup::stage);
-            account.status = stage.map_or(Status::NotPaired, Status::LarkSetup);
-        }
-        let mut wire = ChatAccount::from(account);
-        if let Some(App::Lark(lark)) = &mut wire.app {
-            lark.setup = setup.map(LarkSetup::from);
+        let mut wire = ChatAccount::from(account.with_setup(setup.as_ref()));
+        if let (Some(App::Lark(lark)), Some(Setup::Lark(setup))) = (&mut wire.app, setup) {
+            lark.setup = Some(setup.into());
         }
         wire.groups = groups
             .into_iter()
@@ -68,8 +61,8 @@ impl From<Status> for ChatAccountStatus {
     }
 }
 
-impl From<Setup> for LarkSetup {
-    fn from(setup: Setup) -> Self {
+impl From<lark::Setup> for LarkSetup {
+    fn from(setup: lark::Setup) -> Self {
         let named = |state, name| LarkVersion {
             state: LarkVersionState::into(state),
             name,
@@ -221,7 +214,7 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
     ) -> Result<CheckLarkSetupResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
         let account = self
-            .check_lark_setup(account_id(&request.account_id)?)
+            .check_account_setup(account_id(&request.account_id)?)
             .await
             .map_err(DomainError::from)?;
         Ok(CheckLarkSetupResponse {
