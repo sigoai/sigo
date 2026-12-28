@@ -129,15 +129,16 @@ impl BridgePort for WebSurfaceController {
 
     fn explainer_summary(&self, available: bool, count: u32, unread: bool) {
         self.projection
+            .workbench()
             .set_explainer_summary(available, count, unread);
     }
 
     fn waiting_mentions(&self, waiting: bool) {
-        self.projection.report_waiting_mentions(waiting);
+        self.projection.workbench().report_waiting_mentions(waiting);
     }
 
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
-        self.projection.set_web_palette_results(
+        self.projection.workbench().set_web_palette_results(
             items
                 .into_iter()
                 .map(|item| sigo_shell_client::PaletteWebResultItem {

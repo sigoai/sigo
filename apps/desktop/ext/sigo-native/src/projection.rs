@@ -705,23 +705,6 @@ impl ShellProjectionController {
             .set_appearance(theme_preference, resolved_theme, density);
     }
 
-    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
-        self.projection
-            .set_explainer_summary(available, count, has_unread);
-    }
-
-    pub fn report_waiting_mentions(&self, waiting: bool) {
-        self.projection.report_waiting_mentions(waiting);
-    }
-
-    pub fn set_web_palette_results(&self, items: Vec<sigo_shell_client::PaletteWebResultItem>) {
-        self.projection.set_web_palette_results(items);
-    }
-
-    pub fn reset_web_bridge_summaries(&self) {
-        self.projection.reset_web_bridge_summaries();
-    }
-
     /// Projection state for native controllers that act on it.
     #[must_use]
     pub(crate) const fn workbench(&self) -> &WorkbenchProjection {
