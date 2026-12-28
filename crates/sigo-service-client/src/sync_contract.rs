@@ -14,7 +14,7 @@ pub const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE: u16 = 4426;
 
 /// Mutations that a Guest may send. Every other one needs at least a Member (ADR-0112).
 #[rustfmt::skip]
-pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.deleteComment", "tasks.editComment", "tasks.postComment", "tasks.restoreComment", "tasks.setCommentThreadResolution"];
+pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.deleteComment", "tasks.editComment", "tasks.postComment", "tasks.restoreComment", "tasks.setCommentReaction", "tasks.setCommentThreadResolution"];
 
 /// Fields every synced row must carry, by collection. A row without one is a contract violation.
 #[rustfmt::skip]
@@ -23,6 +23,7 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("explainerShares", &["id", "projectId", "version"]),
     ("project_events", &["actorAccountId", "actorName", "createdAt", "fromValue", "id", "kind", "projectId", "toValue"]),
     ("projects", &["createdAt", "icon", "id", "leadAccountId", "name", "repositories", "status", "summary", "targetDate", "updatedAt"]),
+    ("task_comment_reactions", &["accountId", "accountName", "commentId", "createdAt", "emoji", "id", "taskId"]),
     ("task_comment_threads", &["id", "resolution", "taskId"]),
     ("task_comments", &["authorId", "authorName", "body", "createdAt", "deletedAt", "editedAt", "id", "taskId", "threadId", "via"]),
     ("task_completions", &["actorAccountId", "actorName", "createdAt", "id", "taskId"]),

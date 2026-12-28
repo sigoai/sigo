@@ -161,7 +161,11 @@ it("does not count a file of another Workspace", async () => {
 
 it("counts what comments from before this version refer to", async () => {
   const store = openNodeSqliteStore(":memory:");
-  const migrations = TASKS_DO_MIGRATIONS.migrations.filter(({ version }) => version < 35);
+  const { migrations: all } = TASKS_DO_MIGRATIONS;
+  const migrations = all.slice(
+    0,
+    all.findIndex(({ name }) => name === "keep_task_comment_attachments"),
+  );
   runNamespaceMigrations(store, [
     { ...TASKS_DO_MIGRATIONS, migrations },
     COLLAB_REVISIONS_MIGRATIONS,
