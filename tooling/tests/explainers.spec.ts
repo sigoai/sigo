@@ -13,7 +13,7 @@ import { signInAs, startAccountSite, startLocalService } from "./account-fixture
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
-import { openMyExplainers } from "./web-shell-page.ts";
+import { openMyExplainers, sidebarOf, workspacePageRow } from "./web-shell-page.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
@@ -478,7 +478,9 @@ test("opens a 30-day-old Explainer from Older and returns it to Mine", async ({ 
     await page.getByRole("link", { name: new RegExp(title) }).click();
     await expect(content(page).getByText("Previously published.")).toBeVisible();
     await page.getByRole("link", { name: "Back to Explainers" }).click();
-    await expect(page.getByRole("list", { name: "Mine" }).getByRole("link")).toContainText(title);
+    await expect(page.getByRole("list", { name: "My Explainers" }).getByRole("link")).toContainText(
+      title,
+    );
   } finally {
     await site.dispose();
   }
@@ -622,18 +624,36 @@ test("shares a live Explainer with Workspace members and revokes their open read
 
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
     await captureSharing(memberPage, "DeskExplainerList", "workspace");
+    // Only its author has it in My Explainers, still after sharing it.
     const personal = new URL(entry);
     personal.searchParams.set("explainers", "list");
     await memberPage.goto(personal.href);
+    await expect(memberPage.getByRole("heading", { name: "My Explainers" })).toBeVisible();
+    await expect(
+      memberPage.getByRole("heading", { name: "Ask an agent to explain something" }),
+    ).toBeVisible();
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toHaveCount(0);
-    await memberPage.getByRole("tab", { name: "Shared with me" }).click();
-    await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
-    await captureSharing(memberPage, "DeskExplainerList", "shared");
-    await memberPage.getByRole("textbox", { name: "Search titles and text" }).fill("shared anchor");
-    await memberPage
-      .getByRole("list", { name: "Search results" })
-      .getByRole("link", { name: /Retry contract/ })
+    const authorPage = await page.context().newPage();
+    await authorPage.goto(personal.href);
+    const card = authorPage
+      .getByRole("list", { name: "My Explainers" })
+      .getByRole("link", { name: /Retry contract/ });
+    await expect(card).toContainText("Payments");
+    await authorPage.close();
+    // The others reach it from the Workspace, and find its text from the Command palette.
+    await sidebarOf(memberPage).getByRole("link", { name: "Payments", exact: true }).click();
+    await workspacePageRow(memberPage, "Explainers").click();
+    await expect(
+      memberPage
+        .getByRole("list", { name: "Workspace Explainers" })
+        .getByRole("link", { name: /Retry contract/ }),
+    ).toBeVisible();
+    await sidebarOf(memberPage)
+      .getByRole("button", { name: /^Search/ })
       .click();
+    const palette = memberPage.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("combobox").fill("shared anchor");
+    await palette.getByRole("option", { name: /Retry contract/ }).click();
     await expect
       .poll(() =>
         content(memberPage)

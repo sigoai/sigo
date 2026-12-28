@@ -15,6 +15,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -58,7 +59,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
     });
 
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const list = page.getByRole("region", { name: "Task groups" });
     const notice = page.locator('[data-slot="task-toast"]');
     const firstLink = list.getByRole("link", { name: /Fix Safari pay click,/ });

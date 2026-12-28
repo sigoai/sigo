@@ -19,6 +19,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 function description(page: Page) {
   return page.locator('[data-slot="task-description-editor"]');
@@ -37,7 +38,7 @@ function undo(page: Page) {
 }
 
 async function openTask(page: Page, number = 1) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   const url = new URL(page.url());
   url.searchParams.set("task", `PAY-${number}`);
   await page.goto(url.href);

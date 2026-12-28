@@ -9,6 +9,7 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // What is new for one person: unread Tasks and the `Updates` tab (decision 0215, ADR-0112, ADR-0113).
 
@@ -66,7 +67,7 @@ async function stored(page: Page): Promise<string> {
 }
 
 async function openTasks(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await workspacePageRow(page, "Tasks").click();
   await expect(rows(page).first()).toBeVisible();
 }
 
@@ -127,7 +128,8 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
     // The mention also waits in a card (`workspace-waiting-mentions.spec.ts`).
     await page.getByRole("button", { name: "Later" }).click();
     await updatesTab(page).click();
-    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Mentions you1", "New2"]);
+    const list = page.getByRole("region", { name: "Payments Tasks" });
+    await expect(list.getByRole("heading", { level: 2 })).toHaveText(["Mentions you1", "New2"]);
     await expect(rows(page)).toContainText([
       `${CLICK}Mei: @Leen does that settle it for you?`,
       `${APPLE}Mei moved it to In progress`,

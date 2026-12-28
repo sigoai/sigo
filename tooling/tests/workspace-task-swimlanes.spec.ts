@@ -4,6 +4,7 @@ import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -30,7 +31,7 @@ async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
       await createTask({ title: name, priority: "low", statusId: "status_planned" });
     }
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     const display = page.getByRole("button", { name: "Display", exact: true });
     await display.click();

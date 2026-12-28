@@ -17,6 +17,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -49,7 +50,7 @@ async function verifySelection(browser: Browser, platform: ProjectPlatform) {
       statusId: "status_backlog",
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     const list = page.getByRole("region", { name: "Task groups" });
     const bar = page.getByRole("toolbar", { name: "Selected Tasks" });
     const notice = page.locator('[data-slot="task-toast"]');
@@ -151,7 +152,7 @@ async function verifySelection(browser: Browser, platform: ProjectPlatform) {
 
     if (platform === "web") {
       const guest = await fixture.openGuest();
-      await guest.getByRole("tab", { name: "Tasks", exact: true }).click();
+      await workspacePageRow(guest, "Tasks").click();
       const guestList = guest.getByRole("region", { name: "Task groups" });
       await expect(guestList.getByRole("link", { name: /Check Apple Pay/ }).first()).toBeVisible();
       await expect(guestList.getByRole("checkbox")).toHaveCount(0);
@@ -250,7 +251,7 @@ async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform
       }),
     ]);
     const page = await fixture.openMember();
-    await activate(page.getByRole("tab", { name: "Tasks", exact: true }));
+    await activate(workspacePageRow(page, "Tasks"));
     const list = page.getByRole("region", { name: "Task groups" });
     if (process.env.SIGO_DESIGN_SHOTS) {
       const sampleTask = list.getByRole("link", { name: /Remove the legacy coupon table/ });

@@ -2,6 +2,7 @@ import { expect, test, type Browser } from "@playwright/test";
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -32,7 +33,7 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
     }
 
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await workspacePageRow(page, "Tasks").click();
     await page.getByRole("link", { name: /Source only/ }).focus();
     await page.keyboard.press("l");
     await page.getByRole("button", { name: "Manage labels…" }).click();

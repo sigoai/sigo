@@ -13,6 +13,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { workspacePageRow } from "./web-shell-page.ts";
 
 // End-to-end acceptance tests for Workspace Documents tab (SIGO-792, ADR-0069, Decision 0077):
 // empty state, top-level & nested creation, two-context concurrent editing of body + title,
@@ -85,9 +86,9 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
 
     // 1. Open Workspace as Owner -> Documents tab is always visible -> shows empty state.
     const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
-    const documentsTab = leenPage.getByRole("tab", { name: "Documents", exact: true });
-    await expect(documentsTab).toBeVisible();
-    await documentsTab.click();
+    const documentsRow = workspacePageRow(leenPage, "Documents");
+    await expect(documentsRow).toBeVisible();
+    await documentsRow.click();
 
     await expect(leenPage.getByRole("heading", { name: "Write it down once" })).toBeVisible();
     await expect(
