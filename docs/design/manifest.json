@@ -14395,6 +14395,12 @@
           "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {},
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
         }
       ]
     },
@@ -14438,6 +14444,12 @@
           "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {},
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
         }
       ]
     },
@@ -14484,6 +14496,12 @@
           "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {},
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
         }
       ]
     },
@@ -14530,6 +14548,12 @@
           "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {},
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
+          "ticket": "SIGO-1334"
         }
       ]
     }

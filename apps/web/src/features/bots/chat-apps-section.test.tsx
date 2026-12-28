@@ -18,13 +18,15 @@ const account = {
   groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
 };
 
-function open(status?: ChatAccountStatus) {
+function open(status?: ChatAccountStatus, failWrite = false, groups = account.groups) {
   let current = status;
   let failLink = false;
-  const calls = vi.fn((method: string) => {
+  let failRefresh = false;
+  const calls = vi.fn((method: string, input?: Record<string, unknown>) => {
     switch (method) {
       case "ListChatAccounts":
-        return { accounts: current === undefined ? [] : [{ ...account, status: current }] };
+        if (failRefresh) throw new Error("no reply");
+        return { accounts: current === undefined ? [] : [{ ...account, status: current, groups }] };
       case "SubmitTelegramToken":
         current = account.status;
         return { account };
@@ -35,6 +37,18 @@ function open(status?: ChatAccountStatus) {
           expiresAtMs: Date.now() + 600_000,
         };
       case "UpdateAllowedGroup":
+        failRefresh = true;
+        if (failWrite) throw new Error("no reply");
+        if (input?.accountId !== account.id) throw new Error("Unknown account");
+        if (input?.change && typeof input.change === "object" && "case" in input.change) {
+          if (input.change.case === "remove") {
+            groups = groups.filter((group) => group.id !== input.groupId);
+          } else if ("value" in input.change && input.change.value === 2) {
+            groups = groups.map((group) =>
+              group.id === input.groupId ? { ...group, access: 2 } : group,
+            );
+          }
+        }
         return {};
       case "UseHere":
         current = ChatAccountStatus.CONNECTED;
@@ -45,7 +59,9 @@ function open(status?: ChatAccountStatus) {
     }
     throw new Error(method);
   });
-  const rpc = createFakeRpcClient(({ method }) => calls(method));
+  const rpc = createFakeRpcClient(({ method, input }) =>
+    method === "UpdateAllowedGroup" ? calls(method, input) : calls(method),
+  );
   const cache = createTestQueryClient();
   const show = (offline = false) => (
     <QueryClientProvider client={cache}>
@@ -62,6 +78,10 @@ function open(status?: ChatAccountStatus) {
   const view = render(show());
   return {
     calls,
+    recover: () => {
+      failRefresh = false;
+      return cache.refetchQueries();
+    },
     setLinkFailure: (fail: boolean) => {
       failLink = fail;
     },
@@ -222,11 +242,52 @@ test("the owner can retry a failed link request without submitting another token
   expect(calls.mock.calls.filter(([method]) => method === "SubmitTelegramToken")).toHaveLength(1);
 });
 
-test("group reads require explicit confirmation and removal is a separate action", async () => {
+test("a confirmed read grant survives a failed refresh", async () => {
   const { user, calls } = open(ChatAccountStatus.CONNECTED);
   await user.click(await button("Payments access, Answer only"));
   await user.click(screen.getByRole("radio", { name: /Can read/ }));
-  expect(calls).not.toHaveBeenCalledWith("UpdateAllowedGroup");
+  expect(calls).not.toHaveBeenCalledWith("UpdateAllowedGroup", expect.anything());
   await user.click(await button("Allow reads"));
-  expect(calls).toHaveBeenCalledWith("UpdateAllowedGroup");
+  expect(calls).toHaveBeenCalledWith("UpdateAllowedGroup", {
+    accountId: "account",
+    groupId: "group",
+    change: { case: "access", value: 2 },
+  });
+  await screen.findByText("Could not read Chat apps");
+  expect(await button("Payments access, Can read")).toBeDisabled();
+});
+
+test("a lost write reply and failed refresh leave access unknown until the next successful read", async () => {
+  const { user, recover } = open(ChatAccountStatus.CONNECTED, true);
+  await user.click(await button("Payments access, Answer only"));
+  await user.click(screen.getByRole("radio", { name: /Can read/ }));
+  await user.click(await button("Allow reads"));
+  await screen.findByText("Group access is unknown. Try again to check the current access.");
+  expect(screen.queryByText("Answer only")).toBeNull();
+  expect(await button("Try again")).toBeEnabled();
+  await recover();
+  expect(await button("Payments access, Answer only")).toBeEnabled();
+});
+
+test("same-name groups have distinct confirmations and removal survives a failed refresh", async () => {
+  const { user, calls } = open(ChatAccountStatus.CONNECTED, false, [
+    { id: "group-a12345678", name: "Payments", access: 1, changeModel: false },
+    { id: "group-two-87654321", name: "Payments", access: 1, changeModel: false },
+    { id: "group-b12345678", name: "Payments", access: 1, changeModel: false },
+  ]);
+  expect(await button("Payments (a12345678) access, Answer only")).toBeEnabled();
+  expect(await button("Payments (b12345678) access, Answer only")).toBeEnabled();
+  await user.click(await button("Payments (87654321) access, Answer only"));
+  expect(screen.getByText("Access for Payments (87654321)")).toBeVisible();
+  await user.click(await button("Remove group..."));
+  expect(screen.getByText("Remove Payments (87654321)?")).toBeVisible();
+  await user.click(await button("Remove group"));
+  expect(calls).toHaveBeenCalledWith("UpdateAllowedGroup", {
+    accountId: "account",
+    groupId: "group-two-87654321",
+    change: { case: "remove", value: true },
+  });
+  await screen.findByText("Could not read Chat apps");
+  expect(screen.queryByText("Payments (87654321)")).toBeNull();
+  expect(screen.getAllByText(/^Payments \(/)).toHaveLength(2);
 });

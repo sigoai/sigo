@@ -1,4 +1,4 @@
-import { ChatAccountStatus } from "@sigo/daemon-protocol";
+import { ChatAccountStatus, GroupAccess } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -39,13 +39,30 @@ test("the sheet pairs Telegram with the Bot using the link displayed on the phon
     groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
   };
   let current: (Omit<typeof account, "status"> & { status: ChatAccountStatus }) | undefined;
-  const rpc = createFakeRpcClient(({ method }) => {
+  let failRefresh = false;
+  const writes: unknown[] = [];
+  const rpc = createFakeRpcClient(({ method, input }) => {
     switch (method) {
       case "ListChatAccounts":
+        if (failRefresh) throw new Error("no reply");
         return { accounts: current ? [current] : [] };
-      case "UpdateAllowedGroup":
-        current = { ...account, status: ChatAccountStatus.CONNECTED, groups: [] };
+      case "UpdateAllowedGroup": {
+        const group = current?.groups.find(({ id }) => id === input.groupId);
+        if (!current || !group || input.accountId !== current.id) throw new Error("Unknown group");
+        writes.push(input.change);
+        const change = input.change;
+        if (!change || typeof change !== "object" || !("case" in change))
+          throw new Error("Unknown change");
+        if (change.case === "remove") {
+          current = { ...current, groups: [] };
+          return {};
+        }
+        if (change.case !== "access" || !("value" in change) || typeof change.value !== "number")
+          throw new Error("Unknown permission");
+        current = { ...current, groups: [{ ...group, access: change.value }] };
+        failRefresh = true;
         return {};
+      }
       case "SubmitTelegramToken":
         current = account;
         return { account };
@@ -110,10 +127,27 @@ test("the sheet pairs Telegram with the Bot using the link displayed on the phon
     );
     await see("Allow reads");
     await press("chat-apps-confirm");
-    await vi.waitFor(async () => {
-      await act(async () => undefined);
-      expect(root.container.queryAll((n) => n.props.children === "Payments")).toHaveLength(0);
-    });
+    await see("Could not read Chat apps");
+    await see("Can read");
+    const readButton = () =>
+      root.container.queryAll((n) => n.props.accessibilityLabel === "Payments access, Can read")[0];
+    expect(readButton()?.props.disabled).toBe(true);
+    failRefresh = false;
+    await act(async () => cache.refetchQueries());
+    await see("Connected");
+    expect(readButton()?.props.disabled).toBe(false);
+    await act(async () => readButton()?.props.onPress());
+    await see("Remove group...");
+    await act(async () =>
+      root.container.queryAll((n) => n.props.children === "Remove group...")[0]?.props.onPress(),
+    );
+    await see("Remove Payments?");
+    await press("chat-apps-confirm");
+    expect(readButton()).toBeUndefined();
+    expect(writes).toEqual([
+      { case: "access", value: GroupAccess.READ },
+      { case: "remove", value: true },
+    ]);
   } finally {
     await act(async () => root.unmount());
     cache.clear();
