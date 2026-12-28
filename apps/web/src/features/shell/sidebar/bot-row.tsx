@@ -46,7 +46,6 @@ export function BotRow({
           {...botLink(bot.environmentId, bot.id)}
           data-slot="bot-row"
           data-bot-id={bot.id}
-          data-status={status ?? (quiet ? "quiet" : "idle")}
           aria-current={selected ? "page" : undefined}
           title={`${bot.name}\n${line}`}
           className={cn(BOT_ROW, "data-[state=open]:bg-fill-hover")}
