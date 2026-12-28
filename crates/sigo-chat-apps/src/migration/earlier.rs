@@ -130,6 +130,7 @@ impl From<TelegramAccount> for ChatAccounts {
                     })
                     .collect(),
                 groups: old.groups.into_iter().map(Into::into).collect(),
+                cards: Vec::new(),
             }],
         }
     }

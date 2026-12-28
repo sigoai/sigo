@@ -15,13 +15,6 @@ pub(super) enum Event {
     Press(Box<Press>),
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the first button that does something asks who pressed it"
-    )
-)]
 pub(super) struct Press {
     /// Who pressed, in Lark's own words. Nothing in `value` can stand in for it.
     pub operator: PersonId,

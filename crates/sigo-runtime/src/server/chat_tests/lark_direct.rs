@@ -4,33 +4,33 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, FakeLark, Sent, direct_message};
 
-const OWNER: &str = "ou_owner";
-const MESSAGE: &str = "im.message.receive_v1";
+pub(super) const OWNER: &str = "ou_owner";
+pub(super) const MESSAGE: &str = "im.message.receive_v1";
 
-struct Setup {
-    lark: FakeLark,
-    dir: PathBuf,
-    clock: Arc<FakeClock>,
-    model: Arc<dyn ModelAccessPort>,
-    brain: tokio::task::JoinHandle<()>,
+pub(super) struct Setup {
+    pub(super) lark: FakeLark,
+    pub(super) dir: PathBuf,
+    pub(super) clock: Arc<FakeClock>,
+    pub(super) model: Arc<dyn ModelAccessPort>,
+    pub(super) brain: tokio::task::JoinHandle<()>,
 }
 
-struct Paired {
-    setup: Setup,
-    runtime: Runtime,
-    bot: String,
+pub(super) struct Paired {
+    pub(super) setup: Setup,
+    pub(super) runtime: Runtime,
+    pub(super) bot: String,
 }
 
-fn answer(text: &str) -> Value {
+pub(super) fn answer(text: &str) -> Value {
     json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
 }
 
-fn words(sent: &[Sent]) -> Vec<&str> {
+pub(super) fn words(sent: &[Sent]) -> Vec<&str> {
     sent.iter().map(Sent::words).collect()
 }
 
 impl Setup {
-    async fn new(first_answer: Option<Value>) -> Self {
+    pub(super) async fn new(first_answer: Option<Value>) -> Self {
         let (model, brain) = brain(first_answer).await;
         Self {
             lark: FakeLark::start().await,
@@ -41,17 +41,26 @@ impl Setup {
         }
     }
 
-    fn start(&self) -> Runtime {
-        lark::start_with(
+    pub(super) fn start(&self) -> Runtime {
+        self.start_on("env-chat")
+    }
+
+    pub(super) fn start_on(&self, environment: &str) -> Runtime {
+        lark::start_on(
             self.dir.clone(),
             &self.lark,
             Arc::clone(&self.clock),
             Some(Arc::clone(&self.model)),
+            environment,
         )
     }
 
-    async fn paired(first_answer: Option<Value>) -> Paired {
-        let setup = Self::new(first_answer).await;
+    pub(super) async fn paired(first_answer: Option<Value>) -> Paired {
+        Self::new(first_answer).await.pair().await
+    }
+
+    pub(super) async fn pair(self) -> Paired {
+        let setup = self;
         let runtime = setup.start();
         let bot = runtime.create_bot().await;
         let account = lark::connect(&runtime, &bot, APP_ID, APP_SECRET).await;
@@ -70,12 +79,12 @@ impl Setup {
 }
 
 impl Paired {
-    fn lark(&self) -> &FakeLark {
+    pub(super) fn lark(&self) -> &FakeLark {
         &self.setup.lark
     }
 
     /// Until every event is confirmed and has reached the Bot or was turned away.
-    async fn settled(&self) {
+    pub(super) async fn settled(&self) {
         self.lark().wait_until_confirmed().await;
         tokio::time::timeout(PATIENCE, async {
             while self.runtime.has_waiting_events() {
@@ -86,7 +95,7 @@ impl Paired {
         .expect("a stored event never reached the Bot");
     }
 
-    async fn said_by_the_owner(&self) -> Vec<String> {
+    pub(super) async fn said_by_the_owner(&self) -> Vec<String> {
         let items = self.runtime.bot(&self.bot).await.items.into_iter();
         items
             .filter(|item| item.kind == "user_message")
@@ -94,7 +103,7 @@ impl Paired {
             .collect()
     }
 
-    async fn end(self) {
+    pub(super) async fn end(self) {
         self.runtime.stop().await;
         self.setup.brain.abort();
         std::fs::remove_dir_all(self.setup.dir).unwrap();
@@ -533,7 +542,12 @@ async fn a_path_from_lark_requires_a_trusted_device() {
 }
 
 /// Somebody presses a button. Returns what Lark is told, for only them to see.
-async fn press(lark: &FakeLark, person: &str, message: &str, value: Value) -> Option<Value> {
+pub(super) async fn press(
+    lark: &FakeLark,
+    person: &str,
+    message: &str,
+    value: Value,
+) -> Option<Value> {
     let press = json!({"operator": {"open_id": person}, "token": "c-1",
         "action": {"tag": "button", "value": value},
         "context": {"open_message_id": message, "open_chat_id": "oc_ou_owner"}});
@@ -546,7 +560,7 @@ async fn press(lark: &FakeLark, person: &str, message: &str, value: Value) -> Op
     Some(serde_json::from_slice(&data).unwrap())
 }
 
-fn toast(words: &str) -> Value {
+pub(super) fn toast(words: &str) -> Value {
     json!({"toast": {"type": "info", "content": words}})
 }
 

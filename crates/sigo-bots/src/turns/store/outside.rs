@@ -174,10 +174,9 @@ impl TurnStore {
                     (false, false) => OutsideReply::Undecided,
                     (false, true) => OutsideReply::Replying,
                     (true, false) => OutsideReply::Silent,
+                    (true, true) if status == "aborted" => OutsideReply::Stopped,
                     (true, true) if !text.is_empty() => OutsideReply::Replied(text),
-                    (true, true) if status == "aborted" || status == "done" && proposed => {
-                        OutsideReply::Silent
-                    }
+                    (true, true) if status == "done" && proposed => OutsideReply::Silent,
                     (true, true) => OutsideReply::Unfinished,
                 })
             })

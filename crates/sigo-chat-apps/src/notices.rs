@@ -118,6 +118,9 @@ impl Context {
             return Ok(());
         };
         for notice in notices {
+            if self.is_told_by_a_reply(connection, &notice).await? {
+                continue;
+            }
             let account = connection.id.clone();
             let person = owner.person.clone();
             let key = (notice.source.key(), notice.card.to_string(), notice.version);

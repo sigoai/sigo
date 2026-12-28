@@ -2,11 +2,15 @@
 //!
 //! Cards are JSON 2.0, where a property that Lark does not know is an error, so each is a type.
 
+use std::{borrow::Cow, time::Duration};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_types::id::TurnId;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::markdown::{self, Block, Shape};
+use crate::working::{Face, StoppedBy};
 
 /// Lark takes 30 KB for the whole request, in which the card is JSON inside of JSON.
 #[cfg(test)]
@@ -38,6 +42,8 @@ struct Card<'a> {
 struct Config<'a> {
     /// Lark wants it in every card that is changed later.
     update_multi: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width_mode: Option<&'static str>,
     summary: Summary<'a>,
 }
 
@@ -55,7 +61,112 @@ struct Body<'a> {
 #[derive(Serialize)]
 #[serde(tag = "tag", rename_all = "snake_case")]
 enum Element<'a> {
-    Markdown { content: &'a str },
+    Markdown {
+        content: &'a str,
+    },
+    Div {
+        icon: Icon,
+        text: Text<'a>,
+    },
+    Button {
+        #[serde(rename = "type")]
+        look: &'static str,
+        size: &'static str,
+        text: Text<'a>,
+        behaviors: [Behavior<'a>; 1],
+    },
+    ColumnSet {
+        flex_mode: &'static str,
+        horizontal_spacing: &'static str,
+        columns: Vec<Column<'a>>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "standard_icon")]
+struct Icon {
+    token: &'static str,
+    color: &'static str,
+}
+
+/// Words that Lark shows as they are, without Markdown and tags.
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "plain_text")]
+struct Text<'a> {
+    content: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<u8>,
+}
+
+/// What a press does. Lark does not report a button that opens a link.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Behavior<'a> {
+    Callback { value: Value },
+    OpenUrl { default_url: &'a str },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "column")]
+struct Column<'a> {
+    width: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight: Option<u8>,
+    vertical_align: &'static str,
+    elements: Vec<Element<'a>>,
+}
+
+impl<'a> Element<'a> {
+    fn status(icon: Icon, line: &'a str) -> Self {
+        Self::Div {
+            icon,
+            text: Text {
+                content: line,
+                lines: Some(1),
+            },
+        }
+    }
+
+    fn button(label: &'a str, size: &'static str, behavior: Behavior<'a>) -> Self {
+        Self::Button {
+            look: "default",
+            size,
+            text: Text {
+                content: label,
+                lines: None,
+            },
+            behaviors: [behavior],
+        }
+    }
+}
+
+/// How long something took, in the words of a card.
+fn duration(took: Duration) -> String {
+    let count = |number: u64, unit: &str| {
+        let end = if number == 1 { "" } else { "s" };
+        format!("{number} {unit}{end}")
+    };
+    let seconds = took.as_secs();
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => count(seconds.max(1), "second"),
+        (0, minutes) => count(minutes, "minute"),
+        (hours, 0) => count(hours, "hour"),
+        (hours, minutes) => format!("{} {}", count(hours, "hour"), count(minutes, "minute")),
+    }
+}
+
+fn line(face: &Face) -> Cow<'static, str> {
+    match face {
+        Face::Step(step) => Cow::Borrowed(step),
+        Face::Group => "Working".into(),
+        Face::Done(took) => format!("Done in {}", duration(*took)).into(),
+        Face::Stopped(StoppedBy::Name(name)) => format!("Stopped by {name}").into(),
+        Face::Stopped(StoppedBy::You) => "Stopped by you".into(),
+        Face::Stopped(StoppedBy::Owner) => "Stopped by my owner".into(),
+        Face::Stopped(StoppedBy::Asker) => "Stopped by the person who asked".into(),
+        Face::Stopped(StoppedBy::Sigo) => "Stopped in Sigo".into(),
+        Face::Unfinished => "Not finished".into(),
+    }
 }
 
 /// Words that Lark shows as they are. In a text message it knows a mention in any place, and has no
@@ -73,20 +184,71 @@ impl Message {
             .collect()
     }
 
-    fn markdown(part: &[Block]) -> Self {
-        let words = joined(part);
-        let preview = preview(part);
+    fn card(summary: &str, width_mode: Option<&'static str>, elements: Vec<Element<'_>>) -> Self {
         let card = Card {
             schema: "2.0",
             config: Config {
                 update_multi: true,
-                summary: Summary { content: &preview },
+                width_mode,
+                summary: Summary { content: summary },
             },
-            body: Body {
-                elements: vec![Element::Markdown { content: &words }],
-            },
+            body: Body { elements },
         };
         Self::Card(json!(card))
+    }
+
+    fn markdown(part: &[Block]) -> Self {
+        let words = joined(part);
+        let elements = vec![Element::Markdown { content: &words }];
+        Self::card(&preview(part), None, elements)
+    }
+
+    /// The one line of a turn, with `Stop` as long as it works.
+    pub(super) fn working(face: &Face, turn: &TurnId) -> Self {
+        let line = line(face);
+        let (token, color, works) = match face {
+            Face::Step(_) | Face::Group => ("time_outlined", "grey", true),
+            Face::Done(_) => ("yes_outlined", "green", false),
+            Face::Stopped(_) => ("stop_outlined", "grey", false),
+            Face::Unfinished => ("warning_outlined", "red", false),
+        };
+        let status = Element::status(Icon { token, color }, &line);
+        let element = if works {
+            let value = json!({"action": "stop", "turn": turn});
+            let stop = Element::button("Stop", "tiny", Behavior::Callback { value });
+            Element::ColumnSet {
+                flex_mode: "none",
+                horizontal_spacing: "8px",
+                columns: vec![
+                    Column {
+                        width: "weighted",
+                        weight: Some(1),
+                        vertical_align: "center",
+                        elements: vec![status],
+                    },
+                    Column {
+                        width: "auto",
+                        weight: None,
+                        vertical_align: "center",
+                        elements: vec![stop],
+                    },
+                ],
+            }
+        } else {
+            status
+        };
+        Self::card(&disarm(&line), Some("compact"), vec![element])
+    }
+
+    /// Words of Sigo, and the way there.
+    pub(super) fn with_link(words: &str, link: Option<&str>) -> Self {
+        let mut elements = vec![Element::Markdown { content: words }];
+        if let Some(default_url) = link {
+            let open = Behavior::OpenUrl { default_url };
+            elements.push(Element::button("Open in Sigo", "medium", open));
+        }
+        let preview: String = words.graphemes(true).take(PREVIEW).collect();
+        Self::card(&preview, None, elements)
     }
 
     /// The type and the content, which is JSON in a string.
@@ -395,6 +557,28 @@ mod tests {
             let outside: String = card.split('`').step_by(2).collect();
             assert!(!outside.contains("<at"));
         }
+    }
+
+    #[test]
+    fn the_line_of_a_card_says_what_people_would() {
+        for (seconds, words) in [
+            (0, "Done in 1 second"),
+            (42, "Done in 42 seconds"),
+            (60, "Done in 1 minute"),
+            (299, "Done in 4 minutes"),
+            (3_600, "Done in 1 hour"),
+            (7_260, "Done in 2 hours 1 minute"),
+        ] {
+            assert_eq!(line(&Face::Done(Duration::from_secs(seconds))), words);
+        }
+        // A name is no way to mention anybody, and the preview reads tags.
+        let name = Face::Stopped(StoppedBy::Name("<at id=all></at>".to_owned()));
+        let Message::Card(card) = Message::working(&name, &"turn-1".parse().unwrap()) else {
+            panic!("no card")
+        };
+        assert_eq!(card["body"]["elements"][0]["text"]["tag"], "plain_text");
+        let preview = card["config"]["summary"]["content"].as_str().unwrap();
+        assert!(!preview.contains("<at"));
     }
 
     #[test]

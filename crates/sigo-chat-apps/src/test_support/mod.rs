@@ -3,7 +3,7 @@
 mod lark;
 mod telegram;
 
-pub use lark::{APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, Sent, direct_message};
+pub use lark::{APP_ID, APP_SECRET, Edit, FakeLark, NEW_APP_SECRET, Sent, direct_message, status};
 pub use telegram::{Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 
 use std::{sync::Arc, time::Duration};
@@ -23,6 +23,8 @@ pub enum Boundary {
     BeforeTurn,
     BotCommitted,
     NoticeSent,
+    /// The chat app has the card of a turn at work, and its message is not saved.
+    CardSent,
     BeforeEnqueue,
     Enqueued,
     Sent(usize),

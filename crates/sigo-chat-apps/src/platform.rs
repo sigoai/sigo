@@ -9,7 +9,7 @@ use sigo_types::{
 };
 
 use crate::{
-    Connection, Context, Error, Result,
+    Connection, Context, Error, FailureCause, Result,
     account::{Identity, Profile},
     ids::{ChatId, EventId, MessageId, ThreadId},
     lark::{self, AppCredential, Lark},
@@ -107,6 +107,11 @@ impl SendKey {
         Self(format!("notice/{source}/{card}/{version}"))
     }
 
+    /// The card that shows that a turn is at work.
+    pub(crate) fn working(turn: &TurnId) -> Self {
+        Self(format!("working/{turn}"))
+    }
+
     pub(crate) fn proposal(line: &str) -> Self {
         Self(format!("proposal/{line}"))
     }
@@ -197,6 +202,15 @@ impl Platform {
         match self {
             Self::Telegram(_) => telegram::plain(text),
             Self::Lark(_) => lark::plain(text),
+        }
+    }
+
+    /// Tells the owner why a turn has no answer, and what to do. It is empty where the notice about
+    /// the decision does that.
+    pub(crate) fn failure(&self, cause: &FailureCause, link: Option<&str>) -> Vec<Part> {
+        match self {
+            Self::Telegram(_) => Vec::new(),
+            Self::Lark(_) => vec![lark::failure(cause, link)],
         }
     }
 

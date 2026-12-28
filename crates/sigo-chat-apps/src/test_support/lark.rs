@@ -68,6 +68,47 @@ impl Sent {
         };
         words.as_str().unwrap()
     }
+
+    /// The line of a working card, and what `Stop` holds as long as it has that button.
+    pub fn status(&self) -> (&str, Option<&Value>) {
+        status(&self.content).expect("not a working card")
+    }
+
+    pub fn is_status(&self) -> bool {
+        status(&self.content).is_some()
+    }
+}
+
+/// Reads a card as the board BotLarkCards has it: one line, and `Stop` at its right.
+pub fn status(card: &Value) -> Option<(&str, Option<&Value>)> {
+    let [element] = card["body"]["elements"].as_array()?.as_slice() else {
+        return None;
+    };
+    let line = |div: &'_ Value| div["tag"] == "div" && div["icon"]["tag"] == "standard_icon";
+    if line(element) {
+        return Some((element["text"]["content"].as_str()?, None));
+    }
+    let [status, button] = element["columns"].as_array()?.as_slice() else {
+        return None;
+    };
+    let (status, button) = (&status["elements"][0], &button["elements"][0]);
+    if !line(status) || button["text"]["content"] != "Stop" {
+        return None;
+    }
+    let behavior = &button["behaviors"][0];
+    assert_eq!(behavior["type"], "callback");
+    Some((
+        status["text"]["content"].as_str()?,
+        Some(&behavior["value"]),
+    ))
+}
+
+/// A change of a card that people see.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    pub message: String,
+    pub content: Value,
+    pub at: Instant,
 }
 
 struct State {
@@ -83,7 +124,12 @@ struct State {
     faults: VecDeque<Fault>,
     /// Answers to this path that never arrive, though Lark did what was asked.
     lost_answers: VecDeque<String>,
+    /// Requests to this path are never answered, and nothing is done.
+    hanging: Vec<String>,
     messages: Vec<Sent>,
+    edits: Vec<Edit>,
+    /// People in the chats, with their names.
+    members: Vec<(String, String)>,
     send_attempts: Vec<Instant>,
     /// Every request to the HTTP API, with the credentials taken out.
     calls: Vec<Value>,
@@ -122,7 +168,10 @@ impl FakeLark {
                 versions: None,
                 faults: VecDeque::new(),
                 lost_answers: VecDeque::new(),
+                hanging: Vec::new(),
                 messages: Vec::new(),
+                edits: Vec::new(),
+                members: Vec::new(),
                 send_attempts: Vec::new(),
                 calls: Vec::new(),
                 connections: 0,
@@ -314,6 +363,32 @@ impl FakeLark {
         self.sent().await
     }
 
+    /// Every change that Lark made to a card, in order.
+    pub async fn edits(&self) -> Vec<Edit> {
+        self.api.state.lock().await.edits.clone()
+    }
+
+    /// Waits until the card says this.
+    pub async fn wait_for_status(&self, message: &str, line: &str) {
+        self.wait(&format!("The card never said: {line}"), |state| {
+            let mut messages = state.messages.iter();
+            messages.any(|sent| sent.id == message && sent.is_status() && sent.status().0 == line)
+        })
+        .await;
+    }
+
+    pub async fn set_members(&self, members: &[(&str, &str)]) {
+        self.api.state.lock().await.members = members
+            .iter()
+            .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+            .collect();
+    }
+
+    /// From now on nothing at this path is answered.
+    pub async fn hang(&self, path: &str) {
+        self.api.state.lock().await.hanging.push(path.to_owned());
+    }
+
     /// When the Bot tried to send, also where Lark refused.
     pub async fn sends_attempted_at(&self) -> Vec<Instant> {
         self.api.state.lock().await.send_attempts.clone()
@@ -433,6 +508,53 @@ pub fn direct_message(message: &str, person: &str, kind: &str, content: &Value) 
     })
 }
 
+/// The properties that Lark knows of the elements that Sigo uses. Any other one is an error.
+fn is_known_element(element: &Value) -> bool {
+    let known = |value: &Value, names: &[&str]| {
+        let object = value.as_object().unwrap();
+        object.keys().all(|key| names.contains(&key.as_str()))
+    };
+    let is_text =
+        |text: &Value| text["tag"] == "plain_text" && known(text, &["tag", "content", "lines"]);
+    match element["tag"].as_str().unwrap() {
+        "markdown" => known(element, &["tag", "content"]),
+        "div" => {
+            known(element, &["tag", "icon", "text"])
+                && known(&element["icon"], &["tag", "token", "color"])
+                && is_text(&element["text"])
+        }
+        "button" => {
+            known(element, &["tag", "type", "size", "text", "behaviors"])
+                && is_text(&element["text"])
+                && element["behaviors"].as_array().unwrap().iter().all(|b| {
+                    match b["type"].as_str().unwrap() {
+                        "callback" => known(b, &["type", "value"]) && b["value"].is_object(),
+                        "open_url" => known(b, &["type", "default_url"]),
+                        _ => false,
+                    }
+                })
+        }
+        "column_set" => {
+            known(
+                element,
+                &["tag", "flex_mode", "horizontal_spacing", "columns"],
+            ) && element["columns"].as_array().unwrap().iter().all(|column| {
+                column["tag"] == "column"
+                    && known(
+                        column,
+                        &["tag", "width", "weight", "vertical_align", "elements"],
+                    )
+                    && column["elements"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(is_known_element)
+            })
+        }
+        _ => false,
+    }
+}
+
 /// Why Lark refuses a card: only what is known from the real one.
 fn card_problem(card: &Value) -> Option<String> {
     let known = |value: &Value, names: &[&str]| {
@@ -444,6 +566,10 @@ fn card_problem(card: &Value) -> Option<String> {
         || !known(&card["config"], &["update_multi", "summary", "width_mode"])
     {
         return Some("ErrCode: 200621; ErrMsg: parse card json err".to_owned());
+    }
+    let elements = card["body"]["elements"].as_array().unwrap();
+    if !elements.iter().all(is_known_element) {
+        return Some("ErrCode: 200621; ErrMsg: unknown property".to_owned());
     }
     let mut tables = 0;
     for element in card["body"]["elements"].as_array().unwrap() {
@@ -540,6 +666,28 @@ impl State {
         done(data)
     }
 
+    /// Puts another card in the place of one.
+    fn change(&mut self, message: &str, body: &Value) -> Value {
+        let content: Value = serde_json::from_str(body["content"].as_str().unwrap()).unwrap();
+        let mut messages = self.messages.iter_mut();
+        let Some(sent) = messages.find(|sent| sent.id == message) else {
+            return json!({"code": 230_011, "msg": "The message was withdrawn."});
+        };
+        if sent.kind != "interactive" || content["config"]["update_multi"] != true {
+            return json!({"code": 230_001, "msg": "param is invalid"});
+        }
+        if let Some(problem) = card_problem(&content) {
+            return json!({"code": 230_099, "msg": format!("Failed to create card content, ext={problem}; ")});
+        }
+        sent.content = content.clone();
+        self.edits.push(Edit {
+            message: message.to_owned(),
+            content,
+            at: Instant::now(),
+        });
+        json!({"code": 0, "msg": "success", "data": {}})
+    }
+
     /// The answer to a request that has no fault waiting for it.
     fn answer(&self, address: SocketAddr, path: &str, authorized: bool, body: &Value) -> Value {
         let off = json!({"code": 99_991_662, "msg": "app not in use"});
@@ -587,6 +735,14 @@ impl State {
                     || json!({"code": 99_991_672, "msg": "Access denied"}),
                     |items| json!({"code": 0, "msg": "success", "data": {"items": items, "has_more": false}}),
                 )
+            }
+            _ if path.starts_with("/open-apis/im/v1/chats/") && path.ends_with("/members") => {
+                let items: Vec<_> = self
+                    .members
+                    .iter()
+                    .map(|(id, name)| json!({"member_id": id, "name": name}))
+                    .collect();
+                json!({"code": 0, "msg": "success", "data": {"items": items, "has_more": false}})
             }
             _ => json!({"code": 99_991_402, "msg": "not in the fixture"}),
         }
@@ -690,12 +846,18 @@ impl Api {
             if path == SEND {
                 state.send_attempts.push(Instant::now());
             }
+            if state.hanging.iter().any(|hanging| hanging == path) {
+                drop(state);
+                return std::future::pending().await;
+            }
             let fault = state.faults.iter().position(|fault| fault.path == path);
             if let Some(fault) = fault.and_then(|index| state.faults.remove(index)) {
                 (fault.status, fault.headers, fault.body)
             } else {
                 let answer = if method == "POST" && authorized && path.starts_with(SEND) {
                     state.message(path, target.split_once('?'), &body, size)
+                } else if method == "PATCH" && authorized {
+                    state.change(path.rsplit('/').next().unwrap(), &body)
                 } else {
                     state.answer(self.address, path, authorized, &body)
                 };
