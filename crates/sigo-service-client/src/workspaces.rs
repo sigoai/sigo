@@ -61,6 +61,14 @@ pub struct Workspace {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMember {
+    pub account_id: AccountId,
+    pub role: WorkspaceRole,
+    pub email: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CreateWorkspaceInput {
     pub name: String,
@@ -371,6 +379,29 @@ impl ServiceClient {
             .json::<Vec<Workspace>>()
             .await
             .map_err(ServiceError::invalid_http_response)
+    }
+
+    /// The Service only includes email addresses for Workspace Owners.
+    pub async fn list_workspace_members(
+        &self,
+        bearer: &str,
+        workspace_id: &WorkspaceId,
+    ) -> ServiceResult<Vec<WorkspaceMember>> {
+        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/members"))?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        match response.status().as_u16() {
+            200 => response
+                .json()
+                .await
+                .map_err(ServiceError::invalid_http_response),
+            401 => Err(ServiceError::Unauthorized),
+            429 => Err(ServiceError::RateLimited),
+            status => Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            }),
+        }
     }
 
     pub async fn get_workspace(

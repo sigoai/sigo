@@ -35,7 +35,7 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 } else {
                     TaskPriority::Low
                 },
-                owner_id: None,
+                assignee: None,
                 due_date: None,
                 description_markdown: String::new(),
                 description_source: "client".to_owned(),

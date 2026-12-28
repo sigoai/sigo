@@ -162,7 +162,7 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
         title: "t".to_owned(),
         status_id: status_id.parse().unwrap(),
         priority: TaskPriority::None,
-        owner_id: None,
+        assignee: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),

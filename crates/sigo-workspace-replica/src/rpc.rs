@@ -107,7 +107,7 @@ where
         let filters = TaskFilters {
             status: (!filters.status.is_empty()).then_some(filters.status),
             priority: None,
-            owner: (!filters.owner.is_empty()).then_some(filters.owner),
+            assignee: (!filters.assignee.is_empty()).then_some(filters.assignee),
             search: (!filters.search.is_empty()).then_some(filters.search),
         };
         let snapshot = self

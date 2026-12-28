@@ -408,8 +408,9 @@ enum TaskCommand {
         status: Option<String>,
         #[arg(long)]
         priority: Option<String>,
+        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
         #[arg(long)]
-        owner: Option<String>,
+        assignee: Option<String>,
         #[arg(long)]
         search: Option<String>,
     },
@@ -432,8 +433,9 @@ enum TaskCommand {
         status: Option<String>,
         #[arg(long)]
         priority: Option<String>,
+        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
         #[arg(long)]
-        owner: Option<String>,
+        assignee: Option<String>,
         #[arg(long)]
         due_date: Option<String>,
     },
@@ -450,8 +452,9 @@ enum TaskCommand {
         status: Option<String>,
         #[arg(long)]
         priority: Option<String>,
+        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
         #[arg(long)]
-        owner: Option<String>,
+        assignee: Option<String>,
         #[arg(long)]
         due_date: Option<String>,
     },

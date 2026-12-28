@@ -59,7 +59,7 @@ fn sample_task_entity(id: &str, number: i64, title: &str, priority: &str) -> Rep
             "title": title,
             "statusId": "status_planned",
             "priority": priority,
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": format!("Details for {title}"),
             "descriptionSource": "client",
@@ -87,6 +87,24 @@ fn status_entities() -> Vec<ReplicaEntity> {
                 .unwrap()
         })
         .collect()
+}
+
+#[test]
+fn invalid_assignees_are_rejected_before_queueing() {
+    for payload in [
+        json!({"id": "task-1", "ownerId": "acct-a"}),
+        json!({"id": "task-1", "assignee": "acct-a"}),
+        json!({"id": "task-1", "assignee": {"kind": "member", "accountId": ""}}),
+        json!({"id": "task-1", "assignee": {"kind": "member", "accountId": "acct-a", "botId": "bot-a"}}),
+        json!({"id": "task-1", "assignee": {"kind": "bot", "botId": "bot-a"}}),
+    ] {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: UPDATE_TASK_MUTATION.to_owned(),
+            payload,
+        };
+        assert!(validate_replica_mutation(&mutation).is_err());
+    }
 }
 
 #[tokio::test]
@@ -194,7 +212,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 ReplicaMutation {
                     mutation_id: m1.parse().unwrap(),
                     mutation_type: CREATE_TASK_MUTATION.to_owned(),
-                    payload: json!({ "id": new_task_id, "title": "Queued offline task" }),
+                    payload: json!({ "id": new_task_id, "title": "Queued offline task", "assignee": {"kind": "member", "accountId": "acct-b"} }),
                 }
             )
             .await
@@ -210,7 +228,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 ReplicaMutation {
                     mutation_id: m2.parse().unwrap(),
                     mutation_type: UPDATE_TASK_MUTATION.to_owned(),
-                    payload: json!({ "id": "task-1", "title": "Updated offline title" }),
+                    payload: json!({ "id": "task-1", "title": "Updated offline title", "assignee": {"kind": "member", "accountId": "acct-a"} }),
                 }
             )
             .await
@@ -241,6 +259,10 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap()
         .unwrap();
     assert_eq!(viewed.task.title, "Updated offline title");
+    assert_eq!(
+        serde_json::to_value(&viewed.task).unwrap()["assignee"],
+        json!({"kind": "member", "accountId": "acct-a"})
+    );
     assert_eq!(viewed.comments.len(), 1);
     assert_eq!(viewed.comments[0].body, "Offline comment");
 
@@ -256,6 +278,10 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap();
     assert_eq!(queued_view.task.title, "Queued offline task");
     assert_eq!(queued_view.task.number, None);
+    assert_eq!(
+        serde_json::to_value(&queued_view.task).unwrap()["assignee"],
+        json!({"kind": "member", "accountId": "acct-b"})
+    );
 
     // Verify offline completion SQL query matches `crates/sigo-cli/src/completion.rs` verbatim.
     let db_path = dir.join(REPLICA_DATABASE_FILE);
@@ -666,7 +692,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Parent",
             "statusId": "status_accepted",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -693,7 +719,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Child",
             "statusId": "status_planned",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -720,7 +746,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "title": "Duplicate",
             "statusId": "status_duplicate",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",
@@ -1087,7 +1113,7 @@ async fn subtasks_move_optimistic_tree() {
             "title": id,
             "statusId": "status_planned",
             "priority": "none",
-            "ownerId": null,
+            "assignee": null,
             "dueDate": null,
             "descriptionMarkdown": "",
             "descriptionSource": "client",

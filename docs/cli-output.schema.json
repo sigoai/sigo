@@ -889,12 +889,37 @@
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
               },
-              "ownerId": {
+              "assignee": {
                 "anyOf": [
                   {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "member"
+                      },
+                      "accountId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": ["kind", "accountId"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "bot"
+                      },
+                      "botId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": ["kind", "botId"],
+                    "additionalProperties": false
                   },
                   {
                     "type": "null"
@@ -1000,7 +1025,7 @@
               "title",
               "statusId",
               "priority",
-              "ownerId",
+              "assignee",
               "dueDate",
               "descriptionSource",
               "projectId",
@@ -1273,12 +1298,37 @@
               "type": "string",
               "enum": ["urgent", "high", "medium", "low", "none"]
             },
-            "ownerId": {
+            "assignee": {
               "anyOf": [
                 {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "member"
+                    },
+                    "accountId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": ["kind", "accountId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "bot"
+                    },
+                    "botId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": ["kind", "botId"],
+                  "additionalProperties": false
                 },
                 {
                   "type": "null"
@@ -1387,7 +1437,7 @@
             "title",
             "statusId",
             "priority",
-            "ownerId",
+            "assignee",
             "dueDate",
             "descriptionMarkdown",
             "descriptionSource",
@@ -1690,12 +1740,37 @@
               "type": "string",
               "enum": ["urgent", "high", "medium", "low", "none"]
             },
-            "ownerId": {
+            "assignee": {
               "anyOf": [
                 {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "member"
+                    },
+                    "accountId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": ["kind", "accountId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "bot"
+                    },
+                    "botId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": ["kind", "botId"],
+                  "additionalProperties": false
                 },
                 {
                   "type": "null"
@@ -1804,7 +1879,7 @@
             "title",
             "statusId",
             "priority",
-            "ownerId",
+            "assignee",
             "dueDate",
             "descriptionMarkdown",
             "descriptionSource",
