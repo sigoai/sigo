@@ -122,9 +122,10 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
 
     await client.windowSetSize({ width: 1280, height: 800 });
     await expect.poll(shown).toBe(true);
-    await expect
-      .poll(async () => (await client.paneGridText(PANE)).text, { timeout: 15_000 })
-      .toContain("KEYS[]");
+    // The first read can come before the terminal is there.
+    await expect(async () =>
+      expect((await client.paneGridText(PANE)).text).toContain("KEYS[]"),
+    ).toPass({ timeout: 15_000 });
     const space = (await rows()).find((id) => id.includes("probe-space"));
     expect(space).toBeDefined();
     await client.call("test.window.clickTerminal", { paneId: PANE });
@@ -190,6 +191,9 @@ test.describe("native Desktop navigation in its other states @desktop-native", (
       await expect.poll(shown).toBe(false);
       await picture("folded");
       await client.windowSetSize({ width: 760, height: 800 });
+      // The list is folded at both widths, so nothing in view says when the shell knows the new one
+      // (measured: less than 100 ms). A click before that is one in the wide window.
+      await new Promise((resolve) => setTimeout(resolve, 500));
       await clickView(client, "workbench-sidebar-toggle");
       await expect.poll(veiled).toBe(true);
       await client.windowSetSize({ width: 1280, height: 800 });
