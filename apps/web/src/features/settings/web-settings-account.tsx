@@ -31,7 +31,7 @@ function AccountBody({ service }: { service: URL }) {
   const account = useQuery(accountSessionQuery(service));
   const navigate = useNavigate();
   const leave = useSignOut(service, (unreached) => {
-    void navigate({ to: "/login", state: signedOutState(unreached) });
+    return navigate({ to: "/login", state: signedOutState(unreached) });
   });
   if (account.isPending) return <Skeleton className="h-10 w-full" />;
   if (account.isError)

@@ -66,7 +66,7 @@ export function AccountHeader({
   const navigate = useNavigate();
   const desktopHost = useDesktopHost();
   const leave = useSignOut(service, (unreached) => {
-    if (!desktopHost) void navigate({ to: "/login", state: signedOutState(unreached) });
+    if (!desktopHost) return navigate({ to: "/login", state: signedOutState(unreached) });
   });
   return (
     <>
