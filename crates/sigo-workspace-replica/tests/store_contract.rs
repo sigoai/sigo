@@ -1580,7 +1580,7 @@ async fn comment_store() -> (
 ) {
     let clock = test_clock();
     let dir = temp_state_dir("sigo-comment-text");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock.clone())
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
         .await
         .unwrap();
     let scope = WorkspaceReplicaScope {
@@ -1814,10 +1814,10 @@ async fn finished_writes_leave_after_a_day_without_a_new_write() {
     let sent = comment_change("sent", Some("was sent"));
     store.apply_delta(&scope, &ws, 2, sent).await.unwrap();
 
-    clock.advance(Duration::from_secs(23 * 60 * 60));
+    clock.advance(Duration::from_hours(23));
     assert!(store.save_catalog(&scope, vec![pay()]).await.unwrap());
     assert!(outbox_text(&dir).contains("was refused"));
-    clock.advance(Duration::from_secs(2 * 60 * 60));
+    clock.advance(Duration::from_hours(2));
     // The daemon reads the catalog again and again, also when nobody writes.
     assert!(store.save_catalog(&scope, vec![pay()]).await.unwrap());
     let text = outbox_text(&dir);
