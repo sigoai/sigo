@@ -77,13 +77,10 @@ pub struct ChatAnswerInput {
 
 impl From<ChatAnswerInput> for sigo_chat_client::ChatAnswer {
     fn from(answer: ChatAnswerInput) -> Self {
+        let option_ids = answer.option_ids.into_iter();
         Self::new(
             answer.question_id.into_inner(),
-            answer
-                .option_ids
-                .into_iter()
-                .map(JsId::into_inner)
-                .collect(),
+            option_ids.map(JsId::into_inner).collect(),
             answer.text,
         )
     }
