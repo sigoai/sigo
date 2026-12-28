@@ -4,7 +4,7 @@ status: accepted
 
 # Chat Apps: Reaching a Bot from Telegram, Lark and Slack
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up), and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (when the owner has named a directory). Revised on 2026-12-27 against the code after SIGO-1320 and the Bot API reference.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up), and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (when the owner has named a directory). Revised on 2026-12-27 against the code after SIGO-1320 and the Bot API reference. Amended by [ADR-0119](./0119-lark-as-a-chat-app.md) for the setup of Lark, follow-ups in a thread, what is shown while a turn works, and when a message is confirmed.
 
 A Bot can be reached only from Sigo's own apps. People want to message it where they already talk, and a team wants to ask it in a group. Two products were read for this, not tested: Orca (Telegram, Lark and iMessage held by its desktop process, Slack through its cloud) and berth (one shared Telegram bot, private chats only, ADR 0306). The platform rules below are from the official documentation of Telegram, Slack and Lark, read on 2026-12-26.
 
@@ -32,11 +32,11 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 
 ### The computer connects to the chat app itself (P1, P3)
 
-| Chat app | Connection, opened from the computer | The owner supplies                       |
-| -------- | ------------------------------------ | ---------------------------------------- |
-| Telegram | Long polling (`getUpdates`)          | The bot token from BotFather             |
-| Lark     | Long connection (WebSocket)          | Nothing: scanning a code creates the app |
-| Slack    | Socket Mode                          | A bot token and an app-level token       |
+| Chat app | Connection, opened from the computer | The owner supplies                                                  |
+| -------- | ------------------------------------ | ------------------------------------------------------------------- |
+| Telegram | Long polling (`getUpdates`)          | The bot token from BotFather                                        |
+| Lark     | Long connection (WebSocket)          | An App ID and App Secret ([ADR-0119](./0119-lark-as-a-chat-app.md)) |
+| Slack    | Socket Mode                          | A bot token and an app-level token                                  |
 
 - **Nothing passes through the relay,** not even sealed. Sigo's servers learn neither that a Bot has a chat account nor when it is used. It works with the relay down, and without an account service.
 - **The Runtime process holds the connections.** It keeps a lease while a Bot on the computer has a connected chat account, so it stays up there and still exits when idle everywhere else. Credentials and chat-app code stay out of the Host daemon.
@@ -155,7 +155,7 @@ Each names what to do next (P1).
 - **Receive through the sealed webhook ingress of the relay.** The first draft, chosen because a hibernated Cloud computer cannot hold a connection. Cloud computers are not planned ([ADR-0098](./0098-web-workbench-through-the-relay.md)), and a VPS is a computer like any other. Without them it only costs: the relay would have to answer Slack's and Lark's address checks, Lark's is encrypted once an Encrypt Key is set, Lark's scan-to-create cannot fill in the address, and Telegram's webhook secret is a fixed header the relay sees, so the relay could forge the owner's messages. A webhook source can be added behind the same inbound type if Cloud computers return.
 - **One bot run by Sigo for all users** (berth). Rejected above.
 - **Several chat accounts of one app per Bot** (Orca allows eight). Rejected: a Bot is one identity, and a second Telegram bot for it has no use that a second Bot does not serve better.
-- **Follow a thread without a mention, and buffer 20 lines of what others said** (Orca). Rejected: it needs every message of the group, which is Telegram with privacy mode off and a sensitive permission on Lark, and it keeps what people did not say to the Bot.
+- **Follow a thread without a mention, and buffer 20 lines of what others said** (Orca). Rejected here, and adopted in a narrower form by [ADR-0119](./0119-lark-as-a-chat-app.md): it needs every message of the group, which is Telegram with privacy mode off and a sensitive permission on Lark, and it keeps what people did not say to the Bot.
 - **Fetch recent history from the platform on a mention.** Rejected for now: Telegram has no such call, Lark needs the same sensitive permission, and Slack allows one request a minute outside its Marketplace.
 - **Settle a decision with a button in the chat app** (Orca, also in groups; berth, for single writes). Rejected: an approval would be worth as much as the chat account's password.
 - **A list of invited people per Bot** (Orca). Rejected for the first version: in a group nobody can start work without the owner anyway, and the group is the unit the owner thinks in.
