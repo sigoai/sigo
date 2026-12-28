@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { SignOutGate } from "../features/account/sign-out-gate.tsx";
 import { DesktopHostBridgeSync } from "../features/desktop-host/desktop-host-bridge-sync.tsx";
 import { DesktopHostContext } from "../features/desktop-host/use-desktop-host.ts";
 import { DevHud } from "../features/dev-hud/dev-hud.tsx";
@@ -89,16 +90,19 @@ function RootDocument({ children }: { children: ReactNode }) {
  */
 function RootLayout() {
   const { queryClient, desktopHost } = Route.useRouteContext();
+  const content = (
+    <>
+      {desktopHost && <DesktopHostBridgeSync />}
+      <Outlet />
+      <DevHud />
+      <Toaster containerAriaLabel="Notifications" />
+    </>
+  );
   return (
     <QueryClientProvider client={queryClient}>
       <DesktopHostContext value={desktopHost}>
         <MotionProvider>
-          <ClientOnly>
-            {desktopHost && <DesktopHostBridgeSync />}
-            <Outlet />
-            <DevHud />
-            <Toaster containerAriaLabel="Notifications" />
-          </ClientOnly>
+          <ClientOnly>{desktopHost ? content : <SignOutGate>{content}</SignOutGate>}</ClientOnly>
         </MotionProvider>
       </DesktopHostContext>
     </QueryClientProvider>

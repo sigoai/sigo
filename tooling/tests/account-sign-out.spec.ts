@@ -12,7 +12,8 @@ import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixtu
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runSigo } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { openSettings, signOutFromSidebar } from "./web-shell-page.ts";
+import { openSettings, sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { space, writeSpaces } from "./web-spaces.ts";
 
 // Signing out ends this browser's trust (ADR-0098, SIGO-1272): each reachable computer drops the
 // device, the browser deletes its keys, and an unreachable computer is named instead of blocking.
@@ -27,6 +28,7 @@ test.beforeEach(async ({ browser, page }) => {
   test.setTimeout(120_000);
   root = mkdtempSync("/tmp/hb-sign-out-");
   core = await startCore(join(root, "core"), "sign-out-probe");
+  await writeSpaces(core.socketPath, [space("private-space", "t7")]);
   const github = fakeGitHub();
   site = await startAccountSite({ persistRoot: join(root, "service"), github, email: "recording" });
   const owner = await createTestAccount(await site.service.d1(), {
@@ -98,6 +100,89 @@ async function openComputer(page: Page): Promise<void> {
   await page.goto(linked!.remoteHref);
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
   await expect(connected(page)).toBeVisible({ timeout: 20_000 });
+}
+
+for (const phase of ["notify", "session", "keys", "close"] as const) {
+  test(`sign-out survives interruption during ${phase} without showing the workbench`, async ({
+    page,
+    context,
+  }) => {
+    await openComputer(page);
+    const origin = linked!.site.service.origin.origin;
+    const tokenKey = `sigo-account:${origin}`;
+    const other = phase === "notify" ? await context.newPage() : undefined;
+    if (other) {
+      await other.goto(linked!.site.entry);
+      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toBeVisible();
+    }
+
+    await page.getByRole("link", { name: "private-space" }).click();
+    await expect(page.getByRole("tab", { name: "Shell" })).toBeVisible({ timeout: 20_000 });
+    // Hold the first operation of the selected phase until this document is gone.
+    if (phase === "keys") {
+      await page.evaluate((key) => {
+        const open = indexedDB.open.bind(indexedDB);
+        indexedDB.open = (name, version) => {
+          if (name === "sigo-device" && !localStorage.getItem(key)) {
+            document.body.dataset.deletingKeys = "true";
+            const request = open(name, version);
+            Object.defineProperty(request, "onsuccess", { set() {} });
+            return request;
+          }
+          return open(name, version);
+        };
+      }, tokenKey);
+    } else {
+      const path = phase === "session" ? "/api/auth/sign-out" : "/v1/account/environments";
+      // Either tab may acquire the sign-out lock. Hold its request until the initiating tab leaves.
+      await context.route(
+        `**${path}`,
+        async (route) => {
+          await page.evaluate(() => {
+            document.body.dataset.paused = "true";
+          });
+          await page.waitForEvent("framenavigated").catch(() => undefined);
+          await route.continue().catch(() => undefined);
+        },
+        { times: 1 },
+      );
+    }
+    await signOutFromSidebar(page);
+    await expect(page.getByRole("status").filter({ hasText: "Signing out" })).toBeVisible();
+    await expect(sidebarOf(page)).toHaveCount(0);
+    await expect(connected(page)).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Shell" })).toHaveCount(0);
+    await expect(
+      page.locator(phase === "keys" ? "body[data-deleting-keys]" : "body[data-paused]"),
+    ).toHaveCount(1);
+    if (other) {
+      await expect(sidebarOf(other)).toHaveCount(0);
+      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toHaveCount(0);
+      await expect(other.getByText("Signing out...")).toBeVisible();
+    }
+    if (phase === "close") {
+      await page.close();
+      page = await context.newPage();
+    }
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[data-slot="computer-surface"], [data-slot="space-row"]')) {
+          document.documentElement.dataset.exposedAccount = "true";
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    });
+    if (phase === "close") await page.goto(linked!.remoteHref);
+    else await page.reload();
+    await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({
+      timeout: 20_000,
+    });
+    if (other) await expect(other.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+    await expect(page.locator("html[data-exposed-account]")).toHaveCount(0);
+    expect(await page.evaluate((key) => localStorage.getItem(key), tokenKey)).toBeNull();
+    expect(await deviceKeyScopes(page)).toEqual([]);
+    expect(trustedDevices()).toEqual([]);
+  });
 }
 
 test("signing out from Settings revokes this browser and deletes its key; signing in again enrolls a new device", async ({
