@@ -16,7 +16,6 @@ import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
   formatShortDueDate,
-  formatTaskUpdatedTime,
   TaskOwnerAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
@@ -25,6 +24,7 @@ import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-contro
 import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { TaskListRowMenu } from "./task-list-row-menu.tsx";
 import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
+import { TaskNewsTime, TaskRowEnd, TaskRowTitle, type TaskRowNews } from "./task-news.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -52,6 +52,10 @@ export interface TaskListRowProps {
     readonly progress: SubTaskProgress | undefined;
   };
   readonly status: TaskStatusRow | undefined;
+  /** This person has not read everything about it. */
+  readonly hasNews?: boolean | undefined;
+  /** Says what is new, in place of what is known about the Task. */
+  readonly news?: TaskRowNews | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly project?: WorkspaceProject | undefined;
@@ -86,6 +90,8 @@ export function TaskListRow({
   workspaceKey,
   hierarchy,
   status,
+  hasNews = false,
+  news,
   statuses,
   members,
   project,
@@ -129,14 +135,13 @@ export function TaskListRow({
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}`;
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
 
-  const showDue = shouldShowDueDateInRow(task.dueDate, now);
+  const showDue = !news && shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
 
   const ownerName = task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null;
-  const updatedText = formatTaskUpdatedTime(task.updatedAt, now);
 
   return (
     <div
@@ -288,11 +293,11 @@ export function TaskListRow({
             <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
           </>
         )}
-        <span className="min-w-0 truncate">{task.title}</span>
+        <TaskRowTitle title={task.title} hasNews={hasNews} news={news} />
       </a>
 
       <SubTaskProgressChip
-        progress={hierarchy?.progress}
+        progress={news ? undefined : hierarchy?.progress}
         statuses={statuses}
         appearance="plain"
         className={LIST_ROW_ROOM.subTasks}
@@ -349,7 +354,7 @@ export function TaskListRow({
         </span>
       ) : null}
 
-      {project && (
+      {!news && project && (
         <TaskProjectChip
           project={project}
           onOpen={onOpenProject}
@@ -357,7 +362,7 @@ export function TaskListRow({
         />
       )}
 
-      {labels && (
+      {!news && labels && (
         <TaskLabelControls
           task={task}
           labels={labels}
@@ -368,6 +373,8 @@ export function TaskListRow({
           onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}
         />
       )}
+
+      {news && <TaskNewsTime news={news} now={now} />}
 
       {/* Owner avatar */}
       {canMutate ? (
@@ -397,10 +404,7 @@ export function TaskListRow({
         <TaskOwnerAvatar name={ownerName} />
       )}
 
-      {/* Updated relative time */}
-      <span className="w-8.5 flex-none text-right text-label text-fg-muted tabular-nums">
-        {updatedText}
-      </span>
+      <TaskRowEnd updatedAt={task.updatedAt} news={news} now={now} />
 
       {/* Row overflow menu for Delete Task (hidden for Guests) */}
       {canMutate && (

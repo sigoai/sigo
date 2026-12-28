@@ -69,6 +69,7 @@ export function ProjectTaskKanban({
   members,
   projects,
   selection,
+  updates,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [collapsedLanes, setCollapsedLanes] = useState<ReadonlySet<string>>(() => new Set());
@@ -182,6 +183,7 @@ export function ProjectTaskKanban({
       parent: task.parentTaskId === null ? undefined : tasksById.get(task.parentTaskId),
       progress: progressByParent.get(task.id),
       canMutate,
+      hasNews: updates?.has(task.id) ?? false,
       labels,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
       hideOwner: column.group.dimension === "owner" || column.lane?.dimension === "owner",

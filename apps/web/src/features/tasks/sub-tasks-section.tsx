@@ -35,6 +35,7 @@ export function SubTasksSection({
   childrenByParent,
   progressByParent,
   statuses,
+  updates,
   projects,
   members,
   workspace,
@@ -60,6 +61,8 @@ export function SubTasksSection({
   readonly childrenByParent: ReadonlyMap<string, readonly TaskRow[]>;
   readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
   readonly statuses: readonly TaskStatusRow[];
+  /** What this person has not read, by Task. */
+  readonly updates?: ReadonlyMap<string, unknown> | undefined;
   readonly projects: readonly WorkspaceProject[];
   readonly members: readonly WorkspaceMember[];
   readonly workspace: Workspace;
@@ -276,6 +279,7 @@ export function SubTasksSection({
             <SubTaskRow
               key={row.id}
               task={row}
+              hasNews={updates?.has(row.id) ?? false}
               move={moves.forRow(row)}
               highlighted={revealedTaskIds?.includes(row.id)}
               statuses={statuses}

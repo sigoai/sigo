@@ -39,9 +39,15 @@ interface TaskViewTabsProps {
   readonly onFormChange: (form: TaskViewFormTarget | null) => void;
 }
 
-/** Says in words what the lock shows. */
-function viewLabel({ name, saved }: TaskViewTab): string {
+/** Says in words what the lock and the number show. */
+function viewLabel({ name, saved, newCount }: TaskViewTab): string {
+  if (newCount) return `${name}, ${String(newCount)} new`;
   return saved?.visibility === "private" ? `${name}, only you` : name;
+}
+
+function NewCount({ tab }: { readonly tab: TaskViewTab }) {
+  if (!tab.newCount) return null;
+  return <span className="font-normal text-fg-subtle tabular-nums">{tab.newCount}</span>;
 }
 
 function TabName({ tab }: { readonly tab: TaskViewTab }) {
@@ -51,6 +57,7 @@ function TabName({ tab }: { readonly tab: TaskViewTab }) {
         <Lock aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
       )}
       <span className="max-w-48 truncate">{tab.name}</span>
+      <NewCount tab={tab} />
     </>
   );
 }
@@ -64,7 +71,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
   const [shownIds, setShownIds] = useState<readonly string[]>();
   const layoutKey = JSON.stringify([
     open.id,
-    tabs.map(({ id, name, saved }) => [id, name, saved?.visibility]),
+    tabs.map(({ id, name, saved, newCount }) => [id, name, saved?.visibility, newCount]),
   ]);
 
   // Tab widths depend on the font and the names, so the browser measures them in a hidden copy.
@@ -172,6 +179,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
                 onSelect={() => void view.select(tab.id)}
               >
                 <span className="min-w-0 flex-1 truncate">{tab.name}</span>
+                <NewCount tab={tab} />
                 {tab.saved?.visibility === "private" && (
                   <Lock aria-hidden="true" className="size-3 text-fg-subtle" />
                 )}

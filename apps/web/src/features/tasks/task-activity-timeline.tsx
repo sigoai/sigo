@@ -19,6 +19,7 @@ import { useTaskActivityEvents } from "./use-task-activity-events.ts";
 import { useTaskCommentActions } from "./use-task-comment-actions.ts";
 import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
 import { useTaskCommentReferences } from "./use-task-comment-references.ts";
+import { useTaskReading } from "./use-task-reading.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
@@ -57,9 +58,11 @@ export function TaskActivityTimeline({
   } = useWorkspaceTasksSession();
   const root = useRef<HTMLElement>(null);
   const { threads, known } = useTaskDiscussion(session, task.id);
+  const firstNewId = useTaskReading(task.id, known);
   const { pointed, point } = usePointedComment({
     root,
     linked: linkedCommentId,
+    firstNewId,
     threads,
     known,
     isSynced: syncStatus === "synced",
@@ -116,6 +119,7 @@ export function TaskActivityTimeline({
         settled={known}
         complete={known && syncStatus === "synced"}
         pointed={pointed}
+        firstNewId={firstNewId}
         task={task}
         history={history}
         threads={threads}

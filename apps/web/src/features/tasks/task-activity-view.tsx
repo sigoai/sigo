@@ -21,6 +21,7 @@ export function TaskActivityView({
   loading,
   settled,
   pointed,
+  firstNewId,
   ref,
   complete,
   follow,
@@ -36,6 +37,8 @@ export function TaskActivityView({
   /** All comments of the Task are in `threads`. */
   readonly settled: boolean;
   readonly pointed?: PointedComment | undefined;
+  /** `New` stands above this comment. */
+  readonly firstNewId?: string | undefined;
   readonly ref?: Ref<HTMLElement> | undefined;
   /** Everything that was said is on this device, so a thread that is not there was deleted. */
   readonly complete: boolean;
@@ -75,6 +78,7 @@ export function TaskActivityView({
           reader={reader}
           settled={settled}
           pointed={pointed}
+          firstNewId={firstNewId}
           onReply={(threadId, markdown) => onPost(markdown, threadId)}
         />
         {complete && (

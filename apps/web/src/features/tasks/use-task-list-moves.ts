@@ -212,6 +212,8 @@ function projectListMoveRows(
             candidate.group.dimension.startsWith("label") &&
             candidate.group.value === (item.section.label?.id ?? null)
           );
+        // `Updates` has no columns to move a Task between.
+        if (item.kind === "updates-header") return false;
         return candidate.group.dimension === "status" && candidate.id === item.group.statusId;
       });
     }

@@ -8,7 +8,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
+import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -89,6 +89,7 @@ export function TaskDetailView({
   const statusesQuery = useWorkspaceTaskStatuses(session);
   const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
+  const updates = useTaskUpdates(session);
   const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
   const statuses = statusesQuery.items;
@@ -370,6 +371,7 @@ export function TaskDetailView({
               childrenByParent={childrenByParent}
               progressByParent={progressByParent}
               statuses={statuses}
+              updates={updates}
               projects={projects}
               members={members}
               workspace={workspace}

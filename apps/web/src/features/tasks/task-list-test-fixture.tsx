@@ -10,6 +10,7 @@ import {
   TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_LABEL_GROUPS_COLLECTION,
+  TASK_UPDATES_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskComment,
   type TaskCommentReaction,
@@ -17,8 +18,11 @@ import {
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
+  type TaskNews,
+  type TaskUpdate,
   type TaskViewRow,
   taskFollowerId,
+  taskUpdateSchema,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -162,6 +166,32 @@ export function makeComment(
   };
 }
 
+/** A new comment by Mei on a Task. */
+export function makeUpdate(
+  overrides: Omit<Partial<TaskUpdate>, "news"> & {
+    readonly id: string;
+    readonly news?: Partial<TaskNews>;
+  },
+): TaskUpdate {
+  const { news, ...update } = overrides;
+  return taskUpdateSchema.parse({
+    mentionsYou: false,
+    at: NOW - 12 * 60_000,
+    firstCommentId: null,
+    through: 1,
+    ...update,
+    news: {
+      kind: "comment",
+      actorId: "acc-mei",
+      actorName: "Mei",
+      via: null,
+      commentId: "c-1",
+      excerpt: "Why now?",
+      ...news,
+    },
+  });
+}
+
 export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   /** Said about the first Task. */
@@ -174,6 +204,8 @@ export async function createSeededSession(options: {
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
+  /** What is new for the person who looks. */
+  readonly updates?: readonly TaskUpdate[];
   readonly role?: WorkspaceRole;
   readonly connectWebSocket?: OpenWorkspaceSyncSessionOptions["connectWebSocket"];
 }): Promise<{
@@ -204,6 +236,7 @@ export async function createSeededSession(options: {
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
           [TASK_LABEL_GROUPS_COLLECTION]: [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
+          [TASK_UPDATES_COLLECTION]: options.updates ?? [],
           [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)
             .map(({ id }) => ({
@@ -227,8 +260,8 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
-        // A View change, a comment or a follow stays pending, which keeps showing it as the person made it.
-        if (/^taskViews\.|Comment|setFollowing/.test(input.type))
+        // A View change, a comment, a follow or a reading stays pending, which keeps showing it as the person made it.
+        if (/^taskViews\.|Comment|setFollowing|UpdatesRead/.test(input.type))
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"

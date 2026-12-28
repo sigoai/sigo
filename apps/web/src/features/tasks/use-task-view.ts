@@ -1,6 +1,7 @@
 import {
   ALL_TASKS_VIEW,
   BUILT_IN_TASK_VIEWS,
+  UPDATES_TASK_VIEW,
   canMutateTasks,
   sameTaskViewDefinition,
   taskBoardDimension,
@@ -18,6 +19,7 @@ import {
   useUnsavedTaskView,
   type TaskViewPlace,
 } from "./task-display-preferences.ts";
+import { useTaskUpdateList } from "./use-task-update-list.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 /** What the page address asks the Task list to show, and how to change it. */
@@ -36,6 +38,8 @@ export interface TaskViewTab {
   readonly definition: TaskViewDefinition;
   /** The saved View behind the tab; absent for a built-in one. */
   readonly saved?: TaskViewRow | undefined;
+  /** How many Tasks wait to be read there. Only `Updates` counts. */
+  readonly newCount?: number | undefined;
 }
 
 export type OpenTaskView = ReturnType<typeof useTaskView>;
@@ -57,9 +61,12 @@ export function useTaskView(projectId?: string) {
   };
   const saved = useWorkspaceTaskViews(session);
   const canOwnTasks = canMutateTasks(role);
+  const updatesTab = { ...UPDATES_TASK_VIEW, newCount: useTaskUpdateList(session).length };
   const tabs: readonly TaskViewTab[] = [
     // Guests never own a Task, so theirs would always be empty.
-    ...BUILT_IN_TASK_VIEWS.filter(({ id }) => id !== "mine" || canOwnTasks),
+    ...BUILT_IN_TASK_VIEWS.filter(({ id }) => id !== "mine" || canOwnTasks).map((view) =>
+      view === UPDATES_TASK_VIEW ? updatesTab : view,
+    ),
     ...saved.items.map((view) => ({
       id: view.id,
       name: view.name,

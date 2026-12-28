@@ -1,8 +1,10 @@
-import type { TaskRow } from "@sigo/tasks/contract";
+import { UPDATES_TASK_VIEW, type TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import { TaskListFirstLoad } from "./task-list-first-load.tsx";
 import { TaskListLoaded } from "./task-list-loaded.tsx";
+import { TaskUpdatesView } from "./task-updates-view.tsx";
+import { useTaskView } from "./use-task-view.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
@@ -33,5 +35,14 @@ export function TaskListView(props: TaskListViewProps) {
     return <TaskListFirstLoad workspaceName={workspace.name} loadProgress={loadProgress} />;
   }
 
-  return <TaskListLoaded {...props} />;
+  return <OpenTaskList {...props} />;
+}
+
+function OpenTaskList(props: TaskListViewProps) {
+  const view = useTaskView(props.fixedProjectId);
+  return view.open.id === UPDATES_TASK_VIEW.id ? (
+    <TaskUpdatesView {...props} view={view} />
+  ) : (
+    <TaskListLoaded {...props} view={view} />
+  );
 }

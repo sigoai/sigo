@@ -27,10 +27,19 @@ export function TaskListGroupHeader({
         ? (item.project?.name ?? "No Project")
         : item.kind === "property-header"
           ? item.column.name
-          : item.group.label;
+          : item.kind === "updates-header"
+            ? item.name
+            : item.group.label;
   const checkbox = selection && (
     <TaskSelectionCheckbox label={`Select all in ${label}`} selection={selection} visible />
   );
+  if (item.kind === "updates-header")
+    return (
+      <h2 className="m-0 flex h-8 items-center gap-2.5 px-7 text-body font-semibold text-fg">
+        {label}
+        <span className="font-normal text-fg-subtle tabular-nums">{item.taskIds.length}</span>
+      </h2>
+    );
   if (item.kind === "property-header") {
     const { column } = item;
     const priority = taskPrioritySchema.safeParse(column.group.value ?? "none");

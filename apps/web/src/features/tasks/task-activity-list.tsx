@@ -97,6 +97,7 @@ export function TaskActivityList({
   statuses,
   reader,
   pointed,
+  firstNewId,
   settled,
   onReply,
 }: {
@@ -106,6 +107,7 @@ export function TaskActivityList({
   readonly statuses: readonly TaskStatusRow[];
   readonly reader: TaskCommentReader;
   readonly pointed: PointedComment | undefined;
+  readonly firstNewId: string | undefined;
   /** All comments of the Task are in `threads`. */
   readonly settled: boolean;
   readonly onReply: (threadId: string, markdown: string) => void;
@@ -150,6 +152,7 @@ export function TaskActivityList({
           thread={thread}
           drawn={isWhole ? undefined : { from: Math.max(from, 0), to }}
           pointed={pointed}
+          firstNewId={firstNewId}
           reader={reader}
           onReply={onReply}
         />

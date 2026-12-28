@@ -1,6 +1,6 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import type { TaskComment } from "@sigo/tasks/contract";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.tsx";
 import { useTaskCommentDraft, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
@@ -85,6 +85,7 @@ export function TaskCommentThread({
   thread,
   drawn,
   pointed,
+  firstNewId,
   reader,
   onReply,
 }: {
@@ -92,6 +93,8 @@ export function TaskCommentThread({
   /** The comments to draw while the page fills. All of them without it. */
   readonly drawn: LineRange | undefined;
   readonly pointed: PointedComment | undefined;
+  /** `New` stands above this comment. */
+  readonly firstNewId?: string | undefined;
   readonly reader: TaskCommentReader;
   readonly onReply: (threadId: string, markdown: string) => void;
 }) {
@@ -115,35 +118,38 @@ export function TaskCommentThread({
 
   function article(comment: TaskComment) {
     return (
-      <TaskCommentArticle
-        key={comment.id}
-        comment={comment}
-        author={commentAuthor(comment, reader.roster, reader.accountId)}
-        isReply={comment.id !== thread.id}
-        waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
-        now={reader.now}
-        actions={reader.actionsFor(comment, thread)}
-        reactions={thread.reactions.filter(({ commentId }) => commentId === comment.id)}
-        myAccountId={reader.accountId}
-        nameOf={({ accountId, accountName }) =>
-          nameOf({ authorId: accountId, authorName: accountName })
-        }
-        onReact={
-          reader.canPost ? (emoji, reacted) => reader.onReact(comment, emoji, reacted) : undefined
-        }
-        lit={pointed?.id === comment.id && pointed.lit}
-        whole={pointed?.id === comment.id && pointed.whole}
-        taskId={thread.taskId}
-        drafts={reader.drafts}
-        editing={reader.editing}
-        canSave={reader.canPost}
-        settledBy={comment === conclusion ? (resolver ?? undefined) : undefined}
-      />
+      <Fragment key={comment.id}>
+        {comment.id === firstNewId && comment.id !== thread.id && <NewLine />}
+        <TaskCommentArticle
+          comment={comment}
+          author={commentAuthor(comment, reader.roster, reader.accountId)}
+          isReply={comment.id !== thread.id}
+          waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
+          now={reader.now}
+          actions={reader.actionsFor(comment, thread)}
+          reactions={thread.reactions.filter(({ commentId }) => commentId === comment.id)}
+          myAccountId={reader.accountId}
+          nameOf={({ accountId, accountName }) =>
+            nameOf({ authorId: accountId, authorName: accountName })
+          }
+          onReact={
+            reader.canPost ? (emoji, reacted) => reader.onReact(comment, emoji, reacted) : undefined
+          }
+          lit={pointed?.id === comment.id && pointed.lit}
+          whole={pointed?.id === comment.id && pointed.whole}
+          taskId={thread.taskId}
+          drafts={reader.drafts}
+          editing={reader.editing}
+          canSave={reader.canPost}
+          settledBy={comment === conclusion ? (resolver ?? undefined) : undefined}
+        />
+      </Fragment>
     );
   }
 
   return (
     <li data-slot="task-comment-thread" data-thread-id={thread.id} className="outline-none">
+      {firstNewId === thread.id && <NewLine />}
       {resolver !== null && conclusion === undefined && comments[0] && (
         <ResolvedThreadLine
           ref={line}
@@ -161,6 +167,20 @@ export function TaskCommentThread({
       {replies.map(article)}
       <ReplyPlace thread={thread} reader={reader} offered={whole} onReply={onReply} />
     </li>
+  );
+}
+
+/** Where reading stopped. Everything under it came since. */
+function NewLine() {
+  return (
+    <div
+      role="separator"
+      aria-label="New since you were here"
+      className="mt-2 mb-1 flex items-center gap-2.5 text-label leading-4 font-medium text-fg-muted"
+    >
+      New
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    </div>
   );
 }
 
