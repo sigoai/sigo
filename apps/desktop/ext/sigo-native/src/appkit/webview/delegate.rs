@@ -12,6 +12,7 @@
 //!   auto-resolve cleanly when the automation seam is active so tests never hang on modal sheets.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 
 use block2::Block;
 use nsh_platform_macos::ComponentContext;
@@ -26,6 +27,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 
 use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
+use crate::appkit::webview::download;
 use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
 use crate::appkit::webview::window_drag::{self, WINDOW_DRAG_HANDLER_NAME};
 use sigo_web_surface_client::WebHostFailure;
@@ -37,6 +39,8 @@ pub(crate) struct DelegateIvars {
     /// Web surface host generation this view was built for.
     generation: u64,
     auto_dialog: bool,
+    /// The files being saved, each with the address of its `WKDownload`.
+    downloads: RefCell<Vec<(*const AnyObject, PathBuf)>>,
 }
 
 define_class!(
@@ -143,6 +147,11 @@ define_class!(
                 .unwrap_or_default();
 
             let mode = self.ivars().origin_mode.borrow().clone();
+            if asks_to_save(action) && policy::is_app_download(&url, is_from_main_frame(action), &mode)
+            {
+                decide.call((download::POLICY_DOWNLOAD,));
+                return;
+            }
             match policy::classify_navigation(
                 &url,
                 is_main,
@@ -172,6 +181,58 @@ define_class!(
                     }
                     decide.call((0,));
                 }
+            }
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn navigation_became_download(
+            &self,
+            _web: &AnyObject,
+            _action: &AnyObject,
+            download: &AnyObject,
+        ) {
+            // SAFETY: `WKDownload.delegate` is weak, and this delegate lives as long as its web view.
+            let _: () = unsafe { msg_send![download, setDelegate: self] };
+        }
+
+        #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
+        fn decide_download_destination(
+            &self,
+            download: &AnyObject,
+            _response: &AnyObject,
+            suggested: &NSString,
+            complete: &Block<dyn Fn(*mut NSURL)>,
+        ) {
+            let path = download::destination(&suggested.to_string(), self.ivars().auto_dialog);
+            let Some(path) = path else {
+                complete.call((std::ptr::null_mut(),));
+                return;
+            };
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+            self.ivars()
+                .downloads
+                .borrow_mut()
+                .push((std::ptr::from_ref(download), path));
+            complete.call((Retained::as_ptr(&url).cast_mut(),));
+        }
+
+        #[unsafe(method(downloadDidFinish:))]
+        fn download_did_finish(&self, download: &AnyObject) {
+            if let Some(path) = self.take_download(download) {
+                download::mark_downloaded(&path);
+            }
+        }
+
+        #[unsafe(method(download:didFailWithError:resumeData:))]
+        fn download_did_fail(
+            &self,
+            download: &AnyObject,
+            _error: &AnyObject,
+            _resume: Option<&AnyObject>,
+        ) {
+            // Nothing is taken when the person chose no place.
+            if self.take_download(download).is_some() {
+                tracing::warn!("the Web surface could not save a file");
             }
         }
 
@@ -395,10 +456,19 @@ impl SigoWebDelegate {
             origin_mode: RefCell::new(origin_mode),
             generation,
             auto_dialog,
+            downloads: RefCell::default(),
             ports,
         });
         // SAFETY: NSObject designated initializer.
         unsafe { msg_send![super(this), init] }
+    }
+
+    fn take_download(&self, download: &AnyObject) -> Option<PathBuf> {
+        let mut downloads = self.ivars().downloads.borrow_mut();
+        let at = downloads
+            .iter()
+            .position(|(of, _)| std::ptr::eq(*of, download))?;
+        Some(downloads.swap_remove(at).1)
     }
 
     fn emit_nav_error(&self, error: &AnyObject) {
@@ -420,6 +490,24 @@ impl SigoWebDelegate {
             web_surface.failed(self.ivars().generation, WebHostFailure::Unreachable);
         }
     }
+}
+
+/// The page saves a file: a link with `download`.
+fn asks_to_save(action: &AnyObject) -> bool {
+    // SAFETY: `WKNavigationAction.shouldPerformDownload` returns a BOOL.
+    let saves: Bool = unsafe { msg_send![action, shouldPerformDownload] };
+    saves.as_bool()
+}
+
+fn is_from_main_frame(action: &AnyObject) -> bool {
+    // SAFETY: `WKNavigationAction.sourceFrame` returns a retained WKFrameInfo, which WebKit leaves
+    // out for some actions of the app itself.
+    let frame: Option<Retained<AnyObject>> = unsafe { msg_send![action, sourceFrame] };
+    frame.is_some_and(|frame| {
+        // SAFETY: `WKFrameInfo.isMainFrame` returns a BOOL.
+        let main: Bool = unsafe { msg_send![&frame, isMainFrame] };
+        main.as_bool()
+    })
 }
 
 /// See [`policy::is_link_followed_by_user`].
@@ -504,5 +592,17 @@ mod tests {
     fn webkit_can_ask_the_delegate_about_media_capture() {
         let selector = sel!(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:);
         assert!(SigoWebDelegate::class().instance_method(selector).is_some());
+    }
+
+    #[test]
+    fn webkit_can_ask_the_delegate_where_a_file_goes() {
+        for selector in [
+            sel!(webView:navigationAction:didBecomeDownload:),
+            sel!(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:),
+            sel!(downloadDidFinish:),
+            sel!(download:didFailWithError:resumeData:),
+        ] {
+            assert!(SigoWebDelegate::class().instance_method(selector).is_some());
+        }
     }
 }

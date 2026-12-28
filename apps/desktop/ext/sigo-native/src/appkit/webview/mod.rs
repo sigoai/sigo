@@ -20,6 +20,7 @@ pub(crate) mod content_rules;
 pub(crate) mod data_store;
 pub(super) mod delegate;
 mod dialog;
+mod download;
 pub(crate) mod policy;
 mod scheme_handler;
 mod window_drag;
