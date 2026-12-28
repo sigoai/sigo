@@ -74,7 +74,7 @@ Agents with a shared-layout pane form top-level rows, with live sub-agents neste
 
 ---
 
-## 2. Bounded contexts (20 total)
+## 2. Bounded contexts (21 total)
 
 ### Cloud side · `apps/server` and `apps/relay` (two Workers, eight contexts)
 
