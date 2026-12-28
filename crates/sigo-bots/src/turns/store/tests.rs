@@ -744,3 +744,57 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
     bots.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
+    for (step, after_restart) in [
+        (None, "queued"),
+        (Some(true), "queued"),
+        (Some(false), "interrupted"),
+    ] {
+        let dir = std::env::temp_dir().join(format!("sigo-chat-turn-{}", Uuid::new_v4()));
+        ensure_private_dir(&dir).unwrap();
+        let bot = "bot_1".parse().unwrap();
+        let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+        seed_test_bot(&bots, "bot_1").await;
+        let store = TurnStore::new(bots.sqlite().clone());
+        let turn = store
+            .insert_user_turn_and_message(InsertUserTurnInput {
+                conversation_id: sigo_types::id::ConversationId::owner(&bot),
+                speaker: None,
+                bot_id: bot.clone(),
+                turn_id: "turn_1".parse().unwrap(),
+                operation_id: "op".parse().unwrap(),
+                display_text: "Hello".to_owned(),
+                source: crate::MessageSource::ChatAccount {
+                    label: "Telegram".to_owned(),
+                },
+                quote: None,
+                prompt_text: "Hello".to_owned(),
+                tainted: false,
+                taint_source: None,
+                reply_to_card_id: None,
+                reply_to_title: None,
+                now_ms: 2_000,
+            })
+            .await
+            .unwrap()
+            .accepted()
+            .unwrap()
+            .turn;
+        if let Some(http) = step {
+            store.record_model_step(&turn.id, http).await.unwrap();
+        }
+        store.reconcile_on_startup(3_000, "Mac").await.unwrap();
+        let status = store.get_turn(&turn.id).await.unwrap().unwrap().status;
+        assert_eq!(status, after_restart, "{step:?}");
+        if status == "queued" {
+            assert_eq!(store.claim_waiting(&bot, 4_000).await.unwrap().len(), 1);
+            store.reconcile_on_startup(5_000, "Mac").await.unwrap();
+            let status = store.get_turn(&turn.id).await.unwrap().unwrap().status;
+            assert_eq!(status, "interrupted", "{step:?}");
+        }
+        bots.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
