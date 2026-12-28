@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:cc68f5b161962ded`
+- Source hash: `sha256:07dea5e97700f26e`
 - Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -113,7 +113,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 
 ## Shared components
 
-- **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, workspace-page=documents, workspace-open={{workspace}})
 - **DeskWorkspaceBar** (width={{width}}, theme={{theme}}, platform={{platform}}, tab=documents, menu=closed, workspace={{workspace}}, primary=false, offline={{offline}}, pending={{pending}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{p.who.who}}, letter={{p.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who}}, letter={{f.letter}}, size=16)

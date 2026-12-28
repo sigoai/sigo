@@ -97,7 +97,7 @@ body{margin:0}
             <div class="tree-head" style="{{g.headStyle}}">
               <!-- An empty state keeps its place, so nothing moves when the first agent comes. There is nothing to fold -->
               <sc-if value="{{g.none}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; display: flex; gap: 6px"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="font-variant-numeric: tabular-nums; color: var(--fg-subtle)">0</span></span></sc-if>
-              <sc-if value="{{g.folds}}" hint-placeholder-val="{{ false }}"><button type="button" class="tree-fold" aria-expanded="{{g.expanded}}" style="flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="flex: 1; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{g.count}}</span><sc-if value="{{g.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.tailLabel}}" style="flex: none; {{g.tailColor}}"><svg width="50" height="14" viewBox="0 0 50 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{g.tail}}"></path></svg></span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{g.foldIcon}}"></path></svg></button></sc-if>
+              <sc-if value="{{g.folds}}" hint-placeholder-val="{{ false }}"><button type="button" class="tree-fold" aria-expanded="{{g.expanded}}" style="flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="flex: 1; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{g.count}}</span><sc-if value="{{g.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.tailLabel}}" style="flex: none; {{g.tailColor}}"><svg width="{{tailWidth}}" height="14" viewBox="0 0 {{tailWidth}} 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{g.tail}}"></path></svg></span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{g.foldIcon}}"></path></svg></button></sc-if>
               <sc-if value="{{g.title}}" hint-placeholder-val="{{ true }}"><span style="flex: 1; display: flex; gap: 6px">{{g.title}}<span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.total}}</span><sc-if value="{{g.note}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 500">{{g.note}}</span></sc-if></span></sc-if>
               <sc-if value="{{g.filter}}" hint-placeholder-val="{{ false }}">
                 <button type="button" class="shell-ib" aria-label="{{g.filter}}" title="{{g.filter}}" aria-haspopup="menu" style="position: relative; width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"></path></svg><sc-if value="{{g.filterDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.filterDot}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></button>
@@ -135,7 +135,7 @@ body{margin:0}
                 <sc-if value="{{r.lent}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.lentLabel}}" title="{{r.lentLabel}}" style="flex: none; width: 14px; height: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.lent}}" size="14" hint-size="14px,14px"></dc-import></span></sc-if>
                 <sc-if value="{{r.hover}}" hint-placeholder-val="{{ false }}"><span class="tree-hover" style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.hover}}</span></sc-if>
                 <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="tree-rest" style="flex: none; max-width: {{r.extraMax}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
-                <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="50" height="14" viewBox="0 0 50 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
+                <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="{{tailWidth}}" height="14" viewBox="0 0 {{tailWidth}} 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
                 <sc-if value="{{r.chevron}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 20px"><path d="{{r.chevronIcon}}"></path></svg></sc-if>
                 <!-- What the agent does, the same four states as in herdr-app: a red dot, a green dot, a ring, and moving dots while it works. A Space that hides one that needs you has the red dot too (rule M4) -->
                 <sc-if value="{{r.state}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 8px; height: 14px; margin: 0 3px"><dc-import name="StateMark" theme="{{theme}}" state="{{r.state}}" hint-size="8px,14px"></dc-import></span></sc-if>
@@ -144,7 +144,7 @@ body{margin:0}
               </a>
               <sc-if value="{{r.hasMenu}}" hint-placeholder-val="{{ false }}">
                 <!-- Native NSMenu on macOS (decision 0156), one row anatomy (decision 0166) -->
-                <div role="menu" aria-label="{{r.name}}" style="position: absolute; z-index: 3; {{r.menuAt}}; left: 44px; box-sizing: border-box; width: 196px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+                <div role="menu" aria-label="{{r.name}}" style="position: absolute; z-index: 3; {{r.menuAt}}; left: {{rowMenuLeft}}; box-sizing: border-box; width: 196px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
                   <sc-for list="{{rowMenu}}" as="rm" hint-placeholder-count="4">
                     <button type="button" role="menuitem" aria-disabled="{{rm.disabled}}" style="{{rm.style}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{rm.icon}}"></path></svg>
@@ -345,7 +345,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"nav":{"editor":null},"navHover":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"nav":{"editor":null},"workspaceOpen":{"editor":null},"workspacePage":{"editor":null},"navHover":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -364,6 +364,12 @@ class Component extends DCLogic {
     // unavailable = reading the Bots of this computer keeps failing; needsFix = its Bots data does not fit this version, which only that computer can fix. Desktop is on it, so it opens Settings; a browser says where to go
     const onWeb = this.props.platform === 'web';
     const botsProblem = { unavailable: { problem: 'Bots unavailable', problemAction: 'Try again', problemNote: '' }, needsFix: { problem: 'Bots unavailable', problemAction: onWeb ? 'Try again' : 'Open Settings', problemNote: onWeb ? 'Run sigo doctor on MacBook Pro to fix it.' : '' } }[botsMode];
+    // nav: which place of the navigation is open (decision 0227): 'bots' | 'terminals' | 'workspaces'. Desktop always has it and the page says which; the browser keeps the one sidebar for now
+    const onDesktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const botsMissing = onDesktop && !this.props.workEmpty && !this.props.botSelected && !!botsProblem;
+    const nav = !onDesktop ? '' : this.props.nav ? this.props.nav : this.props.workspacesActive || this.props.explainerEntry === 'active' ? 'workspaces' : this.props.botSelected || botsMissing ? 'bots' : 'terminals';
+    // Bots that cannot be read are the page of Bots; the list has nothing to show
+    const workEmpty = this.props.workEmpty ?? (botsMissing ? { shape: 'power', title: botsProblem.problem, detail: botsProblem.problemNote || 'Your terminals are not affected.', primary: botsProblem.problemAction } : undefined);
     // off = Workspaces turned off in Labs; solo = only the Personal Workspace; shared = there are shared Workspaces
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
@@ -406,9 +412,10 @@ class Component extends DCLogic {
       const i = Math.floor(n / 3), size = 0.35 + 1.3 * ((i + 1) / cols) ** 1.5;
       return circle(2 + i * 4.6, 2.4 + (n % 3) * 4.6, size * (moving ? 0.72 + 0.33 * Math.cos((i + 2 - cols) * 0.7) : 1));
     }).join('');
+    // Six columns in the narrower list beside the navigation, so the name of a folded computer is not cut
     const tail = (members) => {
       const needs = members.filter(([, o]) => o.kind === 'needs').length, work = members.filter(([, o]) => o.kind === 'work').length;
-      return !needs && !work ? { tail: '' } : { tail: tailDots(work > 0), tailColor: 'color: var(' + (needs ? '--status-attention' : '--status-active') + ')',
+      return !needs && !work ? { tail: '' } : { tail: tailDots(work > 0, nav ? 6 : 11), tailColor: 'color: var(' + (needs ? '--status-attention' : '--status-active') + ')',
         tailLabel: [needs ? needs + (needs === 1 ? ' needs you' : ' need you') : '', work ? work + ' working' : ''].filter(Boolean).join(', ') };
     };
     const botFills = ['', 'fill: var(--fg-bot-1);', 'fill: var(--fg-bot-2);', 'fill: var(--fg-bot-3);', 'fill: var(--fg-bot-4);', 'fill: var(--fg-bot-5);'];
@@ -468,7 +475,7 @@ class Component extends DCLogic {
       { id: 'zsh', title: 'zsh', meta: 'zsh · sigo-13', status: 'idle', lines: zshLines, terminalId: 't8' },
       { id: 'dev', title: 'pnpm dev:web', meta: 'zsh · sigo-13', status: 'idle', lines: devLines, terminalId: 't9' }
     ];
-    const allPanes = this.props.panes ?? paneDefs;
+    const allPanes = botsMissing ? [] : this.props.panes ?? paneDefs;
     // tucked = Only this one (zoom): the other panes keep running and are names in the title row of the focused one
     // width: the window of this board. medium = 1000px, narrow = 720px. Below 1080px a split shows one pane, the others are names, and what a page opens at its side lies over it;
     // below 820px the sidebar folds as well. sidebarOver = the folded sidebar, shown over the page by its button (Escape or a choice closes it)
@@ -513,7 +520,7 @@ class Component extends DCLogic {
         onView: (v) => this.setState({ views: { ...views, [p.id]: v } })
       };
     });
-    const blank = !!this.props.workEmpty;
+    const blank = !!workEmpty;
 
     // The one selected row: a page over the work area first, then a helper open in a Terminal peek, then the current agent, or its Space for a plain terminal
     const page = this.props.explainerEntry === 'active' ? 'Explainers' : this.props.workspacesActive ? 'Workspaces' : '';
@@ -554,7 +561,7 @@ class Component extends DCLogic {
     // Computers and their Spaces. offlineMachine = the computer that cannot be reached (Web, or this computer seen from elsewhere)
     const offlineMachine = this.props.offlineMachine ?? (botsMode === 'localOffline' ? 'MacBook Pro' : '');
     const offlineFor = this.props.offlineFor ?? (botsMode === 'localOffline' ? 'Offline for 12 minutes' : '');
-    const computers = [['MacBook Pro', 'laptop', blank ? this.props.workEmpty.spaces ?? [] : ['sigo', 'edgex-web', 'acme-app']],
+    const computers = [['MacBook Pro', 'laptop', blank ? workEmpty.spaces ?? [] : ['sigo', 'edgex-web', 'acme-app']],
       ...(hasAccount ? [['Mac mini', 'mini', ['explainers', 'media']], ['vps-tokyo', 'server', ['service-api', 'relay']]] : [])].filter(([name]) => !(inbox.without ?? []).includes(name));
     const computerOf = (space) => computers.find(([, , spaces]) => spaces.includes(space))?.[0];
     // Every agent once: [title, where it lives, state]; the open agent's mark follows its pane
@@ -582,13 +589,13 @@ class Component extends DCLogic {
     // One tab is one page of panes: the agent leads it, its terminals are inside. A Bot, Workspaces and an empty page are not in a Space, so they have none
     const titles = allPanes.map((p) => (this.props.paneProps ?? {})[p.id]?.title ?? p.title);
     const front = inbox.tries ? triesName : titles.find((t) => tasks.some(([name, o]) => name === t && o.agent !== 'shell')) ?? titles[0];
-    const bare = blank && !!this.props.workEmpty.space;
-    const tabSpace = bare ? this.props.workEmpty.space : tasks.find(([name]) => name === front)?.[1].at ?? 'sigo';
+    const bare = blank && !!workEmpty.space;
+    const tabSpace = bare ? workEmpty.space : tasks.find(([name]) => name === front)?.[1].at ?? 'sigo';
     const openHere = tasks.filter(([name, o]) => o.at === tabSpace && o.agent && (o.agent !== 'shell' || name === front)).map(([name, o]) => ({ name, agent: o.agent, glyph: o.icon, needs: o.kind === 'needs' && !snoozed.has(name), works: o.kind === 'work', done: o.kind === 'done', unread: !!o.unread }));
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
     // What fits at 132px each; the front one is always among them
-    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (this.props.nav ? (collapsed ? 146 : 326) : collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
+    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (nav ? (collapsed ? 146 : 326) : collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
     const shownTabs = openHere.length <= fits ? openHere : openHere.slice(0, fits - 1).some((t) => t.name === front) ? openHere.slice(0, fits) : [...openHere.slice(0, fits - 1), openHere.find((t) => t.name === front)];
     const moreTabs = openHere.filter((t) => !shownTabs.includes(t)).map((t, i) => ({ ...t, state: t.needs ? 'needs' : t.works ? 'working' : t.done ? 'done' : '', img: agentIcons[t.agent]?.img ?? '',
@@ -682,11 +689,11 @@ class Component extends DCLogic {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', [this.props.nav ? 'under' : 'lead']: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', [nav ? 'under' : 'lead']: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';
-    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at) && !(this.props.nav && botDefs.some(([b]) => b === o.at)));
+    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at)), listed = everyone.filter(([, o]) => lists(o.at) && !(nav && botDefs.some(([b]) => b === o.at)));
     const waitElsewhere = everyone.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !lists(o.at)).length;
     const parked = ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at));
     const agentNeeds = listed.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name)).length;
@@ -709,8 +716,8 @@ class Component extends DCLogic {
     const regions = [
       { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 12px;' + fade(12), groups: [
         // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        ...(this.props.nav ? [] : [group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') })]),
-        group('Spaces', computerRows, { ...(this.props.nav ? { style: list.replace('12px', '0') } : {}), says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
+        ...(nav ? [] : [group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') })]),
+        group('Spaces', computerRows, { ...(nav ? { style: list.replace('12px', '0') } : {}), says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
           // Its native menu is in DeskSidebarMenus. The dot says that somebody waits where the list does not reach
           filter: canFilter ? 'Filter by computer: ' + (only === 'MacBook Pro' ? 'This computer' : only || 'All computers') : '', filterDot: waitElsewhere ? waitElsewhere + (waitElsewhere === 1 ? ' needs you' : ' need you') + ' on other computers' : '' })
       ] },
@@ -725,13 +732,10 @@ class Component extends DCLogic {
         ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', parked]].filter(([label, members]) => members.length || (agentSort !== 'space' && always.includes(label))).map(stateGroup)
       ] }
     ];
-    // nav: the navigation at the left edge, and which place is open: 'bots' | 'terminals' | 'workspaces'. '' = the window without it, as every board that does not ask for it
-    const nav = this.props.nav ?? '';
-    const botNames = new Set(['Iris', 'Sentry on-call', 'PR acceptance']);
-    const waitsFor = (ofBots) => tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && botNames.has(o.at) === ofBots).length;
+    const waitsFor = (ofBots) => tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at) && botDefs.some(([b]) => b === o.at) === ofBots).length;
     // none = signed in without a Workspace. Signed out, the places stay where they are and their pages lead to signing in
-    const noWorkspaces = !hasAccount || workspacesMode === 'none', noBots = !hasAccount || botsMode === 'empty';
-    const workspaceWaits = noWorkspaces ? 0 : inbox.waiting ?? 1;
+    const noWorkspaces = !hasAccount || workspacesMode === 'none';
+    const workspaceWaits = noWorkspaces ? 0 : inbox.waiting ?? (workspacesMode === 'shared' && !inbox.calm ? 1 : 0);
     const navItems = !nav ? [] : [
       ['bots', 'Bots', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2', 'DeskBotChat.dc.html', waitsFor(true)],
       ['terminals', 'Terminals', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 8l3 3-3 3M12.500 15h4.500', '#', waitsFor(false)],
@@ -742,19 +746,23 @@ class Component extends DCLogic {
       nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.line ? ' font-weight: 500;' : ''),
       style: 'flex: none; min-height: ' + (o.line ? 48 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (o.line ? 10 : 8) + 'px; padding: 0 10px 0 ' + (o.under ? 33 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (o.gap ? ' margin-top: 12px;' : '') });
     const tile = (tone) => 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); font-size: 11px; font-weight: 700; background: var(--tile-' + tone + '); color: var(--fg-on-tile-' + tone + ');';
-    const navList = nav === 'bots' ? { title: 'Bots', add: hasAccount ? 'New Bot' : 'Sign in to create Bots', says: noBots ? 'They work while you are away.' : '', rows: noBots ? [] : [
-      navRow('Iris', { dots: botDots(1, 9), dotsFill: botFill(1), line: 'Add an index to orders?', time: '9m', state: 'needs', on: (this.props.botSelected ?? 'Iris') === 'Iris' }),
-      navRow('Sentry on-call', { dots: botDots(3, 9), dotsFill: botFill(3), line: 'Checking error 8F21', time: '2m', state: 'working', on: this.props.botSelected === 'Sentry on-call' }),
-      navRow('PR acceptance', { dots: botDots(2, 9), dotsFill: botFill(2), line: 'Nothing to do', on: this.props.botSelected === 'PR acceptance' })
-    ] } : nav === 'workspaces' ? { title: 'Workspaces', add: hasAccount ? 'New Workspace' : 'Sign in to create Workspaces', says: noWorkspaces ? 'Where a team keeps its work.' : '', rows: [...(noWorkspaces ? [] : [
-      navRow('Payments', { letter: 'P', tile: tile(1), fold: icons.chevronDown, expanded: 'true' }),
-      navRow('Tasks', { under: true, on: true }), navRow('Projects', { under: true }), navRow('Documents', { under: true }), navRow('Designs', { under: true }), navRow('Explainers', { under: true }),
-      navRow('Design Crit', { letter: 'D', tile: tile(3), fold: icons.chevron, expanded: 'false', state: workspaceWaits ? 'needs' : '' }),
-      navRow('Side project', { letter: 'S', tile: tile(2), fold: icons.chevron, expanded: 'false' }),
-      navRow('Home lab', { letter: 'H', tile: tile(4), fold: icons.chevron, expanded: 'false' })]),
-      // An Explainer belongs to a person first (ADR-0075): a Workspace lists those shared with it, this row the person's own
-      ...(hasAccount ? [navRow('My Explainers', { icon: icons.page, href: 'DeskExplainerList.dc.html', gap: true })] : [])
-    ] } : null;
+    const botLines = { 'Add an index to the orders table': 'Add an index to orders?', 'Checkout error 8F21': 'Checking error 8F21' };
+    const botNavRows = bots.map((b) => {
+      const quiet = b.off || b.paused, work = quiet ? null : tasks.find(([name, o]) => o.at === b.name && !snoozed.has(name));
+      return navRow(b.name, { dots: botDots(b.bot[0], 9), dotsFill: botFill(b.bot[1]) + (quiet ? ' filter: saturate(0);' : ''), line: b.off ? 'Offline' : b.paused ? 'Paused' : work ? botLines[work[0]] ?? work[0] : 'Nothing to do', time: work?.[1].time ?? '', state: work ? { needs: 'needs', work: 'working', done: 'done' }[work[1].kind] ?? '' : '', on: this.props.botSelected === b.name });
+    });
+    // workspaceOpen = the Workspace in front, 'none' = none is; workspacePage = its page. An Explainer that is not read from a Workspace is one of the person's own
+    const mine = !this.props.workspacesActive && this.props.explainerEntry === 'active';
+    const workspaceOpen = mine || nav !== 'workspaces' ? 'none' : this.props.workspaceOpen ?? 'payments', workspacePage = this.props.workspacePage ?? 'tasks';
+    const workspaceRows = noWorkspaces ? [] : [['Payments', 1, 'payments'], ['Design Crit', 3, 'design-crit'], ['Side project', 2], ['Home lab', 4]].filter(([, , id]) => workspacesMode === 'shared' || !id).flatMap(([name, tone, id]) => {
+      const open = !!id && id === workspaceOpen;
+      return [navRow(name, { letter: name.charAt(0), tile: tile(tone), fold: open ? icons.chevronDown : icons.chevron, expanded: String(open), state: workspaceWaits && inbox.waitingOn !== 'Explainers' && name === (workspaceOpen === 'design-crit' ? 'Payments' : 'Design Crit') ? 'needs' : '' }),
+        ...(open ? ['Tasks', 'Projects', 'Documents', 'Designs', 'Explainers'].map((page) => navRow(page, { under: true, on: page.toLowerCase() === workspacePage })) : [])];
+    });
+    const navList = nav === 'bots' ? { title: 'Bots', add: hasAccount ? 'New Bot' : 'Sign in to create Bots', says: bots.length || botsProblem ? '' : 'They work while you are away.', rows: botNavRows }
+      : nav === 'workspaces' ? { title: 'Workspaces', add: hasAccount ? 'New Workspace' : 'Sign in to create Workspaces', says: noWorkspaces ? 'Where a team keeps its work.' : '', rows: [...workspaceRows,
+        // An Explainer belongs to a person first (ADR-0075): a Workspace lists those shared with it, this row the person's own
+        ...(hasAccount ? [navRow('My Explainers', { icon: icons.page, href: 'DeskExplainerList.dc.html', gap: true, on: mine, state: workspaceWaits && inbox.waitingOn === 'Explainers' ? 'needs' : '' })] : [])] } : null;
     const listWidth = nav ? 232 : 264;
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
     // Agents lists agents only: an invitation or a review waits on Workspaces, a request on Explainers, each with the red dot on its icon. Explainers shows up for it even when it is hidden otherwise
@@ -783,7 +791,7 @@ class Component extends DCLogic {
     const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy, closes: !!this.props.toast,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: ' + (said.detail ? '8px ' + (said.action || this.props.toast ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-panel)' : '4px ' + (said.action || this.props.toast ? 4 : 16) + 'px 4px 16px; border-radius: var(--radius-capsule)') + '; background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
-      hasNav: !!nav, veilLeft: nav ? '72px' : '8px', lightsLeft: nav ? '12px' : '18px', noNav: !nav, navItems, navList, showTree: !navList, treeLabel: nav ? 'Spaces and agents' : 'Bots, Spaces and agents',
+      hasNav: !!nav, rowMenuLeft: nav ? '16px' : '44px', tailWidth: nav ? '27' : '50', veilLeft: nav ? '72px' : '8px', lightsLeft: nav ? '12px' : '18px', noNav: !nav, navItems, navList, showTree: !navList, treeLabel: nav ? 'Spaces and agents' : 'Bots, Spaces and agents',
       icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
       hasAccount, noAccount: !hasAccount, accountName: hasAccount ? 'zio-314' : 'Sign in', accountPopup: hasAccount ? 'menu' : 'dialog',
       avatarStyle: hasAccount ? 'width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600;' : 'width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
@@ -813,8 +821,8 @@ class Component extends DCLogic {
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
       gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
       // The ground of the first page runs on behind its words
-      hasWorkEmpty: blank, emptyArtStyle: blank && this.props.workEmpty.shape === 'mark' ? 'flex: none; width: 480px; height: 480px; margin: -108px 0 -128px;' : 'flex: none; width: 184px; height: 184px; margin-bottom: 16px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
-      workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!this.props.workEmpty.primary, hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },
+      hasWorkEmpty: blank, emptyArtStyle: blank && workEmpty.shape === 'mark' ? 'flex: none; width: 480px; height: 480px; margin: -108px 0 -128px;' : 'flex: none; width: 184px; height: 184px; margin-bottom: 16px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
+      workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!workEmpty.primary, hasSecondary: !!workEmpty.secondary }, workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },
       notice,
       showTrafficLights,
       windowShadow: small ? 'box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : '', sidebarOver: over,

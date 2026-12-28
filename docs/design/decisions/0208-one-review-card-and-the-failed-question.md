@@ -7,6 +7,8 @@ date: 2026-12-26
 
 # 0208 One Review card in three places, and a failure is a Question
 
+> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the card opens with `Next that needs you`; the row of a Bot is in Bots and opens its conversation.
+
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): what is not met or not verified is counted once, above the buttons; the Question of a failure stands in the one card at the bottom; `Tell Iris what to do…` is the message field there.
 
 > 2026-12-26, for SIGO-1328, under [ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md) and [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md). Decided by the agent on delegation; the owner has not looked at the boards yet. Code follows.

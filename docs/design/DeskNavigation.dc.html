@@ -15,9 +15,9 @@ body{margin:0}
 </helmet>
 <!-- Decision 0227: a navigation at the left edge with Bots, Terminals and Workspaces. The pages are the boards that own them; DeskShell draws the navigation and the list beside it -->
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground)">
-  <sc-if value="{{page.bot}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskBotChat" theme="{{theme}}" state="guardrail" nav="bots" width="{{page.width}}" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{page.bot}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskBotChat" theme="{{theme}}" state="guardrail" width="{{page.width}}" hint-size="100%,900px"></dc-import></sc-if>
   <sc-if value="{{page.shell}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskShell" theme="{{theme}}" nav="{{place}}" nav-hover="{{page.hover}}" bots="{{page.bots}}" workspaces="{{page.workspaces}}" width="{{page.width}}" sidebar-collapsed="{{page.folded}}" sidebar-over="{{page.over}}" panes="{{page.panes}}" work-empty="{{page.empty}}" hint-size="100%,900px"></dc-import></sc-if>
-  <sc-if value="{{page.tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskTaskList" theme="{{theme}}" state="{{page.tasks}}" nav="workspaces" width="{{page.taskWidth}}" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{page.tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskTaskList" theme="{{theme}}" state="{{page.tasks}}" width="{{page.taskWidth}}" hint-size="100%,900px"></dc-import></sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"place":{"editor":"enum","options":["bots","terminals","workspaces"],"default":"terminals"},"state":{"editor":"enum","options":["normal","folded","tooltip","narrow","narrowList","empty","signedOut"],"default":"normal"},"$preview":{"width":1440,"height":900}}'>

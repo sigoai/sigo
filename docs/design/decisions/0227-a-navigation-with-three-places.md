@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0227 A navigation at the left edge: Bots, Terminals and Workspaces, each with what waits there
 
-> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). No code follows this decision yet, and the other Desktop boards still show the sidebar of [0179](./0179-tabs-on-top-places-and-agents.md).
+> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). The other Desktop boards have it too. No code follows this decision yet.
 
 ## Background
 
@@ -34,14 +34,19 @@ date: 2026-12-28
 - **Terminals**: `Spaces` and `Agents` as before. What a Bot works on is with the Bot and not in `Agents` too, so nothing is counted twice. A terminal lent to a Bot stays here. The row of an agent has two lines, the title and under it the Space, because one line cut off both. The filter by computer holds for this list only.
 - **Workspaces**: every Workspace, and under the open one its pages: Tasks, Projects, Documents, Designs, Explainers. A page that is not built yet is not listed.
 - **An Explainer can be in two places.** Under a Workspace are those shared with it. `My Explainers`, at the end, has the person's own, shared or not, because a new one belongs to no Workspace ([ADR-0075](../../adr/0075-explainers.md)). It has no `Shared with me`: those are under their Workspace.
-- **The title row of a Workspace page is its place, `Payments / Tasks`.** The switcher and the tabs come back there while the list is folded, so changing the page never needs the list.
+- **The title row of a Workspace page is its place, `Payments / Tasks`.** `Payments` opens the menu of Workspaces, with `Recently deleted` and the settings, as before. While the list is folded `Tasks` is a menu of the pages too, so changing the page never needs the list. There are no tabs.
 
 ### Small windows, nothing yet, signed out
 
 - **Below 820px the list folds and the navigation stays.** The button shows the list over the page, beside the navigation.
+- **Bots that cannot be read** say so on the page of Bots, with the one step to take. Terminals is not affected and does not mention it.
 - **An empty place keeps its icon.** Its list has one line that says what it holds, and its page has the button that fills it.
 - **Signed out, all three stay**, so nothing moves on signing in. Terminals works; the other two say what they are for and have `Sign in`.
 - **With Workspaces turned off in Labs**, its icon is not there.
+
+### A Review away from its conversation
+
+The card of [0208](./0208-one-review-card-and-the-failed-question.md) opened from the row of the Bot in `Agents`, which is gone. `Next that needs you` opens it now, over the terminal in front. A press on the Bot, in Bots, opens the conversation, where the same card is.
 
 ## Rationale
 
@@ -56,9 +61,9 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 ## Not covered
 
-- The browser and the phone.
+- The browser and the phone. In the browser the sidebar, the tabs of a Workspace and `Shared with me` stay as they are.
 - Shortcuts for the three places.
-- The other Desktop boards, and the code.
+- The code.
 
 ## Superseded old decisions
 
@@ -66,8 +71,10 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 - [0069](./0069-workspaces-entry-in-sidebar-footer.md): Workspaces as an icon in the footer.
 - [0146](./0146-explainers.md): `Explainers` in the sidebar, and `Shared with me`.
 - [0159](./0159-desktop-narrow-window-rail-and-sidebar.md): below 820px nothing of the sidebar was left.
+- [0123](./0123-projects.md) and [0146](./0146-explainers.md): the tabs in the title row of a Workspace.
+- [0208](./0208-one-review-card-and-the-failed-question.md): the way to a Review from `Agents`.
 - [0212](./0212-the-sidebar-lists-one-computer.md): the filter no longer narrows Bots.
 
 ## Corresponding check rules
 
-- Rules [M3, M4, M15 and M22](../rules/main-window.md), checked by eye.
+- Rules [M3, M4, M15 and M22](../rules/main-window.md) and [A11 and A20](../rules/answering.md), checked by eye.

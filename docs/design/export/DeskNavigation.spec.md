@@ -3,7 +3,7 @@
 # Desktop · Navigation (DeskNavigation)
 
 - Source: [DeskNavigation.dc.html](../DeskNavigation.dc.html)
-- Source hash: `sha256:40c51c71d7214522`
+- Source hash: `sha256:5112ea424e0e6308`
 - Page title: Desktop · Navigation
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -63,9 +63,9 @@ State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/exp
 
 ## Shared components
 
-- **DeskBotChat** (theme={{theme}}, state=guardrail, nav=bots, width={{page.width}})
+- **DeskBotChat** (theme={{theme}}, state=guardrail, width={{page.width}})
 - **DeskShell** (theme={{theme}}, nav={{place}}, nav-hover={{page.hover}}, bots={{page.bots}}, workspaces={{page.workspaces}}, width={{page.width}}, sidebar-collapsed={{page.folded}}, sidebar-over={{page.over}}, panes={{page.panes}}, work-empty={{page.empty}})
-- **DeskTaskList** (theme={{theme}}, state={{page.tasks}}, nav=workspaces, width={{page.taskWidth}})
+- **DeskTaskList** (theme={{theme}}, state={{page.tasks}}, width={{page.taskWidth}})
 
 ## Token
 

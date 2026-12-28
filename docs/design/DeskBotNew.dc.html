@@ -107,8 +107,8 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 
   <!-- What the dialog leads to: the new Bot's own page, which asks for its first piece of work -->
   <sc-if value="{{first}}" hint-placeholder-val="{{ false }}">
-  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-  <main aria-label="Nova" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{edge}}; background: var(--surface-ground)"></div>
+  <main aria-label="Nova" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{edge}}; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 14px">
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin: -1px"><path d="{{dots}}" style="fill: var(--fg-bot-5)"></path></svg>
       <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">Nova</h1><span style="color: var(--fg-subtle)">{{place}}</span><span style="flex: 1"></span>
@@ -168,7 +168,7 @@ class Component extends DCLogic {
     };
     const menu = menus[free ? 'places' : state];
     const busy = state === 'creating';
-    return {
+    return { edge: this.props.platform !== 'web' ? '304px' : '264px',
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, dialog: !first, form: !first && !opening, opening, stop,
       bars: stop ? null : [38, 92, 92].map((w) => 'width: ' + w + '%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular)'),
       first, needsModel: state === 'firstNoModel',

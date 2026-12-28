@@ -89,7 +89,7 @@ class Component extends DCLogic {
     ].concat(short);
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', plain: !withPeek, withPeek, lost, running, open: !running, canResize: !zoomed && !running,
-      sheetStyle: 'z-index: 4; left: 263px; right: ' + (withPeek ? 271 : 7) + 'px; bottom: 7px; ' + (zoomed ? 'top: 7px;' : 'height: ' + (lost ? 400 : 356) + 'px;'),
+      sheetStyle: 'z-index: 4; left: 303px; right: ' + (withPeek ? 271 : 7) + 'px; bottom: 7px; ' + (zoomed ? 'top: 7px;' : 'height: ' + (lost ? 400 : 356) + 'px;'),
       screenStyle: 'flex: 1; min-height: 0; padding: 4px 16px; overflow: hidden;' + (lost ? ' opacity: .6;' : ''),
       sizeLabel: zoomed ? 'Make smaller' : 'Make larger', sizeIcon: zoomed ? 'm7 6 5 5 5-5M7 13l5 5 5-5' : 'm17 11-5-5-5 5M17 18l-5-5-5 5', lines: zoomed ? long : short
     };

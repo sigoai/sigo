@@ -29,7 +29,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 <!-- Workspaces and Explainers come from the Sigo service, so they can be slow or away while everything else works. The card keeps its title row, and the sidebar stays usable (rules M9, M10) -->
 <div class="{{themeClass}} page">
   <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import></div>
-  <main aria-label="Workspaces" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <main aria-label="Workspaces" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 304px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 18px"><h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 500">Tasks</h1><span style="color: var(--fg-subtle)">Payments</span></header>
     <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
       <div role="status" aria-label="Loading" style="padding: 12px 22px">

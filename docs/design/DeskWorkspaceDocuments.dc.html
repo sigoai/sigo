@@ -20,7 +20,7 @@ body{margin:0}
   <!-- What a team knows, written down: read it, write in it, and let the Bots read it before they work. The tree on the left, one Document on the right -->
   <div style="{{windowStyle}}">
   <div style="{{shellWrap}}">
-    <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" workspace-page="documents" workspace-open="{{workspace}}" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
@@ -203,7 +203,7 @@ class Component extends DCLogic {
     // narrow: a 720px window (rule M15). The Document has the whole card; the tree lies over it, below the row with its button, and leaves when a Document is chosen
     const width = this.props.width ?? 'wide', narrow = width === 'narrow';
     return {
-      width, veil: narrow && !!tree, ground: narrow ? '0' : '264px', left: narrow ? '8px' : '264px',
+      width, veil: narrow && !!tree, ground: narrow ? (this.props.platform !== 'web' ? '72px' : '0') : (this.props.platform !== 'web') ? '304px' : '264px', left: narrow ? (this.props.platform !== 'web' ? '72px' : '8px') : (this.props.platform !== 'web') ? '304px' : '264px',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
       shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (narrow ? '' : ' isolation: isolate;'),
       treeStyle: 'width: 232px; box-sizing: border-box; display: flex; flex-direction: column; padding: 4px 8px 8px; ' + (narrow ? 'position: absolute; z-index: 5; top: 84px; left: 12px; bottom: 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'position: relative; flex: none;'),

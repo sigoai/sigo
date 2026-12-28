@@ -19,16 +19,16 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <!-- Screens a team sketches with its Bots: look at them side by side, say what is wrong, and ask for the next version -->
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" workspace-page="designs" workspace-open="{{workspace}}" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
-  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{edge}}; background: var(--surface-ground)"></div>
   <sc-if value="{{list}}" hint-placeholder-val="{{ true }}">
   <div style="position: absolute; inset: 0; z-index: 10; pointer-events: none">
     <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="designs" menu="closed" workspace="{{workspace}}" primary="{{filled}}" hint-size="100%,900px"></dc-import>
   </div>
   </sc-if>
-  <main aria-label="Designs" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <main aria-label="Designs" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{edge}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <sc-if value="{{cards}}" hint-placeholder-val="{{ true }}">
     <div style="height: 88px; flex: none; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 14px 6px"><button type="button" class="ws-quiet" aria-haspopup="menu" aria-label="Sorted by last change" style="height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; font-size: 12px; color: var(--fg-muted)">Last change<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button></div>
     <ul aria-label="Designs" style="flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 0 24px 24px; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 24px 20px">
@@ -111,7 +111,7 @@ class Component extends DCLogic {
       history: { title: 'This is how it was 2 hours ago', text: 'Mei added Cart on a phone after it. Restoring keeps the versions after it.', buttons: [btn('Restore this version', true), btn('Back to now')] } }[state];
     const quiet = (on) => 'height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; font-size: 12px; color: ' + (on ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted);');
     const message = (name, time, text) => ({ who: person(name), time, text });
-    return {
+    return { edge: this.props.platform !== 'web' ? '304px' : '264px',
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', list: !open, workspace: is('empty') ? 'design-crit' : 'payments', filled: !is('empty'), empty: is('empty'), open, kind: 'Design',
       cards: is('list') ? [card('Checkout redesign', 4, 'Mei, 5m', 'Iris offers a new version'), card('First week', 6, 'zio-314, 2h'), card('Refund dialog', 2, 'Leen, 1d'), card('Status page', 4, 'Mei, Dec 4'), card('Empty pages', 8, 'zio-314, Dec 3')] : null,
       frames, fit: 'position: absolute; top: ' + (sug ? 64 : is('history') ? 190 : side ? 150 : 110) + 'px; left: calc(50% - ' + width / 2 + 'px); width: 992px; height: 0; transform: scale(' + scale + '); transform-origin: 0 0;', tools: !NEXT, zoom: Math.round(24 * scale) + '%',

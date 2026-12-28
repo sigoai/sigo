@@ -20,7 +20,7 @@ body{margin:0}
   <!-- The Projects of a Workspace: which goals are open, how far each is, who leads. The rows are those of DeskTaskList -->
   <div style="{{windowStyle}}">
   <div style="{{shellWrap}}">
-    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" workspace-page="projects" workspace-open="{{workspace}}" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
@@ -92,7 +92,7 @@ class Component extends DCLogic {
       ...(closed ? [group('Completed', 'done', [row('Webhook queue', ['list', 1], 'No webhook is lost when a server restarts', 'Leen', 'Dec 11', '2 of 2 done')])] : [])
     ];
     return { windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (small ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? (this.props.platform !== 'web' ? '72px' : '0') : (this.props.platform !== 'web') ? '304px' : '264px', left: small ? (this.props.platform !== 'web' ? '72px' : '8px') : (this.props.platform !== 'web') ? '304px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', workspace: empty ? 'design-crit' : 'payments', primary: !empty, guest: state === 'guest',
       groups: empty ? null : groups, empty, closedOpen: String(closed), closedLabel: closed ? 'Hide finished' : 'Show 1 finished', closedArrow: 'display: grid;' + (closed ? ' transform: rotate(-90deg);' : '') };
   }

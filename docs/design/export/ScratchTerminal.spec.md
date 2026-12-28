@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:38ef76ba6ac08bbf`
+- Source hash: `sha256:a3e4de9312fc4b1d`
 - Page title: Desktop · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900

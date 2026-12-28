@@ -14349,7 +14349,8 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+        "platform": "desktop",
+        "view": "mine|older|card-menu|after-delete|recently-deleted|search|empty|workspace"
       },
       "platform": "desktop",
       "target": {
@@ -14368,7 +14369,7 @@
         },
         {
           "state": {
-            "view": "mine|older|card-menu|shared"
+            "view": "mine|older|card-menu"
           },
           "what": "Repository metadata and recovery thumbnails",
           "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",
@@ -14395,6 +14396,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
+        "platform": "web",
         "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
       },
       "platform": "web",
@@ -14441,6 +14443,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
+        "platform": "desktop",
         "view": "needs-you|no-match"
       },
       "platform": "desktop",
@@ -14450,6 +14453,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
+        "platform": "web",
         "view": "needs-you|no-match"
       },
       "platform": "web",
