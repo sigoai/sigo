@@ -7,7 +7,7 @@ import type { Place } from "../../inbox/waiting.ts";
 import { ownPageOnly } from "../sidebar/sidebar-row.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { navigationItemClass } from "./navigation-item.ts";
-import type { usePlacePages } from "./use-place-pages.ts";
+import type { placeLinks } from "./use-place-pages.ts";
 
 const PLACES: readonly {
   readonly place: Place;
@@ -37,7 +37,7 @@ export function Navigation({
   service: URL;
   current: Place;
   counts: Readonly<Record<Place, number>>;
-  links: ReturnType<typeof usePlacePages>;
+  links: ReturnType<typeof placeLinks>;
 }) {
   return (
     <nav aria-label="Main" className="workbench-navigation">

@@ -162,6 +162,7 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                     protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
                     bot: {
                       id: botId,
+                      ownerConversationId: `conv_owner_${botId}`,
                       environmentId,
                       name: botName,
                       preset: "blank",

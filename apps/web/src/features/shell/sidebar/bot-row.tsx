@@ -68,7 +68,12 @@ export function BotRow({
                 {bot.name}
               </UnreadTitle>
               {since !== undefined && (
-                <span className="flex-none text-label text-fg-subtle tabular-nums">
+                <span
+                  className={cn(
+                    "flex-none text-label tabular-nums",
+                    selected ? "text-fg-muted" : "text-fg-subtle",
+                  )}
+                >
                   {elapsed(since, now)}
                 </span>
               )}

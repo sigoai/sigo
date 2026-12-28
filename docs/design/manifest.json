@@ -895,8 +895,11 @@
         "state": "noComputer"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/bots-home-page.tsx#BotsHomePage"
+      },
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -2340,7 +2343,7 @@
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
       "status": "implemented",
       "exceptions": [
         {
@@ -2458,7 +2461,7 @@
       "target": {
         "component": "apps/web/src/features/computers/my-computers-page.tsx#MyComputersPage"
       },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
       "status": "partial",
       "exceptions": [
         {

@@ -1,4 +1,4 @@
-use crate::{PageZoomLevel, PlacePages, WebHostPhase};
+use crate::{PageZoomLevel, Place, PlacePages, WebHostPhase};
 use sigo_account_client::{BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference};
 use sigo_types::id::{AccountId, TabId};
 
@@ -47,6 +47,9 @@ pub struct Snapshot {
     pub behind_route: String,
     /// Where the icons of Bots and Workspaces lead back to, for the current account.
     pub place_pages: PlacePages,
+    /// The Place to open because the app just started, or because the page it returned to is gone.
+    /// `None` once anything was opened, and where the terminals are to stay.
+    pub opening: Option<Place>,
     pub theme: BridgeThemePreference,
     pub density: BridgeDensityPreference,
     /// Zoom of all Web content, from 50 to 200.
@@ -90,6 +93,7 @@ impl Default for Snapshot {
             dialog: false,
             behind_route: String::new(),
             place_pages: PlacePages::default(),
+            opening: None,
             theme: BridgeThemePreference::System,
             density: BridgeDensityPreference::Comfortable,
             page_zoom: PageZoomLevel::default(),

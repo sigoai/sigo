@@ -1,5 +1,6 @@
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
+use crate::bindings::projection::snapshot::PlaceVm;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{AccountId, TabId};
@@ -118,6 +119,9 @@ pub struct WebSurfaceSnapshot {
     pub behind_route: String,
     /// The pages that the Places of the current account were left on.
     pub place_pages: PlacePagesVm,
+    /// The Place to open because the app just started, or because the page it returned to is gone.
+    /// `None` once anything was opened.
+    pub opening: Option<PlaceVm>,
     pub theme: PreferredScheme,
     pub resolved_theme: ResolvedScheme,
     pub density: DisplayDensity,
@@ -176,6 +180,11 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
                 bots: snapshot.place_pages.bots,
                 workspaces: snapshot.place_pages.workspaces,
             },
+            opening: snapshot.opening.map(|place| match place {
+                sigo_web_surface_client::Place::Bots => PlaceVm::Bots,
+                sigo_web_surface_client::Place::Terminals => PlaceVm::Terminals,
+                sigo_web_surface_client::Place::Workspaces => PlaceVm::Workspaces,
+            }),
             theme,
             resolved_theme: theme.into(),
             density: snapshot.density.into(),

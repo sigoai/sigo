@@ -31,7 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | place=bots / terminals / workspaces, state=narrow / empty / signedOut | web | not-started | 0 |
 | place=terminals, state=folded / tooltip | web | partial | 0 |
 | place=terminals, state=narrowList | web | not-started | 0 |
-| place=bots, state=noComputer | web | not-started | 0 |
+| place=bots, state=noComputer | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/export/DeskNavigation/`, 2×, not committed):
 

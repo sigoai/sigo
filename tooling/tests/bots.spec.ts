@@ -16,7 +16,7 @@ import { openBotHome, openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
-import { openBots, openFirstPage, openNewBot, openPlace, sidebarOf } from "./web-shell-page.ts";
+import { openBots, openNewBot, openPlace, sidebarOf } from "./web-shell-page.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
@@ -422,8 +422,19 @@ test.describe("Bots (SIGO-370)", () => {
         .toContain("Keep PR diffs concise.");
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
-      // Leave the page of PR Shipper on pageA, with the list still there.
-      await openFirstPage(pageA);
+      // Bots always has one in front, so both devices leave PR Shipper for another Bot.
+      const owner = await localEnv.owner();
+      const made = await owner(BOT_API_PATHS.create, {
+        name: "Otto",
+        preset: "blank",
+        avatar: { seed: 5, tone: 3 },
+      });
+      const { bot: otto } = z
+        .object({ bot: z.object({ id: z.string() }) })
+        .parse(await made.json());
+      const leaveFor = (page: Page) =>
+        sidebarOf(page).locator(`[data-slot="bot-row"][data-bot-id="${otto.id}"]`).click();
+      await leaveFor(pageA);
       await expect(pageA.getByRole("main", { name: "PR Shipper session" })).toHaveCount(0);
       await capturePair(pageA, "DeskShell__bots-populated");
 
@@ -433,8 +444,9 @@ test.describe("Bots (SIGO-370)", () => {
       const sidebarB = sidebarOf(pageB);
       const botRowB = sidebarB.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
       await expect(botRowB).toBeVisible({ timeout: 20_000 });
+      await leaveFor(pageB);
+      await expect(pageB.getByRole("main", { name: "Otto session" })).toBeVisible();
 
-      const owner = await localEnv.owner();
       const sendRes = await owner("/api/bots/message", {
         botId,
         conversationId: botId,
@@ -475,7 +487,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}(?:\\?|$)`));
 
       // 8. Hide the Bot in the list, then find it again via Cmd+K.
-      await openFirstPage(pageA);
+      await leaveFor(pageA);
       await botRowA.click({ button: "right" });
       await pageA.getByRole("menuitem", { name: "Hide", exact: true }).click();
       await expect(botRowA).toHaveCount(0);
@@ -486,6 +498,7 @@ test.describe("Bots (SIGO-370)", () => {
       await botRowA.click();
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
+      expect((await owner(BOT_API_PATHS.delete, { botId: otto.id })).status).toBe(200);
       await expect(homePanel).toBeVisible();
       await openBotHome(pageA, "settings");
       await homePanel.locator('[data-slot="bot-delete-button"]').click();
@@ -493,7 +506,8 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole("button", { name: "Delete" }).click();
 
-      await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
+      // Home is Bots, where the one that the first message makes is in front now.
+      await expect(pageA).toHaveURL(/\/bots(\?|$)/, { timeout: 15_000 });
       await expect(sidebarA.locator('[data-slot="first-bot-row"]')).toBeVisible({
         timeout: 15_000,
       });

@@ -99,7 +99,7 @@ export interface AccountSite {
   service: TestService;
   /** Static hosted Web origin. */
   webOrigin: string;
-  /** Web entry ("My computers", or sign-in when unauthenticated): `${Web}/?service=<service origin>`. */
+  /** Web entry (Bots, or sign-in when unauthenticated): `${Web}/?service=<service origin>`. */
   entry: string;
   dispose(): Promise<void>;
 }

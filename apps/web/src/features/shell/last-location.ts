@@ -13,6 +13,7 @@ import { lastLocationSchemas } from "./location-schemas.ts";
 const PREFIX = "sigo:last-location:v1:";
 
 const lastLocationSchema = z.discriminatedUnion("kind", [
+  lastLocationSchemas.computers,
   lastLocationSchemas.computer,
   lastLocationSchemas.terminal,
   lastLocationSchemas.bot,
@@ -21,7 +22,7 @@ const lastLocationSchema = z.discriminatedUnion("kind", [
 ]);
 export type LastLocation = z.infer<typeof lastLocationSchema>;
 
-/** The location that route params and search name, or undefined on the first-use page. */
+/** The location that route params and search name, or undefined where they name none. */
 export function lastLocationOf(
   params: Readonly<Record<string, string | undefined>>,
   search: {

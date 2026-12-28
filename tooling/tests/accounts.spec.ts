@@ -4,7 +4,17 @@ import { createEnvironment, link, unlink } from "../../apps/server/test/environm
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { navigationOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { axeViolations } from "./axe-check.ts";
+import { recordDesignShot } from "./design-shot.ts";
+import {
+  myComputers,
+  navigationOf,
+  noBotToOpen,
+  openMyComputers,
+  openPlace,
+  sidebarOf,
+  signOutFromSidebar,
+} from "./web-shell-page.ts";
 
 // Web account sign-in: standalone hosted Web site + local Worker (Account Service), with a fake GitHub instead of real OAuth.
 
@@ -23,7 +33,7 @@ async function start(github: ReturnType<typeof fakeGitHub>) {
   return site.entry;
 }
 
-test("Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out", async ({
+test("Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out", async ({
   page,
 }) => {
   const github = fakeGitHub();
@@ -35,10 +45,24 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(noBotToOpen(page)).toContainText("Your Bots work on your computer");
+  await expect(noBotToOpen(page)).toContainText("sign in there as Ada Lovelace");
+  await expect(page.getByRole("link", { name: "Download for Mac" })).toBeVisible();
+  await expect(sidebarOf(page)).toContainText("They work while you are away.");
   await expect(
     navigationOf(page).getByRole("button", { name: "Account: Ada Lovelace" }),
   ).toBeVisible();
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    expect(await axeViolations(page, '[data-slot="bots-home"]')).toEqual([]);
+    await recordDesignShot(page, {
+      board: "DeskNavigation",
+      state: { place: "bots", state: "noComputer" },
+      theme,
+    });
+  }
+  await openPlace(page, "Terminals");
+  await expect(myComputers(page)).toBeVisible();
   await expect(page.getByRole("region", { name: "Computers" })).toHaveText(
     "No computers linked to this account yet.",
   );
@@ -46,7 +70,7 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   expect(new URL(page.url()).hash).toBe("");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(myComputers(page)).toBeVisible();
   const token = await page.evaluate(
     (key) => localStorage.getItem(key),
     `sigo-account:${service!.origin.origin}`,
@@ -86,7 +110,7 @@ test("Web My computers removes an offline computer after confirming and refuses 
   await routeGitHub(page, github);
   await page.goto(entry);
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(noBotToOpen(page)).toContainText("It shows up here by itself.");
   const sessionToken = await page.evaluate(
     (key) => localStorage.getItem(key) ?? "",
     `sigo-account:${service!.origin.origin}`,
@@ -101,8 +125,10 @@ test("Web My computers removes an offline computer after confirming and refuses 
   const lost = createEnvironment();
   const back = createEnvironment();
   expect((await link(service!, owner, lost, "home-mini")).status).toBe(200);
+  // The page says so, and nobody loads it again.
+  await expect(page.getByRole("link", { name: "Open home-mini" })).toBeVisible({ timeout: 15_000 });
   expect((await link(service!, owner, back, "studio-linux")).status).toBe(200);
-  await page.reload();
+  await openMyComputers(page);
 
   const computers = page.getByRole("list", { name: "Computers" });
   const lostRow = computers.getByRole("listitem", { name: "home-mini" });

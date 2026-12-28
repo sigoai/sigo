@@ -1,9 +1,15 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Cloud, GitBranch, Laptop, Server } from "lucide-react";
 import { Fragment } from "react";
 
-import { cn } from "../../../ui/index.ts";
+import {
+  cn,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "../../../ui/index.ts";
 import { computerLink } from "../../environment/computer-links.ts";
 import {
   resolveEnvironmentSession,
@@ -58,6 +64,7 @@ interface BranchProps {
 
 function Branch({ computer, session, cloud, followed, open, inFront, onToggle }: BranchProps) {
   const { client } = session;
+  const navigate = useNavigate();
   const state = useEnvironmentTopology(client, false, followed);
   const directory = state.projection?.directory;
   useFollowLayouts(client, followed ? (directory?.cores ?? []).map(({ coreId }) => coreId) : []);
@@ -83,21 +90,35 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
       className="flex flex-col gap-px"
     >
       <div className="flex items-center">
-        <Link
-          {...computerLink(computer.id)}
-          activeOptions={ownPageOnly}
-          aria-current={page(Boolean(inFront?.computer))}
-          title={[computer.name, note].filter(Boolean).join(", ")}
-          className={cn(computerRowClass, offline ? "text-fg-subtle!" : "text-fg-muted!")}
-        >
-          <ComputerIcon aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
-          <span className="min-w-0 flex-1 truncate">{computer.name}</span>
-          {note && (
-            <span data-slot="computer-note" className="flex-none text-label text-fg-subtle">
-              {note}
-            </span>
-          )}
-        </Link>
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <Link
+              {...computerLink(computer.id)}
+              activeOptions={ownPageOnly}
+              aria-current={page(Boolean(inFront?.computer))}
+              title={[computer.name, note].filter(Boolean).join(", ")}
+              className={cn(
+                computerRowClass,
+                "data-[state=open]:bg-fill-hover",
+                offline ? "text-fg-subtle!" : "text-fg-muted!",
+              )}
+            >
+              <ComputerIcon aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
+              <span className="min-w-0 flex-1 truncate">{computer.name}</span>
+              {note && (
+                <span data-slot="computer-note" className="flex-none text-label text-fg-subtle">
+                  {note}
+                </span>
+              )}
+            </Link>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem onSelect={() => void navigate({ to: "/computers", search: {} })}>
+              <Laptop aria-hidden="true" />
+              My computers
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
         {onToggle && (
           <button
             type="button"

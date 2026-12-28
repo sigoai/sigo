@@ -29,6 +29,17 @@ describe("desktop-web-tab-pool-state", () => {
     ).toBe(current);
   });
 
+  test("a page that Desktop returned to by itself is marked, and its address stays clean", () => {
+    const open = (pool: ReturnType<typeof createInitialWebTabPool>, route: string) =>
+      navigateWebTabPool(pool, { tabId: "workspaces", route, activate: true, peek: false });
+    const returned = open(createInitialWebTabPool("/"), "/?workspaces=ws-1&restored=1");
+    expect(returned.tabs[0]).toMatchObject({ route: "/?workspaces=ws-1", restored: true });
+    // The person opens it again.
+    const asked = open(returned, "/?workspaces=ws-1");
+    expect(asked.tabs[0]).toMatchObject({ route: "/?workspaces=ws-1" });
+    expect(asked.tabs[0]?.restored).toBeUndefined();
+  });
+
   test("preserves open tabs across switches and evicts LRU tab when exceeding bound", () => {
     let pool = createInitialWebTabPool("/");
     pool = navigateWebTabPool(

@@ -20,9 +20,33 @@ export async function openPlace(page: Page, name: PlaceName) {
   await expect(placeIcon(page, name)).toHaveAttribute("aria-current", "page");
 }
 
-/** The mark of Sigo leads to the first page. */
-export const openFirstPage = (page: Page) =>
+/** The mark of Sigo leads home: to Bots, and there to the Bot that waits longest or was open last. */
+export const openHome = (page: Page) =>
   navigationOf(page).getByRole("link", { name: "Sigo, Bots" }).click();
+
+/** Home while there is no Bot to open: it says why. */
+export const noBotToOpen = (page: Page) => page.locator('[data-slot="bots-home"]');
+
+export const myComputers = (page: Page) => page.getByRole("heading", { name: "My computers" });
+
+/** The address of My computers for an account whose home is `entry`. */
+export function computersEntry(entry: string): string {
+  const url = new URL(entry);
+  url.pathname = "/computers";
+  return url.href;
+}
+
+/** My computers, from the menu of a computer. */
+export async function openMyComputers(page: Page) {
+  await openPlace(page, "Terminals");
+  await sidebarOf(page)
+    .locator('[data-slot="computer-branch"]')
+    .getByRole("link")
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "My computers" }).click();
+  await expect(myComputers(page)).toBeVisible();
+}
 
 /** From the page of a computer to the Bots, once that computer has answered this browser. */
 export async function openBots(page: Page) {

@@ -18,7 +18,7 @@ export function routeParams(route: string): URLSearchParams {
   return new URLSearchParams(query < 0 ? "" : route.slice(query + 1));
 }
 
-/** The Place a page belongs to. The computers belong to Terminals, as no page at all does. */
+/** The Place a page belongs to. No page at all leaves the terminals in front. */
 export function placeOfRoute(route: string): Place {
   const params = routeParams(route);
   if (params.has("bot")) return "bots";
@@ -27,8 +27,9 @@ export function placeOfRoute(route: string): Place {
 
 /**
  * The Place in front. It follows from what the window shows and is kept nowhere, so whatever brings
- * a page to the front also moves the navigation. A dialog belongs to the page behind it.
+ * a page to the front also moves the navigation. A dialog belongs to the page behind it. While the
+ * app opens where it was left, it is the Place that comes.
  */
 export function placeInFront(surface: WebSurfaceSnapshot | undefined): Place {
-  return placeOfRoute(stageRoute(surface));
+  return surface?.opening ?? placeOfRoute(stageRoute(surface));
 }

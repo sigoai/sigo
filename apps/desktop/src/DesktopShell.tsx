@@ -13,6 +13,7 @@ import {
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
 import { openNextWaiting, waitingDevices } from "./inbox/next-waiting.ts";
 import { Navigation } from "./navigation/Navigation.tsx";
+import { returning, useReturnToPlace } from "./navigation/return-to-place.ts";
 import { openSettings } from "./settings/index.ts";
 import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
@@ -106,6 +107,8 @@ export function DesktopShell(props: DesktopShellProps) {
 
   /** Why there are no panes to show, or null when there are. */
   const emptyWork = computed<EmptyWorkKind | null>(() => {
+    // The page that the app was left on comes, and the terminals behind it are not flashed.
+    if (returning(props.webSurface?.())) return "loading";
     const kind = service()?.kind;
     if (kind === "loading" || kind === "starting") return "loading";
     if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
@@ -231,6 +234,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   watchUnreachedComputers(props.account);
+  useReturnToPlace(props.webSurface, props.sidebarBots);
 
   // Devices are let in on the Devices page of Settings; the account leads there.
   const deviceWaiting = computed(() => waitingDevices(props.waiting?.()).length > 0);

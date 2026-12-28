@@ -45,7 +45,6 @@ function ApprovalCard({ thing, onClose }: { thing: ApprovalThing; onClose: () =>
             computer={computer}
             client={clientFor(environmentId)}
             gone={!listed}
-            above=""
             now={now}
           />
         ) : (

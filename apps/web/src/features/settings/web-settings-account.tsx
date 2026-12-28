@@ -11,7 +11,7 @@ import {
   Skeleton,
 } from "../../ui/index.ts";
 import { accountSessionQuery, signedOutState } from "../account/account-session.ts";
-import { isOfficial, serviceHome } from "../account/service-choice.ts";
+import { isOfficial, serviceComputers } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
 import { ComputersSettings } from "../computers/computers-settings.tsx";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
@@ -57,8 +57,8 @@ function AccountBody({ service }: { service: URL }) {
     return (
       <Alert>
         <AlertDescription>
-          Account session expired. Return to <a href={serviceHome(service)}>My computers</a> to sign
-          in again.
+          Account session expired. Return to <a href={serviceComputers(service)}>My computers</a> to
+          sign in again.
         </AlertDescription>
       </Alert>
     );
@@ -69,7 +69,7 @@ function AccountBody({ service }: { service: URL }) {
         detail={`${session.user.email} · ${isOfficial(service) ? "official server" : service.host} · end-to-end encrypted`}
       >
         <a
-          href={serviceHome(service)}
+          href={serviceComputers(service)}
           className="text-label font-medium text-fg-muted hover:text-fg"
         >
           My computers

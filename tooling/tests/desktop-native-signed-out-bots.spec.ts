@@ -177,15 +177,17 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
     const scripted = model;
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
     site = await startAccountSite({ github });
-    session = await launchNativeDesktop(root, {
+    const options = {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
       daemon: true,
+      firstUse: true,
       env: {
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         ...model.env,
       },
-    });
+    };
+    session = await launchNativeDesktop(root, options);
     const { client } = session;
     const page = pageOf(client);
     const route = async () => (await client.webviewState()).activeRoute;
@@ -228,8 +230,8 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
     expect((await client.accountSnapshot()).phase).toBe("signedOut");
     await client.clearExternalUrls();
 
-    // Without a Bot, Bots is the page that makes the first one.
-    await openPlace(client, "bots");
+    // The first use opens on Bots, which is the page that makes the first one.
+    await expectViewVisible(client, "sidebar-list-bots");
     await ready();
     await expect.poll(route, { timeout: 25_000 }).toContain("bot=first");
     const iris = await make("Iris");
@@ -347,6 +349,18 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
       expect(await page.alerts()).toEqual([]);
       expect(await client.externalUrls()).toEqual([]);
       await picture("signed-out-again");
+    });
+
+    await test.step("a new start opens the Bot that was open, still without an account", async () => {
+      await clickView(client, `sidebar-row-bot:${iris.id}`);
+      await session!.close();
+      session = await launchNativeDesktop(root!, options);
+      const again = session.client;
+      await expect
+        .poll(async () => (await again.webviewState()).activeRoute, { timeout: 25_000 })
+        .toBe(`/?bot=${iris.id}&env=${iris.environmentId}`);
+      expect((await again.accountSnapshot()).phase).toBe("signedOut");
+      expect(await again.externalUrls()).toEqual([]);
     });
   });
 });
