@@ -6,6 +6,7 @@ import {
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
+  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_LABEL_GROUPS_COLLECTION,
   TASK_VIEWS_COLLECTION,
@@ -15,6 +16,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
   type TaskViewRow,
+  taskFollowerId,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -164,6 +166,8 @@ export async function createSeededSession(options: {
   readonly comments?: readonly TaskComment[];
   /** How threads were resolved, by their id. The others are open. */
   readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
+  /** Account ids of who follows the first Task. */
+  readonly followers?: readonly string[];
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
@@ -207,6 +211,10 @@ export async function createSeededSession(options: {
           [TASK_COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
             Object.assign(comment, { taskId: options.tasks[0]?.id }),
           ),
+          [TASK_FOLLOWERS_COLLECTION]: (options.followers ?? []).map((accountId) => {
+            const taskId = options.tasks[0]?.id ?? "";
+            return { id: taskFollowerId(taskId, accountId), taskId, accountId };
+          }),
         },
       }),
       saveSnapshot: async () => undefined,
@@ -215,8 +223,8 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
-        // A View change or a comment stays pending, which keeps showing it as the person made it.
-        if (input.type.startsWith("taskViews.") || input.type.includes("Comment"))
+        // A View change, a comment or a follow stays pending, which keeps showing it as the person made it.
+        if (/^taskViews\.|Comment|setFollowing/.test(input.type))
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"

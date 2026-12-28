@@ -14,6 +14,7 @@ import type {
   TaskCommentDrafts,
 } from "../../features/tasks/task-comment-drafts.ts";
 import type { PointedComment } from "../../features/tasks/task-comment-thread.tsx";
+import { TaskFollowButton } from "../../features/tasks/task-follow-button.tsx";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -29,6 +30,8 @@ const ME = "zio-314";
 const ROSTER = new Map(["Mei", "Leen", ME].map((name) => [name, name]));
 
 function noop() {}
+
+const FOLLOWERS: ReadonlySet<string> = new Set(ROSTER.keys());
 
 const TASK: TaskRow = {
   id: "41",
@@ -244,6 +247,9 @@ function Activity({
         settled
         pointed={pointed}
         complete
+        follow={
+          <TaskFollowButton followers={FOLLOWERS} accountId={ME} roster={ROSTER} onChange={noop} />
+        }
         onPost={noop}
       />
     </div>

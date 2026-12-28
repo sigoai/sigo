@@ -1,6 +1,6 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
-import { startTransition, useEffect, useState, type Ref } from "react";
+import { startTransition, useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { KeepReadingPlace } from "./keep-reading-place.tsx";
 import { TaskActivityList } from "./task-activity-list.tsx";
@@ -23,6 +23,7 @@ export function TaskActivityView({
   pointed,
   ref,
   complete,
+  follow,
   onPost,
 }: {
   readonly task: TaskRow;
@@ -38,6 +39,8 @@ export function TaskActivityView({
   readonly ref?: Ref<HTMLElement> | undefined;
   /** Everything that was said is on this device, so a thread that is not there was deleted. */
   readonly complete: boolean;
+  /** Stands at the end of the heading. */
+  readonly follow?: ReactNode;
   /** Replies to `threadId`, or starts a thread. */
   readonly onPost: (markdown: string, threadId?: string) => void;
 }) {
@@ -61,6 +64,7 @@ export function TaskActivityView({
             Loading comments…
           </span>
         )}
+        {follow}
       </div>
       <KeepReadingPlace within="[data-slot='task-detail-scroll']" hold={HELD_IN_PLACE}>
         <TaskActivityList
