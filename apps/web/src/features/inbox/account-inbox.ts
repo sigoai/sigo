@@ -1,7 +1,6 @@
 import type { PendingApproval } from "@sigo/access/contract";
 import { useAccountInbox as useInboxes } from "@sigo/environment/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
-import { useStore } from "@sigo/state/react";
 import { decideProtoOperationApproval, markProtoInbox } from "@sigo/terminals/client";
 import {
   inboxEntryIdentity,
@@ -9,24 +8,15 @@ import {
   type InboxEntry,
   type OperationApproval,
   type OperationApprovalDecision,
-  type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useQueries } from "@tanstack/react-query";
 import { createContext, use, useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { environmentChat } from "../conversations/environment-chat.ts";
 import { newDevicesQuery, noticeRefreshMs } from "../devices/use-devices.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
-import {
-  createHeldAnswers,
-  requestKey,
-  saidOf,
-  UNDO_MS,
-  type HeldAnswers,
-} from "./held-answers.ts";
 import { createInboxFeed } from "./inbox-feed.ts";
 import {
   accountInboxView,
@@ -34,11 +24,9 @@ import {
   type AccountComputerInbox,
   type AccountInboxView,
 } from "./inbox-view.ts";
-import { createQuestionReader } from "./question-reader.ts";
 import type { WaitingThing } from "./waiting.ts";
 
-// The account's Inbox in the browser workbench. The shell holds it once; the sidebar and the first
-// page read the same one.
+// The account's Inbox in the browser workbench. The shell holds it once for everything in it.
 
 const MARK_TIMEOUT_MS = 15_000;
 const DECISION_TIMEOUT_MS = 35_000;
@@ -55,8 +43,6 @@ export interface AccountInbox {
   readonly inboxes: readonly AccountComputerInbox[];
   readonly view: AccountInboxView;
   readonly devices: readonly DeviceRequests[];
-  readonly answers: HeldAnswers;
-  readonly questions: ReturnType<typeof createQuestionReader>;
   readonly clientFor: (environmentId: string) => EnvironmentClient;
   /** Everything that waits for the person on every computer and in every Workspace, the longest wait first. */
   readonly waiting: readonly WaitingThing[];
@@ -82,82 +68,8 @@ function clientFor(service: URL, environmentId: string): EnvironmentClient {
   return session.client;
 }
 
-function createInbox(service: URL) {
-  const feed = createInboxFeed(service);
-  const chatOf = (reference: TerminalReference) => {
-    const { environmentId } = reference;
-    const client = resolveEnvironmentSession({ service, environmentId })?.client;
-    return client && environmentChat(client).client.terminal(reference);
-  };
-  const questions = createQuestionReader(chatOf);
-  const answers = createHeldAnswers({
-    async send({ request, question, answers: given }) {
-      const chat = chatOf(request.reference);
-      if (!chat) return "Not sent. This computer is not in the account.";
-      return (await chat.answer(question, given))?.text;
-    },
-    onHeld(id, { text, whose }) {
-      toast(`Answered "${text}"`, {
-        id,
-        description: `${whose}. Sent after ${UNDO_MS / 1_000} seconds.`,
-        duration: Number.POSITIVE_INFINITY,
-        dismissible: false,
-        closeButton: false,
-        action: { label: "Undo", onClick: () => void answers.undo(id) },
-      });
-    },
-    onSending(id, { text, whose }) {
-      toast(`Sending "${text}"…`, {
-        id,
-        description: whose,
-        duration: Number.POSITIVE_INFINITY,
-        dismissible: false,
-        closeButton: false,
-        action: undefined,
-      });
-    },
-    onSettled(id, { whose }, problem) {
-      toast.dismiss(id);
-      if (problem) toast.error(problem, { description: whose });
-    },
-  });
-  return { feed, answers, questions };
-}
-
-/** `⌘Z` takes back the last answer, and leaving the page while one is held asks first. */
-function useHeldAnswerGuards(answers: HeldAnswers) {
-  const holding = useStore(answers.store, ({ unsent }) => unsent.size > 0);
-  useEffect(() => {
-    if (!holding) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== "z" || event.shiftKey || !(event.metaKey || event.ctrlKey))
-        return;
-      const { target } = event;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea, select"))
-      )
-        return;
-      if (answers.undo()) event.preventDefault();
-    }
-    function onBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-    };
-  }, [answers, holding]);
-  useEffect(() => () => answers.close(), [answers]);
-}
-
 /** What the computers know. The shell adds what the Bots and the Workspaces ask. */
-export interface ComputerInboxes extends Omit<AccountInbox, "waiting"> {
-  /** Agents that need the person, without those that were answered here a moment ago. */
-  readonly unanswered: readonly InboxEntry[];
-}
+export type ComputerInboxes = Omit<AccountInbox, "waiting">;
 
 /** The computers' part of the one Inbox of the account. Its owner is mounted once per account. */
 export function useCreateAccountInbox({
@@ -173,7 +85,7 @@ export function useCreateAccountInbox({
   /** The computer in front, once it has answered this browser. */
   answering: string | undefined;
 }): ComputerInboxes {
-  const [{ feed, answers, questions }] = useState(() => createInbox(service));
+  const [feed] = useState(() => createInboxFeed(service));
   const now = useNow();
   const cloud = computers?.filter(({ origin }) => origin?.kind === "cloud").map(({ id }) => id);
   const followed = followedComputers(trusted, cloud, answering);
@@ -193,8 +105,6 @@ export function useCreateAccountInbox({
     const timer = setInterval(() => feed.renewCache(), RENEW_CACHE_MS);
     return () => clearInterval(timer);
   }, [feed]);
-  useHeldAnswerGuards(answers);
-  const leaving = useStore(answers.store, (state) => state.leaving);
 
   const inboxes = useInboxes(feed);
   const view = accountInboxView(inboxes, followed, now);
@@ -214,17 +124,11 @@ export function useCreateAccountInbox({
     const requests = notices[index]?.data?.approvals ?? [];
     return requests.length > 0 ? [{ ...item, requests }] : [];
   });
-  const unanswered = view.waiting.filter(
-    (entry) => !entry.request || leaving.get(requestKey(entry.request)) !== saidOf(entry),
-  );
   return {
     inboxes,
     view,
     devices,
-    answers,
-    questions,
     clientFor: (environmentId) => clientFor(service, environmentId),
-    unanswered,
     now,
     mark(entry, action) {
       const { connectedRpc } = clientFor(service, entry.reference.environmentId);

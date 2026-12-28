@@ -167,6 +167,14 @@ test("a result and a failure are answered over the page and settle in the conver
     await there.goto(link.href);
     await expect(there.getByText("This decision could not be found.")).toBeVisible();
 
+    // `Next` opens the question of the Bot over the page, as it did the Review.
+    await next(here);
+    await expect(dialog.getByRole("region", { name: /^Question, failed/ })).toContainText(
+      "The tests need a database that is not here.",
+    );
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await expect(dialog).toBeHidden();
+
     // The failure is answered in the conversation, and the other browser loses its count.
     await failure.getByRole("button", { name: "Cancel Task\u2026" }).click();
     await capture(there, "bot-local-tasks-cancel");

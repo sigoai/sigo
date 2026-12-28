@@ -86,8 +86,8 @@ test("signing in via GitHub then confirming the device code links the computer a
   await expect(list.getByRole("listitem")).toContainText("Studio");
   await expect(list.getByRole("listitem")).toContainText("Offline");
   await expect(page.getByText("1 / 3 computers")).toBeVisible();
-  // "View my computers" navigates back to `/` without user_code.
-  expect(new URL(page.url()).pathname).toBe("/");
+  // "View my computers" leads to My computers without user_code.
+  expect(new URL(page.url()).pathname).toBe("/computers");
   expect(new URL(page.url()).searchParams.has("user_code")).toBe(false);
 });
 

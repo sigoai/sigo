@@ -7,6 +7,7 @@ import { z } from "zod";
 export const id = z.string().min(1).max(256);
 const environmentId = z.string().refine(isRelayId);
 export const lastLocationSchemas = {
+  computers: z.object({ kind: z.literal("computers") }),
   computer: z.object({
     kind: z.literal("computer"),
     environmentId,

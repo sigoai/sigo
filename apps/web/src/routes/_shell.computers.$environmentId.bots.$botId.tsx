@@ -59,7 +59,7 @@ function BotRouteError() {
     <main className="flex flex-col items-start gap-3">
       <h1>Invalid Bot link</h1>
       <p>The Bot address in this URL is not valid.</p>
-      <Link to="/">Back to My computers</Link>
+      <Link to="/">Back to Bots</Link>
     </main>
   );
 }

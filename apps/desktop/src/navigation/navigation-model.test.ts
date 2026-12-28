@@ -6,6 +6,7 @@ import { makeFixtureBot, makeFixtureBotsSlice } from "../sidebar/bots-fixture-da
 import { openPlace } from "./open-place.ts";
 import { selectionOf } from "./page-selection.ts";
 import { type Place, placeInFront } from "./places.ts";
+import { OTHER_COMPUTERS_MS, pageOnReturn, THIS_COMPUTER_MS } from "./return-to-place.ts";
 
 const tab = (tabId: string, route: string) => ({
   tabId,
@@ -23,6 +24,8 @@ test("the Place in front follows the page, and a dialog belongs to the page behi
   expect(placeInFront(page("/?bot=iris&env=mac&connectors=all"))).toBe("bots");
   expect(placeInFront(page("/?workspaces=pay&task=PAY-1"))).toBe("workspaces");
   expect(placeInFront(page("/?explainers=list"))).toBe("workspaces");
+  // While the app opens where it was left, that Place is in front already.
+  expect(placeInFront(page("", { opening: "bots" }))).toBe("bots");
   // My computers.
   expect(placeInFront(page("/"))).toBe("terminals");
   const newBot = "/?bot=new&env=mac";
@@ -111,4 +114,61 @@ test("a Bot that is gone is not returned to, unless the Bots are not listed yet"
   });
   expect(press("bots", bots, surface)).toBe("open bot:iris /?bot=iris&env=mac");
   expect(press("bots", { ...bots, bots: [] }, surface)).toBe("open bot:gone /?bot=gone&env=mac");
+});
+
+test("the icon of Bots leads to the Bot that has waited longest, not to the one left open", () => {
+  const surface = page("", {
+    presentation: { kind: "workbench" },
+    placePages: { bots: "/?bot=iris&env=mac", workspaces: null },
+  });
+  const asks = (bot: typeof iris, sinceMs: number) => ({
+    ...bot,
+    activity: "Needs you" as const,
+    sinceMs,
+  });
+  const waiting = { ...bots, bots: [iris, asks({ ...iris, botId: "late" }, 200), asks(nova, 100)] };
+  expect(press("bots", waiting, surface)).toBe("open bot:nova /?bot=nova&env=mini");
+});
+
+/** Where the app opens after `waited` milliseconds. */
+function onReturn(
+  left: WebSurfaceSnapshot["placePages"],
+  slice: SidebarBotsSliceVm,
+  waited = 0,
+  opening: "bots" | "workspaces" = "bots",
+): string | undefined {
+  return pageOnReturn(page("", { opening, placePages: left }), slice, waited)?.route;
+}
+
+const here = { ...bots, newBotRoute: "/?bot=new&env=mac" };
+const nobody = { ...here, bots: [] };
+
+test("the app opens on the page it was left on", () => {
+  const left = { bots: "/?bot=iris&env=mac", workspaces: "/?workspaces=pay&task=PAY-1" };
+  expect(onReturn(left, here)).toBe("/?bot=iris&env=mac&restored=1");
+  expect(onReturn(left, here, 0, "workspaces")).toBe("/?workspaces=pay&task=PAY-1&restored=1");
+});
+
+test("the first use, and a Bot that is gone, open the Bots there are", () => {
+  expect(onReturn({ bots: null, workspaces: null }, here)).toBe("/?bot=iris&env=mac");
+  expect(onReturn({ bots: "/?bot=gone&env=mac", workspaces: null }, here)).toBe(
+    "/?bot=iris&env=mac",
+  );
+});
+
+test("a Bot of another computer opens once it is listed, and is not asked for before", () => {
+  const left = { bots: "/?bot=nova&env=mini", workspaces: null };
+  const onlyHere = { ...here, bots: [iris] };
+  expect(onReturn(left, onlyHere)).toBe(undefined);
+  expect(onReturn(left, here)).toBe("/?bot=nova&env=mini&restored=1");
+  expect(onReturn(left, onlyHere, OTHER_COMPUTERS_MS)).toBe("/?bot=iris&env=mac");
+  // Not even when nothing at all is listed.
+  expect(onReturn(left, nobody, THIS_COMPUTER_MS)).toBe("/?bot=first&env=mac");
+});
+
+test("the app waits for the Bots of this computer, but not for ever", () => {
+  const left = { bots: "/?bot=iris&env=mac", workspaces: null };
+  expect(onReturn(left, nobody, OTHER_COMPUTERS_MS)).toBe(undefined);
+  // Its own page says what is wrong with this computer.
+  expect(onReturn(left, nobody, THIS_COMPUTER_MS)).toBe("/?bot=iris&env=mac");
 });

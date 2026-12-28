@@ -2884,6 +2884,8 @@ export interface WebSurfaceSnapshot {
   behindRoute: string;
   /** The pages that the Places of the current account were left on. */
   placePages: PlacePagesVm;
+  /** The Place to open because the app just started, or because the page it returned to is gone. `None` once anything was opened. */
+  opening?: PlaceVm | null;
   theme: PreferredScheme;
   resolvedTheme: ResolvedScheme;
   density: DisplayDensity;

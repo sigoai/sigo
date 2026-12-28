@@ -1,17 +1,21 @@
-import type { AccountSession } from "@sigo/accounts/contract";
-import { accountQueryKeys } from "@sigo/accounts/headless";
-import type { EnvironmentOrigin } from "@sigo/relay/contract";
-import { createTestQueryClient } from "@sigo/state/testing";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { createAppRouter } from "../../router.tsx";
 import { serveCreateBot } from "../bots/testing/bots-rpc.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 import { recordLastLocation } from "./last-location.ts";
 import { recordPlacePage } from "./navigation/place-pages.ts";
+import {
+  computer,
+  MAC,
+  noBotToOpen,
+  place,
+  renderAt,
+  SERVICE,
+  sidebar,
+  VPS,
+} from "./testing/shell-page.tsx";
 
 vi.mock("../environment/device-key.ts", async (original) => ({
   ...(await original<typeof import("../environment/device-key.ts")>()),
@@ -22,45 +26,6 @@ vi.mock("../security/offline-snapshot-db.ts", async (original) => ({
   ...(await original<typeof import("../security/offline-snapshot-db.ts")>()),
   webSnapshotEnvironments: vi.fn(async () => [MAC]),
 }));
-
-const SERVICE = "https://relay.example.com";
-const MAC = "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
-const VPS = "1b9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
-const ADA: AccountSession = {
-  user: { id: "u1", name: "Ada", email: "ada@example.com" },
-  session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
-};
-
-function computer(id: string, name: string, online = true, origin?: EnvironmentOrigin) {
-  return {
-    id,
-    name,
-    online,
-    latencyMs: null,
-    generation: 1,
-    linkedAt: new Date("2026-12-01T00:00:00Z"),
-    lastSeenAt: new Date("2026-12-24T00:00:00Z"),
-    origin,
-  };
-}
-
-function renderAt(
-  path: string,
-  environments = [computer(MAC, "Studio"), computer(VPS, "Attic")],
-  listLoaded = true,
-) {
-  const queryClient = createTestQueryClient();
-  queryClient.setQueryData(accountQueryKeys.session(SERVICE), ADA);
-  if (listLoaded)
-    queryClient.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments });
-  const separator = path.includes("?") ? "&" : "?";
-  const history = createMemoryHistory({
-    initialEntries: [`${path}${separator}service=${encodeURIComponent(SERVICE)}`],
-  });
-  const router = createAppRouter({ queryClient }, history);
-  render(<RouterProvider router={router} />);
-  return router;
-}
 
 /** The Mac of these tests as a `pnpm dev` instance. */
 const developmentMac = () =>
@@ -74,11 +39,6 @@ function stubReleaseBuild() {
   vi.stubEnv("DEV", false);
   vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
 }
-
-const sidebar = () => screen.findByRole("complementary", { name: "Sidebar" });
-
-const place = async (name: string | RegExp) =>
-  within(await screen.findByRole("navigation", { name: "Main" })).getByRole("link", { name });
 
 const computersListed = async () => {
   const spaces = within(await sidebar()).getByRole("region", { name: "Spaces" });
@@ -185,7 +145,7 @@ test.each([
     { kind: "computer", environmentId: MAC },
   );
   const router = renderAt("/", environments);
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await noBotToOpen()).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
 });
 
@@ -197,7 +157,7 @@ test("a release build leaves development instances out of the sidebar and does n
     { kind: "computer", environmentId: MAC },
   );
   const router = renderAt("/", [developmentMac(), computer(VPS, "Attic")]);
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await noBotToOpen()).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
   fireEvent.click(await place("Terminals"));
   await waitFor(() => expect(router.state.location.pathname).toBe("/computers"));
@@ -225,7 +185,7 @@ test("going home stays home", async () => {
   const router = renderAt("/?workspaces=open");
   await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
   fireEvent.click(await place("Sigo, Bots"));
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await noBotToOpen()).toBeVisible();
   expect(router.state.location.search).not.toHaveProperty("workspaces");
 });
 

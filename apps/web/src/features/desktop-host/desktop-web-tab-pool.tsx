@@ -240,7 +240,9 @@ export function DesktopHostSurface({
         return;
       fromNative = true;
       try {
-        history.replace(tab.route, undefined, { ignoreBlocker: true });
+        history.replace(tab.route, tab.restored ? { restored: true } : undefined, {
+          ignoreBlocker: true,
+        });
       } finally {
         fromNative = false;
       }

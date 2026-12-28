@@ -789,9 +789,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
-    await session.client.webviewOpenTab({ route: "/" });
-
-    expect((await session.client.webviewState()).host.kind).toBe("dormant");
+    // The app opens the page that it was left on, so its Web content loads without a click.
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(

@@ -18,6 +18,8 @@ export interface MountedWebTab {
   readonly route: string;
   readonly peek: boolean;
   readonly lastUsedSeq: number;
+  /** The app returned here by itself, so the page leads home instead of explaining that it is gone. */
+  readonly restored?: boolean;
 }
 
 export interface WebTabPoolState {
@@ -42,6 +44,9 @@ export function createInitialWebTabPool(initialRoute: string): WebTabPoolState {
   };
 }
 
+/** Ends the route of a page that Desktop returned to; matches `RESTORED` in `sigo-web-surface-client`. */
+const RESTORED_SUFFIX = "&restored=1";
+
 /**
  * Pure state transition for `NavigateWebSurface`:
  * - Updates an existing `tabId` in place (preserving its mounted React key/DOM subtree), OR
@@ -63,14 +68,23 @@ export function navigateWebTabPool(
   }
   const latestNativeRequest = request ?? state.latestNativeRequest;
   const tabId = event.tabId.trim() || "primary";
-  const route = event.route.trim() || "/";
+  const asked = event.route.trim() || "/";
+  const restored = asked.endsWith(RESTORED_SUFFIX);
+  const route = restored ? asked.slice(0, -RESTORED_SUFFIX.length) : asked;
   const seq = state.nextSeq;
   const existingIndex = state.tabs.findIndex((tab) => tab.tabId === tabId);
 
   if (existingIndex !== -1) {
     const updated = state.tabs.map((tab, idx) =>
       idx === existingIndex
-        ? { ...tab, route, peek: event.peek, lastUsedSeq: seq, requestId: event.requestId }
+        ? {
+            tabId,
+            route,
+            peek: event.peek,
+            lastUsedSeq: seq,
+            requestId: event.requestId,
+            ...(restored && { restored }),
+          }
         : tab,
     );
     return {
@@ -114,6 +128,7 @@ export function navigateWebTabPool(
     peek: event.peek,
     lastUsedSeq: seq,
     requestId: event.requestId,
+    ...(restored && { restored }),
   });
 
   return {

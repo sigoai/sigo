@@ -14,6 +14,12 @@ import { deviceKeyEnvironments } from "./device-key.ts";
 
 const REFRESH_MS = 60_000;
 
+export interface TrustedComputers {
+  readonly ids: readonly string[];
+  /** Whether what this browser keeps of them was read. */
+  readonly known: boolean;
+}
+
 /**
  * Computers that answered this browser in the last seven days and did not revoke it since. A device
  * key alone is no proof: it is made before the computer is asked for approval.
@@ -25,27 +31,29 @@ export function useTrustedComputers(
   inFront: string | undefined,
   /** The one in front, once it has answered this browser. */
   answering?: string,
-): readonly string[] {
+): TrustedComputers {
   const { origin } = service;
   const answered = useAnsweredComputers(origin, answering);
-  const listed =
-    useQuery({
-      queryKey: queryKeys.service(origin, "trusted-computers", accountId, inFront ?? ""),
-      async queryFn() {
-        const [keys, seen] = await Promise.all([
-          deviceKeyEnvironments(origin),
-          webSnapshotEnvironments(origin, accountId),
-        ]);
-        return keys.filter((id) => seen.includes(id));
-      },
-      placeholderData: keepPreviousData,
-      staleTime: 0,
-      // Another tab may have been let in meanwhile.
-      refetchInterval: REFRESH_MS,
-      refetchOnWindowFocus: true,
-      retry: false,
-    }).data ?? [];
-  return [...new Set([...listed, ...answered])];
+  const { data: listed, isError } = useQuery({
+    queryKey: queryKeys.service(origin, "trusted-computers", accountId, inFront ?? ""),
+    async queryFn() {
+      const [keys, seen] = await Promise.all([
+        deviceKeyEnvironments(origin),
+        webSnapshotEnvironments(origin, accountId),
+      ]);
+      return keys.filter((id) => seen.includes(id));
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    // Another tab may have been let in meanwhile.
+    refetchInterval: REFRESH_MS,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  return {
+    ids: [...new Set([...(listed ?? []), ...answered])],
+    known: listed !== undefined || isError,
+  };
 }
 
 /**

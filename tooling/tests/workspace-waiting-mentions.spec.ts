@@ -9,7 +9,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { openFirstPage, workspacePageRow } from "./web-shell-page.ts";
+import { openHome, workspacePageRow } from "./web-shell-page.ts";
 
 // Somebody mentions the person: the red dot on Workspaces and the card on its page (decision 0215, ADR-0112).
 
@@ -177,7 +177,7 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     await expect(card(page)).toHaveCount(0);
 
     // It stays gone outside Workspaces, where only the account Inbox says who waits.
-    await openFirstPage(page);
+    await openHome(page);
     await expect(page.locator('[data-slot="workspaces-view"]')).toHaveCount(0);
     await comeBack(page);
     await expect(icon(page)).toHaveAccessibleName("Workspaces");

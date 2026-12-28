@@ -19,7 +19,7 @@ test("the icons say what waits in each Place, and nothing at zero", async () => 
   expect(app.shows("id:navigation-terminals-count")).toBe(false);
 });
 
-test("an icon shows the list of its Place, and goes back to the page it was left on", async () => {
+test("an icon shows the list of its Place, and goes back to its page", async () => {
   const app = await openNavigation();
   expect([selected(app, icon("terminals")), app.shows(list("terminals"))]).toEqual([true, true]);
 
@@ -42,8 +42,9 @@ test("an icon shows the list of its Place, and goes back to the page it was left
   expect(selected(app, "id:sidebar-row-workspace:ws-payments:Documents")).toBe(true);
   await app.press(icon("terminals"));
   await app.press(icon("bots"));
-  expect(did(app)).toBe("select bot:bot-sentry");
-  expect(selected(app, "id:sidebar-row-bot:bot-sentry")).toBe(true);
+  // Not the Bot that was open last: this one waits for the person.
+  expect(did(app)).toBe("select bot:bot-iris");
+  expect(selected(app, "id:sidebar-row-bot:bot-iris")).toBe(true);
 });
 
 test("a step inside a page moves the row, and opens the Workspace it went to", async () => {

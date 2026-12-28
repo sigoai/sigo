@@ -24,7 +24,7 @@ export const CORE_CAPABILITIES = {
     Web: [
       spec(
         "web-inbox",
-        "agents of every trusted computer appear live, and one is answered on the first page",
+        "agents of every trusted computer appear live, and one is answered in its terminal",
       ),
     ],
     Mobile: [

@@ -256,19 +256,59 @@ test.describe("native Desktop navigation @desktop-native", () => {
       expect(await visible()).not.toContain("navigation-bots-count");
     });
 
-    await test.step("a new start still knows the page of each Place", async () => {
+    await test.step("a new start opens where the app was left, and still knows the other pages", async () => {
+      const restart = async () => {
+        await session!.close();
+        session = await launch();
+        await expect
+          .poll(async () => (await client().accountSnapshot()).phase, { timeout: 25_000 })
+          .toBe("signedIn");
+      };
       await openPlace(client(), "bots");
       await clickView(client(), `sidebar-row-bot:${bots.nova.id}`);
       await expect.poll(front).toBe(botRoute(bots.nova));
-      await session!.close();
-      session = await launch();
-      await expect
-        .poll(async () => (await client().accountSnapshot()).phase, { timeout: 25_000 })
-        .toBe("signedIn");
+      await restart();
+      await expect.poll(front, { timeout: 25_000 }).toBe(botRoute(bots.nova));
+      await expect.poll(drawn, { timeout: 25_000 }).toBe(botRoute(bots.nova));
+      expect(await lists()).toEqual(["sidebar-list-bots"]);
+
       await openPlace(client(), "workspaces");
-      await expect.poll(front, { timeout: 25_000 }).toBe(`/?workspaces=${payments}&tab=documents`);
+      const documents = `/?workspaces=${payments}&tab=documents`;
+      await expect.poll(front, { timeout: 25_000 }).toBe(documents);
+      await restart();
+      await expect.poll(front, { timeout: 25_000 }).toBe(documents);
+
+      await openPlace(client(), "terminals");
+      await expect.poll(front).toBe(null);
+      await restart();
+      await expectViewVisible(client(), "sidebar-list-terminals");
+      // Nothing comes to the front later either.
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      expect(await front()).toBe(null);
       await openPlace(client(), "bots");
       await expect.poll(front, { timeout: 25_000 }).toBe(botRoute(bots.nova));
+    });
+
+    await test.step("a page that is gone leads to Bots, and nobody is told about an error", async () => {
+      await openPlace(client(), "workspaces");
+      await expect.poll(front, { timeout: 25_000 }).toBe(`/?workspaces=${payments}&tab=documents`);
+      await session!.close();
+      const deleted = await site!.service.fetch(`/v1/workspaces/${payments}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1 }),
+      });
+      expect(deleted.ok).toBe(true);
+      session = await launch();
+      await expect.poll(front, { timeout: 40_000 }).toBe(botRoute(bots.nova));
+      const alerts = await client().webviewEval(
+        `[...document.querySelectorAll('[role="alert"], [data-sonner-toast]')].map((each) => each.innerText)`,
+      );
+      expect(alerts).toEqual([]);
+      const { openTabs } = await client().webviewState();
+      expect(openTabs.map(({ route }) => route)).not.toContain(
+        `/?workspaces=${payments}&tab=documents`,
+      );
     });
   });
 });

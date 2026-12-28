@@ -3,7 +3,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
 
@@ -116,6 +116,20 @@ export interface NativeDesktopLaunchOptions {
    * comes to the front and takes the keyboard from whoever uses this Mac.
    */
   readonly needsActiveApp?: boolean;
+  /**
+   * Opens a new state as a new user finds it, which is on Bots (decision 0227). Without it the state
+   * says that the terminals were left in front, where most tests start.
+   */
+  readonly firstUse?: boolean;
+}
+
+/** The app opens where it was left, so that a new state has to say that this was the terminals. */
+function leaveOnTerminals(dataDir: string, service = "https://api.sigo.sh"): void {
+  const file = join(dataDir, "desktop-place-pages.json");
+  if (existsSync(file)) return;
+  mkdirSync(dataDir, { recursive: true });
+  const left = { service, account: null, last: "terminals", bots: null, workspaces: null };
+  writeFileSync(file, JSON.stringify({ version: 2, accounts: [left] }));
 }
 
 /** Whether a test app shows its windows: the test needs it, or `SIGO_TEST_SHOW_WINDOWS=1` asks. */
@@ -841,6 +855,10 @@ export async function launchNativeDesktop(
       ...options.env,
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
+
+  if (!options.firstUse) {
+    leaveOnTerminals(isolatedEnv.SIGO_TEST_DATA_DIR!, isolatedEnv.SIGO_SERVICE_ORIGIN);
+  }
 
   let daemon = options.daemon
     ? await startDesktopDaemon(

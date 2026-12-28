@@ -42,7 +42,7 @@ export function ConnectorsSettingsPage({ service }: { readonly service: URL }) {
   const list = useBrowserAccountEnvironments(service);
   const accountId = useBrowserAccountSession(service).data?.user.id ?? "";
   const inFront = useOptionalEnvironmentContext();
-  const trusted = useTrustedComputers(service, accountId, inFront?.environmentId);
+  const { ids: trusted } = useTrustedComputers(service, accountId, inFront?.environmentId);
   // Connections of a Cloud computer are not part of decision 0218.
   const computers = shownComputers(list.data?.environments ?? [])
     .filter(({ origin }) => origin?.kind !== "cloud")

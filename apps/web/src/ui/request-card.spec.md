@@ -5,7 +5,7 @@ component: apps/web/src/ui/request-card.tsx#RequestCard
 
 # RequestCard (Web)
 
-What an agent asks, with its options: above the message field in [ChatThread](./chat-thread.spec.md), and in a card of its own on the first page. Board [RequestCard](../../../../docs/design/RequestCard.dc.html), decisions [0174](../../../../docs/design/decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0198](../../../../docs/design/decisions/0198-everything-an-agent-asks-is-answered-in-chat.md), [0199](../../../../docs/design/decisions/0199-one-card-at-the-bottom-of-a-chat.md).
+What an agent asks, with its options: above the message field in [ChatThread](./chat-thread.spec.md). Board [RequestCard](../../../../docs/design/RequestCard.dc.html), decisions [0174](../../../../docs/design/decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0198](../../../../docs/design/decisions/0198-everything-an-agent-asks-is-answered-in-chat.md), [0199](../../../../docs/design/decisions/0199-one-card-at-the-bottom-of-a-chat.md).
 
 ## Structure
 
