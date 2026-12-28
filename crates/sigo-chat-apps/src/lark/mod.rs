@@ -11,9 +11,11 @@ mod inbound;
 mod markdown;
 mod message;
 mod press;
+mod read_back;
 mod receive;
 mod setup;
 mod socket;
+mod wake;
 
 pub use api::Lark;
 pub(crate) use setup::{Setup, Stage, Version};
@@ -190,7 +192,7 @@ impl Lark {
         let session = Session::new(self.clone(), region, &AppAccountId::new(&app), secret);
         session.token(None).await?;
         let name = session.name().await?;
-        let socket = session.connect(Config::default()).await?;
+        let socket = session.open_socket(Config::default()).await?;
         Ok(Opened {
             identity: Identity {
                 id: AppAccountId::new(&app),

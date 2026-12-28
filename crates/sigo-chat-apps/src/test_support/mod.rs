@@ -3,7 +3,7 @@
 mod lark;
 mod telegram;
 
-pub use lark::{APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, Sent, direct_message};
+pub use lark::{APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, Sent, direct_message, listed};
 pub use telegram::{Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 
 use std::{sync::Arc, time::Duration};

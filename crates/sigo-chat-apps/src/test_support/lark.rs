@@ -44,6 +44,8 @@ struct Event {
 /// What Lark refuses when it is larger, in the bytes of the whole request.
 const LARGEST_CARD: usize = 30 * 1024;
 const SEND: &str = "/open-apis/im/v1/messages";
+/// What the faults of the same address are called when it is read.
+const LIST: &str = "GET /open-apis/im/v1/messages";
 
 /// A message that people see in Lark.
 #[derive(Clone, Debug)]
@@ -70,10 +72,33 @@ impl Sent {
     }
 }
 
+fn list_route(after: usize) -> String {
+    format!("{LIST} {after}")
+}
+
+/// A message as Lark lists it, from the direct chat of a person.
+pub fn listed(message: &str, person: &str, text: &str, at_ms: i64) -> Value {
+    json!({"message_id": message, "chat_id": format!("oc_{person}"), "msg_type": "text",
+        "create_time": at_ms.to_string(), "update_time": at_ms.to_string(),
+        "deleted": false, "updated": false,
+        "sender": {"id": person, "id_type": "open_id", "sender_type": "user", "tenant_key": "tenant"},
+        "body": {"content": json!({"text": text}).to_string()}})
+}
+
+#[derive(PartialEq, Eq)]
+enum Presence {
+    On,
+    /// By an administrator.
+    Off,
+    Gone,
+}
+
 struct State {
     secret: &'static str,
     name: String,
-    turned_off: bool,
+    presence: Presence,
+    /// How the app is by `bot/v3/info`: 1 is turned off, 2 is on.
+    activate_status: i64,
     unreachable: bool,
     silent: bool,
     lost_confirmations: usize,
@@ -84,6 +109,10 @@ struct State {
     /// Answers to this path that never arrive, though Lark did what was asked.
     lost_answers: VecDeque<String>,
     messages: Vec<Sent>,
+    /// What people wrote, as Lark lists it.
+    history: Vec<Value>,
+    longest_page: usize,
+    ping_seconds: f64,
     send_attempts: Vec<Instant>,
     /// Every request to the HTTP API, with the credentials taken out.
     calls: Vec<Value>,
@@ -114,7 +143,8 @@ impl FakeLark {
             state: Mutex::new(State {
                 secret: APP_SECRET,
                 name: "Ada for Lark".to_owned(),
-                turned_off: false,
+                presence: Presence::On,
+                activate_status: 2,
                 unreachable: false,
                 silent: false,
                 lost_confirmations: 0,
@@ -123,6 +153,9 @@ impl FakeLark {
                 faults: VecDeque::new(),
                 lost_answers: VecDeque::new(),
                 messages: Vec::new(),
+                history: Vec::new(),
+                longest_page: 50,
+                ping_seconds: 0.1,
                 send_attempts: Vec::new(),
                 calls: Vec::new(),
                 connections: 0,
@@ -273,10 +306,22 @@ impl FakeLark {
 
     /// An administrator turned the app off, or on again.
     pub async fn turn_off(&self, off: bool) {
-        self.api.state.lock().await.turned_off = off;
+        self.api.state.lock().await.presence = if off { Presence::Off } else { Presence::On };
         if off {
             self.disconnect().await;
         }
+    }
+
+    /// Lark says only here that the app is turned off, and lets it go on otherwise.
+    pub async fn set_activate_status(&self, status: i64) {
+        self.api.state.lock().await.activate_status = status;
+        self.disconnect().await;
+    }
+
+    /// The app is gone.
+    pub async fn delete_app(&self) {
+        self.api.state.lock().await.presence = Presence::Gone;
+        self.disconnect().await;
     }
 
     pub async fn grant(&self, permissions: &[&str]) {
@@ -333,8 +378,36 @@ impl FakeLark {
 
     /// Somebody writes in the direct chat with the Bot, which each person has their own of.
     pub async fn say(&self, message: &str, person: &str, text: &str) -> String {
+        self.keep(listed(message, person, text, 1_800_000_000_000))
+            .await;
         let event = direct_message(message, person, "text", &json!({"text": text}));
         self.push("im.message.receive_v1", event).await
+    }
+
+    /// Lark has this message, made with [`listed`], and tells nobody. It is what a message is that
+    /// was written while no client was connected.
+    pub async fn keep(&self, message: Value) {
+        self.api.state.lock().await.history.push(message);
+    }
+
+    /// Lists no more messages than this at once.
+    pub async fn list_in_pages_of(&self, count: usize) {
+        self.api.state.lock().await.longest_page = count;
+    }
+
+    /// The next list of messages that begins after this many is refused.
+    pub async fn fail_next_list(&self, after: usize, status: u16, body: Value) {
+        self.fault(&list_route(after), status, String::new(), body)
+            .await;
+    }
+
+    pub async fn limit_next_list(&self, after: usize, seconds: u32) {
+        self.limit_next(&list_route(after), seconds).await;
+    }
+
+    /// How often connections from now on send a ping.
+    pub async fn ping_every(&self, seconds: f64) {
+        self.api.state.lock().await.ping_seconds = seconds;
     }
 
     /// The next message arrives in its chat, and the answer that says so is lost.
@@ -371,6 +444,11 @@ impl FakeLark {
         let body = json!({"code": 99_991_672,
             "msg": format!("Access denied. One of the following scopes is required: [{permission}]")});
         self.fault(path, 400, String::new(), body).await;
+    }
+
+    /// Lark answers as usual again.
+    pub async fn clear_faults(&self) {
+        self.api.state.lock().await.faults.clear();
     }
 
     async fn fault(&self, path: &str, status: u16, headers: String, body: Value) {
@@ -540,14 +618,62 @@ impl State {
         done(data)
     }
 
+    /// A page of a chat or of a thread. A chat is listed without the replies in its threads.
+    fn list(&self, query: &str) -> Value {
+        let query: std::collections::HashMap<_, _> =
+            url::form_urlencoded::parse(query.as_bytes()).collect();
+        let get = |name: &str| query.get(name).map_or("", |value| value.as_ref());
+        let container = get("container_id");
+        let time = |item: &Value| -> i64 { item["create_time"].as_str().unwrap().parse().unwrap() };
+        let bots = self.messages.iter().map(|sent| {
+            let mut item = listed(&sent.id, "", "", 1_800_000_000_000);
+            item["chat_id"] = json!(sent.chat);
+            item["sender"] = json!({"id": APP_ID, "id_type": "app_id", "sender_type": "app"});
+            item
+        });
+        let mut found: Vec<Value> = match get("container_id_type") {
+            "chat" => {
+                let since: i64 = get("start_time").parse().unwrap();
+                let chat = |item: &Value| {
+                    item["chat_id"] == container
+                        && item.get("root_id").is_none()
+                        && time(item).div_euclid(1_000) >= since
+                };
+                self.history
+                    .iter()
+                    .cloned()
+                    .chain(bots)
+                    .filter(chat)
+                    .collect()
+            }
+            // Lark takes no times for a thread.
+            "thread" if !query.contains_key("start_time") => {
+                let thread = |item: &&Value| item["thread_id"] == container;
+                self.history.iter().filter(thread).cloned().collect()
+            }
+            _ => return json!({"code": 99_992_402, "msg": "field validation failed"}),
+        };
+        found.sort_by_key(time);
+        let start = get("page_token")
+            .strip_prefix("page-")
+            .map_or(0, |at| at.parse().unwrap());
+        let count = get("page_size")
+            .parse::<usize>()
+            .unwrap()
+            .min(self.longest_page);
+        let end = (start + count).min(found.len());
+        json!({"code": 0, "msg": "success", "data": {"items": found[start..end],
+            "has_more": end < found.len(), "page_token": format!("page-{end}")}})
+    }
+
     /// The answer to a request that has no fault waiting for it.
     fn answer(&self, address: SocketAddr, path: &str, authorized: bool, body: &Value) -> Value {
         let off = json!({"code": 99_991_662, "msg": "app not in use"});
         match path {
             "/open-apis/auth/v3/tenant_access_token/internal" => {
-                if body["app_id"] != APP_ID {
+                if self.presence == Presence::Gone || body["app_id"] != APP_ID {
                     json!({"code": 10014, "msg": "app id not exists"})
-                } else if self.turned_off {
+                } else if self.presence == Presence::Off {
                     json!({"code": 10014, "msg": "app unauthorized"})
                 } else if body["app_secret"] != self.secret {
                     json!({"code": 10014, "msg": "app secret invalid"})
@@ -556,9 +682,9 @@ impl State {
                 }
             }
             "/callback/ws/endpoint" => {
-                if body["AppID"] != APP_ID {
+                if self.presence == Presence::Gone || body["AppID"] != APP_ID {
                     json!({"code": 1_000_040_343, "msg": "internal error"})
-                } else if self.turned_off {
+                } else if self.presence == Presence::Off {
                     json!({"code": 403, "msg": "forbidden"})
                 } else if body["AppSecret"] != self.secret {
                     json!({"code": 1_000_040_345, "msg": "app secret invalid"})
@@ -566,14 +692,14 @@ impl State {
                     json!({"code": 0, "msg": "", "data": {
                         "URL": format!("ws://{address}/ws/v2?device_id=fixture&service_id=1&ticket={TICKET}"),
                         "ClientConfig": {"ReconnectCount": -1, "ReconnectInterval": 0.1,
-                            "ReconnectNonce": 0.02, "PingInterval": 0.1},
+                            "ReconnectNonce": 0.02, "PingInterval": self.ping_seconds},
                     }})
                 }
             }
             _ if !authorized => json!({"code": 99_991_663, "msg": "Invalid access token"}),
-            _ if self.turned_off => off,
+            _ if self.presence != Presence::On => off,
             "/open-apis/bot/v3/info" => json!({"code": 0, "msg": "ok",
-                "bot": {"activate_status": 2, "app_name": self.name, "open_id": "ou_bot"}}),
+                "bot": {"activate_status": self.activate_status, "app_name": self.name, "open_id": "ou_bot"}}),
             "/open-apis/application/v6/scopes" => {
                 let scopes: Vec<_> = self
                     .permissions
@@ -687,19 +813,30 @@ impl Api {
             state
                 .calls
                 .push(json!({"method": method, "path": target, "body": shown}));
-            if path == SEND {
+            let lists = method == "GET" && path == SEND;
+            let route = if lists {
+                let after = target
+                    .split_once("page_token=page-")
+                    .map_or("0", |(_, at)| at);
+                &format!("{LIST} {after}")
+            } else {
+                path
+            };
+            if route == SEND {
                 state.send_attempts.push(Instant::now());
             }
-            let fault = state.faults.iter().position(|fault| fault.path == path);
+            let fault = state.faults.iter().position(|fault| fault.path == route);
             if let Some(fault) = fault.and_then(|index| state.faults.remove(index)) {
                 (fault.status, fault.headers, fault.body)
             } else {
-                let answer = if method == "POST" && authorized && path.starts_with(SEND) {
+                let answer = if lists && authorized {
+                    state.list(target.split_once('?').map_or("", |(_, query)| query))
+                } else if method == "POST" && authorized && path.starts_with(SEND) {
                     state.message(path, target.split_once('?'), &body, size)
                 } else {
                     state.answer(self.address, path, authorized, &body)
                 };
-                if state.lost_answers.front().is_some_and(|lost| lost == path) {
+                if state.lost_answers.front().is_some_and(|lost| lost == route) {
                     state.lost_answers.pop_front();
                     return;
                 }
