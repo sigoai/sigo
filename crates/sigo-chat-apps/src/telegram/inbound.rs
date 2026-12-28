@@ -8,7 +8,8 @@ use serde_json::Value;
 use super::api;
 use crate::{
     ids::{ChatId, MessageId, PersonId, ThreadId},
-    inbox::{DirectMessage, GroupMessage, Incoming, Quote, Words},
+    inbox::{DirectMessage, GroupMessage, Incoming, Quote, Said, Words},
+    platform::PairingCode,
 };
 
 pub(super) enum Update {
@@ -198,12 +199,12 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
                     .decode(code)
                     .is_ok_and(|bytes| bytes.len() == 32)
         })
-        .map(str::to_owned);
+        .map(|code| PairingCode::Link(code.to_owned()));
     Some(Incoming::Direct(DirectMessage {
         sender: person(m.from.id),
         chat: chat(m.chat.id),
         pairing_code,
-        words: Words {
+        said: Said::Words(Words {
             sent_at_ms: m.date.saturating_mul(1000),
             quote: m.quoted.map(|q| Quote {
                 message: message(q.message_id),
@@ -212,7 +213,7 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
             }),
             text: m.text,
             forwarded,
-        },
+        }),
     }))
 }
 

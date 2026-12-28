@@ -7,7 +7,6 @@ pub(crate) mod store;
 mod work;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
 
 #[cfg(feature = "test-support")]
@@ -15,6 +14,7 @@ use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
+    platform::PairingCode,
     store::Owner,
 };
 
@@ -36,13 +36,30 @@ pub(crate) enum Incoming {
     Left(ChatId),
 }
 
-/// Text from a person, never from another bot.
+/// From a person, never from another bot.
 pub(crate) struct DirectMessage {
     pub sender: PersonId,
     pub chat: ChatId,
     /// The code, when the whole message is an attempt to pair.
-    pub pairing_code: Option<String>,
-    pub words: Words,
+    pub pairing_code: Option<PairingCode>,
+    pub said: Said,
+}
+
+pub(crate) enum Said {
+    Words(Words),
+    /// A picture, a file or anything else that the Bot cannot take.
+    NotText {
+        sent_at_ms: i64,
+    },
+}
+
+impl Said {
+    fn sent_at_ms(&self) -> i64 {
+        match self {
+            Self::Words(words) => words.sent_at_ms,
+            Self::NotText { sent_at_ms } => *sent_at_ms,
+        }
+    }
 }
 
 /// What somebody said in a direct chat. It is stored only when the owner said it.
@@ -87,6 +104,12 @@ pub(crate) struct GroupMessage {
 pub(crate) enum Work {
     /// The owner spoke in the direct chat.
     Direct(Words),
+    /// The owner sent something that is not text, and is told so.
+    #[serde(rename_all = "camelCase")]
+    NotText { chat: ChatId },
+    /// The code that the owner typed was right, and the answer shows that sending works too.
+    #[serde(rename_all = "camelCase")]
+    Paired { chat: ChatId },
     /// Somebody else wrote in a direct chat, and is told that the Bot is private.
     #[serde(rename_all = "camelCase")]
     Stranger { chat: ChatId },
@@ -160,10 +183,6 @@ fn is_fresh(sent_at_ms: i64, age_ms: i64, now: i64) -> bool {
     sent_at_ms >= now.saturating_sub(age_ms)
 }
 
-pub(crate) fn code_hash(code: &str) -> Vec<u8> {
-    Sha256::digest(code.as_bytes()).to_vec()
-}
-
 /// The Bot records this with the message, so a repeat finds the turn it already began.
 pub(crate) fn operation(connection: &Connection, event: &EventId) -> Result<OperationId> {
     format!(
@@ -181,31 +200,35 @@ impl Context {
     /// here waits for the Bot or for the chat app.
     ///
     /// `event` is the key by which the chat app repeats a message, whatever way it arrives. An
-    /// event that is known already changes nothing.
+    /// event that is known already changes nothing. Returns whether there is something new that
+    /// the Bot will answer in a turn.
     pub(crate) async fn accept(
         &self,
         connection: &Connection,
         event: EventId,
         incoming: Incoming,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let now = self.clock.now().0;
         let fresh = match &incoming {
-            Incoming::Direct(message) => direct_is_fresh(message.words.sent_at_ms, now),
+            Incoming::Direct(message) => direct_is_fresh(message.said.sent_at_ms(), now),
             Incoming::Group(message) => group_is_fresh(message.sent_at_ms, now),
             Incoming::Joined { .. } | Incoming::Left(_) => true,
         };
         if !fresh {
-            return Ok(());
+            return Ok(false);
         }
         let Some(owner) = self.store.owner(connection.id.clone()).await? else {
             // Until it is paired, the Bot answers nobody and is in no group.
             return match incoming {
-                Incoming::Direct(message) => self.pair(connection, message, now).await,
-                _ => Ok(()),
+                Incoming::Direct(message) => {
+                    self.pair(connection, event, message, now).await?;
+                    Ok(false)
+                }
+                _ => Ok(false),
             };
         };
         if self.store.seen(&connection.id, &event).await? {
-            return Ok(());
+            return Ok(false);
         }
         let verdict = match incoming {
             Incoming::Direct(message) => {
@@ -225,23 +248,34 @@ impl Context {
         };
         #[cfg(feature = "test-support")]
         connection.pause(Boundary::BeforeStored).await;
-        match verdict {
-            Verdict::Nothing => {}
-            Verdict::Receipt => self.store.receive(&connection.id, &event, None).await?,
+        let begins = match verdict {
+            Verdict::Nothing => false,
+            Verdict::Receipt => {
+                self.store.receive(&connection.id, &event, None).await?;
+                false
+            }
             Verdict::Work(work) => {
+                let turn = matches!(*work, Work::Direct(_) | Work::Group { .. });
                 self.store
                     .receive(&connection.id, &event, Some(*work))
-                    .await?;
+                    .await?
+                    && turn
             }
-        }
+        };
         connection.stored.notify_one();
         #[cfg(feature = "test-support")]
         connection.pause(Boundary::Stored).await;
-        Ok(())
+        Ok(begins)
     }
 
-    async fn pair(&self, connection: &Connection, message: DirectMessage, now: i64) -> Result<()> {
-        let Some(code) = &message.pairing_code else {
+    async fn pair(
+        &self,
+        connection: &Connection,
+        event: EventId,
+        message: DirectMessage,
+        now: i64,
+    ) -> Result<()> {
+        let Some(code) = message.pairing_code else {
             return Ok(());
         };
         let owner = Owner {
@@ -250,10 +284,11 @@ impl Context {
         };
         if self
             .store
-            .pair(connection.id.clone(), code_hash(code), owner, now)
+            .pair(connection.id.clone(), event, code, owner, now)
             .await?
         {
             self.host.changed();
+            connection.stored.notify_one();
             connection.wake.notify_one();
         }
         Ok(())
@@ -277,10 +312,10 @@ impl Context {
                 Verdict::work(Work::Stranger { chat: message.chat })
             });
         }
-        Ok(if message.pairing_code.is_some() {
-            Verdict::Nothing
-        } else {
-            Verdict::work(Work::Direct(message.words))
+        Ok(match (message.pairing_code, message.said) {
+            (Some(PairingCode::Link(_)), _) => Verdict::Nothing,
+            (_, Said::Words(words)) => Verdict::work(Work::Direct(words)),
+            (_, Said::NotText { .. }) => Verdict::work(Work::NotText { chat: message.chat }),
         })
     }
 }

@@ -1,7 +1,7 @@
 use crate::{
     Connection, Context, Error, Result,
     ids::{ChatId, EventId, MessageId, ThreadId},
-    platform::{Outbound, Part},
+    platform::{Outbound, Part, SendKey},
 };
 use rusqlite::params;
 use sigo_types::id::{ConversationId, TurnId};
@@ -22,12 +22,13 @@ struct Destination {
 }
 
 impl Destination {
-    fn message<'a>(&'a self, part: &'a Part) -> Outbound<'a> {
+    fn message<'a>(&'a self, part: &'a Part, key: &'a SendKey) -> Outbound<'a> {
         Outbound {
             chat: &self.chat,
             thread: self.chat_thread.as_ref(),
             reply: self.answers.as_ref(),
             part,
+            key,
         }
     }
 }
@@ -106,7 +107,10 @@ impl Context {
                         let sent = self
                             .group_send(
                                 connection,
-                                origin.message(&connection.platform.plain(&line.text)),
+                                origin.message(
+                                    &connection.platform.plain(&line.text),
+                                    &SendKey::proposal(&line.id),
+                                ),
                             )
                             .await?;
                         let key = target.thread.clone();
@@ -159,7 +163,10 @@ impl Context {
             parts
         };
         for (index, part) in parts.iter().enumerate().skip(target.next as usize) {
-            let sent = self.group_send(connection, target.message(part)).await?;
+            let sending = SendKey::reply(&target.turn, index);
+            let sent = self
+                .group_send(connection, target.message(part, &sending))
+                .await?;
             let (key, event) = (thread.clone(), event.clone());
             let last = sent.is_none() || index + 1 == parts.len();
             self.store.sqlite.write_async(move|db|{

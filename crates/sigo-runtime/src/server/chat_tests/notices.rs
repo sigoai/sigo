@@ -52,7 +52,7 @@ async fn linked(telegram: &FakeTelegram, dir: PathBuf) -> (Runtime, tokio::task:
     (Runtime::start_with_lifecycle(dir, lifecycle), discovery)
 }
 
-async fn open(runtime: &Runtime, bot: &str, kind: &str, payload: Value) -> Value {
+pub(super) async fn open(runtime: &Runtime, bot: &str, kind: &str, payload: Value) -> Value {
     let card = runtime
         .lifecycle
         .turns
@@ -111,7 +111,7 @@ fn reply(update: i64, sender: i64, to: i64, text: &str) -> Value {
     reply
 }
 
-async fn card(runtime: &Runtime, bot: &str, id: &Value) -> Value {
+pub(super) async fn card(runtime: &Runtime, bot: &str, id: &Value) -> Value {
     runtime
         .bot(bot)
         .await

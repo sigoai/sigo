@@ -4,7 +4,7 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), the connection to Lark and the setup up to the pairing (SIGO-1413). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), the connection to Lark and the setup up to the pairing (SIGO-1413), and the pairing and the direct chat (SIGO-1414). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
@@ -125,6 +125,16 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **An unpaired Lark account keeps its connection, and with it the Runtime,** until it is removed.
 - **The waits between attempts are Sigo's own**, from a second to a minute with a random share. The server's times are meant for a fleet, and are taken as the longest ones and after it said it is busy.
 - **What the setup check found is held in memory** and read again with each connection, so it needs no table.
+
+### Pairing and the direct chat in practice (SIGO-1414)
+
+- **The code has six digits,** because a person types it, and Lark has no link that writes it into the chat. A person can be wrong five times and everybody together fifty times before the code is worth nothing, so a guess succeeds at most once in 20,000 codes. A new code starts the count again. Nobody is told about a wrong code.
+- **Only while nobody is paired are six digits a code.** After that they are words for the Bot.
+- **The Bot answers the right code with one line,** `Paired. You can talk to me here.`, which shows that sending works.
+- **The key of a send comes from the turn and the part, or from the event it answers,** and not from the words. A card that is refused goes once more as text, and words that are refused become one line that says to read them in Sigo. Each of these forms has a key of its own. Only what the chat itself refuses stays in the queue.
+- **An answer is read and written again before it is sent.** Outside code nothing is left that Lark could take for a tag, so a model cannot mention anybody, and a picture becomes a link. Code, tables and quotes in a list stand between its items, because Lark knows them only at the beginning of a line. A code block is cut only when it does not fit in a card alone, at the end of a line.
+- **The reaction is sent beside the work** and is not tried again.
+- **Lark does not say that a message was forwarded,** so forwarded text counts as the owner's own words. What needs a **Trusted device** still needs one.
 
 ## What this gives up
 

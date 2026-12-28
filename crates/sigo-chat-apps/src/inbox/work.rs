@@ -11,16 +11,26 @@ use sigo_types::{
 use super::{Words, Work, direct_is_fresh, group_is_fresh, operation};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
-use crate::{Connection, Context, Error, Result, ids::EventId};
+use crate::{
+    Connection, Context, Error, Result,
+    ids::{ChatId, EventId},
+    platform::SendKey,
+};
 
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
+
+const NOT_TEXT: &str = "I can only read text for now. Tell me in words what you want me to see.";
+const PAIRED: &str = "Paired. You can talk to me here.";
 
 impl Work {
     /// The group it belongs to, or `None` for a direct chat. Only its own order matters.
     fn group(&self) -> Option<&str> {
         match self {
-            Self::Direct(_) | Self::Stranger { .. } => None,
+            Self::Direct(_)
+            | Self::NotText { .. }
+            | Self::Paired { .. }
+            | Self::Stranger { .. } => None,
             Self::Group { group, .. }
             | Self::NotAllowed { group, .. }
             | Self::AskOwner { group }
@@ -74,9 +84,12 @@ impl Context {
         let now = self.clock.now().0;
         match work {
             Work::Direct(words) => self.answer_owner(connection, event, words, now).await,
+            Work::NotText { chat } => self.answer_line(connection, event, chat, NOT_TEXT).await,
+            Work::Paired { chat } => self.answer_line(connection, event, chat, PAIRED).await,
             Work::Stranger { chat } => {
                 self.store.finish(&connection.id, event).await?;
-                self.tell(connection, chat, "This Bot is private.").await
+                self.tell(connection, chat, "This Bot is private.", event)
+                    .await
             }
             Work::Group { group, message } => {
                 self.answer_group(connection, event, group, message, now)
@@ -102,6 +115,23 @@ impl Context {
                     .await?;
                 self.store.finish(&connection.id, event).await
             }
+        }
+    }
+
+    /// Says a fixed line to the owner. Unlike [`Context::tell`] it is tried until it is out.
+    async fn answer_line(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        chat: &ChatId,
+        text: &str,
+    ) -> Result<()> {
+        let part = connection.platform.plain(text);
+        let key = SendKey::line(event);
+        match self.send_direct(connection, chat, &part, &key).await {
+            // It will never arrive, and must not hold up what the owner says next.
+            Ok(_) | Err(Error::Refused) => self.store.finish(&connection.id, event).await,
+            Err(error) => Err(error),
         }
     }
 
@@ -167,7 +197,7 @@ impl Context {
             Err(error) => return Err(Error::Bot(error.kind)),
         };
         self.store.finish(&connection.id, event).await?;
-        self.private_notice(connection, owner.person, &owner.chat, now, declined)
+        self.private_notice(connection, &owner, now, declined, event)
             .await
     }
 }

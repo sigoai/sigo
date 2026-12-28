@@ -8,11 +8,14 @@ use tokio::time::Instant;
 use crate::test_support::Boundary;
 use crate::{
     Connection, Context, Error, Result,
-    ids::{ChatId, MessageId, PersonId},
-    platform::{Outbound, Part},
+    ids::{ChatId, EventId, MessageId},
+    platform::{Outbound, Part, SendKey},
+    store::Owner,
 };
 
 const RETRY: Duration = Duration::from_millis(500);
+/// A chat app that keeps failing is asked less and less often, down to this.
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
 
 impl Context {
     pub(crate) async fn send_direct(
@@ -20,6 +23,7 @@ impl Context {
         connection: &Connection,
         chat: &ChatId,
         part: &Part,
+        key: &SendKey,
     ) -> Result<MessageId> {
         let mut send_after = connection.send_after.lock().await;
         loop {
@@ -30,6 +34,7 @@ impl Context {
                 thread: None,
                 reply: None,
                 part,
+                key,
             };
             match connection
                 .platform
@@ -45,19 +50,19 @@ impl Context {
     pub(crate) async fn private_notice(
         &self,
         connection: &Connection,
-        person: PersonId,
-        chat: &ChatId,
+        owner: &Owner,
         now: i64,
         text: &str,
+        event: &EventId,
     ) -> Result<()> {
         if !self
             .store
-            .allow_notice(connection.id.clone(), person, now)
+            .allow_notice(connection.id.clone(), owner.person.clone(), now)
             .await?
         {
             return Ok(());
         }
-        self.tell(connection, chat, text).await
+        self.tell(connection, &owner.chat, text, event).await
     }
 
     /// Says one line in a direct chat, at most once.
@@ -66,9 +71,11 @@ impl Context {
         connection: &Connection,
         chat: &ChatId,
         text: &str,
+        event: &EventId,
     ) -> Result<()> {
         let part = connection.platform.plain(text);
-        match self.send_direct(connection, chat, &part).await {
+        let key = SendKey::line(event);
+        match self.send_direct(connection, chat, &part, &key).await {
             Err(error @ (Error::Rejected | Error::Missing)) => Err(error),
             // A private refusal is best effort, with one reservation per hour.
             _ => Ok(()),
@@ -80,6 +87,7 @@ impl Context {
         let mut notices = self.notices.clone();
         let mut proposals = self.host.watch_proposals();
         let mut check_notices = true;
+        let mut retry = RETRY;
         loop {
             if !self.host.bot_exists(&connection.bot).await {
                 return Ok(());
@@ -97,12 +105,13 @@ impl Context {
                     if matches!(error, Error::Rejected) {
                         return Err(error);
                     }
-                    tokio::time::sleep(RETRY).await;
+                    self.pause_delivery(connection, &mut retry).await;
                     continue;
                 }
             }
             match self.flush(connection, &mut next_typing).await {
                 Ok(false) => {
+                    retry = RETRY;
                     next_typing = Instant::now();
                     tokio::select! {
                         () = connection.wake.notified() => check_notices = true,
@@ -124,8 +133,22 @@ impl Context {
                     }
                 }
                 Err(Error::Rejected) => return Err(Error::Rejected),
-                Ok(true) | Err(_) => tokio::time::sleep(RETRY).await,
+                Ok(true) => {
+                    retry = RETRY;
+                    tokio::time::sleep(RETRY).await;
+                }
+                Err(_) => self.pause_delivery(connection, &mut retry).await,
             }
+        }
+    }
+
+    /// Waits after a failure. Something new to deliver, or a new connection, ends the wait.
+    async fn pause_delivery(&self, connection: &Connection, retry: &mut Duration) {
+        tokio::time::sleep(RETRY).await;
+        let more = retry.saturating_sub(RETRY);
+        tokio::select! {
+            () = connection.wake.notified() => *retry = RETRY,
+            () = tokio::time::sleep(more) => *retry = (*retry * 2).min(LONGEST_RETRY),
         }
     }
 
@@ -163,7 +186,8 @@ impl Context {
             };
             let owner = self.paired_owner(connection).await?;
             for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
-                self.send_direct(connection, &owner, part).await?;
+                let key = SendKey::reply(&turn, index);
+                self.send_direct(connection, &owner, part, &key).await?;
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::Sent(index)).await;
                 self.store

@@ -212,6 +212,7 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             .map_err(DomainError::from)?;
         Ok(GetPairingLinkResponse {
             url: link.url,
+            code: link.code.unwrap_or_default(),
             expires_at_ms: link.expires_at_ms,
         })
     }

@@ -1,20 +1,29 @@
 import type {
   LarkMark,
+  LarkSetupButton,
   LarkSetupStep,
   LarkSetupView,
   LarkStepBody,
   LarkTask,
 } from "@sigo/chat-apps/headless";
 import { Check, Copy } from "lucide-react";
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefCallback,
+} from "react";
 
-import { Button, cn, DialogTitle, useCopied } from "../../ui/index.ts";
+import { Button, buttonVariants, cn, DialogTitle, useCopied } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { isApple } from "../keyboard/shortcuts.ts";
 import {
   BOT_SETTINGS_FIELD_LABEL_CLASS,
   BOT_SETTINGS_INPUT_CLASS,
 } from "./bot-settings-section.tsx";
+import { CODE_NOT_COPIED, PairStep } from "./lark-pair-step.tsx";
 
 const LINK =
   "text-body font-medium text-fg underline decoration-1 underline-offset-3 outline-none rounded-inner focus-visible:ring-2 focus-visible:ring-line-focus";
@@ -29,11 +38,12 @@ export function LarkSetup({
   readonly busy: boolean;
 }) {
   const { filled, plain } = view;
+  const primary = useRef<HTMLElement>(null);
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing)
       return;
     event.preventDefault();
-    if (filled && !filled.disabled) filled.press();
+    primary.current?.click();
   }
   return (
     // The shortcut belongs to the whole dialog, whichever field has the focus.
@@ -62,23 +72,66 @@ export function LarkSetup({
           {plain.label}
         </Button>
         {filled && (
-          <Button
-            type="button"
-            variant={filled.disabled ? "secondary" : "primary"}
-            disabled={filled.disabled}
-            aria-keyshortcuts="Meta+Enter Control+Enter"
-            onClick={filled.press}
-          >
-            {filled.label}
-            {!filled.disabled && (
-              <kbd aria-hidden="true" className="font-sans text-label font-normal opacity-60">
-                {isApple ? "\u2318\u23ce" : "Ctrl+\u23ce"}
-              </kbd>
-            )}
-          </Button>
+          <Filled
+            button={filled}
+            target={(element) => {
+              primary.current = element;
+            }}
+          />
         )}
       </footer>
     </div>
+  );
+}
+
+/** What leads on, which the shortcut of the dialog presses too. */
+function Filled({
+  button,
+  target,
+}: {
+  readonly button: LarkSetupButton;
+  readonly target: RefCallback<HTMLElement>;
+}) {
+  const { label, press, disabled, url, copies } = button;
+  const content = (
+    <>
+      {label}
+      {!disabled && (
+        <kbd aria-hidden="true" className="font-sans text-label font-normal opacity-60">
+          {isApple ? "\u2318\u23ce" : "Ctrl+\u23ce"}
+        </kbd>
+      )}
+    </>
+  );
+  function onClick() {
+    if (copies !== undefined) void copyText(copies, CODE_NOT_COPIED);
+    press();
+  }
+  if (url)
+    return (
+      <a
+        ref={target}
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        aria-keyshortcuts="Meta+Enter Control+Enter"
+        onClick={onClick}
+        className={cn(buttonVariants({ variant: "primary" }), "no-underline")}
+      >
+        {content}
+      </a>
+    );
+  return (
+    <Button
+      ref={target}
+      type="button"
+      variant={disabled ? "secondary" : "primary"}
+      disabled={disabled}
+      aria-keyshortcuts="Meta+Enter Control+Enter"
+      onClick={onClick}
+    >
+      {content}
+    </Button>
   );
 }
 
@@ -184,8 +237,7 @@ function StepContent({ body, busy }: { readonly body: LarkStepBody; readonly bus
         </>
       );
     case "pair":
-      // The code and the QR code come with SIGO-1414.
-      return null;
+      return <PairStep body={body} />;
   }
 }
 

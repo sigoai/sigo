@@ -48,6 +48,8 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 struct PairingLink {
     url: String,
+    /// What the owner sends there, on a chat app whose link cannot carry it.
+    code: Option<String>,
     expires_at_ms: i64,
 }
 
@@ -325,17 +327,21 @@ impl ChatApps {
         let expires_at_ms = self
             .context
             .store
-            .offer_pairing(
-                &connection,
-                inbox::code_hash(&offer.code),
-                self.context.clock.now().0,
-            )
+            .offer_pairing(&connection, offer.code.hash(), self.context.clock.now().0)
             .await?;
-        self.stop_worker(&mut workers, &id).await?;
-        workers.insert(id, self.context.start(connection));
+        // The connection of an account that has one before it is paired serves every code.
+        let connected = connection.app.connects_unpaired()
+            && workers
+                .get(&id)
+                .is_some_and(|worker| !worker.task.is_finished());
+        if !connected {
+            self.stop_worker(&mut workers, &id).await?;
+            workers.insert(id, self.context.start(connection));
+        }
         self.context.host.changed();
         Ok(PairingLink {
             url: offer.url,
+            code: offer.code.typed().map(str::to_owned),
             expires_at_ms,
         })
     }
@@ -564,6 +570,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 8,
                 name: "inbox",
                 sql: include_str!("inbox.sql"),
+            },
+            Migration {
+                version: 10,
+                name: "pairing_guesses",
+                sql: include_str!("pairing.sql"),
             },
         ],
     }

@@ -187,6 +187,9 @@ message GetPairingLinkResponse {
   // Encode this same URL in the QR code. Requesting a fresh link revokes the old one.
   string url = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+  // Six digits that the owner sends in the chat that the URL opens, on Lark. Empty where the URL
+  // hands over its own secret.
+  string code = 3;
 }
 
 message RemoveChatAccountRequest {

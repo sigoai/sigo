@@ -1,10 +1,10 @@
 import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import type { ChatAccount, LarkAccount } from "../contract.ts";
+import type { ChatAccount, LarkAccount, PairingCode } from "../contract.ts";
 import type { BotChatAccounts } from "./index.ts";
-import type { LarkConnectProblem } from "./lark-setup.ts";
+import type { LarkConnectProblem, LarkPairingCode } from "./lark-setup.ts";
 import { retry } from "./telegram-token.ts";
 
 const WATCHED_MS = 5_000;
@@ -25,6 +25,56 @@ export function useLarkSetupCheck(
     },
     refetchInterval: watched ? WATCHED_MS : UNWATCHED_MS,
   });
+}
+
+const CODE_LIFE_MS = 600_000;
+const CODE_RETRY_MS = 5_000;
+
+/** The clocks of the two computers can differ, so the time that is left has its limits. */
+function codeLife({ expiresAtMs }: PairingCode): number {
+  return Math.min(Math.max(expiresAtMs - Date.now(), CODE_LIFE_MS / 10), CODE_LIFE_MS);
+}
+
+/**
+ * A code for the account as long as one is asked for, and a new one in its place when it expires.
+ * It is a secret, so it stays out of the query cache.
+ */
+export function useLarkPairing(
+  api: Pick<BotChatAccounts, "pairingCode">,
+  accountId: string | undefined,
+): LarkPairingCode {
+  const [found, setFound] = useState<LarkPairingCode & { readonly accountId?: string }>({
+    code: undefined,
+    failed: false,
+  });
+  const read = useEffectEvent((id: string) => api.pairingCode(id));
+  useEffect(() => {
+    if (accountId === undefined) return;
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      read(accountId).then(
+        (code) => {
+          if (ended) return;
+          setFound({ accountId, code, failed: false });
+          timer = setTimeout(next, codeLife(code));
+        },
+        () => {
+          if (ended) return;
+          // The code from before may have been replaced, so it is not shown any longer.
+          setFound({ accountId, code: undefined, failed: true });
+          timer = setTimeout(next, CODE_RETRY_MS);
+        },
+      );
+    };
+    next();
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+      setFound({ code: undefined, failed: false });
+    };
+  }, [accountId]);
+  return found.accountId === accountId ? found : { code: undefined, failed: false };
 }
 
 /** Connected, not paired, and so with a setup to read. */

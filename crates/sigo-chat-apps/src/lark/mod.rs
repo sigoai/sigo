@@ -5,7 +5,12 @@
 //! app, and an administrator who can turn it off.
 
 mod api;
+mod card;
 mod frame;
+mod inbound;
+mod markdown;
+mod message;
+mod press;
 mod receive;
 mod setup;
 mod socket;
@@ -34,7 +39,7 @@ use crate::{
     Error, Result,
     account::{Identity, Profile, Region},
     ids::AppAccountId,
-    platform::Part,
+    platform::{PairingCode, PairingOffer, Part},
 };
 
 /// What keeps an app from working, other than its credential.
@@ -69,7 +74,30 @@ const SHORTEST_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Text as it is, without a card.
 pub(crate) fn plain(text: &str) -> Part {
-    Part::new(json!({ "text": text }))
+    Part::new(json!(card::Message::Text(text.to_owned())))
+}
+
+/// An answer, in as many cards as it takes.
+pub(crate) fn render(text: &str) -> Vec<Part> {
+    card::Message::answer(text)
+        .into_iter()
+        .map(|message| Part::new(json!(message)))
+        .collect()
+}
+
+/// Each of the million codes is as likely as any other.
+fn six_digits() -> Result<String> {
+    const CODES: u32 = 1_000_000;
+    loop {
+        let mut random = [0; 4];
+        SystemRandom::new()
+            .fill(&mut random)
+            .map_err(|_| Error::Storage)?;
+        let number = u32::from_le_bytes(random);
+        if number < u32::MAX - u32::MAX % CODES {
+            return Ok(format!("{:06}", number % CODES));
+        }
+    }
 }
 
 /// How the server wants its connection kept. All three are in seconds, with fractions.
@@ -240,20 +268,17 @@ impl Session {
         Ok(value)
     }
 
-    /// Reads from the API, and once more with a new token if Lark no longer takes this one.
-    async fn get(
-        &self,
-        path: &str,
-        query: &[(&str, &str)],
-    ) -> std::result::Result<Vec<u8>, Failure> {
-        let token = self.token(None).await?;
-        match self.api.get(self.region, &token, path, query).await {
-            Err(Failure::StaleToken) => {
-                let token = self.token(Some(&token)).await?;
-                self.api.get(self.region, &token, path, query).await
-            }
-            result => result,
-        }
+    /// The link opens the direct chat with the Bot, where the code has to be typed: Lark has no
+    /// link that writes it there.
+    pub(crate) fn pairing_offer(&self) -> Result<PairingOffer> {
+        let site = match self.region {
+            Region::Lark => "https://applink.larksuite.com",
+            Region::Feishu => "https://applink.feishu.cn",
+        };
+        Ok(PairingOffer {
+            code: PairingCode::Typed(six_digits()?),
+            url: format!("{site}/client/bot/open?appId={}", self.app),
+        })
     }
 
     /// The name of the app, if Lark tells it.
@@ -303,12 +328,12 @@ impl Session {
                 setup.missing_permissions = Some(setup::missing_permissions(&[]));
             }
             Err(Failure::NotPermitted | Failure::Refused(_)) => setup.missing_permissions = None,
-            Err(Failure::Core(_) | Failure::StaleToken) => {}
+            Err(Failure::Core(_) | Failure::StaleToken | Failure::WordsRefused) => {}
         }
         match versions {
             Ok(versions) => setup.version = Some(setup::version(&versions)),
             Err(Failure::NotPermitted | Failure::Refused(_)) => setup.version = None,
-            Err(Failure::Core(_) | Failure::StaleToken) => {}
+            Err(Failure::Core(_) | Failure::StaleToken | Failure::WordsRefused) => {}
         }
         *checked = Some(Checked {
             setup: setup.clone(),

@@ -3,8 +3,9 @@
 
 use std::{collections::HashMap, time::Duration};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use prost::Message;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
 const PING: i32 = 0;
@@ -83,13 +84,29 @@ impl Frame {
 
     /// The same frame, back with the outcome. Everything Lark sent is repeated, since it routes by
     /// some of it.
-    pub(super) fn confirm(mut self, handled: bool, took: Duration) -> Self {
+    pub(super) fn confirm(mut self, outcome: &Outcome, took: Duration) -> Self {
         self.headers
             .push(Header::new("biz_rt", took.as_millis().to_string()));
-        let code = if handled { 200 } else { 500 };
-        self.payload = Some(json!({ "code": code }).to_string().into_bytes());
+        let answer = match outcome {
+            Outcome::Done => json!({"code": 200}),
+            Outcome::Answered(answer) => {
+                json!({"code": 200, "data": STANDARD.encode(answer.to_string())})
+            }
+            Outcome::Failed => json!({"code": 500}),
+        };
+        self.payload = Some(answer.to_string().into_bytes());
         self
     }
+}
+
+/// What became of an event.
+#[derive(Debug)]
+pub(super) enum Outcome {
+    Done,
+    /// Lark shows this to the person who pressed a button.
+    Answered(Value),
+    /// It was not stored, so Lark has to send it again.
+    Failed,
 }
 
 /// An event with all its fragments joined, and the frame that is confirmed for it.
@@ -294,14 +311,20 @@ mod tests {
         assert_eq!(
             event
                 .frame
-                .confirm(true, Duration::from_millis(12))
+                .confirm(&Outcome::Done, Duration::from_millis(12))
                 .encode_to_vec(),
             bytes(
                 "08071009180120012a0d0a047479706512056576656e742a100a0a6d6573736167655f696412026d312a080a0373756d1201312a080a037365711201302a0c0a0662697a5f727412023132420c7b22636f6465223a3230307d"
             )
         );
-        let failed = Frame::default().confirm(false, Duration::ZERO);
+        let failed = Frame::default().confirm(&Outcome::Failed, Duration::ZERO);
         assert_eq!(failed.payload.unwrap(), br#"{"code":500}"#);
+        let toast = json!({"toast": {"type": "info", "content": "ok"}});
+        let answered = Frame::default().confirm(&Outcome::Answered(toast), Duration::ZERO);
+        let answered: Value = serde_json::from_slice(&answered.payload.unwrap()).unwrap();
+        assert_eq!(answered["code"], 200);
+        let data = STANDARD.decode(answered["data"].as_str().unwrap()).unwrap();
+        assert_eq!(data, br#"{"toast":{"content":"ok","type":"info"}}"#,);
     }
 
     #[test]

@@ -20,7 +20,7 @@ use crate::{
     Error, Result,
     account::{Identity, Profile},
     ids::{AppAccountId, ChatId, MessageId},
-    platform::{Outbound, PairingOffer, Part},
+    platform::{Outbound, PairingCode, PairingOffer, Part},
     store::Store,
 };
 
@@ -164,7 +164,7 @@ impl Session {
         let code = URL_SAFE_NO_PAD.encode(random);
         Ok(PairingOffer {
             url: format!("https://t.me/{}?start={code}", self.username),
-            code,
+            code: PairingCode::Link(code),
         })
     }
 

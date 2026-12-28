@@ -15430,17 +15430,7 @@
         "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
       },
       "fixture": "manual:verify-web",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "view": "larkPair|larkPaired"
-          },
-          "what": "Step 4 shows its name and no code yet",
-          "reason": "Pairing is built after the connection and the steps in the console.",
-          "ticket": "SIGO-1414"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "WebBotChatApps",
@@ -15623,7 +15613,28 @@
     {
       "board": "BotLarkCards",
       "state": {
-        "moment": "arrived|quick|working|workingGroup|answered|answeredGroup|stopped|failed|long|decision|question|chosen|textOnly|private|notAllowed"
+        "moment": "arrived|quick|long|textOnly|private"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "crates/sigo-chat-apps/src/lark/card.rs#Message"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "moment": "arrived|quick|long|textOnly|private"
+          },
+          "what": "Compared by the JSON that is sent, not by a picture from Lark",
+          "reason": "Lark draws the cards, and no automated test calls it.",
+          "ticket": "SIGO-1421"
+        }
+      ]
+    },
+    {
+      "board": "BotLarkCards",
+      "state": {
+        "moment": "working|workingGroup|answered|answeredGroup|stopped|failed|decision|question|chosen|notAllowed"
       },
       "platform": "desktop",
       "target": {},

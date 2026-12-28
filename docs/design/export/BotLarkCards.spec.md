@@ -22,7 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| moment=arrived / quick / working / workingGroup / answered / answeredGroup / stopped / failed / long / decision / question / chosen / textOnly / private / notAllowed | desktop | not-started | 0 |
+| moment=arrived / quick / long / textOnly / private | desktop | partial | 1 |
+| moment=working / workingGroup / answered / answeredGroup / stopped / failed / decision / question / chosen / notAllowed | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotLarkCards` into `docs/design/export/BotLarkCards/`, 2×, not committed):
 
@@ -32,6 +33,12 @@ State screenshots (run `pnpm design:render BotLarkCards` into `docs/design/expor
 | moment=arrived | light | `BotLarkCards/moment-arrived.light.png` |
 | moment=quick | dark | `BotLarkCards/moment-quick.dark.png` |
 | moment=quick | light | `BotLarkCards/moment-quick.light.png` |
+| moment=long | dark | `BotLarkCards/moment-long.dark.png` |
+| moment=long | light | `BotLarkCards/moment-long.light.png` |
+| moment=textOnly | dark | `BotLarkCards/moment-textOnly.dark.png` |
+| moment=textOnly | light | `BotLarkCards/moment-textOnly.light.png` |
+| moment=private | dark | `BotLarkCards/moment-private.dark.png` |
+| moment=private | light | `BotLarkCards/moment-private.light.png` |
 | moment=working | dark | `BotLarkCards/moment-working.dark.png` |
 | moment=working | light | `BotLarkCards/moment-working.light.png` |
 | moment=workingGroup | dark | `BotLarkCards/moment-workingGroup.dark.png` |
@@ -44,18 +51,12 @@ State screenshots (run `pnpm design:render BotLarkCards` into `docs/design/expor
 | moment=stopped | light | `BotLarkCards/moment-stopped.light.png` |
 | moment=failed | dark | `BotLarkCards/moment-failed.dark.png` |
 | moment=failed | light | `BotLarkCards/moment-failed.light.png` |
-| moment=long | dark | `BotLarkCards/moment-long.dark.png` |
-| moment=long | light | `BotLarkCards/moment-long.light.png` |
 | moment=decision | dark | `BotLarkCards/moment-decision.dark.png` |
 | moment=decision | light | `BotLarkCards/moment-decision.light.png` |
 | moment=question | dark | `BotLarkCards/moment-question.dark.png` |
 | moment=question | light | `BotLarkCards/moment-question.light.png` |
 | moment=chosen | dark | `BotLarkCards/moment-chosen.dark.png` |
 | moment=chosen | light | `BotLarkCards/moment-chosen.light.png` |
-| moment=textOnly | dark | `BotLarkCards/moment-textOnly.dark.png` |
-| moment=textOnly | light | `BotLarkCards/moment-textOnly.light.png` |
-| moment=private | dark | `BotLarkCards/moment-private.dark.png` |
-| moment=private | light | `BotLarkCards/moment-private.light.png` |
 | moment=notAllowed | dark | `BotLarkCards/moment-notAllowed.dark.png` |
 | moment=notAllowed | light | `BotLarkCards/moment-notAllowed.light.png` |
 

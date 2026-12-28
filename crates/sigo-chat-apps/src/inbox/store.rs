@@ -69,12 +69,12 @@ impl Store {
         account: &str,
         event: &EventId,
         work: Option<Work>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (account, event) = (account.to_owned(), event.clone());
-        self.sqlite
+        Ok(self
+            .sqlite
             .write_async(move |db| Ok(receive(db, &account, &event, work.as_ref())?))
-            .await?;
-        Ok(())
+            .await?)
     }
 
     /// What the Bot has not begun or refused yet, in the order in which it came.
