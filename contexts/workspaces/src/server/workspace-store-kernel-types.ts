@@ -256,6 +256,10 @@ export interface WorkspaceContentModule {
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
   readonly migrations?: NamespaceMigrationSet | undefined;
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
+  /** Resolve external data before a synchronous SQLite write. Access is checked again in the transaction. */
+  readonly prepareMutations?: Readonly<
+    Record<string, (accountId: string, payload: unknown) => Promise<unknown>>
+  >;
   readonly readSnapshot?:
     | ((
         tx: SqliteExecutor,

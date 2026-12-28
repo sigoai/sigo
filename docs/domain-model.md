@@ -201,7 +201,7 @@ Each SQLite database and owner-only state file has one owning Rust crate:
 
 ### Target: the work on a Task (ADR-0114 to ADR-0117, proposed, partially implemented)
 
-Sections 2 to 4 describe what runs today. Workspace Task assignment is implemented for members. Bot assignment, Local Task assignment and supervision are planned. This section is what [ADR-0114](./adr/0114-attempts-are-their-own-context.md), [ADR-0115](./adr/0115-a-workspace-task-is-worked-on-a-computer.md), [ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0117](./adr/0117-after-accept-the-result-is-landed.md) change once they are accepted and built. The rows above are rewritten with the code, not before.
+Sections 2 to 4 describe what runs today. Workspace Task assignment and work registration are implemented for members. The Service checks the Environment link against the acting Account. Within one WorkspaceStore transaction, a start assigns the Task if needed, records one active computer and agent, moves the first start by status role and writes Activity. An end clears that record and records its outcome. Reassignment, unassignment, closure and deletion cancel active work in the same write. Bot assignment, Local Task assignment and supervision are planned. This section is what [ADR-0114](./adr/0114-attempts-are-their-own-context.md), [ADR-0115](./adr/0115-a-workspace-task-is-worked-on-a-computer.md), [ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0117](./adr/0117-after-accept-the-result-is-landed.md) change once they are accepted and built. The rows above are rewritten with the code, not before.
 
 **A twentieth context, on the Environment side:**
 

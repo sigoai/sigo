@@ -12,6 +12,8 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASKS_COLLECTION,
   canBeTaskAssignee,
+  formatUnassignedNote,
+  memberAssignee,
   canRestoreTask,
   formatTaskIdentifier,
   taskRestoreDeadline,
@@ -20,10 +22,15 @@ import {
   type TaskEventKind,
   type TaskEventPayload,
   type TaskRow,
+  type TaskWork,
+  type TaskWorkOutcome,
 } from "../contract.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
+  parseStoredTaskRow,
+  storeAssignee,
+  parseWork,
   readStoredTask,
   toTaskRow,
   type StoredTaskRow,
@@ -71,6 +78,34 @@ export function recordTaskEvent(
     taskWriteAttribution?.reason ?? null,
   );
   return id;
+}
+
+export function recordWorkEnd(
+  ctx: TaskEventContext & { now: number; actorAccountId?: string; actorName?: string | null },
+  taskId: string,
+  work: TaskWork,
+  outcome: TaskWorkOutcome,
+): void {
+  recordTaskEvent(ctx, {
+    taskId,
+    kind: "work_ended",
+    actorAccountId: ctx.actorAccountId ?? null,
+    actorName: ctx.actorName ?? null,
+    fromValue: work.id,
+    toValue: outcome,
+    payload: { work, outcome },
+    note: null,
+    createdAt: ctx.now,
+  });
+}
+
+export function cancelTaskWork(
+  ctx: WorkspaceMutationContext | WorkspaceSystemTxContext,
+  taskId: string,
+  workJson: string | null,
+): void {
+  const work = parseWork(workJson);
+  if (work) recordWorkEnd(ctx, taskId, work, "canceled");
 }
 
 export function emitTaskCompletion(
@@ -283,4 +318,49 @@ export function recordParentChange(
     note: null,
     createdAt: ctx.now,
   });
+}
+
+export function clearAssignments(
+  txCtx: WorkspaceSystemTxContext,
+  event: { accountId: string; previousName: string | null },
+  demoted: boolean,
+): void {
+  const affected = txCtx.tx.all(
+    `SELECT ${TASK_SELECT_COLUMNS}
+           FROM tasks
+           WHERE assignee = ? AND deleted_at IS NULL`,
+    storeAssignee(memberAssignee(event.accountId)),
+  );
+  if (affected.length === 0) return;
+
+  const memberLabel = event.previousName ?? event.accountId;
+  const note = formatUnassignedNote(memberLabel, demoted);
+
+  for (const raw of affected) {
+    const row = parseStoredTaskRow(raw);
+    cancelTaskWork(txCtx, row.id, row.work_json);
+    txCtx.tx.run(
+      "UPDATE tasks SET assignee = NULL, work_json = NULL, updated_at = ? WHERE id = ?",
+      txCtx.now,
+      row.id,
+    );
+    recordTaskEvent(txCtx, {
+      taskId: row.id,
+      kind: "unassigned",
+      actorAccountId: null,
+      actorName: null,
+      fromValue: event.accountId,
+      toValue: null,
+      previousAssigneeName: event.previousName,
+      nextAssigneeName: null,
+      note,
+      createdAt: txCtx.now,
+    });
+    const updatedTask = toTaskRow(
+      { ...row, assignee: null, work_json: null, updated_at: txCtx.now },
+      txCtx.workspaceKey,
+      projectForTask(txCtx.tx, row),
+    );
+    emitTask(txCtx, updatedTask);
+  }
 }

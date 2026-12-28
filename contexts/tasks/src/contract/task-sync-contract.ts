@@ -96,6 +96,13 @@ import {
   updateTaskViewInputSchema,
 } from "./task-views.ts";
 import {
+  START_TASK_WORK_MUTATION,
+  END_TASK_WORK_MUTATION,
+  startTaskWorkInputSchema,
+  endTaskWorkInputSchema,
+  taskWorkResultSchema,
+} from "./task-work.ts";
+import {
   COMMENT_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_MUTATION,
@@ -127,7 +134,7 @@ import {
   updateTaskResultSchema,
 } from "./tasks.ts";
 
-/** Every Task mutation also accepts the CLI's optional write attribution beside its own input. */
+/** Task edits accept the CLI's optional write attribution beside their own input. */
 const attribution = taskWriteAttributionSchema;
 
 /** Task rows and mutations in the Workspace sync contract. */
@@ -142,6 +149,8 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
   },
   mutations: {
+    [START_TASK_WORK_MUTATION]: { input: startTaskWorkInputSchema, result: taskWorkResultSchema },
+    [END_TASK_WORK_MUTATION]: { input: endTaskWorkInputSchema, result: taskWorkResultSchema },
     [CREATE_TASK_MUTATION]: {
       input: createTaskInputSchema,
       attribution,
