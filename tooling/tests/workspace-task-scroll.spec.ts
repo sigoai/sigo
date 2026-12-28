@@ -112,7 +112,7 @@ test("scrolling Updates and a discussion keeps every row and comment in place", 
 
     const page = await fixture.openOwner();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-    await taskViewTab(page, "Updates").click();
+    await taskViewTab(page, "Updates, 50 new").click();
     const list = page.getByRole("region", { name: "Task groups" });
     await expectStillWhileScrolling(list, '[data-slot="task-row"]');
     await list.evaluate((element) => element.scrollTo(0, 0));

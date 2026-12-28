@@ -116,7 +116,7 @@ test("people name each other and link Tasks, and the linked Task says where", as
     await leen.reload();
     await field(leen).click();
     await leen.keyboard.type("@");
-    await expect(options(leen)).toHaveText([/Mei$/, /Guest observer.*Guest$/]);
+    await expect(options(leen)).toHaveText([/Guest observer.*Guest$/, /Mei$/]);
     await leen.keyboard.press("Escape");
     await leen.keyboard.press("Backspace");
     await leen.unroute(membersOfWorkspace);
