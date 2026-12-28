@@ -34,13 +34,21 @@ export {
 export { Badge, badgeVariants } from "./badge.tsx";
 export { BotAvatar } from "./bot-avatar.tsx";
 export type { BotAvatarProps, BotAvatarSize } from "./bot-avatar.tsx";
-export { LendProposalCard, LendTaskCard } from "./bot-lend-card.tsx";
+export {
+  LendProposalCard,
+  LendTaskCard,
+  LentLine,
+  type LendProposalCardProps,
+} from "./bot-lend-card.tsx";
+export { TaskFields } from "./bot-lend-card-fields.tsx";
 export type { LendTaskCardProps } from "./bot-lend-card.tsx";
 export { TaskDetailsCard } from "./task-details-card.tsx";
 export { LendDialog } from "./lend-dialog.tsx";
 export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
+export { BottomNotice } from "./bottom-notice.tsx";
+export { BotIdeas, LocalTaskRows, NobodyMark, TaskSign } from "./bot-blocks.tsx";
 export { DecisionCardNote } from "./decision-card-note.tsx";
 export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";
 export { ConnectorCard } from "./connector-card.tsx";

@@ -1,0 +1,167 @@
+import type { BotSummary, LocalTask, TaskAttempt } from "@sigo/bots/contract";
+
+import { GALLERY_NOW } from "../fixtures.ts";
+
+// The Tasks of DeskBotMaterials and BotBlocks (decision 0225).
+
+const NOW = GALLERY_NOW.getTime();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+export const IRIS: BotSummary = {
+  id: "bot_iris",
+  ownerConversationId: "bot_iris",
+  environmentId: "env_local",
+  name: "Iris",
+  preset: "issue-to-pr",
+  avatar: { seed: 1, tone: 1 },
+  responsibility: "Checkout engineer for zio-labs",
+  runtime: "cloud",
+  agentDriver: "claude-code",
+  status: "active",
+  createdAt: NOW - 30 * DAY,
+  updatedAt: NOW - 5 * MIN,
+  lastActivityAt: NOW - 5 * MIN,
+  lastMessagePreview: "PR #10812 is ready",
+  lastMessageSeq: 4,
+  readSeq: 4,
+  unread: false,
+  needsYouCount: 0,
+  inProgressCount: 1,
+  pausedAt: null,
+  soulUpdatedAt: NOW - 2 * HOUR,
+  soulUpdatedBy: "user",
+  memoryUpdatedAt: NOW - 5 * MIN,
+  memoryUpdatedBy: "bot",
+  memoryNoteCount: 14,
+  autonomyLevel: "answer_for_me",
+  guardrails: [],
+};
+
+function task(id: string, title: string, rest: Partial<LocalTask>): LocalTask {
+  return {
+    id,
+    botId: IRIS.id,
+    title,
+    description: "",
+    checklist: [],
+    requirementsVersion: 1,
+    state: "nobody_working",
+    attempts: [],
+    revisions: [],
+    openDecisions: [],
+    keptWorktrees: [],
+    agentRequests: [],
+    ...rest,
+  };
+}
+
+function attempt(id: string, createdAt: number, rest: Partial<TaskAttempt> = {}): TaskAttempt {
+  return {
+    id,
+    state: "running",
+    origin: "dispatched",
+    requirementsVersion: 1,
+    createdAt,
+    startedAt: createdAt,
+    ...rest,
+  };
+}
+
+const EVIDENCE: NonNullable<TaskAttempt["evidence"]> = {
+  checks: [
+    {
+      item: "Coupons add up in the total",
+      finding: "met",
+      basis: { kind: "command", command: "pnpm test coupons", ending: "exit 0", output: "" },
+    },
+    {
+      item: "The receipt names each coupon",
+      finding: "met",
+      basis: { kind: "file", path: "apps/checkout/receipt.tsx" },
+    },
+    { item: "An expired coupon says why", finding: "not_verified" },
+  ],
+  changes: {
+    kind: "captured",
+    files: [],
+    totalFiles: 4,
+    addedLines: 42,
+    removedLines: 8,
+    leftOut: [],
+  },
+  preview: { title: "Checkout", asleep: false },
+};
+
+export const COUPONS = task("t11", "Let two coupons work together", {
+  description:
+    "Shoppers can use one coupon today. Let them use two, and show both on the receipt.\n\n- [ ] Coupons add up in the total\n- [ ] The receipt names each coupon\n- [ ] An expired coupon says why",
+  checklist: [
+    "Coupons add up in the total",
+    "The receipt names each coupon",
+    "An expired coupon says why",
+  ],
+  state: "needs_you",
+  attempts: [
+    attempt("a11", NOW - 50 * MIN, {
+      state: "delivered",
+      endedAt: NOW - 6 * MIN,
+      evidence: EVIDENCE,
+      botTerminal: { coreId: "core", terminalId: "term_11" },
+    }),
+  ],
+  revisions: [
+    {
+      number: 1,
+      attemptId: "a11",
+      review: "open",
+      summary: "Two coupons add up now, and the receipt lists both.",
+      presentedAt: NOW - 6 * MIN,
+    },
+  ],
+  openDecisions: [{ kind: "review", revision: 1 }],
+});
+
+export const FASTER = task("t13", "Make the checkout page open faster", {
+  description: "It takes four seconds on a phone. Two would be good.",
+  checklist: [],
+  state: "working",
+  attempts: [
+    attempt("a13", NOW - 9 * MIN, { botTerminal: { coreId: "core", terminalId: "term_13" } }),
+  ],
+});
+
+export const NOT_STARTED = task("t14", "Remove the old payment code", {
+  description: "Nothing uses it since March.",
+});
+
+const done = (id: string, title: string, at: number) =>
+  task(id, title, {
+    state: "done",
+    acceptedRevision: 1,
+    revisions: [
+      {
+        number: 1,
+        attemptId: `a_${id}`,
+        review: "accepted",
+        summary: "",
+        presentedAt: at - HOUR,
+        answeredAt: at,
+      },
+    ],
+  });
+
+export const TASKS: readonly LocalTask[] = [
+  FASTER,
+  COUPONS,
+  task("t15", "Check the tax of Swiss orders", {
+    state: "working",
+    attempts: [attempt("a15", NOW - 2 * MIN, { state: "queued" })],
+  }),
+  NOT_STARTED,
+  done("t41", "Fix Safari pay click", NOW - 20 * MIN),
+  done("t9", "Coupons show their end date", NOW - DAY),
+  done("t8", "Upgrade the test runner", NOW - 3 * DAY),
+  done("t7", "Shorten the names of the shipping options", NOW - 5 * DAY),
+];

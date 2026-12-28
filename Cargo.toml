@@ -15,6 +15,7 @@ publish = false
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
 sigo-account-client = { version = "0.1.0", path = "crates/sigo-account-client" }
+sigo-chat-apps = { version = "0.1.0", path = "crates/sigo-chat-apps" }
 sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-chat-client = { version = "0.1.0", path = "crates/sigo-chat-client" }
@@ -94,6 +95,7 @@ imara-diff = { version = "0.2", default-features = false }
 libc = "0.2"
 log = { version = "0.4", default-features = false }
 libmimalloc-sys = { version = "0.1", default-features = false }
+markdown = "1"
 mimalloc = { version = "0.1", default-features = false }
 nsh-core = "=0.10.1"
 nsh-platform-apple = "=0.10.1"
@@ -146,6 +148,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false }
 unicode-general-category = "1"
 unicode-normalization = "0.1"
+unicode-segmentation = "1"
 unicode-width = "0.2"
 url = "2"
 uuid = "1"

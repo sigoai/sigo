@@ -5,15 +5,16 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { createBot } from "../../contexts/bots/src/client.ts";
+import { DOMAIN_CODES, StatusCode } from "../../packages/daemon-protocol/src/index.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { signOutFromSidebar } from "./web-shell-page.ts";
 
-// Web is released before people update their computers (ADR-0098): a computer on Environment protocol 3
-// keeps all that Web offered before the workbench. The stand-in is this build speaking protocol 3. Set
-// SIGO_TEST_RELEASED_CLI to the `sigo` of a release that speaks it to run the same steps against that.
-
+// ADR-0108 requires one protocol for every service. Use the stand-in for protocol 3 or
+// set SIGO_TEST_RELEASED_CLI to a released binary that speaks it.
 const released = process.env.SIGO_TEST_RELEASED_CLI;
 const executable =
   released ??
@@ -76,24 +77,28 @@ const connected = (page: Page) =>
   page.locator('[data-slot="computer-surface"][data-connected="true"]');
 const update = (page: Page) => page.getByRole("heading", { name: /^Update Sigo on / });
 
-test("the workbench names the update, and Bots and Explainers open", async ({ page }) => {
+test("the workbench names the update and the Hello refuses access before a Bot command", async ({
+  page,
+}) => {
   await open(page);
   await expect(connected(page)).toBeVisible({ timeout: 20_000 });
   await expect(update(page)).toBeVisible();
   await expect(page.getByText("sigo update")).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
 
-  await sidebarOf(page).locator('[data-slot="bots-empty-new"]').click();
-  const dialog = page.locator('[data-slot="new-bot-dialog"]');
-  await dialog.getByLabel("Name").fill("Iris");
-  await dialog.getByRole("button", { name: /^Create/ }).click();
-  await expect(page).toHaveURL(/\/bots\/bot_[a-f0-9]+(?:\?|$)/);
-  await expect(page.locator('[data-slot="bot-page-title"]')).toBeVisible();
-  await expect(update(page)).toHaveCount(0);
-
-  await page.goto(`${environment().remoteHref}&explainers=open`);
-  await expect(page.locator(".workbench-cover")).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // The same Host daemon refuses the current protocol before the client can issue a Bot command.
+  await withLocalDaemon(join(root, "state"), async (client) => {
+    const create = async () => {
+      await client.hello();
+      return createBot(client.rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } });
+    };
+    await expect(create()).rejects.toMatchObject({
+      status: StatusCode.FAILED_PRECONDITION,
+      domainCode: DOMAIN_CODES.UPDATE_DAEMON,
+    });
+  });
+  await expect(update(page)).toBeVisible();
+  await expect(page.locator('[data-slot="bot-page-title"]')).toHaveCount(0);
 });
 
 test("a trusted browser approves another one by its code, and signing out says what stays", async ({

@@ -13,6 +13,7 @@ import {
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
@@ -55,115 +56,94 @@ const EXHAUSTED_PRO_USAGE: CloudUsageSummary = {
   exhausted: true,
 };
 
+const choiceFor = (cloudUsage: CloudUsageSummary) =>
+  resolveNewBotRuntimeChoice({ hasOnlineLocal: true, computerName: "MacBook Pro", cloudUsage });
+
+type ViewProps = ComponentProps<typeof NewBotDialogView>;
+
+function dialogView({
+  draft,
+  submit,
+  ...overrides
+}: Partial<Omit<ViewProps, "draft" | "submit">> & {
+  readonly draft?: Partial<ViewProps["draft"]>;
+  readonly submit?: Partial<ViewProps["submit"]>;
+} = {}) {
+  return (
+    <NewBotDialogView
+      open
+      onOpenChange={vi.fn()}
+      draft={{
+        name: "Nova",
+        avatar: { seed: 5, tone: 5 },
+        runtime: "local",
+        onNameChange: vi.fn(),
+        onSwapAvatar: vi.fn(),
+        onRuntimeChange: vi.fn(),
+        ...draft,
+      }}
+      computer={{ name: "MacBook Pro", online: true }}
+      runtimeChoice={choiceFor(PRO_USAGE)}
+      submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn(), ...submit }}
+      onSeePlans={vi.fn()}
+      {...overrides}
+    />
+  );
+}
+
+/** Opens a row of the dialog (Radix opens on keyboard in jsdom). */
+const openRow = (name: string) =>
+  fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
+
 describe("NewBotDialogView (DeskBotNew dialog)", () => {
-  test("renders minimal DeskBotNew fields only and omits legacy template, responsibility, agent, import, and Cancel controls", () => {
-    const choice = resolveNewBotRuntimeChoice({
-      hasOnlineLocal: true,
-      computerName: "MacBook Pro",
-      agentName: "Claude Code",
-      agentDetected: true,
-      cloudUsage: PRO_USAGE,
-    });
-
-    render(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={choice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
-      />,
-    );
-
+  test("asks for a name only, and one sentence says what the answered rows mean", () => {
+    render(dialogView());
     const dialog = screen.getByRole("dialog", { name: "New Bot" });
-    expect(dialog).toBeInTheDocument();
 
     // Removed controls must not exist.
     expect(screen.queryByRole("radiogroup", { name: "Templates" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/What it does/i)).not.toBeInTheDocument();
     expect(dialog.querySelector('[data-slot="bot-agent-selector"]')).toBeNull();
     expect(dialog.querySelector('[data-slot="bot-import-input"]')).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-
     // Forbidden legacy and GLOSSARY-violating copy must never appear (including screen-reader copy).
     expect(dialog.textContent).not.toMatch(/environment|Free trial|this month|free forever/i);
 
-    // Core DeskBotNew controls & copy.
     const nameInput = screen.getByLabelText("Name");
     expect(nameInput).toHaveValue("Nova");
     expect(nameInput).toHaveFocus();
     expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Create/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Computer: MacBook Pro" })).toBeEnabled();
+    expect(screen.getByText("Works while MacBook Pro is awake.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create Bot" })).toBeEnabled();
+  });
 
-    const runsOn = screen.getByRole("radiogroup", { name: "Runs on" });
-    const localRadio = screen.getByRole("radio", { name: /Local/ });
-    const cloudRadio = screen.getByRole("radio", { name: /Cloud computer/ });
-    expect(runsOn).toContainElement(localRadio);
-    expect(runsOn).toContainElement(cloudRadio);
-    expect(localRadio).toHaveAttribute("aria-checked", "true");
-    expect(cloudRadio).toHaveAttribute("aria-checked", "false");
-    expect(cloudRadio).toBeEnabled();
-    expect(dialog).toHaveTextContent("Pauses when the computer sleeps");
-    expect(dialog).toHaveTextContent("MacBook Pro online · Claude Code");
-    expect(dialog).toHaveTextContent("Keeps working while the computer sleeps · 1 h a day");
-    expect(dialog).toHaveTextContent("Pro · 48 min left today");
+  test("Computer offers the own computer and the Cloud computer, each with what it means", () => {
+    const onRuntimeChange = vi.fn();
+    const { rerender } = render(dialogView({ draft: { onRuntimeChange } }));
+    openRow("Computer: MacBook Pro");
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "MacBook ProWhile it is awake",
+      "Cloud computerAlways on",
+    ]);
+    expect(screen.getByRole("menuitemradio", { name: /^MacBook Pro/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Cloud computer/ }));
+    expect(onRuntimeChange).toHaveBeenCalledExactlyOnceWith("cloud");
+
+    rerender(dialogView({ draft: { runtime: "cloud" } }));
+    expect(
+      screen.getByText("Works even when your computer sleeps. Pro · 48 min left today."),
+    ).toBeVisible();
   });
 
   test("disables Create when Name is blank, submits via Cmd+Enter or Ctrl+Enter, and ignores IME composition", () => {
     const onSubmit = vi.fn();
-    const choice = resolveNewBotRuntimeChoice({
-      hasOnlineLocal: true,
-      computerName: "MacBook Pro",
-      agentName: "Claude Code",
-      agentDetected: true,
-      cloudUsage: PRO_USAGE,
-    });
-
-    const { rerender } = render(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "   ",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={choice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit }}
-      />,
-    );
-
-    expect(screen.getByRole("button", { name: /Create/ })).toBeDisabled();
-
-    rerender(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={choice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit }}
-      />,
-    );
-
+    const { rerender } = render(dialogView({ draft: { name: "   " }, submit: { onSubmit } }));
     const dialog = screen.getByRole("dialog", { name: "New Bot" });
+    expect(screen.getByRole("button", { name: "Create Bot" })).toBeDisabled();
+    fireEvent.keyDown(dialog, { key: "Enter", metaKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    rerender(dialogView({ submit: { onSubmit } }));
     // IME composition must not submit.
     fireEvent.keyDown(dialog, { key: "Enter", metaKey: true, isComposing: true });
     expect(onSubmit).not.toHaveBeenCalled();
@@ -173,172 +153,68 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
 
     // Non-Apple Ctrl+Enter submits and displays Ctrl+⏎ hint.
-    rerender(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={choice}
-        submit={{ pending: false, isApplePlatform: false, onSubmit }}
-      />,
-    );
-    expect(screen.getByRole("button", { name: /Create/ })).toHaveTextContent("Ctrl+⏎");
+    rerender(dialogView({ submit: { isApplePlatform: false, onSubmit } }));
+    expect(screen.getByRole("button", { name: "Create Bot" })).toHaveTextContent("Ctrl+⏎");
     fireEvent.keyDown(dialog, { key: "Enter", ctrlKey: true });
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
-  test("locks Cloud computer on Free with non-nested Upgrade to Pro link and closes on Close button or Esc", () => {
+  test("on Free the Cloud computer is locked and says why, and the plans are one press away", () => {
+    const onRuntimeChange = vi.fn();
+    const onSeePlans = vi.fn();
+    render(
+      dialogView({ runtimeChoice: choiceFor(FREE_USAGE), draft: { onRuntimeChange }, onSeePlans }),
+    );
+    openRow("Computer: MacBook Pro");
+    const cloud = screen.getByRole("menuitemradio", { name: /^Cloud computer/ });
+    expect(cloud).toHaveTextContent("Not on Free");
+    expect(cloud).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(cloud);
+    expect(onRuntimeChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Upgrade to Pro…" }));
+    expect(onSeePlans).toHaveBeenCalledOnce();
+  });
+
+  test("Cancel and Esc close it", () => {
     const onOpenChange = vi.fn();
-    const onUpgradeClick = vi.fn();
-    const choice = resolveNewBotRuntimeChoice({
-      hasOnlineLocal: true,
-      computerName: "MacBook Pro",
-      agentName: "Claude Code",
-      agentDetected: true,
-      cloudUsage: FREE_USAGE,
-    });
-
-    render(
-      <NewBotDialogView
-        open
-        onOpenChange={onOpenChange}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={choice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
-        renderUpgradeLink={(label) => (
-          <a
-            href="#plan"
-            data-slot="new-bot-upgrade-link"
-            onClick={(event) => {
-              event.preventDefault();
-              onUpgradeClick();
-            }}
-          >
-            {label}
-          </a>
-        )}
-      />,
-    );
-
-    const cloudRadio = screen.getByRole("radio", { name: /Cloud computer/ });
-    expect(cloudRadio).toBeDisabled();
-    expect(cloudRadio).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("Not on Free")).toBeInTheDocument();
-
-    const upgradeLink = screen.getByRole("link", { name: "Upgrade to Pro" });
-    expect(upgradeLink).toBeInTheDocument();
-    // Critical accessibility rule (axe nested-interactive): Upgrade link must not be nested inside a button.
-    expect(upgradeLink.closest("button")).toBeNull();
-    fireEvent.click(upgradeLink);
-    expect(onUpgradeClick).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    render(dialogView({ onOpenChange }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onOpenChange.mock.calls).toEqual([[false], [false]]);
   });
 
-  test("disables Create when exhausted Cloud computer is selected and keeps Local enabled when agent is not installed", () => {
-    const exhaustedChoice = resolveNewBotRuntimeChoice({
-      hasOnlineLocal: true,
-      computerName: "MacBook Pro",
-      agentName: "Claude Code",
-      agentDetected: false,
-      cloudUsage: EXHAUSTED_PRO_USAGE,
-    });
+  test("a used-up Cloud computer cannot be created on, and says why; the own computer still can", () => {
+    const runtimeChoice = choiceFor(EXHAUSTED_PRO_USAGE);
+    const { rerender } = render(dialogView({ runtimeChoice, draft: { runtime: "cloud" } }));
+    expect(screen.getByText("Today's cloud computer time is used up.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create Bot" })).toBeDisabled();
 
+    rerender(dialogView({ runtimeChoice }));
+    expect(screen.getByRole("button", { name: "Create Bot" })).toBeEnabled();
+  });
+
+  test("a try that made no Bot says so and can be repeated; while it runs it cannot", () => {
     const { rerender } = render(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "cloud",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={exhaustedChoice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
-      />,
+      dialogView({ submit: { problem: "Nova was not created. Try again." } }),
     );
-
-    expect(screen.getByRole("radio", { name: /Cloud computer/ })).toBeDisabled();
-    expect(screen.getByText("Today's cloud time used up")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Create/ })).toBeDisabled();
-
-    rerender(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={exhaustedChoice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
-      />,
-    );
-
-    expect(screen.getByText("MacBook Pro online · Claude Code not installed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Create/ })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Nova was not created. Try again.");
+    expect(screen.getByRole("button", { name: "Create Bot" })).toBeEnabled();
+    rerender(dialogView({ submit: { pending: true } }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
   });
 
-  test("passes axe accessibility rules (including nested-interactive) across Pro and Free locked states", async () => {
-    const freeChoice = resolveNewBotRuntimeChoice({
-      hasOnlineLocal: true,
-      computerName: "MacBook Pro",
-      agentName: "Claude Code",
-      agentDetected: true,
-      cloudUsage: FREE_USAGE,
-    });
-
-    render(
-      <NewBotDialogView
-        open
-        onOpenChange={vi.fn()}
-        draft={{
-          name: "Nova",
-          avatar: { seed: 5, tone: 5 },
-          runtime: "local",
-          onNameChange: vi.fn(),
-          onSwapAvatar: vi.fn(),
-          onRuntimeChange: vi.fn(),
-        }}
-        runtimeChoice={freeChoice}
-        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
-        renderUpgradeLink={(label) => (
-          <a href="#plan" data-slot="new-bot-upgrade-link">
-            {label}
-          </a>
-        )}
-      />,
-    );
-
-    const dialog = screen.getByRole("dialog", { name: "New Bot" });
-    const results = await axe.run(dialog, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-      // jsdom does not compute CSS styles for color contrast; visual contrast is covered by Gallery Playwright.
-      rules: { "color-contrast": { enabled: false } },
-    });
-    expect(results.violations).toEqual([]);
+  test("passes axe accessibility rules, closed and with the locked Cloud computer open", async () => {
+    const check = (element: Element) =>
+      axe.run(element, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+        // jsdom does not compute CSS styles for color contrast; visual contrast is covered by Gallery Playwright.
+        rules: { "color-contrast": { enabled: false } },
+      });
+    render(dialogView({ runtimeChoice: choiceFor(FREE_USAGE) }));
+    expect((await check(screen.getByRole("dialog", { name: "New Bot" }))).violations).toEqual([]);
+    openRow("Computer: MacBook Pro");
+    expect((await check(screen.getByRole("menu"))).violations).toEqual([]);
   });
 });
 

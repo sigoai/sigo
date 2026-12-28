@@ -5,6 +5,7 @@
 
 mod alerts;
 pub(crate) mod conversion;
+mod notices;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
@@ -69,6 +70,7 @@ struct PublisherInner {
     bots: Option<Arc<BotsServiceState>>,
     /// `None` while the namespace has migration drift.
     routines: Option<Arc<RoutinesServiceState>>,
+    chat_apps: Option<sigo_store::SqliteStore>,
     /// Held while a revision is computed and published, so that revisions go out in that order.
     last_read: Mutex<LastRead>,
     updates: watch::Sender<Option<Snapshot>>,
@@ -80,6 +82,7 @@ struct PublisherInner {
 #[derive(Default)]
 struct LastRead {
     bots: Vec<BotSummary>,
+    accounts: Vec<sigo_chat_apps::AccountPresence>,
     tasks: Vec<ShownTask>,
     cards: Vec<DecisionCardView>,
     loans: Vec<ShownLoan>,
@@ -115,6 +118,7 @@ impl RuntimeStatePublisher {
         environment_id: EnvironmentId,
         bots: Option<Arc<BotsServiceState>>,
         routines: Option<Arc<RoutinesServiceState>>,
+        chat_apps: Option<sigo_store::SqliteStore>,
     ) -> Self {
         let (updates, _) = watch::channel(None);
         Self {
@@ -123,6 +127,7 @@ impl RuntimeStatePublisher {
                 environment_id,
                 bots,
                 routines,
+                chat_apps,
                 last_read: Mutex::default(),
                 updates,
                 notify: Arc::new(Notify::new()),
@@ -208,7 +213,15 @@ impl RuntimeStatePublisher {
         if let Some(state) = bots_state {
             last_read.refresh(state).await;
         }
+        if let Some(sqlite) = &self.inner.chat_apps {
+            update(
+                &mut last_read.accounts,
+                "chat accounts",
+                sigo_chat_apps::presence(sqlite).await,
+            );
+        }
         let LastRead {
+            accounts,
             bots,
             tasks,
             cards,
@@ -247,13 +260,26 @@ impl RuntimeStatePublisher {
             .collect();
 
         let bots_by_id: HashMap<_, _> = bot_entries.iter().map(|bot| (&bot.id, bot)).collect();
-        let push_alerts = alerts::build_alerts(
+        let mut push_alerts = alerts::build_alerts(
             &self.inner.environment_id,
             &bots_by_id,
             cards,
             tasks,
             &routines_snapshot.pushable_outputs,
         );
+        let mut chat_demand = false;
+        for account in accounts {
+            if let Some(bot) = bots_by_id.get(&account.bot) {
+                chat_demand |= account.active
+                    && (account.paired_at_ms.is_some()
+                        || account
+                            .pairing_expires_ms
+                            .is_some_and(|expiry| expiry > now_ms));
+                if let Some(alert) = alerts::pairing(&self.inner.environment_id, bot, account) {
+                    push_alerts.push(alert);
+                }
+            }
+        }
         let live_activity = alerts::build_live_activity(&bots_by_id, tasks, cards);
         let degraded_connectors =
             crate::namespace::inspect_connectors_async(&self.inner.state_dir).await;
@@ -263,7 +289,8 @@ impl RuntimeStatePublisher {
         Snapshot {
             revision: 0,
             has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
-            wake_now: *has_pending_work
+            wake_now: chat_demand
+                || *has_pending_work
                 || (routines_runnable && (routines_pending || routines_snapshot.due_now)),
             next_wake_at_ms: routines_snapshot
                 .next_wake_at_ms
@@ -306,7 +333,8 @@ mod tests {
     #[tokio::test]
     async fn unchanged_refresh_keeps_the_initial_revision() {
         let state_dir = std::env::temp_dir().join(format!("sigo-state-{}", uuid::Uuid::new_v4()));
-        let publisher = RuntimeStatePublisher::new(state_dir, "env".parse().unwrap(), None, None);
+        let publisher =
+            RuntimeStatePublisher::new(state_dir, "env".parse().unwrap(), None, None, None);
         let mut updates = publisher.subscribe();
         publisher.publish_now().await;
         assert_eq!(updates.borrow_and_update().as_ref().unwrap().revision, 1);

@@ -162,6 +162,7 @@ export type OpenTaskDecision =
   | { readonly kind: "review"; readonly revision: number };
 
 export interface LocalTask {
+  readonly outsideOrigin?: import("./decision-card-schemas.ts").DecisionOrigin;
   readonly id: string;
   readonly botId: string;
   readonly title: string;

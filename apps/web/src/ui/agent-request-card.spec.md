@@ -8,11 +8,12 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 
 ## Structure
 
-- The surface, header and buttons of [ReviewCard](./review-card.spec.md). The header has the title of the Task, and `Guardrail` when one stopped it.
-- The question as the title, then what the agent says about it as plain text, the command and the changed files word for word.
-- The options as rows with all their words, one question at a time. Every row has the same `fill-faint`, and its number inside the row, at 55% while the card does not have the focus. The count goes back. Own words open a field in the card, and in a permission they decline.
-- Stopped by a Guardrail: `Approve` and `Decline`, and no option of the agent. A long action is cut, and `Approve` waits until all of it was shown.
+- In the conversation it is the top of the card at the bottom, above the message field: the mark of the agent and its Task, the question, one sentence, the command and the changed files word for word. No time and no field: words go in the message field, and in a permission they decline.
+- Away from it, over the page from `Needs you` and on the phone's Home, it has the surface, header and field of [ReviewCard](./review-card.spec.md).
+- The options as rows with all their words, one question at a time. The count goes back. The number stands before the words, at 55% while the card does not have the focus.
+- Stopped by a Guardrail: `Decline` and `Approve`, and no option of the agent. A long action is cut, and `Approve` waits until all of it was shown.
 - What Sigo cannot show or press whole has no answer here, only the way to the terminal.
+- Settled, it is one line in the text that opens it again without its buttons.
 
 ## Variants
 
@@ -20,7 +21,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 
 ## States
 
-- `open`, sending, not sent and offline, as on ReviewCard.
+- `open`, sending, not sent and offline, as on ReviewCard. Words that did not arrive come back to the message field (`useBotReply`).
 - Settled: one line with the answer. `No longer needed` when it ended without an answer from this device, which Sigo cannot tell apart from an answer elsewhere.
 
 ## DelegatedAnswers
@@ -35,11 +36,11 @@ One line for each answer: `Iris answered: Yes`, since when, and what was asked. 
 
 ## Props mapping
 
-| Board   | Code                               | Notes                                                                         |
-| ------- | ---------------------------------- | ----------------------------------------------------------------------------- |
-| `kind`  | `request.ask`, `request.guardrail` | `agentAnswers` is `DelegatedAnswers`                                          |
-| `state` | `request.state`                    | `note` is state of the card; `longText` follows from the length of the action |
-| `place` | `place`                            | As on ReviewCard                                                              |
+| Board   | Code                               | Notes                                                                                                                |
+| ------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `kind`  | `request.ask`, `request.guardrail` | `agentAnswers` is `DelegatedAnswers`                                                                                 |
+| `state` | `request.state`                    | `note` is `steps`, held by the message field, or state of the card; `longText` follows from the length of the action |
+| `place` | `place`                            | `bottom` in the conversation, `needsYou` over the page                                                               |
 
 The view types are in `@sigo/bots/contract` (`agent-request-view.ts`), one set for Web and Mobile. `local-task-views.ts` there is the one mapping from the protocol, and `useRequestSteps` in `@sigo/bots/headless` asks the questions one by one.
 
@@ -49,7 +50,8 @@ The view types are in `@sigo/bots/contract` (`agent-request-view.ts`), one set f
 - `surface-terminal`, `fg-terminal`: the command and the changed lines
 - `status-attention`: `Guardrail`
 - `fill-primary`, `fg-on-primary`: `Approve`, `Send` and a marked option
-- `fill-faint`: the rows of the options
+- `fill-faint`: the rows of the options away from the conversation
+- `line-hair`: between two options in the conversation
 - `fill-regular`: other buttons, and a row under the pointer or with the keyboard focus
 - `danger`: `Not sent`
 - `fg`, `fg-muted`, `fg-subtle`: text

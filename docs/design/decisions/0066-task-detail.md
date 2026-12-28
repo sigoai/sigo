@@ -9,6 +9,8 @@ date: 2026-12-06
 
 > **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** The Project property is removed, and GitHub references are links plus evidence captured in delivery revisions, not a live Workspace integration.
 
+> **Revised 2026-12-28 by [0065](./0065-task-first-class.md#one-assignee-and-who-works-on-it)**: Owner and Bot are one property, `Assignee`, with `Agent` under it while someone works on the Task, and `Assign` starts the work of a Bot.
+
 > 2026-12-06, decided by the owner for SIGO-391: Task detail is a full page in the main area. The left column holds the description and one chronological timeline. The right column holds properties.
 
 ## Background
@@ -21,7 +23,7 @@ The Task detail is where delegation, execution, delivery evidence, review, GitHu
 
   | State                              | Primary button                         |
   | ---------------------------------- | -------------------------------------- |
-  | Planned, no Bot                    | `Delegate…`                            |
+  | Planned, no Bot                    | `Assign`                               |
   | Delivery published, no open review | `Request review…`                      |
   | In review, I am the reviewer       | none; decision is on the delivery card |
   | Latest attempt failed              | `Retry`                                |
@@ -30,16 +32,16 @@ The Task detail is where delegation, execution, delivery evidence, review, GitHu
 - **Left column** (readable width, centered in the remaining space):
   1. **Description**: markdown, no heading. A `- [ ]` list in it is the acceptance checklist that the delivery card checks against ([0075](./0075-task-description-no-acceptance-field.md)).
   2. **Timeline**: one chronological list, oldest first, with the composer at the bottom. Entry types:
-     - **System line**: one gray line with actor, action, and relative time, for example "Leen delegated to Ada · 2h". Used for creation, owner and Project changes, delegation, Bot rebind, GitHub Issue import, and PR link.
+     - **System line**: one gray line with actor, action, and relative time, for example "Leen assigned it to Ada · 2h". Used for creation, Assignee and Project changes, Bot rebind, GitHub Issue import, and PR link.
      - **Execution line**: "Ada started on Leen's MacBook · 12m", "Attempt failed: tests timed out · Retry". Several attempts stay as separate lines; the word "Run" never appears.
      - **Delivery revision card**: the card from [0067](./0067-delivery-and-review.md). The current revision is expanded. Older revisions collapse to one line, for example "Revision r1 · superseded by r2 ›".
      - **Review block**: the request ("Leen requested review from Mei") and the decision ("Mei requested changes" with the feedback quoted, or "Mei accepted r2").
      - **Comment**: avatar, name, time, body. Bot comments use the Bot's halftone avatar ([0052](./0052-bot-create.md)).
   3. **Composer**: comments only. Review decisions are never made from the composer.
-- **Right column** (fixed width, about 280): Status, Owner, Project, Bot, Execution, Reviewer, GitHub, Created, Updated. Each value is editable inline when the role allows it.
-  - **Bot** shows the Bot avatar, name, and its computer with an online dot. For anyone except the computer's owner, the computer line carries the lock label from [0064](./0064-workspace-boundary-and-sidebar.md).
+- **Right column** (fixed width, about 280): Status, Assignee, Agent, Project, Reviewer, GitHub, Created, Updated. Each value is editable inline when the role allows it.
+  - **Agent** shows who works on the Task, its computer, and when it started, without an online dot. For anyone except the computer's owner, the computer line carries the lock label from [0064](./0064-workspace-boundary-and-sidebar.md).
   - **GitHub** lists the imported Issue and the linked PR with a checks summary (`5/5 checks`). When the GitHub connection is revoked, links stay and the checks summary is replaced by "Live checks unavailable".
-- **Computer offline**: the page stays fully readable and reviewable. Only the Bot property shows "MacBook offline". `Delegate…` and `Retry` stay enabled and add "Queued until MacBook is online" under the button. No banner across the page.
+- **Computer offline**: the page stays fully readable and reviewable. The execution state reads `Waiting for computer` (step 2 of ADR-0115). `Assign` and `Retry` stay enabled and add "Queued until MacBook is online" under the button. No banner across the page.
 - **Former members**: names stay, followed by a gray "Former member" label. Their comments and decisions stay in place.
 - **Narrow windows** (main area under about 1100 wide): the right column folds into a row of property chips under the title.
 

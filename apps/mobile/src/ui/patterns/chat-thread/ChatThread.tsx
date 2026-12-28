@@ -16,7 +16,8 @@ import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 
 import { ChatSurface, type ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 import { useChatAnswer } from "../request-card/useChatAnswer.ts";
-import { ChatBottom, pressOf, useChatBottomInset } from "./ChatBottom.tsx";
+import { ChatBottom, pressOf } from "./ChatBottom.tsx";
+import { useChatBottomInset } from "./ChatBottomCard.tsx";
 import { CardSpace, ChatLoading, ChatPage } from "./ChatEmpty.tsx";
 import { AfterAnswer, FinishedTurn, type ChatNext } from "./ChatNextStep.tsx";
 import { ChatPanelView } from "./ChatPanelView.tsx";

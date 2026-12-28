@@ -115,12 +115,6 @@ export interface ReadinessFixAction {
 export interface ReadinessFixCopy {
   readonly title: string;
   readonly body: string;
-  /** A command to show with Copy (the agent's install command). */
-  readonly command?: string;
-  /** What the toast says once `command` is copied. */
-  readonly copiedNotice?: string;
-  /** A quiet note beside the actions (the reset time of a reached limit). */
-  readonly note?: string;
   readonly actions: readonly ReadinessFixAction[];
 }
 
@@ -131,15 +125,17 @@ export interface ReadinessFixContext {
   /** Display name of the API key or custom endpoint provider, for `Key rejected`. */
   readonly providerName?: string | undefined;
   readonly formatTime?: ((epochMs: number) => string) | undefined;
-  /** Phone copy: shorter bodies, and `Other model` when two buttons share a row. */
-  readonly compact?: boolean | undefined;
 }
 
-function planName(readiness: ModelReadiness): string {
+function planName(readiness: ModelReadiness): string | undefined {
   const fix = readiness.fix;
   const plan =
     fix?.kind === "install" || fix?.kind === "sign_in" ? fix.codingPlan : readiness.codingPlan;
-  return plan ? CODING_PLAN_SETUP[plan].displayName : "Your coding plan";
+  return plan && CODING_PLAN_SETUP[plan].displayName;
+}
+
+function otherModel(primary: boolean): ReadinessFixAction {
+  return { kind: "open_model_settings", label: "Use another model", primary };
 }
 
 /** Fix card copy for a readiness, or `undefined` while it is `Ready`. */
@@ -147,87 +143,67 @@ export function readinessFixCopy(
   readiness: ModelReadiness,
   context: ReadinessFixContext,
 ): ReadinessFixCopy | undefined {
-  const { botName, computerName, compact = false } = context;
+  const { botName, computerName } = context;
   const formatTime = context.formatTime ?? defaultFormatTime;
-  const plan = planName(readiness);
+  const named = planName(readiness);
+  const plan = named ?? "Your coding plan";
   const fix = readiness.fix;
-  const otherModel = (primary: boolean): ReadinessFixAction => ({
-    kind: "open_model_settings",
-    label: compact && !primary ? "Other model" : "Choose another model",
-    primary,
-  });
   switch (readiness.state) {
     case "ready":
       return undefined;
     case "no_model":
       return {
-        title: `${botName} has no model yet`,
-        body: compact
-          ? `No coding plan is ready on ${computerName}. Sign in to one, or add an API key.`
-          : `No coding plan is ready on ${computerName}. Sign in to one, or add an API key, and ${botName} can answer.`,
-        actions: [{ kind: "open_model_settings", label: "Open model settings", primary: true }],
+        title: `${botName} needs a model`,
+        body: "Use a plan you already pay for, or paste a key.",
+        actions: [{ kind: "open_model_settings", label: "Choose a model", primary: true }],
       };
     case "not_found":
       return {
-        title: compact ? `${plan} is not installed` : `${plan} is not installed on ${computerName}`,
-        body: compact
-          ? `Install it on ${computerName}. Sigo notices on its own.`
-          : "Install it, then come back. Sigo notices on its own; there is nothing to rescan.",
-        ...(fix?.kind === "install" &&
-          fix.command !== undefined && {
-            command: fix.command,
-            copiedNotice: "Copied the install command.",
-          }),
+        title: `${plan} is not on ${computerName} yet`,
+        body: `${botName} goes on by itself once it is installed.`,
         actions: [
           otherModel(false),
           { kind: "install_guide", label: "Install guide", primary: true },
         ],
       };
-    case "sign_in_required": {
-      const command = fix?.kind === "sign_in" ? fix.command : "its login command";
-      const opens = `Sign in opens a terminal on ${computerName} running ${command}.`;
+    case "sign_in_required":
       return {
         title: `${plan} needs you to sign in`,
-        body: compact ? opens : `${opens} ${botName} is ready as soon as it finishes.`,
+        body: `${botName} goes on as soon as you are signed in.`,
         actions: [otherModel(false), { kind: "sign_in", label: "Sign in", primary: true }],
       };
-    }
     case "limit_reached": {
       if (fix?.kind === "add_credit") {
         const providerName = context.providerName ?? fix.providerName ?? "Your provider";
-        const billingUrl = fix.billingUrl;
+        const title = `${providerName} has no credit left`;
+        const { billingUrl } = fix;
+        if (billingUrl === undefined)
+          return {
+            title,
+            body: `${botName} goes on with more credit, or now with another model.`,
+            actions: [otherModel(true)],
+          };
         return {
-          title: `${botName} paused: your ${providerName} account is out of credit`,
-          body: compact
-            ? `${providerName} bills you directly. Add credit there, or switch to another model.`
-            : `${providerName} bills you directly, so Sigo can't top it up. Add credit there, or switch to another model.`,
-          actions:
-            billingUrl !== undefined
-              ? [
-                  otherModel(false),
-                  { kind: "add_credit", label: "Add credit", primary: true, href: billingUrl },
-                ]
-              : [otherModel(true)],
+          title,
+          body: `${botName} goes on when you add some there, or now with another model.`,
+          actions: [
+            otherModel(false),
+            { kind: "add_credit", label: "Add credit", primary: true, href: billingUrl },
+          ],
         };
       }
       const resetsAt = fix?.kind === "wait_for_reset" ? fix.resetsAt : null;
-      const time = resetsAt === null ? undefined : formatTime(resetsAt);
+      const until = resetsAt === null ? "for now" : `until ${formatTime(resetsAt)}`;
       return {
-        title: time ? `${plan} limit reached until ${time}` : `${plan} limit reached`,
-        body:
-          compact || !time
-            ? `Wait until your plan resets, or switch ${botName} to another model now.`
-            : `Your ${plan} plan resets at ${time}. Wait until then, or switch ${botName} to another model now.`,
-        ...(time !== undefined && !compact && { note: `Resets at ${time}` }),
+        title: `${named ? `Your ${named} plan` : plan} is used up ${until}`,
+        body: `${botName} goes on then, or now with another model.`,
         actions: [otherModel(true)],
       };
     }
     case "credential_rejected":
       return {
-        title: `${context.providerName ?? "The provider"} rejected ${botName}'s API key`,
-        body: compact
-          ? "The key may have been revoked or expired."
-          : "The key may have been revoked or expired. Replace it to keep going.",
+        title: `${context.providerName ?? "The provider"} rejected the key`,
+        body: `${botName} goes on as soon as it has a new one.`,
         actions: [otherModel(false), { kind: "replace_key", label: "Replace key", primary: true }],
       };
   }

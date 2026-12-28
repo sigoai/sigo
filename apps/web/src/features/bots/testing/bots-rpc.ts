@@ -13,6 +13,7 @@ const CREATED_AT = 1_734_200_000_000;
 
 const bot = (id: string, name: string, environmentId = "env-local") => ({
   id,
+  ownerConversationId: id,
   environmentId,
   name,
   preset: "blank",
@@ -66,6 +67,7 @@ export function serveBots(environmentId: string, names: Readonly<Record<string, 
         const id = String(input["botId"]);
         return {
           protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+          outsideConversations: [],
           bot: bot(id, names[id] ?? "", environmentId),
           items: [],
           documents: [],

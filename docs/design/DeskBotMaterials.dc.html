@@ -14,26 +14,31 @@
 <style>
 body{margin:0}
 .bh-row:hover{background:var(--fill-hover)!important}
+.menu{position:absolute;z-index:3;right:16px;box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);line-height:18px}
+.item{width:100%;min-height:28px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:inherit;font:inherit;text-align:left;white-space:nowrap}
+.item.on{background:var(--fill-strong)}
+.item .note{flex:none;margin-left:auto;padding-left:16px;font-size:12px;color:var(--fg-subtle)}
+.item.on .note{color:var(--fg-muted)}
 </style>
 </helmet>
-<!-- Bot home: the card beside a Bot's conversation. Three pages, named in the title row (rule M2): what it works on, what it knows and made, how it is set up. Plain rows, no boxes in the card (rules D9, D11) -->
+<!-- Beside a Bot's conversation: Tasks or Settings, each opened by its name in the title row of the conversation (decision 0225). Tasks says what goes on now, what nobody started and what is done. Settings is seven rows, each one a noun with its answer, and what to do with the Bot itself. Plain rows, no boxes in the card (rules D9, D11) -->
 <div class="{{themeClass}}" style="{{s.ground}}">
 <aside aria-label="{{label}}" style="{{s.card}}">
   <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px">
-    <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}">
-      <div role="tablist" aria-label="{{who}}" style="display: flex; gap: 2px"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.on}}" style="{{t.style}}">{{t.name}}</button></sc-for></div>
-    </sc-if>
+    <sc-if value="{{tab}}" hint-placeholder-val="{{ true }}"><h2 style="margin: 0; padding-left: 8px; font-size: 13px; line-height: 20px; font-weight: 600">{{tab}}</h2></sc-if>
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
       <button type="button" class="bh-row" aria-label="{{page.back}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
       <h2 style="min-width: 0; margin: 0; padding-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 20px; font-weight: 600">{{page.title}}</h2>
     </sc-if>
     <span style="flex: 1"></span>
+    <sc-if value="{{add}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}} margin-right: 0">Add…</button></sc-if>
     <sc-if value="{{more}}" hint-placeholder-val="{{ true }}"><button type="button" class="bh-row" aria-label="{{more}}" aria-haspopup="menu" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
+    <button type="button" class="bh-row" aria-label="Close" style="{{s.icon}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
   </header>
 
   <!-- Every page of rows has this one shape: sections, each with a name and what adds to it, then its rows -->
   <sc-if value="{{sections}}" hint-placeholder-val="{{ true }}">
-  <div style="{{s.body}} gap: 22px; padding: 6px 8px 16px">
+  <div style="{{s.body}} gap: 22px; padding: 2px 8px 16px">
     <sc-for list="{{sections}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
         <div style="{{g.head}}"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
@@ -70,28 +75,60 @@ body{margin:0}
         </sc-for>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
           <div class="bh-row" style="{{r.style}}">
+            <sc-if value="{{r.lead}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 18px; display: grid; place-items: center"><sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.who}}" size="18" hint-size="18px,18px"></dc-import></sc-if><sc-if value="{{r.next}}" hint-placeholder-val="{{ false }}"><span style="width: 11px; height: 11px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule)"></span></sc-if><sc-if value="{{r.tick}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{r.tick}}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span></sc-if>
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
               <span style="{{r.nameStyle}}">{{r.name}}</span>
               <sc-if value="{{r.sub}}" hint-placeholder-val="{{ false }}"><span style="{{r.subStyle}}">{{r.sub}}</span></sc-if>
             </span>
             <sc-if value="{{r.diff}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+{{r.diff.add}}</span> <span style="color: var(--fg-diff-removed)">−{{r.diff.del}}</span></span></sc-if>
             <sc-if value="{{r.value}}" hint-placeholder-val="{{ false }}"><span style="{{s.value}}">{{r.value}}</span></sc-if>
+            <!-- Services are known by their marks -->
+            <sc-if value="{{r.marks}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.marksLabel}}" style="flex: none; display: flex; align-items: center; gap: 7px"><sc-for list="{{r.marks}}" as="k" hint-placeholder-count="3"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{k}}" size="15" hint-size="15px,15px"></dc-import></sc-for></span></sc-if>
             <sc-if value="{{r.menu}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></sc-if>
             <sc-if value="{{r.opens}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
             <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-            <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" aria-label="Details of {{r.name}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
+            <!-- Details of a Task that needs you: only under the pointer and with the keyboard focus -->
+            <sc-if value="{{r.details}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" aria-label="Details of {{r.name}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
             <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
             <sc-if value="{{r.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}}">{{r.button}}</button></sc-if>
             <sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}"><button type="button" role="switch" aria-checked="{{r.toggle.on}}" aria-label="{{r.name}}" style="{{r.toggle.track}}"><span style="{{r.toggle.thumb}}"></span></button></sc-if>
           </div>
         </sc-for>
+        <sc-if value="{{g.after}}" hint-placeholder-val="{{ false }}"><p style="margin: 2px 0 0; padding: 0 8px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); text-wrap: pretty">{{g.after}}</p></sc-if>
         <sc-if value="{{g.empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 2px 8px; color: var(--fg-subtle)">{{g.empty}}</p></sc-if>
       </section>
     </sc-for>
   </div>
   </sc-if>
 
-  <!-- One Outside conversation, to read (decision 0219). It opens over Materials and never in the place of the Bot conversation, so nobody types into the wrong one -->
+  <!-- One Task, beside the conversation it came from: what it is, when it is done, and what happened so far, with every agent, Bot and person that had a part in it. A Task of a Workspace has the way to its page there, with its number -->
+  <sc-if value="{{task}}" hint-placeholder-val="{{ false }}">
+  <div style="{{s.body}} gap: 20px; padding: 6px 16px 16px">
+    <div>
+      <h3 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; text-wrap: pretty">{{task.name}}</h3>
+      <p style="margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty">{{task.about}}</p>
+    </div>
+    <section aria-label="Done when"><div style="display: flex; margin-bottom: 4px"><h4 style="{{s.heading}}">Done when</h4><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{task.count}}</span></div><sc-for list="{{task.checks}}" as="c" hint-placeholder-count="3"><div style="display: flex; gap: 10px; padding: 5px 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="{{c.label}}" style="{{c.icon}}"><path d="{{c.path}}"></path></svg><span style="flex: 1; min-width: 0; text-wrap: pretty">{{c.text}}</span></div></sc-for></section>
+    <!-- One line of time from now back to the start, with the mark of who did it. Now is on top, and has the way to the terminal -->
+    <section aria-label="What happened"><h4 style="{{s.heading}} margin: 0 0 8px">What happened</h4><sc-for list="{{task.steps}}" as="p" hint-placeholder-count="4"><div style="display: flex; gap: 10px">
+      <span style="flex: none; width: 18px; display: flex; flex-direction: column; align-items: center"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{p.who}}" letter="{{p.letter}}" size="18" hint-size="18px,18px"></dc-import><sc-if value="{{p.on}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: 1; width: 1px; margin: 5px 0; background: var(--line)"></span></sc-if></span>
+      <div style="{{p.style}}"><div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; text-wrap: pretty">{{p.text}}</span><sc-if value="{{p.time}}" hint-placeholder-val="{{ true }}"><span style="flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums">{{p.time}}</span></sc-if><sc-if value="{{p.now}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 10px; padding-top: 3px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if></div><sc-if value="{{p.now}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}} margin-top: 8px">Open terminal</button></sc-if></div>
+    </div></sc-for></section>
+    <button type="button" class="bh-row" style="{{s.wayOut}}"><span style="flex: 1">{{task.page}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+  </div>
+  </sc-if>
+
+  <!-- When it asks: the choice with what each answer means, and under it what is asked in any case -->
+  <sc-if value="{{asks}}" hint-placeholder-val="{{ false }}">
+  <div style="{{s.body}} gap: 22px; padding: 2px 16px 16px">
+    <div role="radiogroup" aria-label="Asks you" style="margin: 0 -8px"><sc-for list="{{asks.levels}}" as="v" hint-placeholder-count="2"><button type="button" role="radio" aria-checked="{{v.on}}" class="bh-row" style="{{v.style}}"><span style="flex: none; width: 16px; padding-top: 2px"><sc-if value="{{v.tick}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{v.name}}</span><span style="color: var(--fg-muted); text-wrap: pretty">{{v.text}}</span></span></button></sc-for></div>
+    <section aria-label="In any case"><h3 style="{{s.heading}} margin-bottom: 4px">Always asks you about</h3><ul style="margin: 0; padding: 0; list-style: none"><sc-for list="{{asks.always}}" as="l" hint-placeholder-count="3"><li style="padding: 5px 0">{{l}}</li></sc-for></ul></section>
+    <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted); text-wrap: pretty">{{asks.access}}</p>
+    <button type="button" class="bh-row" style="{{s.wayOut}} margin-top: -14px"><span style="flex: 1">What Sigo makes sure of</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+  </div>
+  </sc-if>
+
+  <!-- One Outside conversation, to read (decision 0219). It never opens in the place of the Bot conversation, so nobody types into the wrong one -->
   <sc-if value="{{talk}}" hint-placeholder-val="{{ false }}"><div style="flex: 1; min-height: 0"><dc-import name="OutsideConversation" theme="{{theme}}" platform="desk" state="{{talk}}" hint-size="332px,840px"></dc-import></div></sc-if>
 
   <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
@@ -116,15 +153,15 @@ body{margin:0}
   <sc-if value="{{limits}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.body}} gap: 22px; padding: 4px 16px 16px">
       <sc-for list="{{limits}}" as="g" hint-placeholder-count="2">
-        <section aria-label="{{g.name}}"><h3 style="{{s.heading}} margin-bottom: 6px">{{g.name}}</h3><ul style="margin: 0; padding: 0 0 0 18px"><sc-for list="{{g.lines}}" as="l" hint-placeholder-count="4"><li style="margin-top: 6px; text-wrap: pretty">{{l}}</li></sc-for></ul></section>
+        <section><sc-if value="{{g.name}}" hint-placeholder-val="{{ true }}"><h3 style="{{s.heading}} margin-bottom: 6px">{{g.name}}</h3></sc-if><ul style="margin: 0; padding: 0 0 0 18px"><sc-for list="{{g.lines}}" as="l" hint-placeholder-count="4"><li style="margin-top: 6px; text-wrap: pretty">{{l}}</li></sc-for></ul></section>
       </sc-for>
     </div>
   </sc-if>
 
-  <!-- Two levels, each with what it means. The Bot page is a Web page on the desk too, so this menu can explain itself -->
-  <sc-if value="{{levels}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="When an agent asks" style="{{s.levels}}">
-      <sc-for list="{{levels}}" as="l" hint-placeholder-count="2"><button type="button" role="menuitemradio" aria-checked="{{l.on}}" class="bh-row" style="{{s.level}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{l.name}}</span><span style="color: var(--fg-muted); text-wrap: pretty">{{l.about}}</span></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{l.tick}}"><path d="M3 8.500l3.200 3L13 5"></path></svg></button></sc-for>
+  <!-- What a value or the dots open, native on macOS (decision 0156). A choice counts at once -->
+  <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" class="menu" aria-label="{{menu.label}}" style="{{menu.style}}">
+      <sc-for list="{{menu.items}}" as="m" hint-placeholder-count="3"><button type="button" role="{{m.role}}" aria-checked="{{m.on}}" class="{{m.cls}}"><span style="width: 14px; flex: none; display: grid; place-items: center"><sc-if value="{{m.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg></sc-if></span>{{m.name}}<span class="note">{{m.note}}</span></button></sc-for>
     </div>
   </sc-if>
 
@@ -148,24 +185,26 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksDetails","tasksEmpty","task","settings","settingsNew","settingsFix","settingsOn","settingsWith","asks","knowledge","model","limits","routines","routinesEmpty","skills","connectors","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // tasks, list (Materials) and settings are the three pages; tasksEmpty and listNew are a Bot that has just been made; settingsFix: its model cannot answer.
-    // connectorsEmpty to connectorsAdded: the settings page with its Connectors section in another state. The last three are the moment after a change: turned off, another account took the place of one, just connected
-    // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
-    // A press on a Task that needs you shows its card in the conversation, and Details its words with Edit and Cancel Task…; any other open Task opens its words at once (BotLendCard state=handed|asks|nobody)
+    // tasks and settings are the two pages; tasksDetails: the pointer is on a Task that needs you; tasksEmpty and settingsNew are a Bot that has just been made; settingsFix: its model cannot answer. settingsOn, settingsWith: a menu is open
+    // asks: when it asks its owner; limits opens from there. knowledge: rules, memory, skills and what was said in chat apps, each in one line; each opens from there
+    // model, routines and connectors* open from Settings; model holds every plan, key and model, behind `Another model…`. skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Skills
+    // connectorsEmpty to connectorsAdded: the page of Connectors in another state. The last three are the moment after a change: turned off, another account took the place of one, just connected
+    // task: one Task, opened from its line in the conversation or in Tasks (decision 0225)
+    // A press on any Task opens its page; from there the way leads to what it asks, to its terminal and to its changes
     const view = this.props.view ?? 'tasks';
-    // outside: every Outside conversation, from Show all in Materials, the last active first. oneOutside*: one of them. outsideOffline and oneOutsideOffline: the Bot's computer cannot be reached, and this device shows what it has
+    // outside: every Outside conversation, the last active first. oneOutside*: one of them. outsideOffline and oneOutsideOffline: the Bot's computer cannot be reached, and this device shows what it has
     const bare = !!this.props.bare;
-    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' || view.startsWith('connectors') ? 'Settings' : '';
+    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('settings') ? 'Settings' : '';
     const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const track = (on) => ({ on: String(on), track: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 2px; left: ' + (on ? 18 : 2) + 'px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
-    const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, quiet: !!o.quiet, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
-      style: 'min-height: ' + (o.sub ? 48 : 38) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-row);',
-      nameStyle: one + (o.needs ? ' font-weight: 500;' : o.quiet ? ' color: var(--fg-subtle);' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
-    const section = (name, rows, o = {}) => ({ name, rows, head: name ? 'min-height: 28px; display: flex; align-items: center; padding: 0 8px;' : 'display: none;', action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '', links: o.links ?? [], note: o.note ?? null, bars: o.bars ?? null });
+    const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, details: !!o.details, runs: !!o.runs, quiet: !!o.quiet, button: o.button ?? '', who: o.who ?? '', next: !!o.next, tick: o.tick ?? '', lead: !!(o.who || o.next || o.tick), marks: o.marks ?? null, marksLabel: o.marksLabel ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
+      style: (o.open || o.details ? 'background: var(--fill-hover); ' : o.lined ? 'box-shadow: 0 -.5px 0 var(--line-hair); border-radius: 0; ' : '') + 'min-height: ' + (o.sub ? 52 : o.tall ? 44 : 40) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 4px 8px;' + (o.lined ? '' : ' border-radius: var(--radius-row);'),
+      nameStyle: one + (o.bad && !o.sub ? ' color: var(--danger);' : o.who || o.next ? ' font-weight: 500;' : o.quiet ? ' color: var(--fg-subtle);' : o.soft ? ' color: var(--fg-muted);' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : o.needs ? 'var(--fg)' : 'var(--fg-muted)') + ';' });
+    const section = (name, rows, o = {}) => ({ name, rows, after: o.after ?? '', head: name && !o.unnamed ? 'min-height: 28px; display: flex; align-items: center; padding: 0 8px;' : 'display: none;', action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '', links: o.links ?? [], note: o.note ?? null, bars: o.bars ?? null });
 
     // One connection of the Bot's computer. state: '' is Connected. off: this Bot does not use it. Broken ones say so in words and have the one button that fixes them
     const connector = view.startsWith('connectors') ? view.slice(10) : '';
@@ -196,37 +235,44 @@ class Component extends DCLogic {
     const wait = connector === 'Loading' || connector === 'Slow', none = connector === 'Empty', offOpen = connector === 'Off';
     // What the computer is signed in to and this Bot does not use is one folded row, so turning it on does not need Add
     const rest = away || wait || none ? [] : [{ of: '', fold: { open: String(offOpen), count: others.length, turn: 'flex: none; transform: rotate(' + (offOpen ? 90 : 0) + 'deg);' } }, ...(offOpen ? others : [])];
-    const connectors = section('Connectors', [], { action: away || wait ? '' : 'Add…', links: wait || none ? [] : [...mine, ...rest],
+    const connectors = section('Connectors', [], { unnamed: true, links: wait || none ? [] : [...mine, ...rest].map((l, i) => (i && l.rowStyle ? { ...l, rowStyle: l.rowStyle.replace(' border-radius: var(--radius-row);', ' box-shadow: 0 -.5px 0 var(--line-hair);') } : l)),
       empty: none ? 'With a connector, Iris can read and change things in services like GitHub and Linear.' : '',
       note: away ? { title: 'Mac mini is offline', body: 'Wake it or turn it on. Then its connectors can be changed.' } : connector === 'Slow' ? { title: 'Still waiting for MacBook Pro', body: 'The sign-ins are kept there, so Sigo has to ask it.' } : null,
       bars: wait ? ['38%', '30%', '44%'].map((w) => 'width: ' + w + '; height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null });
 
-    const fix = view === 'settingsFix', isNew = view === 'listNew';
+    const fix = view === 'settingsFix', isNew = view === 'settingsNew';
     // Name, then where it is; at the right what it does now or when it was last active. Never bold and never red: it does not ask for the owner. The same rows as on the phone (IOSBotChat)
     const unreached = view === 'outsideOffline';
     const talks = [['The payout export times out', '#eng (Telegram)', '13m', true], ['Which test covers the Safari button?', 'Payments (Telegram)', '26m'], ['Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'], ['Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'], ['Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'], ['Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9']]
       .map(([name, sub, value, runs]) => row(name, { sub, value: runs && !unreached ? '' : value, runs: runs && !unreached, quiet: unreached }));
     const pages = {
       outside: [section('', talks, { about: unreached ? 'Computer offline. These are the conversations this device has.' : '' })],
+      // The same rows as on the Task card in the conversation (BotBlocks): a mark, a name, one sentence about now, the sign
       tasks: [
-        section('Needs you', [row('Add an index to the orders table', { sub: 'to review · 9m', needs: true })]),
-        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'queued', runs: true })]),
-        section('Nobody working', [row('Remove the old payment code')]),
-        section('Done', [row('Fix Safari pay click', { sub: 'accepted · 20m' }), row('Show all 12', { opens: true })])
+        section('Now', [row('Add an index to the orders table', { who: 'claude', sub: 'Needs your answer', needs: true, details: view === 'tasksDetails' }), row('Make the checkout page open faster', { who: 'claude', sub: 'Claude Code is finding what is slow', runs: true }), row('Let two coupons work together', { next: true, sub: 'Starts next' })], { unnamed: true }),
+        section('Not started', [row('Remove the old payment code', { next: true })]),
+        section('Done', [row('Fix Safari pay click', { tick: 'var(--status-done)', soft: true }), row('Show the end date of coupons', { tick: 'var(--status-done)', soft: true }), row('Show all 12', { opens: true, soft: true })])
       ],
-      materials: [
-        section('Results', isNew ? [] : [row('Fix Safari pay click', { sub: 'r2 · 20m', diff: { add: 142, del: 38 } }), row('Show the end date of coupons', { sub: 'r1 · 1d', diff: { add: 64, del: 9 } }), row('Show all 12', { opens: true })], { empty: isNew ? 'What Iris finishes shows up here.' : '' }),
-        section('Outside conversations', isNew ? [] : [...talks.slice(0, 2), row('Show all 6', { opens: true })], { empty: isNew ? 'What people ask Iris in a chat app shows up here.' : '' }),
-        section('What Iris knows', [row('Rules', { sub: isNew ? 'Nothing yet. Write what it must and must not do.' : 'What it must and must not do', opens: true }), row('Memory', { sub: isNew ? 'Iris writes down here what it learns' : '14 things it has learned', opens: true })]),
-        section('Skills', [...(isNew ? [] : [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' })]), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false }), ...(isNew ? [] : [row('Release notes', { sub: 'Draft them from what was merged', toggle: true })])], { action: 'Add…' })
-      ],
+      // Three groups without names: where it runs and what it thinks with; when it asks, what it reaches, does by itself and knows; and what to do with the Bot itself. No dots menu: what was in it is the last group
       settings: [
-        section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: away ? 'OpenRouter' : 'DeepSeek', menu: true }), row('Model', { value: away ? 'Claude Sonnet 5.5' : 'DeepSeek Chat', menu: true })]),
-        section('Working alone', [ // the sentence of ADR-0104 stands where the level is chosen
-          row('When an agent asks', { value: 'Answer for me', menu: true }), row('What Sigo guarantees', { opens: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: who + ' remembers it', button: 'Start fresh…' })], { about: who + ' answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' }),
-        section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
-connectors,
-        section('Computer', [row('Works on', away ? { value: 'Mac mini', menu: true } : { value: 'MacBook Pro', menu: true })])
+        section('Where it runs', [row('Computer', { value: 'MacBook Pro', menu: true, tall: true, open: view === 'settingsOn' }), fix ? row('Model', { sub: 'Key rejected', bad: true, button: 'Replace key', lined: true }) : row('Model', { value: 'DeepSeek Chat', menu: true, tall: true, lined: view !== 'settingsOn', open: view === 'settingsWith' })], { unnamed: true }),
+        section('How it works', [row('Asks you', { value: 'When unsure', opens: true, tall: true }), row('Connectors', { ...(isNew ? { value: 'None' } : { marks: ['github', 'linear', 'sentry', 'url'], marksLabel: 'GitHub, Linear, Sentry, Acme wiki' }), opens: true, tall: true, lined: true }), row('Chat apps', { value: isNew ? 'None' : 'Telegram', opens: true, tall: true, lined: true }), row('Routines', { value: isNew ? 'None' : 'Weekdays at 9:00', opens: true, tall: true, lined: true }), row('Knowledge', { value: isNew ? '3 skills' : '8 rules, 4 skills', opens: true, tall: true, lined: true })], { unnamed: true }),
+        section('This Bot', [row('Pause', { tall: true }), row('Start fresh…', { tall: true, lined: true }), row('Delete…', { tall: true, lined: true, bad: true })], { unnamed: true })
+      ],
+      // What each of them is stands under its name, because the words alone do not say it
+      knowledge: [
+        section('Knowledge', [row('Rules', { sub: 'What you always want', value: '8', opens: true }), row('Memory', { sub: 'What ' + who + ' learned by itself', value: '14', opens: true, lined: true }), row('Skills', { sub: 'What it can do step by step', value: '4', opens: true, lined: true }), row('Outside conversations', { sub: 'What people asked in chat apps', value: '6', opens: true, lined: true })], { unnamed: true })
+      ],
+      model: [
+        section('Model', [row('Provider', { sub: 'API key ••••4f2a · Ready', value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true, tall: true, lined: true }), row('Thinking', { value: 'Default', menu: true, tall: true, lined: true })], { unnamed: true })
+      ],
+      routines: [
+        section('Routines', view === 'routinesEmpty' ? [] : [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true })], { unnamed: true, empty: view === 'routinesEmpty' ? 'What Iris does at a set time, or when something happens.' : '' }),
+        ...(view === 'routinesEmpty' ? [] : [section('Notices', [row('Notify me about these', { toggle: true })], { unnamed: true })])
+      ],
+      connectors: [connectors],
+      skills: [
+        section('Skills', [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' }), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true, lined: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true, lined: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false, lined: true }), row('Release notes', { sub: 'Draft them from what was merged', toggle: true, lined: true })], { unnamed: true })
       ]
     };
     const docs = {
@@ -254,23 +300,38 @@ connectors,
       import: { fields: [field('Skill file', file(true), { note: 'Paste it, or drop the file here.' }), field('Name', 'team-lint', { focus: true, note: 'Type /team-lint in the conversation to use it.' })], lists: [], buttons: [button('Cancel'), button('Add', true)] },
       importError: { fields: [field('Skill file', file(false), { note: 'Paste it, or drop the file here.' }), field('Name', 'For example team-lint', { hint: true, error: 'The file has no name. Write one here.' })], lists: [], buttons: [button('Cancel'), button('Add', true, true)] }
     };
-    const titles = { settingsLimits: 'What Sigo guarantees', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
+    const item = (name, note, o = {}) => ({ name, note: note ?? '', icon: o.on ? 'M20 6 9 17l-5-5' : o.icon ?? '', role: o.act ? 'menuitem' : 'menuitemradio', on: o.act ? undefined : String(!!o.on), cls: 'item' + (o.on ? ' on' : '') });
+    const menus = {
+      settingsOn: ['Computer', 88, [item('MacBook Pro', 'While it is awake', { on: true }), item('Cloud computer', '36 min left today')]],
+      // Every plan and key that is ready, each with the model it used last. The long list of models is behind one row
+      settingsWith: ['Model', 132, [item('Codex', 'Your plan'), item('DeepSeek Chat', 'API key', { on: true }), item('Another model…', '', { act: true }), item('Add provider…', '', { act: true })]]
+    };
+    const menu = menus[view], wired = view.startsWith('connectors');
+    const step = (who, text, time, letter) => ({ who, text, time, letter: letter ?? '', now: !time });
+    const check = (text, met) => ({ text, label: met ? 'Met' : 'Not met', path: met ? 'M20 6 9 17l-5-5' : 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16', icon: 'flex: none; margin-top: 2px; color: ' + (met ? 'var(--status-done)' : 'var(--line-control)') + ';' });
+    const task = view !== 'task' ? null : { name: 'Fix Safari pay click', about: 'The pay button on the checkout page does not respond to clicks in Safari.', count: '2 of 3',
+      checks: [check('The pay window opens within 300 ms in Safari 17', true), check('Chrome and Firefox behave as before', true), check('It opens only once in Safari 16', false)],
+      steps: [step('claude', 'Claude Code is fixing Safari 16', ''), step('acceptance', 'PR acceptance saw the pay window open twice in Safari 16', '3m'), step('claude', 'Claude Code made it work in Safari 17', '12m'), step('person', 'You asked Iris for it', '40m', 'Z')].map((p, n, all) => ({ ...p, on: n < all.length - 1, style: 'flex: 1; min-width: 0; padding: 0 0 ' + (n < all.length - 1 ? 14 : 0) + 'px; line-height: 18px; color: ' + (n ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (n ? '' : ' font-weight: 500;') })), page: 'PAY-41 in Payments' };
+    const level = (name, text, on) => ({ name, text, tick: on, on: String(on), style: 'width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: inherit; font: inherit; text-align: left;' });
+    // The sentence of ADR-0104 stands on the page where the choice is made
+    const asks = view !== 'asks' ? null : { levels: [level('When unsure', who + ' answers what it can judge and brings you the rest.', true), level('Every time', 'Every question of an agent comes to you.', false)], always: ['Merging into main', 'Signing in, or a code for it', 'Changing your live database'], access: who + ' answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' };
+    const titles = { task: 'Tasks', asks: 'Asks you', knowledge: 'Knowledge', model: 'Model', limits: 'What Sigo makes sure of', routines: 'Routines', routinesEmpty: 'Routines', skills: 'Skills', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
     const talk = { oneOutside: 'idle', oneOutsideWorking: 'working', oneOutsideEnded: 'ended', oneOutsideOffline: 'offline' }[view] ?? '';
     const outside = view.startsWith('outside');
+    if (wired) titles[view] = 'Connectors';
     if (talk) titles[view] = view === 'oneOutsideEnded' ? 'Can we still support Safari 15?' : 'The payout export times out';
     return {
       who, theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: who + ': ' + (tab || titles[view]),
-      tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
-      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : talk ? 'Back' : 'Back to Materials' }, more: tab ? 'More for ' + who : view.startsWith('import') || view === 'settingsLimits' || talk || outside ? '' : 'More for ' + titles[view],
-      empty: view === 'tasksEmpty', talk, sections: outside ? pages.outside : tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
+      tab, asks,
+      page: tab ? null : { title: titles[view], back: task ? 'Back to Tasks' : talk ? 'Back to Outside conversations' : view.startsWith('import') || view.startsWith('skill') && view !== 'skills' ? 'Back to Skills' : view === 'limits' ? 'Back to Asks you' : ['rules', 'memory', 'skills'].includes(view) || outside ? 'Back to Knowledge' : 'Back to Settings' },
+      add: ['routines', 'routinesEmpty', 'skills'].includes(view) || wired && !away && !wait, task, more: ['task', 'rules', 'memory', 'skill', 'skillOfficial', 'skillUntrusted'].includes(view) ? 'More for ' + (task ? task.name : titles[view]) : '',
+      empty: view === 'tasksEmpty', talk, sections: outside ? pages.outside : view === 'tasksEmpty' ? null : pages[tab ? tab.toLowerCase() : wired ? 'connectors' : view.startsWith('routines') ? 'routines' : view] ?? null,
+      menu: menu ? { label: menu[0], items: menu[2], style: 'top: ' + menu[1] + 'px; width: 300px;' } : null,
       doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,
-      levels: view === 'settingsLevel' ? [['Answer for me', 'Iris answers what it can judge and brings you the rest.', true], ['Ask me everything', 'Every question of an agent comes to you.', false]].map(([name, about, on]) => ({ name, about, on: String(on), tick: 'flex: none; margin-top: 3px;' + (on ? '' : ' visibility: hidden;') })) : null,
-      limits: view === 'settingsLimits' ? [
-        { name: 'Sigo makes sure', lines: ['Iris runs no command and writes no file itself.', 'Only you answer a guardrail, at either level.', 'Iris never allows an agent something from now on.', 'Iris never stops a terminal you lent.', 'Every answer Iris gives is listed in the conversation, with Correct.'] },
-        { name: 'Sigo cannot make sure', lines: ['What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.'] }] : null,
+      limits: view === 'limits' ? [
+        { name: '', lines: ['Iris runs no command and writes no file itself.', 'Iris never allows an agent something from now on.', 'Iris never stops a terminal you lent.', 'Every answer Iris gives is listed in the conversation, with Correct.'] },
+        { name: 'What Sigo cannot make sure of', lines: ['What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.'] }] : null,
       s: {
-        levels: 'position: absolute; z-index: 2; top: 214px; right: 16px; width: 280px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);',
-        level: 'width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; text-align: left;',
         ground: 'box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (bare ? 'height: 100%;' : 'height: 100vh; padding: 8px; background: var(--surface-ground);'),
         card: 'position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         body: 'flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column;',
@@ -279,6 +340,7 @@ connectors,
         label: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
         text: 'height: 28px; margin-right: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit;',
         menu: 'position: absolute; z-index: 3; top: 30px; right: 4px; width: 272px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);',
+        wayOut: 'min-height: 36px; display: flex; align-items: center; gap: 8px; margin: -8px -8px 0; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',
         fold: 'width: 100%; min-height: 38px; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit; text-align: left;',
         value: 'flex: none; color: var(--fg-subtle);', glyph: 'flex: none; margin-left: -4px; color: var(--fg-subtle);',
         button: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 18px; font-weight: 500;'

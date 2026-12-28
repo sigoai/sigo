@@ -3,12 +3,27 @@ import type { AskingBotView, SettledLine, TaskComputerView } from "@sigo/bots/co
 import { ChevronRight, Ellipsis, X } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 
+import { AgentMark } from "./agent-mark.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { VerdictMark } from "./decision-card-marks.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
 /** Where the card is shown. A chat already says who asks and where (rule A1). */
 export type DecisionCardPlace =
-  | { readonly kind: "chat"; readonly onOpenTerminal?: (() => void) | undefined }
+  /** In the text of the conversation. */
+  | { readonly kind: "chat" }
+  /**
+   * In the one card at the bottom of the conversation, above the message field (decision 0225). It has no frame of its
+   * own, and no button for words: they go in the field below.
+   */
+  | {
+      readonly kind: "bottom";
+      /** The agent that asks. */
+      readonly agent?: string | undefined;
+      /** Only used where nothing but the terminal can answer. */
+      readonly onOpenTerminal?: (() => void) | undefined;
+    }
   | NeedsYouPlace;
 
 /** Over the page, from its row under `Needs you` in `Agents`. */
@@ -25,18 +40,23 @@ export interface NeedsYouPlace {
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 
 export function DecisionCardSurface({
-  over = false,
+  place = "chat",
   className,
   ...props
 }: ComponentProps<"section"> & {
-  /** It stands over a page instead of in a chat. */
-  readonly over?: boolean | undefined;
+  readonly place?: DecisionCardPlace["kind"] | undefined;
 }) {
   return (
     <section
+      // The parts below read it: a bare card is quieter.
+      data-bare={place === "bottom" || undefined}
       className={cn(
-        "group/card box-border flex w-full max-w-170 flex-col rounded-panel bg-surface-popover px-5.5 pt-4.5 pb-4 text-body leading-5 text-fg outline-none focus:ring-2 focus:ring-line-focus",
-        over ? "shadow-overlay ring-[0.5px] ring-line" : "shadow-composer",
+        "group/card box-border flex w-full flex-col text-body leading-5 text-fg outline-none",
+        place === "bottom"
+          ? "min-w-0 px-4.5 pt-4 pb-3.5 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+          : "max-w-170 rounded-panel bg-surface-popover px-5.5 pt-4.5 pb-4 focus:ring-2 focus:ring-line-focus",
+        place === "chat" && "shadow-composer",
+        place === "needsYou" && "shadow-overlay ring-[0.5px] ring-line",
         className,
       )}
       {...props}
@@ -57,7 +77,10 @@ export function CardClose({ onClose }: { readonly onClose: () => void }) {
   );
 }
 
-/** Who asks when that is not already on the screen, what it is, and since when. */
+/**
+ * Who asks when that is not already on the screen, what it is, and since when. In a conversation only what is new there:
+ * the Task or the service.
+ */
 export function CardHeader({
   place,
   mark,
@@ -70,41 +93,55 @@ export function CardHeader({
   readonly what: string | undefined;
   readonly waiting: string;
 }) {
-  const away = place.kind === "needsYou" ? place : undefined;
+  if (place.kind !== "needsYou")
+    return (
+      what && (
+        <header
+          data-slot="decision-card-header"
+          className="mb-0.5 flex items-center gap-1.5 text-label text-fg-muted"
+        >
+          {place.kind === "bottom" && place.agent !== undefined ? (
+            <AgentMark agent={place.agent} fallback="agent" size="sm" aria-hidden="true" />
+          ) : (
+            mark
+          )}
+          <span className="min-w-0 truncate">{what}</span>
+        </header>
+      )
+    );
   return (
-    <header data-slot="decision-card-header" className="flex items-center gap-2.5 text-fg-subtle">
-      {away && (
-        <>
-          <BotAvatar
-            seed={away.bot.avatar.seed}
-            tone={away.bot.avatar.tone}
-            aria-hidden="true"
-            className="flex-none"
-          />
-          <span className="-mr-0.5 flex-none font-semibold text-fg">{away.bot.name}</span>
-        </>
-      )}
+    <header
+      data-slot="decision-card-header"
+      className="mb-3 flex items-center gap-2.5 text-fg-subtle"
+    >
+      <BotAvatar
+        seed={place.bot.avatar.seed}
+        tone={place.bot.avatar.tone}
+        aria-hidden="true"
+        className="flex-none"
+      />
+      <span className="-mr-0.5 flex-none font-semibold text-fg">{place.bot.name}</span>
       {mark}
       <span className="min-w-0 flex-1 truncate">{what}</span>
       <span className="flex-none text-label tabular-nums">{waiting}</span>
-      {away?.onOpenDetails && (
+      {place.onOpenDetails && (
         <button
           type="button"
           aria-label="Details of this Task"
-          onClick={away.onOpenDetails}
+          onClick={place.onOpenDetails}
           className={HEAD_BUTTON}
         >
           <Ellipsis aria-hidden="true" className="size-4" />
         </button>
       )}
-      {away && <CardClose onClose={away.onClose} />}
+      <CardClose onClose={place.onClose} />
     </header>
   );
 }
 
 export function CardTitle({ children }: { readonly children: ReactNode }) {
   return (
-    <h3 className="m-0 mt-3 mb-1 text-title-lg leading-6.5 font-semibold text-pretty wrap-anywhere">
+    <h3 className="m-0 mb-1 text-title-lg leading-6.5 font-semibold text-pretty wrap-anywhere group-data-bare/card:mb-0 group-data-bare/card:text-body-xl group-data-bare/card:leading-5.5">
       {children}
     </h3>
   );
@@ -121,7 +158,7 @@ export function CardText({
   return (
     <p
       className={cn(
-        "m-0 max-w-[62ch] text-body-lg leading-5.25 text-pretty wrap-anywhere text-fg-muted",
+        "m-0 max-w-[62ch] text-body-lg leading-5.25 text-pretty wrap-anywhere text-fg-muted group-data-bare/card:mt-0.5 group-data-bare/card:max-w-none group-data-bare/card:text-body group-data-bare/card:leading-5",
         raw && "whitespace-pre-wrap",
       )}
     >
@@ -129,6 +166,30 @@ export function CardText({
     </p>
   );
 }
+
+/** The action, or the last words of a program, exactly as they are. */
+export function CardCode({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <pre
+      aria-label={label}
+      role="group"
+      {...thinScrollPointer}
+      className={cn(CARD_CODE, "mt-3 group-data-bare/card:mt-2.5")}
+    >
+      {children}
+    </pre>
+  );
+}
+
+/** Raw text on its own ground; the bare card stays light. */
+export const CARD_CODE =
+  "thin-scroll m-0 max-h-60 overflow-auto rounded-row bg-surface-terminal px-3 py-2.25 font-mono text-label leading-4.5 wrap-anywhere whitespace-pre-wrap text-fg-terminal ring-[0.5px] ring-line-hair group-data-bare/card:bg-fill-faint group-data-bare/card:text-body group-data-bare/card:leading-5 group-data-bare/card:text-fg group-data-bare/card:ring-0";
 
 /** What a list above does not show. */
 export function CardMissing({ lines }: { readonly lines: readonly string[] }) {
@@ -229,19 +290,30 @@ export function CardNote({
         readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className="box-border field-sizing-content max-h-60 min-h-16 w-full resize-none rounded-row border-0 bg-fill-faint px-3 py-2.5 text-body-lg leading-5.25 font-normal text-fg outline-none focus:ring-2 focus:ring-line-focus"
+        {...thinScrollPointer}
+        className="thin-scroll box-border field-sizing-content max-h-60 min-h-16 w-full resize-none rounded-row border-0 bg-fill-faint px-3 py-2.5 text-body-lg leading-5.25 font-normal text-fg outline-none focus:ring-2 focus:ring-line-focus"
       />
     </label>
   );
 }
 
+/** What only leads elsewhere is at the left, and the answers at the right end. */
 export function CardFooter({ children }: { readonly children: ReactNode }) {
-  return <footer className="flex flex-wrap items-center gap-2 pt-4.5">{children}</footer>;
+  return (
+    <footer className="flex flex-wrap items-center gap-2 pt-4.5 group-data-bare/card:pt-3">
+      {children}
+    </footer>
+  );
 }
 
+/** The filled button comes last, at the right end, as in every dialog. */
 export function CardActions({ children }: { readonly children: ReactNode }) {
   return (
-    <span role="group" aria-label="Actions" className="flex flex-wrap gap-2">
+    <span
+      role="group"
+      aria-label="Actions"
+      className="-mr-1 ml-auto flex flex-wrap justify-end gap-2"
+    >
       {children}
     </span>
   );
@@ -306,21 +378,19 @@ export function CardSmallButton({ className, ...props }: Omit<ComponentProps<"bu
   );
 }
 
-/** The way to where the work is; never an answer, so it is plain text. */
+/** From a page to the conversation; never an answer, so it is plain text. */
 export function CardWayOut({ place }: { readonly place: DecisionCardPlace }) {
-  const away = place.kind === "needsYou";
-  const open = away ? place.onOpenChat : place.onOpenTerminal;
-  if (!open) return null;
-  return <CardQuietButton onClick={open}>{away ? "Open chat" : "Open terminal"}</CardQuietButton>;
+  if (place.kind !== "needsYou") return null;
+  return <CardQuietButton onClick={place.onOpenChat}>Open chat</CardQuietButton>;
 }
 
-/** Plain text at the end of the card, beside its buttons. */
+/** Plain text at the start of the footer, away from the answers. */
 export function CardQuietButton(props: Omit<ComponentProps<"button">, "className" | "type">) {
   return (
     <button
       type="button"
       className={cn(
-        "-mr-2.5 ml-auto h-7.5 flex-none cursor-pointer rounded-row border-0 bg-transparent px-2.5 text-body whitespace-nowrap text-fg-subtle hover:bg-fill-regular hover:text-fg disabled:cursor-default disabled:text-fg-disabled",
+        "-ml-2.5 flex h-7.5 flex-none cursor-pointer items-center gap-1.25 rounded-row border-0 bg-transparent px-2.5 text-body whitespace-nowrap text-fg-muted hover:bg-fill-regular hover:text-fg disabled:cursor-default disabled:text-fg-disabled",
         FOCUS,
       )}
       {...props}
@@ -328,7 +398,10 @@ export function CardQuietButton(props: Omit<ComponentProps<"button">, "className
   );
 }
 
-/** Settled: one line in the conversation. It opens the card again, without its buttons. */
+/**
+ * Settled: one line in the conversation. It opens the card again, without its buttons. An answer comes before what was
+ * asked; a result is named first, and how it ended stands at the right.
+ */
 export function SettledLineButton({
   line,
   title,
@@ -350,81 +423,20 @@ export function SettledLineButton({
         FOCUS,
       )}
     >
+      {line.done && <VerdictMark verdict="met" className="size-4" />}
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="flex-none font-medium text-fg-muted">{line.result}</span>
+        {line.note !== undefined && (
+          <span className="max-w-1/2 flex-none truncate font-medium text-fg-muted">
+            {line.result}
+          </span>
+        )}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="flex-none text-label">{line.note}</span>
+        <span className="flex-none text-label">{line.note ?? line.result}</span>
       </span>
       <ChevronRight
         aria-hidden="true"
         className={cn("size-3 flex-none transition-transform", expanded && "rotate-90")}
       />
     </button>
-  );
-}
-
-/** Bones where the parts of a card will be. Each is a width, a height and the space above it. */
-export function CardBones({
-  label,
-  bones,
-}: {
-  readonly label: string;
-  readonly bones: readonly string[];
-}) {
-  return (
-    <div role="status" aria-label={label}>
-      {bones.map((bone, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- The bones never change or move.
-        <span key={index} className={cn("block rounded-inner bg-fill-regular", bone)} />
-      ))}
-    </div>
-  );
-}
-
-/** The marks of a verdict are neutral and differ in shape; red is for errors and for what needs you (rule A15). */
-export function VerdictMark({
-  verdict,
-  className,
-}: {
-  readonly verdict: "met" | "not_met" | "not_verified";
-  readonly className?: string | undefined;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      strokeLinecap={verdict === "not_verified" ? "butt" : "round"}
-      strokeLinejoin="round"
-      strokeWidth={2.4}
-      aria-hidden="true"
-      className={cn(
-        "flex-none",
-        verdict === "met"
-          ? "stroke-status-done"
-          : verdict === "not_met"
-            ? "stroke-surface-popover"
-            : "stroke-fg",
-        className,
-      )}
-    >
-      {verdict === "met" && <path d="M20 6 9 17l-5-5" />}
-      {verdict === "not_met" && (
-        <>
-          <circle cx="12" cy="12" r="10" strokeWidth={0} className="fill-fg" />
-          <path d="M8.5 8.5l7 7M15.5 8.5l-7 7" />
-        </>
-      )}
-      {verdict === "not_verified" && <circle cx="12" cy="12" r="8.5" strokeDasharray="3.5 3.2" />}
-    </svg>
-  );
-}
-
-/** `⌘⏎` belongs to the card with the keyboard focus, not to a button or a field in it (rule A7). */
-export function isCardShortcut(event: KeyboardEvent<HTMLElement>): boolean {
-  return (
-    event.key === "Enter" &&
-    (event.metaKey || event.ctrlKey) &&
-    !event.repeat &&
-    event.target === event.currentTarget
   );
 }

@@ -36,6 +36,12 @@ pub mod chat {
     }
 }
 
+pub mod chat_apps {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.chat_apps.v1.rs"));
+    }
+}
+
 pub mod connectors {
     pub mod v2 {
         include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v2.rs"));
@@ -172,6 +178,7 @@ pub mod workspaces {
 pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
     bots::v1::bots_service::SERVICE_NAME,
     bots::v1::bot_snapshots_service::SERVICE_NAME,
+    chat_apps::v1::chat_apps_service::SERVICE_NAME,
     connectors::v2::connectors_service::SERVICE_NAME,
     model_access::v1::model_access_service::SERVICE_NAME,
     routines::v1::routines_service::SERVICE_NAME,
@@ -189,6 +196,7 @@ pub fn is_runtime_method(method: &str) -> bool {
 const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
     bots::v1::bots_service::PERSON_ONLY_METHODS,
     bots::v1::bot_snapshots_service::PERSON_ONLY_METHODS,
+    chat_apps::v1::chat_apps_service::PERSON_ONLY_METHODS,
     connectors::v2::connectors_service::PERSON_ONLY_METHODS,
     model_access::v1::model_access_service::PERSON_ONLY_METHODS,
     routines::v1::routines_service::PERSON_ONLY_METHODS,
@@ -220,7 +228,13 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 3: terminal records revision 10, where every mount states its client's grid.
 /// - 4: Bots work on Local Tasks (ADR-0104). The calls and fields for their earlier Tasks are gone.
 ///   `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[4];
+/// - 5: Bot messages and Question answers carry their source, and Questions specify where to answer.
+/// - 6: Bot conversations have independent identities, transcripts and turns (ADR-0105).
+/// - 7: Chat apps and Telegram pairing (ADR-0109).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[7];
+
+/// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -369,7 +383,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in [1, 2, 3] {
+        for older in [1, 2, 3, 4, 5, 6] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)

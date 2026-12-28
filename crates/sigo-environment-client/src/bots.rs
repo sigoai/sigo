@@ -162,6 +162,7 @@ impl BotsStreamPort for RpcBotsStream {
 pub(crate) fn encode_stream_all_bots_request() -> Vec<u8> {
     StreamBotsRequest {
         include_inbox: true,
+        protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         ..Default::default()
     }
     .encode_to_vec()

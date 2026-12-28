@@ -125,7 +125,7 @@ export function DesktopLocalTaskSurface({
   readonly environmentId?: string | undefined;
   readonly botId: string;
   readonly taskId: string;
-  readonly onOpenChat: () => void;
+  readonly onOpenChat: (outside?: string) => void;
   readonly onClose: () => void;
 }) {
   const session = buildDesktopEnvironmentSession(service, environmentId);

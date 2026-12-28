@@ -8,21 +8,21 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
-// The header shows the readiness and a fix card sits in the composer position with Send disabled
-// for every readiness, `No model` included (Host daemon tests cover the server refusing a
-// send that adds nothing), and New Bot shows the coding plan Host daemon picks automatically.
+// A fix card stands above the message field with Send disabled for every readiness, `No model` included (Host daemon
+// tests cover the server refusing a send that adds nothing), and New Bot shows the coding plan Host daemon picks
+// automatically.
 
-const chatShot = (page: Page, model: string) =>
+const chatShot = (page: Page, state: string) =>
   recordDesignShot(page.locator('main[aria-label$=" session"]'), {
     board: "DeskBotChat",
-    state: { platform: "desktop", panel: "closed", env: "online", model },
+    state: { platform: "web", panel: "closed", state },
     theme: "dark",
   });
 
-const newBotShot = (page: Page, model: string) =>
+const newBotShot = (page: Page, state: string) =>
   recordDesignShot(page.locator('[data-slot="new-bot-dialog"]'), {
     board: "DeskBotNew",
-    state: { platform: "desktop", step: "dialog", env: "local", model },
+    state: { platform: "desktop", state },
     theme: "dark",
   });
 
@@ -36,10 +36,10 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
     const root = mkdtempSync("/tmp/sigo-model-fix-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Host daemon's HOME is `root`; each login shell puts `fakeBin` on PATH, where the test
-    // installs and removes a stand-in Codex.
+    // Host daemon's HOME is `root`; each login shell finds no real agent of this machine, only `fakeBin`, where the
+    // test installs and removes a stand-in Codex.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
-      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:/usr/bin:/bin"\n`);
     }
     const codexShim = join(fakeBin, "codex");
 
@@ -53,23 +53,27 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       const owner = await localEnv.owner();
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Nothing is installed: New Bot says no model is ready, and Create still works.
+      // 1. Host daemon looked and found no agent: New Bot has no model to offer and says what that means, and Create
+      // still works.
+      expect((await owner("/api/models/cli/detect")).status).toBe(200);
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
-      const modelLine = dialog.locator('[data-slot="new-bot-model"]');
-      await expect(modelLine).toContainText("No model ready");
-      await expect(modelLine.getByRole("button", { name: "Choose…" })).toBeVisible();
+      const modelRow = dialog.locator('[data-slot="new-bot-model"]');
+      const means = dialog.locator('[data-slot="new-bot-means"]');
+      await expect(modelRow).toHaveAccessibleName("Model: nothing yet");
+      await expect(modelRow).toBeDisabled();
+      await expect(means).toContainText(
+        "cannot answer before it has one. You can choose it later.",
+      );
       await newBotShot(page, "noModel");
       await dialog.getByLabel("Name").fill("Nova");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      // 2. The new Bot reads `No model` in the header and shows its fix card.
-      const header = page.locator('[data-slot="bot-page-title"]');
-      await expect(header.locator('[data-slot="bot-header-readiness"]')).toHaveText("No model");
+      // 2. The new Bot shows its fix card.
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
-      await expect(fixCard).toContainText("Nova has no model yet");
+      await expect(fixCard).toContainText("Nova needs a model");
       const novaComposer = page.getByLabel("Message Nova");
       await novaComposer.fill("Hello");
       await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
@@ -77,24 +81,21 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(novaComposer).toHaveValue("Hello");
       await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
       await chatShot(page, "noModel");
-      await fixCard.getByRole("button", { name: "Open model settings" }).click();
-      await expect(
-        page.locator('[data-slot="bot-home-panel"] [data-slot="bot-model-settings"]'),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Hide Bot home" }).click();
+      await fixCard.getByRole("button", { name: "Choose a model" }).click();
+      const home = page.locator('[data-slot="bot-home-panel"]');
+      await expect(home.locator('[data-slot="bot-model-settings"]')).toBeVisible();
+      await home.getByRole("button", { name: "Close" }).click();
 
       // 3. Codex gets installed outside Sigo: the next New Bot picks it automatically.
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       await sidebar.locator('[data-slot="bots-add-button"]').click();
-      await expect(modelLine).toHaveAttribute("data-coding-plan", "codex", { timeout: 20_000 });
-      await expect(modelLine).toContainText("Codex");
-      await expect(modelLine).toContainText("Coding plan · Ready · picked automatically");
-      await newBotShot(page, "autoPicked");
+      await expect(modelRow).toHaveAccessibleName("Model: Codex", { timeout: 20_000 });
+      await expect(means).toContainText("on your Codex plan");
+      await newBotShot(page, "ready");
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
       await expect(page.getByLabel("Message Iris")).toBeVisible();
-      await expect(header.locator('[data-slot="bot-header-readiness"]')).toHaveCount(0);
       await expect(page.locator('[data-slot="bot-model-fix-card"]')).toHaveCount(0);
       const created = await (await owner("/api/bots", {})).json();
       const iris = (created as { bots: Array<{ id: string; name: string }> }).bots.find(
@@ -106,24 +107,19 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
         readiness: { state: "ready" },
       });
 
-      // 4. Codex is uninstalled outside Sigo and discovery runs again: the header reads `Not found`, and the fix card shows the install steps. The draft stays and
-      // Send stays disabled, so no doomed turn is created.
+      // 4. Codex is uninstalled outside Sigo and discovery runs again: the fix card leads to the install steps. The draft
+      // stays and Send stays disabled, so no doomed turn is created.
       const irisComposer = page.getByLabel("Message Iris");
       await irisComposer.fill("Draft the release notes");
       unlinkSync(codexShim);
       expect((await owner("/api/models/cli/detect", {})).status).toBe(200);
-      const irisFix = page.locator('[data-slot="bot-model-fix-card"]');
-      await expect(irisFix).toContainText("Codex is not installed on this computer", {
-        timeout: 20_000,
-      });
-      await expect(irisFix).toContainText("npm install -g @openai/codex");
-      await expect(irisFix.getByRole("button", { name: "Install guide" })).toBeVisible();
-      await expect(header.locator('[data-slot="bot-header-readiness"]')).toHaveText("Not found");
+      await expect(fixCard).toContainText("Codex is not on this computer yet", { timeout: 20_000 });
+      await expect(fixCard.getByRole("button", { name: "Install guide" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
       await irisComposer.press("Enter");
       await expect(irisComposer).toHaveValue("Draft the release notes");
       await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
-      await chatShot(page, "notFound");
+      await chatShot(page, "notInstalled");
     } finally {
       await localEnv?.dispose();
       await core.stop();

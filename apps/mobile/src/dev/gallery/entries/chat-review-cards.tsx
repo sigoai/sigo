@@ -3,6 +3,7 @@
 import type {
   FailedQuestionView,
   FailureCauseView,
+  LocalTaskRow,
   ResultPlace,
   ReviewDiffView,
   ReviewStateView,
@@ -13,6 +14,7 @@ import { View } from "react-native";
 import {
   FailedQuestionCard,
   LeftoverChangesCard,
+  LocalTaskRows,
   ReviewCard,
   ReviewCardLoading,
   ReviewChanges,
@@ -21,7 +23,7 @@ import {
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
-const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
+const CHAT: DecisionCardPlace = { kind: "chat" };
 const HOME: DecisionCardPlace = {
   kind: "home",
   bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
@@ -30,6 +32,23 @@ const HOME: DecisionCardPlace = {
   onLater: noop,
 };
 const NO_REPLY = "The Cloud computer did not reply.";
+const TASK_ROWS: readonly LocalTaskRow[] = [
+  {
+    id: "pay",
+    title: "Fix Safari pay click",
+    line: "Needs your answer",
+    sign: "needs",
+    agent: "claude-code",
+  },
+  {
+    id: "notes",
+    title: "Release notes for 0.2.0",
+    line: "Claude Code is working on it",
+    sign: "working",
+    agent: "claude-code",
+  },
+  { id: "coupons", title: "Let two coupons work together", line: "Starts next" },
+];
 const OFFLINE = {
   state: "offline",
   computer: { kind: "cloud" },
@@ -126,6 +145,17 @@ function review(label: string, part: Partial<ReviewView> = {}, place = CHAT) {
     label,
     render: () => (
       <ReviewCard
+        origin={
+          label.includes("asked=true")
+            ? {
+                conversationId: "group",
+                title: "Payout export",
+                speaker: "Mei",
+                sourceLabel: "#eng (Telegram)",
+              }
+            : undefined
+        }
+        onOpenOutside={noop}
         review={{ ...REVIEW, ...part }}
         botName="Iris"
         place={place}
@@ -223,18 +253,6 @@ const CAUSES = {
     said: "vite-plugin-pwa 0.19 does not work with Vite 7. I tried its beta and an override.",
   },
   lost: { kind: "lost", taskTitle: "Remove the old payment code", tries: 2 },
-  model: {
-    kind: "model",
-    model: "DeepSeek",
-    canRetry: true,
-    said: "503 Service unavailable: the server is overloaded",
-  },
-  interrupted: {
-    kind: "interrupted",
-    computer: { kind: "cloud" },
-    canRetry: true,
-    message: "Checkout totals round wrong for JPY. Take a look.",
-  },
 } as const satisfies Record<string, FailureCauseView>;
 
 function failed(
@@ -260,6 +278,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
   {
     component: "ReviewCard",
     states: [
+      review("platform=ios, place=chat, state=open, asked=true"),
       review("platform=ios, place=chat, state=open, checks=unverified"),
       review("platform=ios, place=home, state=open", {}, HOME),
       review("platform=ios, place=chat, state=open, checks=met", { checklist: MET }),
@@ -310,6 +329,16 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
     ],
   },
   {
+    component: "LocalTaskRows",
+    states: [
+      { label: "block=tasks", render: () => <LocalTaskRows tasks={TASK_ROWS} onOpen={noop} /> },
+      {
+        label: "block=taskWaits",
+        render: () => <LocalTaskRows tasks={TASK_ROWS.slice(0, 1)} onOpen={noop} />,
+      },
+    ],
+  },
+  {
     component: "ReviewCardLoading",
     states: [{ label: "platform=ios, state=loading", render: () => <ReviewCardLoading /> }],
   },
@@ -326,7 +355,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       render: () => (
         // The list needs a height of its own in the scrolling Gallery.
         <View className={state === "changes" ? "h-[560px]" : ""}>
-          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
+          <ReviewChanges diff={diff} onClose={noop} onShowFile={noop} />
         </View>
       ),
     })),
@@ -363,8 +392,6 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       failed("worktree", "open"),
       failed("gaveUp", "open"),
       failed("lost", "open"),
-      failed("model", "open"),
-      failed("interrupted", "open"),
       failed("gaveUp", "offline", OFFLINE),
       failed("gaveUp", "notSent", {
         state: "open",

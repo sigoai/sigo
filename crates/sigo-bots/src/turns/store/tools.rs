@@ -3,11 +3,10 @@ use super::{
     ParkTurnDecisionInput, ParkTurnDecisionOutcome, StoreError, ToolEffect, ToolExecutionResult,
     ToolIdempotencyRecord, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
     create_or_dedupe_card_tx, map_card_row, map_tool_row, query_bot_by_id, query_card_by_id,
-    query_cards_by_bot, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
-    truncate_preview,
+    query_tool_call, recompute_needs_you_count_tx, short_hex_12, truncate_preview,
 };
 use rusqlite::params;
-use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
     pub async fn get_tool_call(
@@ -18,7 +17,9 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         let call_id = call_id.to_owned();
         self.sqlite
-            .read_async(move |conn| query_tool_call(conn, &bot_id, &call_id))
+            .read_async(move |conn| {
+                query_tool_call(conn, &ConversationId::owner(&bot_id), &call_id)
+            })
             .await
     }
 
@@ -36,11 +37,16 @@ impl TurnStore {
                         args_json, args_hash, status, result_json, task_id,
                         signal_key, card_id, tainted_at_call, updated_at
                  FROM bot_tool_idempotency
-                 WHERE bot_id = ?1 AND turn_id = ?2
+                 WHERE conversation_id = ?1 AND turn_id = ?2
                  ORDER BY updated_at ASC",
                 )?;
-                let rows =
-                    stmt.query_map(params![bot_id.as_str(), turn_id.as_str()], map_tool_row)?;
+                let rows = stmt.query_map(
+                    params![
+                        super::turn_conversation(conn, &bot_id, &turn_id)?.as_str(),
+                        turn_id.as_str()
+                    ],
+                    map_tool_row,
+                )?;
                 let mut out = Vec::new();
                 for r in rows {
                     out.push(r?);
@@ -77,11 +83,11 @@ impl TurnStore {
             .write_async(move |conn| {
                 conn.execute(
                     "INSERT INTO bot_tool_idempotency (
-                    bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
+                    bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'in_flight', NULL, NULL, NULL, NULL, ?8, ?9)
-                 ON CONFLICT (bot_id, pi_tool_call_id) DO UPDATE SET
+                 ) VALUES (?1, ?10, ?2, ?3, ?4, ?5, ?6, ?7, 'in_flight', NULL, NULL, NULL, NULL, ?8, ?9)
+                 ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'in_flight',
                     updated_at = excluded.updated_at",
                     params![
@@ -94,6 +100,7 @@ impl TurnStore {
                         args_hash,
                         i32::from(tainted_at_call),
                         now_ms,
+                        super::turn_conversation(conn, &bot_id, &turn_id)?.as_str(),
                     ],
                 )?;
                 Ok(())
@@ -129,8 +136,13 @@ impl TurnStore {
                 tx.execute(
                     "UPDATE bot_tool_idempotency
                  SET status = 'committed', result_json = ?1, updated_at = ?2
-                 WHERE bot_id = ?3 AND pi_tool_call_id = ?4",
-                    params![result_json, now_ms, bot_id.as_str(), call_id.as_str()],
+                 WHERE conversation_id = ?3 AND pi_tool_call_id = ?4",
+                    params![
+                        result_json,
+                        now_ms,
+                        super::turn_conversation(&tx, &bot_id, &turn_id)?.as_str(),
+                        call_id.as_str()
+                    ],
                 )?;
                 if tainted_result {
                     tx.execute(
@@ -166,23 +178,26 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(None);
                 }
+                let payload =
+                    crate::turn_machine::card_payload_for_turn(input.card_payload, &input.turn_id);
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
+                    &ConversationId::owner(&input.bot_id),
                     "guardrail",
                     &input.intent_hash,
-                    &input.card_payload,
+                    &payload,
                     input.expires_at,
                     input.now_ms,
                 )?;
 
                 tx.execute(
                     "INSERT INTO bot_tool_idempotency (
-                    bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
+                    bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
-                 ON CONFLICT (bot_id, pi_tool_call_id) DO UPDATE SET
+                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
+                 ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'parked',
                     signal_key = excluded.signal_key,
                     card_id = excluded.card_id,
@@ -208,7 +223,7 @@ impl TurnStore {
                      parked_card_id = ?1,
                      parked_call_id = ?2,
                      updated_at = ?3
-                 WHERE id = ?4",
+                 WHERE id = ?4 AND conversation_id = bot_id",
                     params![
                         card.id.as_str(),
                         input.call_id.as_str(),
@@ -274,6 +289,7 @@ impl TurnStore {
                 "kind": "user_message",
                 "turnId": turn_id,
                 "text": text,
+                "source": crate::MessageSource::TrustedDevice,
                 "replyToCardId": card_id,
                 "replyToTitle": title,
             });
@@ -312,44 +328,18 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &bot_id)?.is_none() {
                     return Ok(None);
                 }
-                let (created_card, card) = create_or_dedupe_card_tx(
+                let opened = super::open_card_tx(
                     &tx,
                     &bot_id,
+                    &ConversationId::owner(&bot_id),
                     &kind,
                     &intent_hash,
                     &payload,
                     expires_at,
                     now_ms,
                 )?;
-                let card_item = if created_card {
-                    let item_payload = serde_json::json!({
-                        "kind": "decision_card",
-                        "cardId": card.id,
-                    });
-                    let (item, _) = append_conversation_item_tx(
-                        &tx,
-                        &bot_id,
-                        "decision_card",
-                        None,
-                        &item_payload,
-                        now_ms,
-                        None,
-                        false,
-                    )?;
-                    Some(item)
-                } else {
-                    None
-                };
-                recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
-                let bot = query_bot_by_id(&tx, &bot_id)?
-                    .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
                 tx.commit()?;
-                Ok(Some(OpenDecisionCardOutcome {
-                    created: created_card,
-                    card,
-                    card_item,
-                    bot,
-                }))
+                Ok(Some(opened))
             })
             .await
     }
@@ -376,7 +366,7 @@ impl TurnStore {
                      stale_reason = ?1,
                      updated_at = ?2,
                      settled_at = ?2
-                 WHERE id = ?3 AND scope_id = ?4 AND status = 'pending' AND version = ?5",
+                 WHERE id = ?3 AND conversation_id = ?4 AND status = 'pending' AND version = ?5",
                     params![
                         stale_reason,
                         now_ms,
@@ -405,7 +395,15 @@ impl TurnStore {
     ) -> Result<Vec<DecisionCardView>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| query_cards_by_bot(conn, &bot_id))
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
+                     FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
+                )?;
+                let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
             .await
     }
 
@@ -416,7 +414,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
                  WHERE status = 'pending'
                  ORDER BY created_at ASC, id ASC",
@@ -437,7 +435,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
                  WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
                  ORDER BY created_at ASC, id ASC",

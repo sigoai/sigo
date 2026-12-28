@@ -12,7 +12,8 @@ import {
 import { FlatList, Text, View } from "react-native";
 
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
-import { CardMissing, CardProblem, CardSmallButton, LineCounts } from "./cardParts.tsx";
+import { LineCounts } from "./cardMarks.tsx";
+import { CardMissing, CardProblem, CardSmallButton } from "./cardParts.tsx";
 
 type WaitingFile = Extract<ReviewFileView, { readonly reading: boolean }>;
 
@@ -50,12 +51,10 @@ function diffRows(files: readonly ReviewFileView[]): DiffRow[] {
 
 /** Everything that a revision changed, as one diff that Sigo took itself: a page of its own, whose bar the host gives. */
 export function ReviewChanges({
-  revision,
   diff,
   onClose,
   onShowFile,
 }: {
-  readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
   /** Shows the lines of a file that waits for it, or the rest of them. */
@@ -65,7 +64,7 @@ export function ReviewChanges({
     <View className="gap-1 px-[18px] pb-2 pt-4">
       <View className="flex-row flex-wrap items-center gap-x-3">
         <Text accessibilityRole="header" className="text-title-lg font-semibold text-fg">
-          {`Changes in r${revision}`}
+          Changes
         </Text>
         {diff.state === "ready" && (
           <View className="flex-row items-center gap-1.5">

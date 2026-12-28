@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:5b69eaa1ed46558e`
+- Source hash: `sha256:7af526fa0ab61861`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,23 +16,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / settingsLevel / settingsLimits / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
+| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=tasks / tasksEmpty | web | implemented | 0 |
-| view=list / listNew | web | implemented | 2 |
-| view=rules / memory | web | implemented | 2 |
+| view=tasks / tasksEmpty | web | partial | 0 |
+| view=rules / memory | web | implemented | 1 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
-| view=settings / settingsFix | web | partial | 1 |
+| view=settings / settingsFix | web | partial | 0 |
 | view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
-| view=settingsLevel | web | partial | 0 |
-| view=settingsLimits | web | partial | 0 |
-| view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | not-started | 0 |
+| view=asks | web | partial | 0 |
+| view=limits | web | partial | 0 |
+| view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
+| view=task / tasksDetails | web | partial | 0 |
+| view=settingsNew / settingsOn / settingsWith | web | partial | 0 |
+| view=knowledge | web | partial | 0 |
+| view=model | web | partial | 0 |
+| view=routines / routinesEmpty | web | partial | 0 |
+| view=skills | web | partial | 0 |
+| view=connectors | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -42,10 +48,6 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=tasks | light | `DeskBotMaterials/view-tasks.light.png` |
 | view=tasksEmpty | dark | `DeskBotMaterials/view-tasksEmpty.dark.png` |
 | view=tasksEmpty | light | `DeskBotMaterials/view-tasksEmpty.light.png` |
-| view=list | dark | `DeskBotMaterials/view-list.dark.png` |
-| view=list | light | `DeskBotMaterials/view-list.light.png` |
-| view=listNew | dark | `DeskBotMaterials/view-listNew.dark.png` |
-| view=listNew | light | `DeskBotMaterials/view-listNew.light.png` |
 | view=rules | dark | `DeskBotMaterials/view-rules.dark.png` |
 | view=rules | light | `DeskBotMaterials/view-rules.light.png` |
 | view=memory | dark | `DeskBotMaterials/view-memory.dark.png` |
@@ -84,10 +86,10 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=connectorsReplaced | light | `DeskBotMaterials/view-connectorsReplaced.light.png` |
 | view=connectorsAdded | dark | `DeskBotMaterials/view-connectorsAdded.dark.png` |
 | view=connectorsAdded | light | `DeskBotMaterials/view-connectorsAdded.light.png` |
-| view=settingsLevel | dark | `DeskBotMaterials/view-settingsLevel.dark.png` |
-| view=settingsLevel | light | `DeskBotMaterials/view-settingsLevel.light.png` |
-| view=settingsLimits | dark | `DeskBotMaterials/view-settingsLimits.dark.png` |
-| view=settingsLimits | light | `DeskBotMaterials/view-settingsLimits.light.png` |
+| view=asks | dark | `DeskBotMaterials/view-asks.dark.png` |
+| view=asks | light | `DeskBotMaterials/view-asks.light.png` |
+| view=limits | dark | `DeskBotMaterials/view-limits.dark.png` |
+| view=limits | light | `DeskBotMaterials/view-limits.light.png` |
 | view=outside | dark | `DeskBotMaterials/view-outside.dark.png` |
 | view=outside | light | `DeskBotMaterials/view-outside.light.png` |
 | view=outsideOffline | dark | `DeskBotMaterials/view-outsideOffline.dark.png` |
@@ -100,16 +102,42 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=oneOutsideEnded | light | `DeskBotMaterials/view-oneOutsideEnded.light.png` |
 | view=oneOutsideOffline | dark | `DeskBotMaterials/view-oneOutsideOffline.dark.png` |
 | view=oneOutsideOffline | light | `DeskBotMaterials/view-oneOutsideOffline.light.png` |
+| view=task | dark | `DeskBotMaterials/view-task.dark.png` |
+| view=task | light | `DeskBotMaterials/view-task.light.png` |
+| view=tasksDetails | dark | `DeskBotMaterials/view-tasksDetails.dark.png` |
+| view=tasksDetails | light | `DeskBotMaterials/view-tasksDetails.light.png` |
+| view=settingsNew | dark | `DeskBotMaterials/view-settingsNew.dark.png` |
+| view=settingsNew | light | `DeskBotMaterials/view-settingsNew.light.png` |
+| view=settingsOn | dark | `DeskBotMaterials/view-settingsOn.dark.png` |
+| view=settingsOn | light | `DeskBotMaterials/view-settingsOn.light.png` |
+| view=settingsWith | dark | `DeskBotMaterials/view-settingsWith.dark.png` |
+| view=settingsWith | light | `DeskBotMaterials/view-settingsWith.light.png` |
+| view=knowledge | dark | `DeskBotMaterials/view-knowledge.dark.png` |
+| view=knowledge | light | `DeskBotMaterials/view-knowledge.light.png` |
+| view=model | dark | `DeskBotMaterials/view-model.dark.png` |
+| view=model | light | `DeskBotMaterials/view-model.light.png` |
+| view=routines | dark | `DeskBotMaterials/view-routines.dark.png` |
+| view=routines | light | `DeskBotMaterials/view-routines.light.png` |
+| view=routinesEmpty | dark | `DeskBotMaterials/view-routinesEmpty.dark.png` |
+| view=routinesEmpty | light | `DeskBotMaterials/view-routinesEmpty.light.png` |
+| view=skills | dark | `DeskBotMaterials/view-skills.dark.png` |
+| view=skills | light | `DeskBotMaterials/view-skills.light.png` |
+| view=connectors | dark | `DeskBotMaterials/view-connectors.dark.png` |
+| view=connectors | light | `DeskBotMaterials/view-connectors.light.png` |
 
 ## Shared components
 
 - **ConnectorMark** (theme={{theme}}, of={{c.of}}, quiet={{c.quiet}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=18)
+- **ConnectorMark** (theme={{theme}}, of={{k}}, size=15)
+- **StateMark** (theme={{theme}}, state=working)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{p.who}}, letter={{p.letter}}, size=18)
 - **StateMark** (theme={{theme}}, state=working)
 - **OutsideConversation** (theme={{theme}}, platform=desk, state={{talk}})
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -117,17 +145,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - aside aria-label=“{{label}}”
   - header
-    - if `{{tabs}}`
-      - div role=“tablist” aria-label=“{{who}}”
-        - each `{{tabs}}` as `t`
-          - button role=“tab” aria-selected=“{{t.on}}” type=“button” “{{t.name}}”
+    - if `{{tab}}`
+      - h2 “{{tab}}”
     - if `{{page}}`
       - button aria-label=“{{page.back}}” type=“button”
         - svg
       - h2 “{{page.title}}”
+    - if `{{add}}`
+      - button type=“button” “Add…”
     - if `{{more}}`
       - button aria-label=“{{more}}” type=“button”
         - svg
+    - button aria-label=“Close” type=“button”
+      - svg
   - if `{{sections}}`
     - each `{{sections}}` as `g`
       - section aria-label=“{{g.name}}”
@@ -176,19 +206,29 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - “{{m.name}}”
                       - if `{{m.sub}}` “{{m.sub}}”
         - each `{{g.rows}}` as `r`
+          - if `{{r.lead}}`
+            - if `{{r.who}}`
+              - component **MarkIcon**
+            - if `{{r.next}}`
+            - if `{{r.tick}}`
+              - svg
           - “{{r.name}}”
           - if `{{r.sub}}` “{{r.sub}}”
           - if `{{r.diff}}`
             - “+{{r.diff.add}}”
             - “−{{r.diff.del}}”
           - if `{{r.value}}` “{{r.value}}”
+          - if `{{r.marks}}`
+            - span role=“img” aria-label=“{{r.marksLabel}}”
+              - each `{{r.marks}}` as `k`
+                - component **ConnectorMark**
           - if `{{r.menu}}`
             - svg
           - if `{{r.opens}}`
             - svg
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
-          - if `{{r.needs}}`
+          - if `{{r.details}}`
             - button aria-label=“Details of {{r.name}}” type=“button”
               - svg
           - if `{{r.runs}}`
@@ -197,8 +237,50 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button type=“button” “{{r.button}}”
           - if `{{r.toggle}}`
             - button role=“switch” aria-label=“{{r.name}}” aria-checked=“{{r.toggle.on}}” type=“button”
+        - if `{{g.after}}`
+          - p “{{g.after}}”
         - if `{{g.empty}}`
           - p “{{g.empty}}”
+  - if `{{task}}`
+    - h3 “{{task.name}}”
+    - p “{{task.about}}”
+    - section aria-label=“Done when”
+      - h4 “Done when”
+      - “{{task.count}}”
+      - each `{{task.checks}}` as `c`
+        - svg role=“img” aria-label=“{{c.label}}”
+        - “{{c.text}}”
+    - section aria-label=“What happened”
+      - h4 “What happened”
+      - each `{{task.steps}}` as `p`
+        - component **MarkIcon**
+        - if `{{p.on}}`
+        - “{{p.text}}”
+        - if `{{p.time}}` “{{p.time}}”
+        - if `{{p.now}}`
+          - component **StateMark**
+        - if `{{p.now}}`
+          - button type=“button” “Open terminal”
+    - button type=“button”
+      - “{{task.page}}”
+      - svg
+  - if `{{asks}}`
+    - div role=“radiogroup” aria-label=“Asks you”
+      - each `{{asks.levels}}` as `v`
+        - button role=“radio” aria-checked=“{{v.on}}” type=“button”
+          - if `{{v.tick}}`
+            - svg
+          - “{{v.name}}”
+          - “{{v.text}}”
+    - section aria-label=“In any case”
+      - h3 “Always asks you about”
+      - ul
+        - each `{{asks.always}}` as `l`
+          - li “{{l}}”
+    - p “{{asks.access}}”
+    - button type=“button”
+      - “What Sigo makes sure of”
+      - svg
   - if `{{talk}}`
     - component **OutsideConversation**
   - if `{{empty}}`
@@ -215,18 +297,20 @@ Only semantic elements, control flow (if / each) and component references are ke
             - li “{{l}}”
   - if `{{limits}}`
     - each `{{limits}}` as `g`
-      - section aria-label=“{{g.name}}”
-        - h3 “{{g.name}}”
+      - section
+        - if `{{g.name}}`
+          - h3 “{{g.name}}”
         - ul
           - each `{{g.lines}}` as `l`
             - li “{{l}}”
-  - if `{{levels}}`
-    - div role=“menu” aria-label=“When an agent asks”
-      - each `{{levels}}` as `l`
-        - button role=“menuitemradio” aria-checked=“{{l.on}}” type=“button”
-          - “{{l.name}}”
-          - “{{l.about}}”
-          - svg
+  - if `{{menu}}`
+    - div role=“menu” aria-label=“{{menu.label}}”
+      - each `{{menu.items}}` as `m`
+        - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
+          - if `{{m.icon}}`
+            - svg
+          - “{{m.name}}”
+          - “{{m.note}}”
   - if `{{skill}}`
     - if `{{skill.warning}}`
       - p “Read this before Iris uses it”
@@ -251,6 +335,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “Add…”
+- “Close”
 - “Try again”
 - “Loading connectors”
 - “Off”
@@ -262,17 +348,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “−{{r.diff.del}}”
 - “Needs you”
 - “Details of {{r.name}}”
+- “Done when”
+- “What happened”
+- “Open terminal”
+- “Asks you”
+- “In any case”
+- “Always asks you about”
+- “What Sigo makes sure of”
 - “No tasks yet”
 - “Tell Iris what to do. Each thing it takes on shows up here.”
 - “Write to Iris”
-- “When an agent asks”
 - “Read this before Iris uses it”
 - “You added it from a file. A skill can make Iris run commands.”
 
 ### Script (default data and state-switched copy)
 
 - “Tasks”
-- “Materials”
 - “Settings”
 - “Offline”
 - “Sentry on-call”
@@ -313,7 +404,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Slow”
 - “Empty”
 - “Connectors”
-- “Add…”
 - “With a connector, Iris can read and change things in services like GitHub and Linear.”
 - “Mac mini is offline”
 - “Wake it or turn it on. Then its connectors can be changed.”
@@ -331,34 +421,58 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ended · Checkout beta (Telegram)”
 - “Dec 9”
 - “Computer offline. These are the conversations this device has.”
-- “Needs you”
+- “Now”
 - “Add an index to the orders table”
-- “to review · 9m”
-- “Working”
+- “Needs your answer”
 - “Make the checkout page open faster”
-- “working · 12m”
+- “Claude Code is finding what is slow”
 - “Let two coupons work together”
-- “Nobody working”
+- “Starts next”
+- “Not started”
 - “Remove the old payment code”
 - “Done”
 - “Fix Safari pay click”
-- “accepted · 20m”
-- “Show all 12”
-- “Results”
-- “r2 · 20m”
 - “Show the end date of coupons”
-- “r1 · 1d”
-- “What Iris finishes shows up here.”
-- “Outside conversations”
-- “Show all 6”
-- “What people ask Iris in a chat app shows up here.”
-- “What Iris knows”
+- “Show all 12”
+- “Where it runs”
+- “Computer”
+- “MacBook Pro”
+- “Model”
+- “Key rejected”
+- “Replace key”
+- “DeepSeek Chat”
+- “How it works”
+- “Asks you”
+- “When unsure”
+- “None”
+- “GitHub, Linear, Sentry, Acme wiki”
+- “Chat apps”
+- “Telegram”
+- “Routines”
+- “Weekdays at 9:00”
+- “Knowledge”
+- “This Bot”
+- “Pause”
+- “Start fresh…”
+- “Delete…”
 - “Rules”
-- “Nothing yet. Write what it must and must not do.”
-- “What it must and must not do”
+- “What you always want”
 - “Memory”
-- “Iris writes down here what it learns”
+- “What”
+- “learned by itself”
 - “Skills”
+- “What it can do step by step”
+- “Outside conversations”
+- “What people asked in chat apps”
+- “Provider”
+- “API key ••••4f2a · Ready”
+- “DeepSeek”
+- “Thinking”
+- “Default”
+- “Check Sentry for new errors”
+- “What Iris does at a set time, or when something happens.”
+- “Notices”
+- “Notify me about these”
 - “Team lint”
 - “Added 2m ago, not used yet”
 - “Issue to pull request”
@@ -369,31 +483,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare a pull request with its issue”
 - “Release notes”
 - “Draft them from what was merged”
-- “Model”
-- “DeepSeek”
-- “Key rejected. Iris can’t answer.”
-- “Replace key”
-- “Answers with”
-- “OpenRouter”
-- “Claude Sonnet 5.5”
-- “DeepSeek Chat”
-- “Working alone”
-- “When an agent asks”
-- “Answer for me”
-- “What Sigo guarantees”
-- “Always asks you first”
-- “This conversation”
-- “remembers it”
-- “Start fresh…”
-- “answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
-- “Starts by itself”
-- “Check Sentry for new errors”
-- “Weekdays at 9:00”
-- “Notify me about these”
-- “Computer”
-- “Works on”
-- “Mac mini”
-- “MacBook Pro”
 - “Iris reads these before every task.”
 - “Its work”
 - “Checkout and payments in acme-app”
@@ -439,19 +528,46 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add”
 - “For example team-lint”
 - “The file has no name. Write one here.”
-- “Add a skill”
-- “Back to Settings”
-- “Back”
-- “Back to Materials”
-- “More for”
-- “Iris answers what it can judge and brings you the rest.”
-- “Ask me everything”
+- “M20 6 9 17l-5-5”
+- “While it is awake”
+- “Cloud computer”
+- “Codex”
+- “Your plan”
+- “API key”
+- “Another model…”
+- “Add provider…”
+- “Met”
+- “Not met”
+- “M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16”
+- “The pay button on the checkout page does not respond to clicks in Safari.”
+- “The pay window opens within 300 ms in Safari 17”
+- “Chrome and Firefox behave as before”
+- “It opens only once in Safari 16”
+- “Claude Code is fixing Safari 16”
+- “PR acceptance saw the pay window open twice in Safari 16”
+- “Claude Code made it work in Safari 17”
+- “You asked Iris for it”
+- “Z”
+- “PAY-41 in Payments”
+- “answers what it can judge and brings you the rest.”
+- “Every time”
 - “Every question of an agent comes to you.”
-- “Sigo makes sure”
+- “Merging into main”
+- “Signing in, or a code for it”
+- “Changing your live database”
+- “answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
+- “What Sigo makes sure of”
+- “Add a skill”
+- “Back to Tasks”
+- “Back to Outside conversations”
+- “Back to Skills”
+- “Back to Asks you”
+- “Back to Knowledge”
+- “Back to Settings”
+- “More for”
 - “Iris runs no command and writes no file itself.”
-- “Only you answer a guardrail, at either level.”
 - “Iris never allows an agent something from now on.”
 - “Iris never stops a terminal you lent.”
 - “Every answer Iris gives is listed in the conversation, with Correct.”
-- “Sigo cannot make sure”
+- “What Sigo cannot make sure of”
 - “What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.”

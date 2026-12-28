@@ -185,7 +185,7 @@ async function waitingTask() {
   const row = within(needsYou).getByRole("button", { name: /Fix the login page/ });
   fireEvent.click(row);
   const dialog = await screen.findByRole("dialog", { name: "Nova needs you" });
-  const card = await within(dialog).findByRole("region", { name: "Review r1: Fix the login page" });
+  const card = await within(dialog).findByRole("region", { name: "Review: Fix the login page" });
   return { ...served, router, dialog, card };
 }
 
@@ -203,7 +203,7 @@ test("a Local Task under Needs you opens its card over the page, and Accept sett
 test("an open card says that its Task was answered elsewhere, and leads to the Bot", async () => {
   const { dialog, router, settle } = await waitingTask();
   settle();
-  expect(await within(dialog).findByText(/^Accepted r1 .* Answered elsewhere/)).toBeVisible();
+  expect(await within(dialog).findByText(/Accepted on another device/)).toBeVisible();
   expect(within(dialog).queryByRole("button", { name: "Accept" })).toBeNull();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Open chat" }));

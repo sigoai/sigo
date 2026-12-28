@@ -13,45 +13,44 @@ import { folderName } from "../inbox/inbox-view.ts";
 import { LendingContext } from "../lending/lending-context.ts";
 import { LendTerminal } from "../lending/lending-host.tsx";
 import {
-  LendProposalCard,
   LendTaskCard,
+  LentLine,
   Sheet,
   STATUS_LABEL,
   useConfirmDestructive,
   useSheetWith,
+  type LendProposalCardProps,
 } from "../ui/index.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 /** The person chose the Task already, so only the terminal itself can be the next step. */
 const WITHOUT_STEPS = ["updateSigo", "newBot", "newTerminal", "takeBack"] as const;
 
-export interface BotLendCardsProps {
+interface BotLendInput {
   readonly service: URL;
-  readonly bot: BotSummary;
+  readonly environmentId: string;
+  readonly bot: Pick<BotSummary, "id" | "name">;
   readonly computer: string;
   /** False while the computer cannot be reached. */
   readonly live: boolean;
   readonly now: number;
   readonly onNotice: (notice: string | null) => void;
-  readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }
 
-export function BotLendCards({
+/** The terminals a Bot offers to look after, and the Tasks of those it was lent. */
+export function useBotLend({
   service,
+  environmentId,
   bot,
   computer,
   live,
   now,
   onNotice,
-  onOpenTerminal,
-}: BotLendCardsProps) {
-  const { environmentId } = bot;
-  const target = mobileBotTarget(service, environmentId);
+}: BotLendInput) {
   const inboxes = useStore(accountInboxesStore, (shown) => shown);
-  const confirm = useConfirmDestructive();
   const lending = use(LendingContext);
-  const again = useSheetWith<LocalTask>();
-  const lend = useLendCards(
+  const target = mobileBotTarget(service, environmentId);
+  const { open, ...lend } = useLendCards(
     target,
     bot.id,
     {
@@ -74,6 +73,27 @@ export function BotLendCards({
   );
   const notConfirmed = (what: string) => () =>
     onNotice(`${computer} did not confirm it. Check the connection and ${what} again.`);
+  /** It asks which terminal to lend, so it stands at the bottom of the conversation. */
+  const proposal: LendProposalCardProps | undefined = open && {
+    view: open.view,
+    onLend: (terminal) => lend.lend(open.proposal, terminal),
+    onDismiss: () => lend.dismiss(open.proposal, notConfirmed("dismiss")),
+    onNewTerminal: () => lending?.newTerminal(),
+  };
+  return { ...lend, target, environmentId, botName: bot.name, onNotice, notConfirmed, proposal };
+}
+
+/** What stands in the text: which terminal was lent, and its Task. */
+export function BotLendCards({
+  lend,
+  onOpenTerminal,
+}: {
+  readonly lend: ReturnType<typeof useBotLend>;
+  readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
+}) {
+  const { target, environmentId, botName, onNotice, notConfirmed } = lend;
+  const confirm = useConfirmDestructive();
+  const again = useSheetWith<LocalTask>();
   const open = ({ lent }: LocalTask) => {
     if (lent) onOpenTerminal({ environmentId, ...lent.terminal }, lent.terminalTitle);
   };
@@ -84,14 +104,8 @@ export function BotLendCards({
       {lend.cards.length > 0 && (
         <View className="gap-3 pt-3">
           {lend.cards.map((card) =>
-            card.kind === "proposal" ? (
-              <LendProposalCard
-                key={card.key}
-                view={card.view}
-                onLend={(terminal) => lend.lend(card.proposal, terminal)}
-                onDismiss={() => lend.dismiss(card.proposal, notConfirmed("dismiss"))}
-                onNewTerminal={() => lending?.newTerminal()}
-              />
+            card.kind === "lent" ? (
+              <LentLine key={card.key} title={card.view.title} note={card.view.note} />
             ) : (
               <LendTaskCard
                 key={card.key}
@@ -104,7 +118,7 @@ export function BotLendCards({
                 onOpenTerminal={() => open(card.task)}
                 onLendAgain={() => void again.present(card.task)}
                 onCancelTask={() => {
-                  const question = cancelTaskQuestion(card.task, bot.name);
+                  const question = cancelTaskQuestion(card.task, botName);
                   confirm({
                     title: question.title,
                     message: question.text,

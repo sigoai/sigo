@@ -83,7 +83,8 @@ const BOT_ROUTES = {
   [BOT_API_PATHS.stop]: typedRoute(stopBotTurnRequestSchema, stopBotTurn),
   [BOT_API_PATHS.markRead]: typedRoute(
     markBotReadRequestSchema,
-    (rpc, { botId, readSeq }, signal) => markBotRead(rpc, botId, readSeq, signal),
+    (rpc, { botId, conversationId, readSeq }, signal) =>
+      markBotRead(rpc, botId, conversationId, readSeq, signal),
   ),
   [BOT_API_PATHS.answerDecision]: typedRoute(answerDecisionCardRequestSchema, answerDecisionCard),
   [BOT_API_PATHS.replyDecision]: typedRoute(replyDecisionCardRequestSchema, replyDecisionCard),

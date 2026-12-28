@@ -12,6 +12,8 @@ use crate::mcp_manifest::{canonical_json, sha256_hex};
 pub enum ConversationKind {
     /// The conversation of the owner with the Bot, its Routines included.
     Owner,
+    /// An Outside conversation with reading allowed. An approval cannot enlarge it.
+    OutsideRead,
 }
 
 /// What a Bot may do with a connection.
@@ -181,6 +183,13 @@ pub(crate) fn refuse_connection(
 pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
     match input.conversation {
         ConversationKind::Owner => evaluate_for_owner(input),
+        ConversationKind::OutsideRead if input.effect == ToolEffect::Read => {
+            evaluate_for_owner(input)
+        }
+        ConversationKind::OutsideRead => PolicyDecision::Deny {
+            code: "outside_read_only",
+            reason: "Only granted reads are available in this conversation.".to_owned(),
+        },
     }
 }
 

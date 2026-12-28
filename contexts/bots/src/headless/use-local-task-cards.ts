@@ -10,10 +10,8 @@ import { useState } from "react";
 
 import { listLocalTasks, readDeliveryChange } from "../client.ts";
 import {
-  attemptWaits,
   eagerDiffPaths,
   reviewDiffView,
-  type AttemptWait,
   type CardOnScreen,
   type DeliveryChange,
   type FilePatch,
@@ -62,8 +60,6 @@ export interface LocalTaskCards {
   readonly tasks: readonly LocalTask[] | undefined;
   /** The oldest Task first, as the conversation reads. */
   readonly cards: readonly LocalTaskCard[];
-  /** The agents that wait without needing anybody. */
-  readonly waits: readonly AttemptWait[];
   readonly loading: boolean;
   /** The Tasks could not be read, so a card may be missing here. */
   readonly failed: boolean;
@@ -188,7 +184,6 @@ export function useLocalTaskCards(
   return {
     tasks: query.data?.tasks,
     cards,
-    waits: live ? attemptWaits(tasks, now) : [],
     loading: live && query.isPending,
     failed: live && query.isError,
     retry: () => void query.refetch(),

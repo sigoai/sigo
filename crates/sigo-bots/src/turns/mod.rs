@@ -19,6 +19,13 @@ mod execution;
 mod http_tools;
 mod lifecycle;
 mod messaging;
+mod owner_messages;
+pub use owner_messages::{
+    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OwnerMessages,
+    ProposalLine, QuestionAccess,
+};
+mod proposals;
+pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
 mod quiet_turns;
 mod rpc;
@@ -66,8 +73,8 @@ pub(crate) use self::store::EarlierTurn;
 use self::store::{
     AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
     InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
-    QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
+    QuietTurnOutcome, StartupRecoveryReport, ToolExecutionResult, ToolIdempotencyRecord,
+    TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
 pub(crate) use self::store::{WAKE_TURNS, wake_operation};
 use self::taint::{
@@ -79,11 +86,12 @@ use self::tools::{
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::foreman::AttemptTerminalsPort;
 use crate::local_tasks::LocalTaskWork;
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, truncate_preview};
+use crate::presets::truncate_preview;
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -92,6 +100,8 @@ enum BrainTargetError {
     ModelAccessUnavailable,
     #[error("{0}")]
     Target(#[from] ModelTargetError),
+    #[error(transparent)]
+    Outside(#[from] OutsideError),
 }
 
 /// Failure while reading or compacting the context a turn sends to its model.
@@ -123,6 +133,10 @@ enum TurnCommandError {
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
     InvalidAnswer,
+    #[error(
+        "Choose an API model for this Bot. The current model is not verified for Outside conversations."
+    )]
+    ModelNotIsolated,
     #[error("Decision card not found.")]
     DecisionNotFound,
     #[error("Bot \"{0}\" is paused.")]
@@ -141,10 +155,21 @@ enum TurnCommandError {
     Context(#[from] TurnContextError),
 }
 
+impl store::UserTurnAdmission {
+    fn accepted(self) -> Result<store::InsertUserTurnOutcome, TurnCommandError> {
+        match self {
+            Self::Accepted(outcome) => Ok(*outcome),
+            Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
+            Self::Unavailable => Err(TurnCommandError::BotNotFound),
+        }
+    }
+}
+
 impl IntoDomainError for TurnCommandError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
+            Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
             Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
@@ -257,10 +282,30 @@ pub struct TurnEngine {
     pub(crate) core: Arc<BotCore>,
     ports: TurnEnginePorts,
     supervisor: TurnSupervisor,
+    finished: broadcast::Sender<FinishedTurn>,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
+    /// A CLI gets exclusive access to the Bot's model, including across model changes.
+    model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
+    /// Serializes the final reply with new messages in its conversation.
+    admissions:
+        Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
+}
+
+fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
+    locks: &Mutex<HashMap<K, std::sync::Weak<L>>>,
+    key: &K,
+) -> Arc<L> {
+    let mut locks = locks.lock_unpoisoned();
+    if let Some(lock) = locks.get(key).and_then(std::sync::Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = Arc::new(L::default());
+    locks.insert(key.clone(), Arc::downgrade(&lock));
+    lock
 }
 
 impl TurnEngine {
@@ -274,9 +319,12 @@ impl TurnEngine {
             core,
             ports,
             supervisor,
+            finished: broadcast::channel(512).0,
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),
+            admissions: Arc::default(),
+            model_slots: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
@@ -289,7 +337,19 @@ impl TurnEngine {
                 "Reconciled durable Bot turn state on Runtime startup"
             );
         }
+        match engine.core.turn_store.waiting_bots().await {
+            Ok(bots) => {
+                for bot in bots {
+                    engine.start_waiting(&bot).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "Could not load waiting turns"),
+        }
         engine
+    }
+
+    fn admission(&self, conversation: &sigo_types::id::ConversationId) -> Arc<AsyncMutex<()>> {
+        shared_lock(&self.admissions, conversation)
     }
 
     pub fn turn_store(&self) -> &TurnStore {
@@ -347,6 +407,7 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
     serde_json::json!({
         "id": bot.id,
         "environmentId": bot.environment_id,
+        "ownerConversationId": sigo_types::id::ConversationId::owner(&bot.id),
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {
@@ -396,6 +457,10 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         map.insert("kind".to_owned(), Value::String(item.kind.clone()));
         map.insert("id".to_owned(), Value::String(item.id.to_string()));
         map.insert("botId".to_owned(), Value::String(item.bot_id.to_string()));
+        map.insert(
+            "conversationId".to_owned(),
+            Value::String(item.conversation_id.to_string()),
+        );
         map.insert("seq".to_owned(), Value::from(item.seq));
         map.insert("createdAt".to_owned(), Value::from(item.created_at));
         if let Some(turn_id) = &item.turn_id

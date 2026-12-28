@@ -69,6 +69,7 @@ const now = 1_790_000_000_000;
 function makeProtoSummary(id = "bot_123456abcdef", name = "Atlas") {
   return {
     id,
+    ownerConversationId: id,
     environmentId,
     name,
     preset: "blank",
@@ -135,11 +136,13 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
         sentMessages.push({ botId: req.botId, text: req.text, operationId: req.operationId });
         return {
           bot: summary,
+          conversationId: req.conversationId,
           turnId: "turn-1",
           userItem: {
             kind: "user_message",
             id: "item-u1",
             botId: req.botId,
+            conversationId: req.botId,
             seq: 2,
             turnId: "turn-1",
             code: "",
@@ -148,8 +151,10 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
             createdAt: now,
             payloadJson: JSON.stringify({
               kind: "user_message",
+              source: { kind: "trusted_device" as const },
               id: "item-u1",
               botId: req.botId,
+              conversationId: req.botId,
               seq: 2,
               turnId: "turn-1",
               text: req.text,
@@ -192,6 +197,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
 
     const sent = await sendBotMessage(target.rpc, {
       botId: summary.id,
+      conversationId: summary.id,
       text: "Run checks",
       operationId: "op-1",
     });
@@ -297,6 +303,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
 
     const error = await sendBotMessage(target.rpc, {
       botId: "bot-1",
+      conversationId: "bot-1",
       text: "Hello",
       operationId: "op-fail",
     }).catch((caught: unknown) => caught);

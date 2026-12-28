@@ -2,108 +2,110 @@ import {
   ANSWERING_TITLE,
   answeringLevels,
   answeringSentence,
-  GUARANTEES_TITLE,
+  guardrailName,
   sigoGuarantees,
   type BotAutonomyLevel,
+  type BotGuardrailRule,
 } from "@sigo/bots/contract";
-import { ChevronRight, ChevronsUpDown } from "lucide-react";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "../../ui/index.ts";
-import {
-  BOT_SETTINGS_ROW_BUTTON_CLASS,
-  BOT_SETTINGS_ROW_CLASS,
-  BOT_SETTINGS_VALUE_MENU_CLASS,
-  BotSettingsRowText,
-} from "./bot-settings-section.tsx";
+import { RadioGroup, RadioGroupRow } from "../../ui/index.ts";
+import { BotHomePage } from "./bot-home-card.tsx";
+import { BOT_HOME_TITLES } from "./bot-home-view.ts";
+import { BotSettingsPageRow, BotSettingsSection } from "./bot-settings-section.tsx";
 
-/** Whom an agent's question goes to, with the sentence that says what Sigo does not do (DeskBotMaterials `view=settings`). */
-export function BotAnsweringSettings({
+/**
+ * When the Bot comes to its owner (DeskBotMaterials `view=asks`): the choice with what each answer means, and under it
+ * what is asked in any case. The sentence of ADR-0104 stands where the choice is made.
+ */
+export function BotAsksPage({
   botName,
   level,
+  guardrails,
   disabled = false,
   onChange,
-  onOpenGuarantees,
+  onOpenLimits,
+  onBack,
 }: {
   readonly botName: string;
   readonly level: BotAutonomyLevel;
-  /** The level is being saved, or the computer cannot be reached. */
+  readonly guardrails: readonly BotGuardrailRule[];
+  /** The level is being saved. */
   readonly disabled?: boolean | undefined;
   readonly onChange: (level: BotAutonomyLevel) => void;
-  readonly onOpenGuarantees: () => void;
+  readonly onOpenLimits: () => void;
+  readonly onBack: () => void;
 }) {
   const levels = answeringLevels(botName);
-  const label = levels.find(({ id }) => id === level)?.label;
+  const always = guardrails.filter((rule) => rule.enabled);
   return (
-    <>
-      <p className="m-0 px-2 pb-1 text-body leading-5 text-pretty text-fg-muted">
-        {answeringSentence(botName, level)}
-      </p>
-      <div className={BOT_SETTINGS_ROW_CLASS}>
-        <BotSettingsRowText title={ANSWERING_TITLE} />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`${ANSWERING_TITLE}: ${label}`}
-              data-slot="bot-answering-menu"
-              disabled={disabled}
-              className={BOT_SETTINGS_VALUE_MENU_CLASS}
-            >
-              <span className="truncate">{label}</span>
-              <ChevronsUpDown aria-hidden="true" className="size-3 flex-none" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-70">
-            <DropdownMenuRadioGroup
-              value={level}
-              onValueChange={(value) => {
-                const next = levels.find(({ id }) => id === value);
-                if (next && next.id !== level) onChange(next.id);
-              }}
-            >
-              {levels.map(({ id, label: name, about }) => (
-                <DropdownMenuRadioItem
-                  key={id}
-                  value={id}
-                  data-slot="bot-answering-level"
-                  className="py-1.5"
-                >
-                  <span className="flex min-w-0 flex-col">
-                    <span className="font-medium">{name}</span>
-                    <span className="text-pretty text-fg-muted">{about}</span>
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <button
-        type="button"
-        data-slot="bot-guarantees-row"
-        onClick={onOpenGuarantees}
-        className={BOT_SETTINGS_ROW_BUTTON_CLASS}
+    <BotHomePage title={ANSWERING_TITLE} to={BOT_HOME_TITLES.settings} onBack={onBack}>
+      <RadioGroup
+        className="gap-0"
+        aria-label={ANSWERING_TITLE}
+        value={level}
+        disabled={disabled}
+        onValueChange={(value) => {
+          const next = levels.find(({ id }) => id === value);
+          if (next) onChange(next.id);
+        }}
       >
-        <BotSettingsRowText title={GUARANTEES_TITLE} />
-        <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
-      </button>
-    </>
+        {levels.map(({ id, label, about }) => (
+          <RadioGroupRow
+            key={id}
+            value={id}
+            data-slot="bot-answering-level"
+            // The tick stands before the name, as in a menu.
+            className="relative py-2 pl-8 [&>svg]:absolute [&>svg]:top-2.5 [&>svg]:left-2 [&>svg]:size-4 [&>svg]:text-fg"
+          >
+            <span className="block font-medium text-fg">{label}</span>
+            <span className="block text-pretty text-fg-muted">{about}</span>
+          </RadioGroupRow>
+        ))}
+      </RadioGroup>
+      {always.length > 0 && (
+        <BotSettingsSection label="Always asks you about">
+          <ul className="m-0 list-none px-2 py-0 text-body text-fg">
+            {always.map((rule) => (
+              <li
+                key={rule.id}
+                data-slot="bot-guardrail-row"
+                data-rule-id={rule.id}
+                className="py-1.25"
+              >
+                {guardrailName(rule.label)}
+              </li>
+            ))}
+          </ul>
+        </BotSettingsSection>
+      )}
+      <div>
+        <p className="m-0 mb-2 px-2 text-label text-pretty text-fg-muted">
+          {answeringSentence(botName, level)}
+        </p>
+        <BotSettingsPageRow
+          title={BOT_HOME_TITLES.limits}
+          soft
+          data-slot="bot-guarantees-row"
+          onOpen={onOpenLimits}
+        />
+      </div>
+    </BotHomePage>
   );
 }
 
-/** What holds at both levels, and what does not (DeskBotMaterials `view=settingsLimits`), under the title of its page. */
-export function BotGuarantees({ botName }: { readonly botName: string }) {
+/** What holds at both levels, and what does not (DeskBotMaterials `view=limits`). */
+export function BotLimitsPage({
+  botName,
+  onBack,
+}: {
+  readonly botName: string;
+  readonly onBack: () => void;
+}) {
   return (
-    <div className="flex flex-col gap-5.5 px-4 pt-1 pb-4 text-body leading-5 text-fg">
+    <BotHomePage title={BOT_HOME_TITLES.limits} to={ANSWERING_TITLE} onBack={onBack}>
       {sigoGuarantees(botName).map(({ title, lines }) => (
-        <section key={title} aria-label={title}>
-          <h3 className="m-0 mb-1.5 text-label font-medium text-fg-muted">{title}</h3>
+        <section key={title ?? "sure"} aria-label={title} className="px-2 text-body text-fg">
+          {title && <h3 className="m-0 mb-1.5 text-label font-medium text-fg-muted">{title}</h3>}
           <ul className="m-0 list-disc p-0 pl-4.5">
             {lines.map((line) => (
               <li key={line} className="mt-1.5 text-pretty">
@@ -113,6 +115,6 @@ export function BotGuarantees({ botName }: { readonly botName: string }) {
           </ul>
         </section>
       ))}
-    </div>
+    </BotHomePage>
   );
 }

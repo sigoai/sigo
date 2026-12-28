@@ -23,6 +23,7 @@ export default defineConfig({
       "contexts/bots/vitest.config.ts",
       "contexts/skills/vitest.config.ts",
       "contexts/routines/vitest.config.ts",
+      "contexts/chat-apps/vitest.config.ts",
       "contexts/connectors/vitest.config.ts",
       "contexts/model-access/vitest.config.ts",
       "contexts/cloud-environments/vitest.config.ts",

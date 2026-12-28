@@ -181,7 +181,7 @@ export function checkBoundary(root, file, specifier) {
   if (!Object.hasOwn(destination.manifest.exports ?? {}, entry ? `.${entry}` : ".")) {
     return "Use a declared package export.";
   }
-  // ADR-0031: zero horizontal imports among the five Environment Bot contexts; Host daemon is the sole composition root.
+  // ADR-0031: zero horizontal imports among the six Environment Bot contexts; Host daemon is the sole composition root.
   if (
     source.tier === "contexts" &&
     botEnvironmentContexts.has(source.name) &&
@@ -253,11 +253,12 @@ const reactState = {
   },
 };
 
-/** The five Environment Bot contexts that must have zero horizontal sibling imports (ADR-0031). */
+/** The six Environment Bot contexts that must have zero horizontal sibling imports (ADR-0031). */
 const botEnvironmentContexts = new Set([
   "bots",
   "skills",
   "routines",
+  "chat-apps",
   "connectors",
   "model-access",
 ]);

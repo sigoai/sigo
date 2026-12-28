@@ -27,6 +27,7 @@ const ROW_MENU_TRIGGER =
  */
 export function RoutineList({
   routines,
+  botName,
   togglePending,
   removePending,
   onToggle,
@@ -34,6 +35,7 @@ export function RoutineList({
   onDelete,
 }: {
   readonly routines: readonly RoutineSummary[];
+  readonly botName: string;
   readonly togglePending: boolean;
   readonly removePending: boolean;
   readonly onToggle: (routine: RoutineSummary, enabled: boolean) => void;
@@ -44,7 +46,9 @@ export function RoutineList({
   if (routines.length === 0) {
     return (
       <div data-slot="routines-empty">
-        <BotSettingsNote>A time, a condition or a webhook can start it.</BotSettingsNote>
+        <BotSettingsNote>
+          What {botName} does at a set time, or when something happens.
+        </BotSettingsNote>
       </div>
     );
   }

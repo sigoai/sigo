@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0052 Create a Bot: a single-screen dialog, the rest completed in conversation
 
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): New Bot asks for a name, `Works on` and `Works with`.
+
 ## Background
 
 The PRD's original plan made Bot creation one large form that set up identity, repositories, runtime environment, triggers, and guardrails all at once. The goal of this decision is that you can start a conversation as soon as you have given it a name.

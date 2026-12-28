@@ -11,6 +11,7 @@ import {
 } from "./feature-bots-connectors.tsx";
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+import { outsideGalleryEntries } from "./feature-bots-outside.tsx";
 import { lendingGalleryEntries } from "./lending.tsx";
 
 export const botFeatureEntries: readonly GalleryEntry[] = [
@@ -21,5 +22,6 @@ export const botFeatureEntries: readonly GalleryEntry[] = [
   botConnectorsGalleryEntry,
   connectorCardGalleryEntry,
   ...lendingGalleryEntries,
+  ...outsideGalleryEntries,
   botAnsweringGalleryEntry,
 ];

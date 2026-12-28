@@ -60,7 +60,11 @@ impl LocalTaskWork {
 
     /// Deletes a Bot together with its Local Tasks, which nothing else shows or works. Refuses
     /// while a terminal it started may still run, since only the rows deleted here know of it.
-    pub(crate) async fn delete_bot(&self, bot: &BotId) -> Result<bool, AttemptsError> {
+    pub(crate) async fn delete_bot(
+        &self,
+        bot: &BotId,
+        extensions: Option<Arc<dyn crate::MigrationPort>>,
+    ) -> Result<bool, AttemptsError> {
         let (tasks, bot) = (self.tasks, bot.clone());
         self.attempts
             .transaction(move |attempts, tx, _| {
@@ -70,7 +74,11 @@ impl LocalTaskWork {
                     }
                     tasks.delete(tx, &task).map_err(of_task)?;
                 }
-                Ok(crate::store::delete_bot_in(tx, &bot)?)
+                Ok(crate::store::delete_bot_in(
+                    tx,
+                    &bot,
+                    extensions.as_deref(),
+                )?)
             })
             .await
     }

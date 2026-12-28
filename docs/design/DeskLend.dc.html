@@ -44,7 +44,12 @@ body{margin:0}
           </sc-for>
         </div>
       </div>
-      <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px"><dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="PR acceptance" state="idle" hint-size="100%,48px"></dc-import></div>
+      <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 20px 20px">
+        <div style="{{s.card}}">
+          <sc-if value="{{picks}}" hint-placeholder-val="{{ false }}"><dc-import name="BotLendCard" theme="{{theme}}" platform="desk" state="candidates" bare="{{ true }}" hint-size="100%,260px"></dc-import><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
+          <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" part="field" who="PR acceptance" state="idle" placeholder="{{placeholder}}" hint-size="100%,48px"></dc-import>
+        </div>
+      </div>
     </main>
   </sc-if>
 </div>
@@ -76,9 +81,11 @@ class Component extends DCLogic {
       inbox: { lent: lentNow ? { [name]: 'acceptance' } : {}, ...(is('rowMenu', 'lentMenu', 'offline') ? { menu: name, menuOn: offline ? '' : 'lend', lendItem: item, lendOff: offline } : {}) },
       toast: is('justLent') ? { text: 'PR acceptance looks after SIGO-13 wrap-up now', action: 'Open conversation' } : is('takenBack') ? { text: 'You took back SIGO-13 wrap-up. PR acceptance no longer types there.' } : null,
       dialog: { confirm: 'confirm', neverAsks: 'neverAsks', cannot: 'conversationUnknown' }[state] ?? '',
-      talk: is('candidates') ? [{ mine: 'Keep an eye on the agent that finishes SIGO-13.' }, { card: 'candidates' }]
+      talk: is('candidates') ? [{ mine: 'Keep an eye on the agent that finishes SIGO-13.' }]
         : is('draft') ? [{ mine: 'Keep an eye on the agent that finishes SIGO-13.' }, { card: 'lent' }, { bot: 'I read the conversation. This is what I will check before I bring you the result. Change it if I got it wrong.' }, { card: 'draft' }] : null,
+      picks: is('candidates'), placeholder: is('candidates') ? 'Or answer in your own words' : 'Message PR acceptance',
       s: {
+        card: 'overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (is('candidates') ? '-focus' : '') + ');',
         shell: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate;' + (state in { confirm: 1, neverAsks: 1, cannot: 1 } && platform === 'desktop' ? ' filter: blur(8px);' : ''),
         main: 'position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',

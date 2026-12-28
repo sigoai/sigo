@@ -2,6 +2,11 @@ import { z } from "zod";
 
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import {
+  hasOwnerItems,
+  outsideConversationFields,
+  type OutsideConversation,
+} from "./bot-wire-schemas.ts";
+import {
   botConversationItemSchema,
   botDocumentSchema,
   type BotConversationItem,
@@ -84,6 +89,10 @@ export const botReadArchivePagePlaintextSchema: z.ZodType<BotReadArchivePagePlai
 });
 
 export interface BotReadSnapshotPlaintext {
+  readonly outsideConversations: readonly (OutsideConversation & {
+    readonly items: readonly BotConversationItem[];
+    readonly compactedThroughSeq: number;
+  })[];
   readonly version: typeof BOT_CONVERSATION_PROTOCOL_VERSION;
   readonly environmentId: string;
   readonly environmentName: string;
@@ -95,17 +104,37 @@ export interface BotReadSnapshotPlaintext {
   readonly decisionCards: readonly BotDecisionCardView[];
 }
 
-export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z.object({
-  version: z.literal(BOT_CONVERSATION_PROTOCOL_VERSION),
-  environmentId: z.string().min(1).max(128),
-  environmentName: z.string().min(1).max(128),
-  updatedAt: z.number().int().nonnegative(),
-  bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
-  archivePages: z.array(botReadArchivePageRefSchema),
-  documents: z.array(botDocumentSchema),
-  decisionCards: z.array(botDecisionCardViewSchema),
-});
+export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z
+  .object({
+    outsideConversations: z.array(
+      z.object({
+        ...outsideConversationFields,
+        items: z.array(botConversationItemSchema),
+        compactedThroughSeq: z.number().int().nonnegative(),
+      }),
+    ),
+    version: z.literal(BOT_CONVERSATION_PROTOCOL_VERSION),
+    environmentId: z.string().min(1).max(128),
+    environmentName: z.string().min(1).max(128),
+    updatedAt: z.number().int().nonnegative(),
+    bot: botSummarySchema,
+    items: z.array(botConversationItemSchema),
+    archivePages: z.array(botReadArchivePageRefSchema),
+    documents: z.array(botDocumentSchema),
+    decisionCards: z.array(botDecisionCardViewSchema),
+  })
+  .refine(
+    (value) =>
+      hasOwnerItems(value) &&
+      value.decisionCards.every((card) => card.botId === value.bot.id) &&
+      value.outsideConversations.every(
+        (outside) =>
+          outside.id !== value.bot.ownerConversationId &&
+          outside.items.every(
+            (item) => item.botId === value.bot.id && item.conversationId === outside.id,
+          ),
+      ),
+  );
 
 export interface PublishBotSnapshotsResponse {
   readonly published: boolean;

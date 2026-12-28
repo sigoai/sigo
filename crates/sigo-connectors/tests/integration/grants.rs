@@ -325,3 +325,69 @@ async fn an_added_server_is_on_or_off() {
     assert!(refused.message.contains("each time"), "{}", refused.message);
     assert_eq!(fixture.grants(&id).await, levels(&[(BOT, "write")]));
 }
+
+#[tokio::test]
+async fn outside_reads_discover_and_run_only_granted_reads() {
+    use sigo_connectors::{ConnectorToolInput, ConnectorToolResult, ConversationKind, ToolSearch};
+    let service = FakeService::start(vec![
+        FakeTool::read("list_issues", "SIGO-1"),
+        FakeTool::read("issue_secret", "private"),
+        FakeTool::write("save_issue", "saved"),
+        FakeTool::write("delete_comment", "deleted"),
+    ])
+    .await;
+    let mut catalog = catalog_at(&[("linear", &service)]);
+    catalog
+        .iter_mut()
+        .find(|entry| entry.id.as_str() == "linear")
+        .unwrap()
+        .secret_read_tools = &["issue_secret"];
+    let fixture = Fixture::new(catalog).await;
+    let id = sign_in(&fixture, BOT).await;
+    let search = || {
+        fixture.state.search_tools(ToolSearch {
+            conversation: ConversationKind::OutsideRead,
+            bot_id: BOT.parse().unwrap(),
+            query: "issue".to_owned(),
+            connection_id: None,
+        })
+    };
+    let run = |tool: &str| {
+        fixture.state.execute_tool(
+            ConversationKind::OutsideRead,
+            ConnectorToolInput {
+                bot_id: BOT.parse().unwrap(),
+                connection_id: id.parse().unwrap(),
+                tool_name: tool.to_owned(),
+                args_json: "{}".to_owned(),
+                tainted: true,
+                guardrail_approved: true,
+                approved_rule: Some("external_send".to_owned()),
+            },
+        )
+    };
+    for grant in ["write", "read"] {
+        set_level(&fixture, BOT, &id, grant).await.unwrap();
+        let found = search().await.unwrap();
+        assert!(found.contains("list_issues"));
+        assert!(!found.contains("save_issue"));
+        assert!(!found.contains("issue_secret"));
+        assert!(matches!(
+            run("list_issues").await.unwrap(),
+            ConnectorToolResult::Success { .. }
+        ));
+        for tool in ["save_issue", "delete_comment", "issue_secret"] {
+            assert!(matches!(
+                run(tool).await.unwrap(),
+                ConnectorToolResult::Failure(_)
+            ));
+        }
+    }
+    set_level(&fixture, BOT, &id, "off").await.unwrap();
+    assert!(!search().await.unwrap().contains("list_issues"));
+    assert!(matches!(
+        run("list_issues").await.unwrap(),
+        ConnectorToolResult::Failure(_)
+    ));
+    assert_eq!(service.calls().len(), 2);
+}

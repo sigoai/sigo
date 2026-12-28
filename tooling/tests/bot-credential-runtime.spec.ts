@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
@@ -52,9 +53,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await newBotDialog.getByRole("button", { name: /^Create/ }).click();
       await expect(newBotDialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      const homePanel = await openBotSettings(page, "model");
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
@@ -75,7 +74,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await expect(addDialog).toBeHidden();
 
       // Close settings panel and verify Iris answers with the initial key.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await homePanel.getByRole("button", { name: "Close" }).click();
       const composer = page.getByLabel("Message Iris");
       await expect(composer).toBeVisible();
       await composer.fill("Ping before revocation");
@@ -89,14 +88,9 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await composer.fill("Ping after revocation");
       await composer.press("Enter");
 
-      const headerStatus = page.locator('[data-slot="bot-header-readiness"]');
-      await expect(headerStatus).toHaveText("Key rejected", { timeout: 20_000 });
-      await expect(headerStatus).toHaveAttribute("data-state", "credential_rejected");
-
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
-      await expect(fixCard).toBeVisible();
-      await expect(fixCard).toContainText("Anthropic rejected Iris's API key");
-      await expect(fixCard.getByRole("button", { name: "Choose another model" })).toBeVisible();
+      await expect(fixCard).toContainText("Anthropic rejected the key", { timeout: 20_000 });
+      await expect(fixCard.getByRole("button", { name: "Use another model" })).toBeVisible();
       const replaceFixBtn = fixCard.getByRole("button", { name: "Replace key" });
       await expect(replaceFixBtn).toBeVisible();
       await page.screenshot({ path: test.info().outputPath("e2e-key-rejected.png") });
@@ -116,8 +110,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await addDialog.getByRole("button", { name: "Close" }).click();
       await expect(addDialog).toBeHidden();
 
-      // Fix card & header warning are gone -> Iris answers again.
-      await expect(headerStatus).toHaveCount(0);
+      // The fix card is gone -> Iris answers again.
       await expect(fixCard).toHaveCount(0);
 
       fakeAnthropic.setReplyText(({ model }) => `Anthropic recovered reply from ${model}`);
@@ -132,16 +125,14 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await composer.fill("Ping out of credit");
       await composer.press("Enter");
 
-      await expect(headerStatus).toHaveText("Out of credit", { timeout: 20_000 });
-      await expect(fixCard).toBeVisible();
-      await expect(fixCard).toContainText("Iris paused: your Anthropic account is out of credit");
-      const addCreditLink = fixCard.getByRole("link", { name: "Add credit" });
-      await expect(addCreditLink).toBeVisible();
-      await expect(addCreditLink).toHaveAttribute(
-        "href",
-        "https://console.anthropic.com/settings/billing",
-      );
+      await expect(fixCard).toContainText("Anthropic has no credit left", { timeout: 20_000 });
       await page.screenshot({ path: test.info().outputPath("e2e-out-of-credit.png") });
+      const billing = "https://console.anthropic.com/settings/billing";
+      // The test never reaches the real page.
+      await page.context().route(billing, (route) => route.fulfill({ body: "Billing" }));
+      const opened = page.context().waitForEvent("page");
+      await fixCard.getByRole("button", { name: "Add credit" }).click();
+      await expect(await opened).toHaveURL(billing);
     } finally {
       await localEnv?.dispose();
       await fakeAnthropic?.close();

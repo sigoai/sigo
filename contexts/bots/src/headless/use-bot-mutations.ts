@@ -72,6 +72,11 @@ export function useBotMutations(
   const current = botMutationScope(client, environmentKey);
   const policy = { ...botMutationPolicy, mutationKey: botQueryKeys.detail(environmentKey, botId) };
   const requireLive = () => requireLiveBot(target, conversation);
+  const ownerConversationId = () => {
+    const id = conversation.getState().view.bot?.ownerConversationId;
+    if (!id) throw new Error("Open the Bot conversation first.");
+    return id;
+  };
   const write = (
     bot: BotSummary,
     patch?: (view: BotConversationViewState) => BotConversationViewState,
@@ -97,7 +102,7 @@ export function useBotMutations(
         requireLive();
         return sendBotMessage(
           rpc,
-          { botId, text, operationId: operationId() },
+          { botId, conversationId: ownerConversationId(), text, operationId: operationId() },
           mutationSignal?.(25_000),
         );
       },
@@ -109,7 +114,11 @@ export function useBotMutations(
         let result: Awaited<ReturnType<typeof stopBotTurn>>;
         try {
           requireLive();
-          result = await stopBotTurn(rpc, { botId, turnId }, mutationSignal?.(25_000));
+          result = await stopBotTurn(
+            rpc,
+            { botId, conversationId: ownerConversationId(), turnId },
+            mutationSignal?.(25_000),
+          );
         } catch {
           throw new Error("Stop didn't take effect: could not reach the Bot.");
         }
@@ -129,7 +138,7 @@ export function useBotMutations(
       ...policy,
       mutationFn(readSeq: number) {
         requireLive();
-        return markBotRead(rpc, botId, readSeq, mutationSignal?.(10_000));
+        return markBotRead(rpc, botId, ownerConversationId(), readSeq, mutationSignal?.(10_000));
       },
       onSuccess: (response) => write(response.bot),
     }),
@@ -177,7 +186,7 @@ export function useBotMutations(
       ...policy,
       mutationFn() {
         requireLive();
-        return startCleanBotContext(rpc, botId, mutationSignal?.(20_000));
+        return startCleanBotContext(rpc, botId, ownerConversationId(), mutationSignal?.(20_000));
       },
     }),
     answerDecision: useMutation({

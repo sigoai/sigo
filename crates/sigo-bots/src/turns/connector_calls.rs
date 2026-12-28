@@ -120,6 +120,29 @@ impl TurnEngine {
         call: ModelToolCall,
         preapproved_call_id: Option<&ToolCallId>,
     ) -> Result<ToolCallFlow, ToolRunError> {
+        let state = self
+            .conversation_for_turn(bot_id, turn_id)
+            .await
+            .map_err(|reason| ToolRunError::NotRun {
+                tool: call.name.clone(),
+                reason,
+            })?;
+        if state.conversation_kind != crate::ConversationKind::Owner
+            && !self
+                .turn_tools(state.conversation_kind)
+                .iter()
+                .any(|spec| spec.name == call.name)
+        {
+            return self
+                .answer_model_call(
+                    bot_id,
+                    turn_id,
+                    &call,
+                    "This tool is unavailable in this conversation.".to_owned(),
+                    true,
+                )
+                .await;
+        }
         if call.name == REQUEST_CONNECTION
             && let Some(connectors) = self.ports.connectors.as_ref()
         {
@@ -129,11 +152,14 @@ impl TurnEngine {
         }
         if call.name != CALL_TOOL {
             return self
-                .handle_tool_call(bot_id, turn_id, call, preapproved_call_id)
+                .handle_tool_call(bot_id, turn_id, call, preapproved_call_id, state)
                 .await;
         }
         match ConnectorCall::parse(&call) {
-            Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
+            Ok(call) => {
+                self.handle_connector_call(bot_id, turn_id, &call, state.context_tainted())
+                    .await
+            }
             Err(why) => {
                 self.answer_model_call(bot_id, turn_id, &call, why.to_string(), true)
                     .await
@@ -191,6 +217,7 @@ impl TurnEngine {
         &self,
         bot_id: &BotId,
         args: &Value,
+        kind: crate::ConversationKind,
     ) -> tools::ExecutedToolOutcome {
         let finished = |text: String, is_error: bool| tools::ExecutedToolOutcome {
             result: ToolExecutionResult {
@@ -218,6 +245,11 @@ impl TurnEngine {
         };
         let found = connectors
             .search_tools(ToolSearch {
+                conversation: if kind == crate::ConversationKind::Owner {
+                    ConversationKind::Owner
+                } else {
+                    ConversationKind::OutsideRead
+                },
                 bot_id: bot_id.clone(),
                 query: text("query").unwrap_or_default().to_owned(),
                 connection_id,
@@ -240,17 +272,13 @@ impl TurnEngine {
         bot_id: &BotId,
         turn_id: &TurnId,
         call: &ConnectorCall,
+        tainted: bool,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let store = &self.core.turn_store;
         let not_run = |reason: StoreError| ToolRunError::NotRun {
             tool: call.tool_name.clone(),
             reason: reason.into(),
         };
-        let tainted = store
-            .load_bot_durable_state(bot_id)
-            .await
-            .map_err(not_run)?
-            .is_none_or(|state| state.context_tainted());
         let args_json = canonical_json(&call.args);
         let args_hash = compute_tool_args_hash(bot_id, &call.tool_name, &call.args);
 
@@ -463,11 +491,22 @@ impl TurnEngine {
                 false,
             );
         };
+        let store = &self.core.turn_store;
+        let kind = match store.get_turn(turn_id).await {
+            Ok(Some(turn)) if &turn.bot_id == bot_id => {
+                match store.conversation_kind(&turn.conversation_id).await {
+                    Ok(Some(crate::ConversationKind::Owner)) => ConversationKind::Owner,
+                    Ok(Some(crate::ConversationKind::Outside(crate::OutsideAccess::Read))) => {
+                        ConversationKind::OutsideRead
+                    }
+                    _ => return finished("No connection access.".to_owned(), true, false),
+                }
+            }
+            _ => return finished("Conversation unavailable.".to_owned(), true, false),
+        };
         let result = connectors
             .execute_tool(
-                // Every turn belongs to the owner's conversation until Outside conversations exist
-                // (SIGO-1338).
-                ConversationKind::Owner,
+                kind,
                 ConnectorToolInput {
                     bot_id: bot_id.clone(),
                     connection_id: connection_id.clone(),
@@ -489,18 +528,27 @@ impl TurnEngine {
                 );
             }
             // Also after an approval, when the tool does more by now than the card said.
+            Ok(ConnectorToolResult::NeedsApproval(_)) if kind == ConversationKind::OutsideRead => {
+                return finished(
+                    "Only granted reads are available in this conversation.".to_owned(),
+                    true,
+                    false,
+                );
+            }
             Ok(ConnectorToolResult::NeedsApproval(approval)) => {
                 return ConnectorOutcome::NeedsApproval(approval);
             }
             Ok(ConnectorToolResult::Success { text, tainted, .. }) => (text, false, tainted),
             Ok(ConnectorToolResult::Failure(failure)) => {
                 // Nothing of the service was read, so a wait does not taint the turn.
-                if matches!(
-                    failure.kind,
-                    ConnectorFailureKind::SignInEnded | ConnectorFailureKind::TurnedOff
-                ) && let Ok(Some(missing)) = connectors
-                    .missing_access(bot_id, &WantedAccess::Connection(connection_id.clone()))
-                    .await
+                if kind == ConversationKind::Owner
+                    && matches!(
+                        failure.kind,
+                        ConnectorFailureKind::SignInEnded | ConnectorFailureKind::TurnedOff
+                    )
+                    && let Ok(Some(missing)) = connectors
+                        .missing_access(bot_id, &WantedAccess::Connection(connection_id.clone()))
+                        .await
                 {
                     return ConnectorOutcome::NeedsConnection(missing);
                 }

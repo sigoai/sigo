@@ -1,5 +1,9 @@
 import { type BotSummary } from "./bot-summary-schemas.ts";
-import { type ActiveBotTurn, type BotConversationItem } from "./conversation-schemas.ts";
+import {
+  type ActiveBotTurn,
+  type BotConversationItem,
+  type BotDocument,
+} from "./conversation-schemas.ts";
 
 // ---- Pure Domain Helpers ----
 
@@ -96,4 +100,11 @@ export function isBotFirstMessageState(options: {
     return false;
   }
   return hasCreatedNotice;
+}
+
+/** How many things are written down in Rules: its lines without the empty ones and the headings. */
+export function countRules(documents: readonly Pick<BotDocument, "kind" | "content">[]): number {
+  const text = documents.find(({ kind }) => kind === "soul")?.content ?? "";
+  return text.split("\n").filter((line) => /[\p{L}\p{N}]/u.test(line) && !/^\s*#/.test(line))
+    .length;
 }

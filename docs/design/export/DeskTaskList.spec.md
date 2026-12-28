@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:5d6cafee1807fa16`
+- Source hash: `sha256:e7e97737b1b7260a`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -87,6 +87,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=view / view-changed, platform=web, width=wide / narrow | web | partial | 0 |
 | state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 0 |
 | state=view-more, platform=web, width=narrow | web | partial | 0 |
+| state=assignee-filter / assignee-picker / bulk-assign / bulk-confirm, platform=desktop | desktop | not-started | 0 |
+| state=assignee-filter / assignee-picker / bulk-assign / bulk-confirm, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -428,27 +430,45 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=view-label-gone, width=wide | light | `DeskTaskList/platform-web__state-view-label-gone__width-wide.light.png` |
 | platform=web, state=view-more, width=narrow | dark | `DeskTaskList/platform-web__state-view-more__width-narrow.dark.png` |
 | platform=web, state=view-more, width=narrow | light | `DeskTaskList/platform-web__state-view-more__width-narrow.light.png` |
+| platform=desktop, state=assignee-filter | dark | `DeskTaskList/platform-desktop__state-assignee-filter.dark.png` |
+| platform=desktop, state=assignee-filter | light | `DeskTaskList/platform-desktop__state-assignee-filter.light.png` |
+| platform=desktop, state=assignee-picker | dark | `DeskTaskList/platform-desktop__state-assignee-picker.dark.png` |
+| platform=desktop, state=assignee-picker | light | `DeskTaskList/platform-desktop__state-assignee-picker.light.png` |
+| platform=desktop, state=bulk-assign | dark | `DeskTaskList/platform-desktop__state-bulk-assign.dark.png` |
+| platform=desktop, state=bulk-assign | light | `DeskTaskList/platform-desktop__state-bulk-assign.light.png` |
+| platform=desktop, state=bulk-confirm | dark | `DeskTaskList/platform-desktop__state-bulk-confirm.dark.png` |
+| platform=desktop, state=bulk-confirm | light | `DeskTaskList/platform-desktop__state-bulk-confirm.light.png` |
+| platform=web, state=assignee-filter | dark | `DeskTaskList/platform-web__state-assignee-filter.dark.png` |
+| platform=web, state=assignee-filter | light | `DeskTaskList/platform-web__state-assignee-filter.light.png` |
+| platform=web, state=assignee-picker | dark | `DeskTaskList/platform-web__state-assignee-picker.dark.png` |
+| platform=web, state=assignee-picker | light | `DeskTaskList/platform-web__state-assignee-picker.light.png` |
+| platform=web, state=bulk-assign | dark | `DeskTaskList/platform-web__state-bulk-assign.dark.png` |
+| platform=web, state=bulk-assign | light | `DeskTaskList/platform-web__state-bulk-assign.light.png` |
+| platform=web, state=bulk-confirm | dark | `DeskTaskList/platform-web__state-bulk-confirm.dark.png` |
+| platform=web, state=bulk-confirm | light | `DeskTaskList/platform-web__state-bulk-confirm.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=tasks, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{barPrimary}}, offline={{barOffline}}, guest={{guest}})
 - **StatusPicker** (theme={{theme}}, state=filter, placed=true)
+- **AssigneePicker** (theme={{theme}}, state=filter, placed=true)
 - **LabelPicker** (theme={{theme}}, state=filter, placed=true)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=claude, letter=, size=14)
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=20)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=20)
-- **StateMark** (theme={{theme}}, state=working)
+- **AssigneePicker** (theme={{theme}}, state=other, placed=true)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{c.who.who}}, letter={{c.who.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
-- **StateMark** (theme={{theme}}, state=working)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=claude, letter=, size=14)
+- **AssigneePicker** (theme={{theme}}, state=several, placed=true)
 - **LabelPicker** (theme={{theme}}, state=selection, placed=true)
 - **EmptyArt** (theme={{theme}}, shape={{blank.shape}})
+- **AssigneePicker** (theme={{theme}}, state=confirm-several, placed=true)
 
 ## Token
 
-`--elevation-`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--elevation-`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -546,6 +566,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
           - if `{{f.statusOpen}}`
             - component **StatusPicker**
+          - if `{{f.assigneeOpen}}`
+            - component **AssigneePicker**
           - if `{{f.labelsOpen}}`
             - component **LabelPicker**
         - if `{{changed}}`
@@ -596,6 +618,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{r.title}}”
                 - if `{{r.news}}` “{{r.news}}”
                 - if `{{r.idle}}`
+                  - if `{{r.work}}`
+                    - component **MarkIcon**
+                    - “{{r.work.text}}”
                   - if `{{r.blocked}}` “Blocked”
                   - if `{{r.subs}}`
                     - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
@@ -615,17 +640,17 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - component **LabelPicker**
                   - “{{r.due}}”
                 - if `{{r.active}}`
-                  - button type=“button” “Hand off…”
+                  - button type=“button” “Assign…”
                   - button aria-label=“More” type=“button”
                     - svg
-                - if `{{r.bot}}`
+                - if `{{r.people}}`
+                  - component **AssigneePicker**
+                - if `{{r.assignee}}`
                   - component **MarkIcon**
-                - if `{{r.owner}}`
-                  - component **MarkIcon**
+                - if `{{r.nobody}}`
+                  - svg role=“img” aria-label=“Unassigned”
                 - if `{{r.asks}}`
                   - span role=“img” aria-label=“Needs you” title=“Needs you”
-                - if `{{r.runs}}`
-                  - component **StateMark**
       - if `{{finished}}`
         - button aria-expanded=“false” type=“button”
           - “{{finished}}”
@@ -676,15 +701,13 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - if `{{r.parentTitle}}`
                       - svg
                       - “{{r.parentTitle}}”
-                    - if `{{r.bot}}`
+                    - if `{{r.assignee}}`
                       - component **MarkIcon**
-                    - if `{{r.owner}}`
-                      - component **MarkIcon**
+                    - if `{{r.nobody}}`
+                      - svg role=“img” aria-label=“Unassigned”
                     - if `{{r.live}}`
                       - if `{{r.asks}}`
                         - span role=“img” aria-label=“Needs you” title=“Needs you”
-                      - if `{{r.runs}}`
-                        - component **StateMark**
                     - “{{r.title}}”
                     - if `{{r.hasFacts}}`
                       - each `{{r.labels}}` as `l` “{{l.name}}”
@@ -694,6 +717,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                           - span role=“tooltip”
                             - each `{{r.rest}}` as `l` “{{l.name}}”
                       - if `{{r.due}}` “{{r.due}}”
+                      - if `{{r.work}}`
+                        - component **MarkIcon**
+                        - “{{r.work.text}}”
                       - if `{{r.blocked}}` “Blocked”
                       - if `{{r.subs}}`
                         - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
@@ -755,7 +781,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button aria-expanded=“{{b.open}}” type=“button”
           - “{{b.name}}”
           - kbd “{{b.key}}”
-        - if `{{b.open}}`
+        - if `{{b.people}}`
+          - component **AssigneePicker**
+        - if `{{b.labels}}`
           - component **LabelPicker**
       - button aria-label=“Clear selection” type=“button”
         - svg
@@ -791,6 +819,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “Try again”
       - if `{{quick}}`
       - each `{{skeleton}}` as `k`
+- if `{{ask}}`
+  - component **AssigneePicker**
 
 ## Copy
 
@@ -825,7 +855,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “›”
 - “Blocked”
 - “Sub-tasks: {{r.subs}}”
-- “Hand off…”
+- “Assign…”
+- “Unassigned”
 - “Needs you”
 - “Kanban”
 - “New Task in {{c.name}}”
@@ -897,7 +928,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leen”
 - “Overdue”
 - “Blocked”
-- “nobody yet”
+- “Assigned to”
+- “, your Bot”
+- “Unassigned”
+- “Claude Code on”
+- “, started”
 - “PAY-”
 - “Gets its number when you are online”
 - “Waits for”
@@ -917,6 +952,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris”
 - “Dec 29”
 - “Safari”
+- “Leen’s MacBook”
 - “Payouts”
 - “Refund”
 - “Apple Pay on web checkout”
@@ -965,12 +1001,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
 - “M4 8h8”
 - “Moves to Next up”
-- “Hand off…”
-- “H”
 - “Move to”
 - “Priority”
 - “P”
-- “Owner”
+- “Assignee”
 - “Labels”
 - “L”
 - “Due date”
@@ -985,19 +1019,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sorted by priority”
 - “Sort by hand”
 - “Moves to In progress”
-- “No owner”
-- “Leen owns these 3 Tasks”
+- “Assigns 3 Tasks to Leen”
 - “This Project is finished”
 - “Moves to Instant payouts”
 - “Swaps Bug for Improvement”
 - “Status”
+- “Me”
 - “any of”
 - “none of”
 - “Deleted label”
 - “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 5v3l2 1.500”
 - “M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0”
-- “Bot”
-- “M4 6h8a1.500 1.500 0 0 1 1.500 1.500v4A1.500 1.500 0 0 1 12 13H4a1.500 1.500 0 0 1-1.500-1.500v-4A1.500 1.500 0 0 1 4 6zM8 6V3M6 9v1M10 9v1”
 - “M2.500 3.500v4l6 6 5-5-6-6h-4z”
 - “M2.500 4.500h11v7h-11zM2.500 7h11”
 - “M3 13v-3M8 13V7M13 13V3”
@@ -1014,6 +1046,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Finished”
 - “Folded”
 - “Sub-tasks done”
+- “Agent”
 - “Links”
 - “Last change”
 - “under their parent”
@@ -1038,7 +1071,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Not undone”
 - “Mei changed the labels of PAY-41 after you did.”
 - “What needs to be done?”
-- “Write it down, then hand it to someone, a Bot or an agent.”
+- “Write it down, then assign it to someone or to a Bot.”
 - “New Task”
 - “Import from GitHub…”
 - “Nothing new”
@@ -1063,5 +1096,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3 2.750h2v10.500H3zM7 2.750h2v7H7zM11 2.750h2v9h-2z”
 - “No open Task has Triage. These are finished.”
 - “Show”
+- “Assign…”
 - “S”
 - “Meta+Backspace”

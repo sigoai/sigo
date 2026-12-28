@@ -1,99 +1,113 @@
-import type { LendTaskView, LentTerminal, ProposalView } from "@sigo/bots/contract";
+import type { LendTaskView, LentTerminal, OpenProposalView } from "@sigo/bots/contract";
 import type { SaveTaskWords } from "@sigo/bots/headless";
 import { useState } from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
 import { TaskFields } from "./bot-lend-card-fields.tsx";
 import {
-  About,
   Action,
   Effect,
+  FOCUS,
   Footer,
   Offline,
   Quiet,
   SMALL,
   Surface,
   TaskWords,
-  Title,
 } from "./bot-lend-card-parts.tsx";
-import { Button } from "./button.tsx";
+import {
+  CardActions,
+  CardButton,
+  CardEffect,
+  CardFooter,
+  CardText,
+  CardTitle,
+  DecisionCardSurface,
+} from "./decision-card-parts.tsx";
 import { cn } from "./lib/utils.ts";
 
 // What a Bot shows in its conversation about terminals that it looks after (board BotLendCard,
-// design decision 0209). None of it asks for something, so only `Save` is a filled button.
+// design decision 0209).
 
-/** Terminals that a Bot offers to look after. Nothing is lent until the person presses `Lend`. */
-function LendProposalCard({
-  view,
-  onLend,
-  onDismiss,
-  onNewTerminal,
-}: {
-  readonly view: ProposalView;
+interface LendProposalCardProps {
+  readonly view: OpenProposalView;
   readonly onLend: (terminal: LentTerminal) => void;
   readonly onDismiss: () => void;
   readonly onNewTerminal: () => void;
-}) {
-  if (view.kind === "settled")
-    return (
-      <p data-slot="bot-lend-settled" className="m-0 text-body leading-5 text-fg-subtle">
-        <span className="font-medium text-fg-muted">Lent</span> {view.title}{" "}
-        <span className={SMALL}>{view.note}</span>
-      </p>
-    );
+}
+
+/**
+ * Terminals that a Bot offers to look after, in the card at the bottom of the conversation. Nothing is lent until the
+ * person presses a row. The rows have no number key: lending gives an agent to the Bot.
+ */
+function LendProposalCard({ view, onLend, onDismiss, onNewTerminal }: LendProposalCardProps) {
   return (
-    <Surface aria-label={view.title}>
-      <Title>{view.title}</Title>
-      <About>{view.about}</About>
+    <DecisionCardSurface place="bottom" data-slot="bot-lend-card" aria-label={view.title}>
+      <CardTitle>{view.title}</CardTitle>
+      <CardText>{view.about}</CardText>
       {view.kind === "none" ? (
-        <Footer>
-          <Action onClick={onNewTerminal}>New terminal…</Action>
-        </Footer>
+        <CardFooter>
+          <CardActions>
+            <CardButton tone="second" onClick={onDismiss}>
+              Not now
+            </CardButton>
+            <CardButton tone="main" onClick={onNewTerminal}>
+              {"New terminal\u2026"}
+            </CardButton>
+          </CardActions>
+        </CardFooter>
       ) : (
         <>
-          <ul className="m-0 mt-3 flex list-none flex-col p-0 text-body-lg leading-5.25">
+          <ul className="-mx-2 mt-2 mb-0 flex list-none flex-col p-0">
             {view.rows.map((row) => (
-              <li
-                key={row.key}
-                className={cn(
-                  "flex gap-3 py-2",
-                  row.note || row.problem ? "items-start" : "items-center",
-                )}
-              >
-                <AgentMark agent={row.agent} fallback="agent" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-medium wrap-anywhere">{row.title}</span>
-                  <span className="text-body leading-5 text-fg-muted">{row.place}</span>
-                  {row.note && <span className="text-body leading-5 text-pretty">{row.note}</span>}
-                  {row.problem && (
-                    <span role="status" className="text-body leading-5 text-danger">
-                      {row.problem}
-                    </span>
-                  )}
-                </span>
-                <Button
+              <li key={row.key}>
+                <button
                   type="button"
-                  size="small"
-                  aria-label={`Lend ${row.title}`}
                   disabled={row.off}
-                  className="h-7 px-3.5"
                   onClick={() => onLend(row.terminal)}
+                  className={cn(
+                    "box-border flex min-h-9 w-full cursor-pointer items-start gap-2.5 rounded-row border-0 bg-transparent p-2 text-left text-body-lg leading-5 text-fg hover:bg-fill-hover disabled:cursor-default disabled:bg-transparent disabled:text-fg-disabled",
+                    FOCUS,
+                  )}
                 >
-                  Lend
-                </Button>
+                  <span className="sr-only">Lend</span>
+                  <AgentMark agent={row.agent} fallback="agent" aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-col text-pretty">
+                    <span className="wrap-anywhere">
+                      <span className="font-medium">{row.title}</span>{" "}
+                      <span className="text-body whitespace-nowrap text-fg-muted">{row.place}</span>
+                    </span>
+                    {row.note && <span className="text-body text-fg-muted">{row.note}</span>}
+                    {row.problem && (
+                      <span role="status" className="text-body text-danger">
+                        {row.problem}
+                      </span>
+                    )}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
-          {view.others && <Effect>{view.others}</Effect>}
+          {view.others && <CardEffect>{view.others}</CardEffect>}
           {view.offline && <Offline text={view.offline} />}
-          <Footer>
+          <div className="flex pt-1">
             <Quiet disabled={view.offline !== undefined} onClick={onDismiss}>
               None of these
             </Quiet>
-          </Footer>
+          </div>
         </>
       )}
-    </Surface>
+    </DecisionCardSurface>
+  );
+}
+
+/** The line in the text that is left of a proposal. */
+function LentLine({ title, note }: { readonly title: string; readonly note: string }) {
+  return (
+    <p data-slot="bot-lend-settled" className="m-0 text-body leading-5 text-fg-subtle">
+      <span className="font-medium text-fg-muted">Lent</span> {title}{" "}
+      <span className={SMALL}>{note}</span>
+    </p>
   );
 }
 
@@ -166,5 +180,5 @@ function LendTaskCard({
   );
 }
 
-export { LendProposalCard, LendTaskCard };
-export type { LendTaskCardProps };
+export { LendProposalCard, LendTaskCard, LentLine };
+export type { LendProposalCardProps, LendTaskCardProps };

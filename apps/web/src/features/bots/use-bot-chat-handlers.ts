@@ -10,6 +10,7 @@ import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
 import { forgetBotWork } from "./bot-drafts.ts";
+import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import type { useBotConversation } from "./bots-api.ts";
 
@@ -35,8 +36,7 @@ interface UseBotChatHandlersOptions {
   readonly routines: BotChatRoutines;
   readonly navigate: ReturnType<typeof useNavigate>;
   readonly timelineRef: { readonly current: BotTimelineHandle | null };
-  readonly replyingToCard: BotDecisionCardView | null;
-  readonly setReplyingToCard: (card: BotDecisionCardView | null) => void;
+  readonly composerRef: { readonly current: HTMLTextAreaElement | null };
   readonly setComposerDraft: (value: string) => void;
   readonly setClaimedWebhookUrl: (
     value: { readonly title: string; readonly url: string; readonly copied: boolean } | null,
@@ -46,14 +46,12 @@ interface UseBotChatHandlersOptions {
 export interface BotChatHandlers {
   readonly handleStop: () => void;
   readonly handleSend: (text: string) => void;
+  /** Answers the question of the Bot with words. */
+  readonly handleReplyCard: (cardId: string, text: string) => void;
   readonly handleAnswerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly handleUpdateAutonomy: (autonomyLevel: BotAutonomyLevel) => void;
   readonly handleShowTask: (taskId: string) => void;
-  readonly handleSaveDocument: (
-    kind: BotDocumentKind,
-    content: string,
-    options?: { readonly silent?: boolean | undefined },
-  ) => Promise<void>;
+  readonly handleSaveDocument: SaveBotDocumentFn;
   readonly handleTogglePause: () => void;
   readonly handleDelete: () => void;
 }
@@ -71,8 +69,7 @@ export function useBotChatHandlers({
   routines,
   navigate,
   timelineRef,
-  replyingToCard,
-  setReplyingToCard,
+  composerRef,
   setComposerDraft,
   setClaimedWebhookUrl,
 }: UseBotChatHandlersOptions): BotChatHandlers {
@@ -83,33 +80,35 @@ export function useBotChatHandlers({
     });
   }
 
-  function handleSend(text: string) {
-    if (replyingToCard) {
-      const targetCard = replyingToCard;
-      setReplyingToCard(null);
-      conversation.replyDecision.mutate(
-        { cardId: targetCard.id, text },
-        {
-          onError() {
-            toast.error("Could not send reply. Please try again.");
-          },
+  /** Words that did not arrive go back to the field, unless something else was written there since. */
+  function giveBack(text: string | undefined) {
+    if (text && !composerRef.current?.value.trim()) setComposerDraft(text);
+  }
+
+  function handleReplyCard(cardId: string, text: string) {
+    conversation.replyDecision.mutate(
+      { cardId, text },
+      {
+        onError() {
+          giveBack(text);
+          toast.error("Not sent. Try again.");
         },
-      );
-      return;
-    }
+      },
+    );
+  }
+
+  function handleSend(text: string) {
     conversation.sendMessage.mutate(text, {
       onError(error) {
-        if (isModelNotReady(error)) {
-          // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0122).
-          setComposerDraft(text);
-          return;
-        }
-        toast.error("Could not send message. Please try again.");
+        giveBack(text);
+        // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
+        if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
       },
     });
   }
 
   function handleAnswerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
+    const words = "note" in answer ? answer.note : undefined;
     conversation.answerDecision.mutate(
       {
         cardId: card.id,
@@ -120,6 +119,7 @@ export function useBotChatHandlers({
       {
         onSuccess(res) {
           if (!res.ok) {
+            giveBack(words);
             if (res.reason === "expired") {
               toast.error("This request has expired.");
             } else if (res.reason === "conflict" && res.detail) {
@@ -155,9 +155,8 @@ export function useBotChatHandlers({
             });
           }
         },
-        onError() {
-          toast.error("Could not submit decision. Please try again.");
-        },
+        // The card says that it was not sent.
+        onError: () => giveBack(words),
       },
     );
   }
@@ -165,14 +164,7 @@ export function useBotChatHandlers({
   function handleUpdateAutonomy(autonomyLevel: BotAutonomyLevel) {
     conversation.updatePolicy.mutate(
       { autonomyLevel },
-      {
-        onSuccess() {
-          toast.success("Updated autonomy level.");
-        },
-        onError() {
-          toast.error("Could not update autonomy level.");
-        },
-      },
+      { onError: () => toast.error("Could not change when it asks you. Try again.") },
     );
   }
 
@@ -180,29 +172,16 @@ export function useBotChatHandlers({
     timelineRef.current?.scrollToTask(taskId);
   }
 
-  async function handleSaveDocument(
-    kind: BotDocumentKind,
-    content: string,
-    options?: { readonly silent?: boolean | undefined },
-  ) {
+  async function handleSaveDocument(kind: BotDocumentKind, content: string) {
     await conversation.saveDocument.mutateAsync({ kind, content });
-    if (!options?.silent) {
-      toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
-    }
   }
 
   function handleTogglePause() {
     conversation.updateBot.mutate(
       { action: isPaused ? "resume" : "pause" },
       {
-        onSuccess(res) {
-          toast.success(
-            res.bot.status === "paused" ? `${res.bot.name} paused` : `${res.bot.name} resumed`,
-          );
-        },
-        onError() {
-          toast.error("Could not update Bot status.");
-        },
+        onError: () =>
+          toast.error(`Could not ${isPaused ? "resume" : "pause"} ${bot?.name ?? "the Bot"}.`),
       },
     );
   }
@@ -224,6 +203,7 @@ export function useBotChatHandlers({
   return {
     handleStop,
     handleSend,
+    handleReplyCard,
     handleAnswerCard,
     handleUpdateAutonomy,
     handleShowTask,

@@ -1,15 +1,52 @@
 import type { BotDecisionCardView } from "@sigo/bots/contract";
 
-import { BotDecisionCard } from "../../ui/index.ts";
+import { BotDecisionCard, type BotDecisionCardProps } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BotDock } from "./bot-dock.tsx";
 
 const noopGalleryAction = () => undefined;
 
 function BotDecisionCardGallery() {
+  const proposal: BotDecisionCardView = {
+    id: "proposal",
+    botId: "bot-iris",
+    conversationId: "bot-iris",
+    kind: "question",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    origin: {
+      conversationId: "group",
+      title: "Payout export",
+      speaker: "Mei",
+      sourceLabel: "#eng (Telegram)",
+    },
+    payload: {
+      title: "Make the payout export faster",
+      prompt: "Proposed Task",
+      answerableOn: "trusted_device",
+      allowFreeText: false,
+      options: [
+        { key: "start", label: "Start" },
+        { key: "decline", label: "Don't start" },
+      ],
+      proposal: {
+        description:
+          "The export builds the whole file before it sends anything, so it times out for merchants with many payouts. Send it in parts instead.",
+        checklist: [
+          "A month with 200,000 payouts downloads without a timeout",
+          "The file has the same columns and order as today",
+          "The export tests pass",
+        ],
+      },
+    },
+  };
   const questionCard: BotDecisionCardView = {
     id: "card-q-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "question",
     status: "pending",
     version: 1,
@@ -22,6 +59,7 @@ function BotDecisionCardGallery() {
         { key: "3", label: "Hold off until I check the logs" },
       ],
       allowFreeText: true,
+      answerableOn: "typing",
     },
     createdAt: 1_000,
     updatedAt: 1_000,
@@ -29,6 +67,7 @@ function BotDecisionCardGallery() {
   const guardrailCard: Extract<BotDecisionCardView, { kind: "guardrail" }> = {
     id: "card-g-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -67,6 +106,7 @@ function BotDecisionCardGallery() {
   const errorCard: BotDecisionCardView = {
     id: "card-e-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "error",
     status: "pending",
     version: 1,
@@ -87,6 +127,7 @@ function BotDecisionCardGallery() {
   const earlierResultCard: BotDecisionCardView = {
     id: "card-d-1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "delivery",
     status: "answered",
     version: 2,
@@ -115,62 +156,86 @@ function BotDecisionCardGallery() {
     settledAt: 2_000,
   };
 
+  const mergeCard = {
+    ...guardrailCard,
+    payload: {
+      ...guardrailCard.payload,
+      ruleId: "merge_main",
+      actionCommand: "gh pr merge 10812 --squash",
+    },
+  } satisfies BotDecisionCardView;
+  const outsideCard = {
+    ...guardrailCard,
+    id: "card-g-outside",
+    payload: {
+      title: "Approve MEMORY.md update",
+      ruleId: "tainted_write",
+      ruleLabel: "Untrusted content taint guard",
+      actionCommand: "Use pnpm, never npm",
+    },
+  } satisfies BotDecisionCardView;
+
   return (
     <>
-      <GalleryState title="Question">
-        <BotDecisionCard
-          card={questionCard}
-          timeLabel="waiting 3 min"
-          onAnswer={noopGalleryAction}
-        />
+      <GalleryState title="Question" code="kind=question state=open">
+        <BotDock placeholder="Or answer in your own words">
+          <Decision card={questionCard} />
+        </BotDock>
       </GalleryState>
-      <GalleryState title="Guardrail">
-        <BotDecisionCard
-          card={guardrailCard}
-          timeLabel="waiting 1 min"
-          onAnswer={noopGalleryAction}
-        />
+      <GalleryState title="Proposed Task" code="kind=proposal state=open">
+        <BotDock>
+          <Decision card={proposal} />
+        </BotDock>
+      </GalleryState>
+      <GalleryState title="Guardrail" code="kind=guardrail state=open">
+        <BotDock placeholder="Or decline with a note">
+          <Decision card={mergeCard} />
+        </BotDock>
       </GalleryState>
       <GalleryState title="Guardrail, long text" code="kind=guardrail state=longText">
-        <BotDecisionCard
-          card={longGuardrailCard}
-          timeLabel="waiting 1 min"
-          onAnswer={noopGalleryAction}
-        />
+        <BotDock>
+          <Decision card={longGuardrailCard} />
+        </BotDock>
       </GalleryState>
       <GalleryState title="Guardrail, text from outside" code="kind=guardrail state=outsideText">
-        <BotDecisionCard
-          card={{
-            ...guardrailCard,
-            id: "card-g-outside",
-            payload: {
-              title: "Approve MEMORY.md update",
-              ruleId: "tainted_write",
-              ruleLabel: "Untrusted content taint guard",
-              actionCommand: "Use pnpm, never npm",
-            },
-          }}
-          timeLabel="waiting 1 min"
-          botName="Iris"
-          onAnswer={noopGalleryAction}
-          onOpenBotSettings={noopGalleryAction}
-        />
+        <BotDock>
+          <Decision card={outsideCard} />
+        </BotDock>
       </GalleryState>
-      <GalleryState title="Failed">
-        <BotDecisionCard card={errorCard} botName="Iris" onAnswer={noopGalleryAction} />
+      <GalleryState title="Not sent, and computer offline" code="kind=guardrail state=offline">
+        <BotDock>
+          <Decision card={mergeCard} problem="The Cloud computer did not reply." />
+        </BotDock>
+        <BotDock>
+          <Decision card={mergeCard} offlineComputer="MacBook Pro" />
+        </BotDock>
       </GalleryState>
-      <GalleryState title="Resolved elsewhere, Expired & a result from before Local Tasks">
+      <GalleryState title="Failed" code="kind=question cause=model">
+        <Decision card={errorCard} />
+      </GalleryState>
+      <GalleryState title="Answered, expired, and a result from before Local Tasks">
         <div className="flex w-full flex-col gap-3">
-          <BotDecisionCard
-            card={resolvedElsewhereCard}
-            currentDeviceLabel="MacBook Pro"
-            timeLabel="2 min ago"
-          />
-          <BotDecisionCard card={staleCard} />
-          <BotDecisionCard card={earlierResultCard} timeLabel="3 weeks ago" />
+          <Decision card={resolvedElsewhereCard} />
+          <Decision card={staleCard} />
+          <Decision card={earlierResultCard} />
         </div>
       </GalleryState>
     </>
+  );
+}
+
+function Decision(props: Pick<BotDecisionCardProps, "card" | "problem" | "offlineComputer">) {
+  return (
+    <BotDecisionCard
+      botName="Iris"
+      currentDeviceLabel="MacBook Pro"
+      when="2m"
+      onAnswer={noopGalleryAction}
+      onOpenBotSettings={noopGalleryAction}
+      onOpenOutside={noopGalleryAction}
+      onUseAnotherModel={noopGalleryAction}
+      {...props}
+    />
   );
 }
 

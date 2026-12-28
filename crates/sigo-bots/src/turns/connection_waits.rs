@@ -322,7 +322,19 @@ impl TurnEngine {
         Ok(Some(Ok((ended.card, ended.bot))))
     }
 
-    /// Starts the turns of the Bot again whose wait for a connection is over.
+    /// A settled decision may have lost admission to a turn the supervisor had yet to see.
+    pub(super) async fn release_slot(
+        &self,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+    ) {
+        self.start_waiting(bot).await;
+        if *conversation == sigo_types::id::ConversationId::owner(bot) {
+            self.go_on_later(bot).await;
+        }
+    }
+
+    /// Starts the turns of the Bot again whose decision is settled.
     pub(crate) async fn go_on_later(&self, bot_id: &BotId) {
         let going_on = self.go_on(bot_id.clone());
         let _ = self.supervisor.spawn_task(going_on).await;

@@ -3,6 +3,47 @@ import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 
+import { startFakeModelProvider, type AnthropicReply } from "./fake-model-provider.ts";
+import type { LocalOwnerFetch } from "./local-environment.ts";
+
+// ADR-0032 holds subscription CLI text until success. Use a verified API model for live deltas.
+export async function startScriptedApiModel() {
+  const apiKey = "sk-ant-e2e-live-reply";
+  let reply: AnthropicReply | undefined;
+  const provider = await startFakeModelProvider({
+    validApiKeys: [apiKey],
+    onAnthropicReply(stream) {
+      reply = stream;
+    },
+  });
+  const current = () => {
+    if (!reply || reply.disconnected()) throw new Error("Expected an open model response");
+    return reply;
+  };
+  return {
+    env: {
+      SIGO_TEST_MODE: "1",
+      SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: provider.baseUrl }),
+    },
+    async connect(owner: LocalOwnerFetch, botId: string) {
+      const result = await owner("/api/models/credentials/connect", {
+        botId,
+        provider: "anthropic",
+        modelId: "claude-haiku-4-5",
+        apiKey,
+      });
+      if (!result.ok) throw new Error(`Model connection failed: ${result.status}`);
+    },
+    imageUrl: `${provider.baseUrl}/image.png`,
+    imageRequests: () => provider.requests.filter(({ url }) => url === "/image.png").length,
+    connected: () => reply?.streaming === true,
+    disconnected: () => reply?.disconnected() === true,
+    send: (text: string) => current().send(text),
+    finish: () => current().finish(),
+    dispose: provider.close,
+  };
+}
+
 export async function startScriptedClaude(home: string) {
   let imageRequests = 0;
   let reply: ServerResponse | undefined;

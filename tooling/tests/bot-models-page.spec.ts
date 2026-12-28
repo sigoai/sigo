@@ -23,7 +23,7 @@ test.describe("Settings > Models: manage, replace key, check again, and disconne
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
-      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:/usr/bin:/bin"\n`);
     }
     // Install a ready Codex coding plan so it is available as a replacement model on Disconnect.
     const codexShim = join(fakeBin, "codex");

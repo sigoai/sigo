@@ -81,62 +81,54 @@ describe("fix card copy in the composer position (decision 0122)", () => {
     expect(readinessFixCopy(at("ready", null), where)).toBeUndefined();
   });
 
-  test("No model points at model settings", () => {
+  test("No model asks for one", () => {
     expect(readinessFixCopy(at("no_model", { kind: "open_model_settings" }), where)).toEqual({
-      title: "Iris has no model yet",
-      body: "No coding plan is ready on the cloud computer. Sign in to one, or add an API key, and Iris can answer.",
-      actions: [{ kind: "open_model_settings", label: "Open model settings", primary: true }],
+      title: "Iris needs a model",
+      body: "Use a plan you already pay for, or paste a key.",
+      actions: [{ kind: "open_model_settings", label: "Choose a model", primary: true }],
     });
   });
 
-  test("Not found shows the install command and the install guide", () => {
-    const copy = readinessFixCopy(
-      at("not_found", {
-        kind: "install",
-        codingPlan: "codex",
-        command: "npm install -g @openai/codex",
-        guideUrl: "https://developers.openai.com/codex/cli",
-      }),
-      where,
-    );
-    expect(copy).toEqual({
-      title: "Codex is not installed on the cloud computer",
-      body: "Install it, then come back. Sigo notices on its own; there is nothing to rescan.",
-      command: "npm install -g @openai/codex",
-      copiedNotice: "Copied the install command.",
+  test("an agent that is not installed leads to its guide", () => {
+    const install = {
+      kind: "install",
+      codingPlan: "codex",
+      guideUrl: "https://developers.openai.com/codex/cli",
+    } as const;
+    expect(readinessFixCopy(at("not_found", install), where)).toEqual({
+      title: "Codex is not on the cloud computer yet",
+      body: "Iris goes on by itself once it is installed.",
       actions: [
-        { kind: "open_model_settings", label: "Choose another model", primary: false },
+        { kind: "open_model_settings", label: "Use another model", primary: false },
         { kind: "install_guide", label: "Install guide", primary: true },
       ],
     });
   });
 
-  test("Sign in required names the agent's own login command", () => {
+  test("a plan that is not signed in offers Sign in", () => {
     const copy = readinessFixCopy(
       at("sign_in_required", { kind: "sign_in", codingPlan: "codex", command: "codex login" }),
       where,
     );
     expect(copy?.title).toBe("Codex needs you to sign in");
-    expect(copy?.body).toBe(
-      "Sign in opens a terminal on the cloud computer running codex login. Iris is ready as soon as it finishes.",
-    );
     expect(copy?.actions.map((action) => [action.label, action.primary])).toEqual([
-      ["Choose another model", false],
+      ["Use another model", false],
       ["Sign in", true],
     ]);
   });
 
-  test("Limit reached names the reset time and offers another model", () => {
-    const copy = readinessFixCopy(
-      { ...at("limit_reached", { kind: "wait_for_reset", resetsAt: 1 }), codingPlan: "codex" },
-      where,
-    );
-    expect(copy).toEqual({
-      title: "Codex limit reached until 14:30",
-      body: "Your Codex plan resets at 14:30. Wait until then, or switch Iris to another model now.",
-      note: "Resets at 14:30",
-      actions: [{ kind: "open_model_settings", label: "Choose another model", primary: true }],
+  test("a plan that is used up names the time it is back, when that is known", () => {
+    const usedUp = (resetsAt: number | null) =>
+      readinessFixCopy(
+        { ...at("limit_reached", { kind: "wait_for_reset", resetsAt }), codingPlan: "codex" },
+        where,
+      );
+    expect(usedUp(1)).toEqual({
+      title: "Your Codex plan is used up until 14:30",
+      body: "Iris goes on then, or now with another model.",
+      actions: [{ kind: "open_model_settings", label: "Use another model", primary: true }],
     });
+    expect(usedUp(null)?.title).toBe("Your Codex plan is used up for now");
   });
 
   test("a rejected key names the provider and offers Replace key", () => {
@@ -144,61 +136,31 @@ describe("fix card copy in the composer position (decision 0122)", () => {
       ...where,
       providerName: "Anthropic",
     });
-    expect(copy?.title).toBe("Anthropic rejected Iris's API key");
+    expect(copy?.title).toBe("Anthropic rejected the key");
     expect(copy?.actions.map((action) => action.label)).toEqual([
-      "Choose another model",
+      "Use another model",
       "Replace key",
     ]);
   });
 
-  test("an out-of-credit key names the provider and offers Add credit with its billing link", () => {
-    const copy = readinessFixCopy(
-      at("limit_reached", {
-        kind: "add_credit",
-        credentialId: "cred-1",
-        providerName: "Anthropic",
-        billingUrl: "https://console.anthropic.com/settings/billing",
-      }),
-      where,
-    );
-    expect(copy).toEqual({
-      title: "Iris paused: your Anthropic account is out of credit",
-      body: "Anthropic bills you directly, so Sigo can't top it up. Add credit there, or switch to another model.",
+  test("a key without credit offers Add credit only when there is a place to add it", () => {
+    const billingUrl = "https://console.anthropic.com/settings/billing";
+    const empty = (link: { readonly billingUrl?: string }) =>
+      readinessFixCopy(
+        at("limit_reached", { kind: "add_credit", providerName: "Anthropic", ...link }),
+        where,
+      );
+    expect(empty({ billingUrl })).toEqual({
+      title: "Anthropic has no credit left",
+      body: "Iris goes on when you add some there, or now with another model.",
       actions: [
-        { kind: "open_model_settings", label: "Choose another model", primary: false },
-        {
-          kind: "add_credit",
-          label: "Add credit",
-          primary: true,
-          href: "https://console.anthropic.com/settings/billing",
-        },
+        { kind: "open_model_settings", label: "Use another model", primary: false },
+        { kind: "add_credit", label: "Add credit", primary: true, href: billingUrl },
       ],
     });
-  });
-
-  test("an out-of-credit key without a billing URL falls back to choosing another model", () => {
-    const copy = readinessFixCopy(
-      at("limit_reached", { kind: "add_credit", providerName: "Custom endpoint" }),
-      where,
-    );
-    expect(copy?.actions).toEqual([
-      { kind: "open_model_settings", label: "Choose another model", primary: true },
+    expect(empty({})?.actions).toEqual([
+      { kind: "open_model_settings", label: "Use another model", primary: true },
     ]);
-  });
-
-  test("the phone copy is shorter and two buttons say Other model", () => {
-    const copy = readinessFixCopy(
-      at("not_found", {
-        kind: "install",
-        codingPlan: "codex",
-        command: "npm install -g @openai/codex",
-        guideUrl: "https://developers.openai.com/codex/cli",
-      }),
-      { ...where, compact: true },
-    );
-    expect(copy?.title).toBe("Codex is not installed");
-    expect(copy?.body).toBe("Install it on the cloud computer. Sigo notices on its own.");
-    expect(copy?.actions[0]?.label).toBe("Other model");
   });
 });
 

@@ -24,22 +24,22 @@ const place = (over: Partial<Parameters<typeof botPlace>[0]>) =>
     usage: undefined,
     quotaExhausted: false,
     offline: false,
-    hibernated: false,
     ...over,
   });
 
 test("says where the Bot works, and first what keeps it from working", () => {
   expect(place({})).toBe("Cloud computer");
-  expect(place({ bot: { runtime: "local", status: "active" } })).toBe("Local");
+  expect(place({ bot: { runtime: "local", status: "active" } })).toBe("Studio Mac");
   expect(place({ bot: { runtime: "local", status: "active" }, offline: true })).toBe(
     "Studio Mac · offline",
   );
-  expect(place({ bot: { runtime: "cloud", status: "paused" } })).toBe("Paused");
-  expect(place({ hibernated: true })).toBe("Cloud computer · hibernated");
+  expect(place({ bot: { runtime: "cloud", status: "paused" } })).toBe("Cloud computer · paused");
   expect(place({ usage, quotaExhausted: true })).toBe("Cloud computer · paused");
 });
 
-test("the time that is left is said also while the computer sleeps", () => {
-  expect(place({ usage, hibernated: true })).toBe("Cloud computer · 19% left today");
-  expect(cloudTimeLeft(usage)).toBe("11 minutes left today");
+test("the time that is left is said once it gets short", () => {
+  expect(place({ usage })).toBe("Cloud computer · 19% left today");
+  expect(place({ usage: { ...usage, warning80: false } })).toBe("Cloud computer");
+  expect(cloudTimeLeft(usage)).toBe("11 min left today");
+  expect(cloudTimeLeft({ ...usage, remainingSeconds: 3 * 3600 })).toBe("3 hours left today");
 });

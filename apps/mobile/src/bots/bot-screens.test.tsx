@@ -193,7 +193,7 @@ const mockConvState = vi.hoisted(() => ({
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
 }));
-vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: () => null }));
+vi.mock("./chat-apps-row.tsx", () => ({ BotServices: () => null }));
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
@@ -225,6 +225,7 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",

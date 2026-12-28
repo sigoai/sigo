@@ -16,8 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat with a Bot. The decision cards are BotDecisionCard and ReviewCard, the same on every platform; Home shows the same card, and a notification opens this page with the card in front, so there is no second full-screen card (decision 0208).
-     The bar and the message box are those of IOSChat. Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
+<!-- Chat with a Bot: it looks and answers like the chat with an agent (board IOSChat, decision 0225). What the Bot asks, or what stops it, stands in the one card at the bottom with the message field (boards BotDecisionCard, BotLendCard); only a result is a card in the text (board ReviewCard). Home and a notification show the same words, so there is no second full-screen card (decision 0208). Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
 <main class="{{themeClass}}" aria-label="Chat with {{who.name}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
   <div style="{{stream}}">
@@ -27,9 +26,10 @@ body{margin:0}
         <!-- The owner wrote this in a chat app (decision 0219) -->
         <sc-if value="{{m.via}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; margin: -8px 16px 0 0; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{m.via}}</p></sc-if>
         <sc-if value="{{m.iris}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 0 4px; text-wrap: pretty">{{m.iris}}</p></sc-if>
+        <!-- The Tasks it gave out, what another Bot said, and what began a turn that nobody typed (BotBlocks) -->
+        <sc-if value="{{m.block}}" hint-placeholder-val="{{ false }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="{{platform}}" bare="{{ true }}" block="{{m.block}}" hint-size="358px,56px"></dc-import></sc-if>
         <sc-if value="{{m.card}}" hint-placeholder-val="{{ false }}"><dc-import name="BotDecisionCard" theme="{{theme}}" platform="{{platform}}" kind="{{m.card}}" state="{{m.state}}" cause="{{m.cause}}" hint-size="358px,340px"></dc-import></sc-if>
-        <sc-if value="{{m.review}}" hint-placeholder-val="{{ false }}"><dc-import name="ReviewCard" theme="{{theme}}" platform="{{platform}}" state="{{m.review}}" checks="{{m.checks}}" when="{{m.when}}" revision="{{m.revision}}" hint-size="358px,520px"></dc-import></sc-if>
-        <sc-if value="{{m.waits}}" hint-placeholder-val="{{ false }}"><ul aria-label="Waiting to go on" style="margin: 0; padding: 0 4px; display: flex; flex-direction: column; gap: 14px; list-style: none"><sc-for list="{{m.waits}}" as="w" hint-placeholder-count="4"><li style="display: flex; flex-direction: column; font-size: 15px; line-height: 20px"><span style="overflow-wrap: anywhere">{{w.title}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{w.text}}</span><sc-if value="{{w.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{second}} margin-top: 10px;">{{w.button}}</button></sc-if></li></sc-for></ul></sc-if>
+        <sc-if value="{{m.review}}" hint-placeholder-val="{{ false }}"><dc-import name="ReviewCard" theme="{{theme}}" platform="{{platform}}" state="{{m.review}}" checks="{{m.checks}}" pictures="{{m.pictures}}" hint-size="358px,520px"></dc-import></sc-if>
         <sc-if value="{{m.working}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{m.working}}</span></p></sc-if>
       </sc-for>
       <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{said}}</p></sc-if>
@@ -41,24 +41,35 @@ body{margin:0}
   <sc-if value="{{composer}}" hint-placeholder-val="{{ true }}">
     <div style="position: relative; flex: none; display: flex; flex-direction: column; gap: 10px; margin-top: -14px; padding: 14px 16px {{foot}}px; background: linear-gradient(transparent, var(--surface-grouped) 14px)">
       <sc-if value="{{connecting}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{connecting}}</p></sc-if>
+      <!-- @ names another Bot or a Task, as on the desk -->
+      <sc-if value="{{mention}}" hint-placeholder-val="{{ false }}"><div role="listbox" aria-label="Bots and Tasks" style="{{s.mention}}"><sc-for list="{{mention}}" as="n" hint-placeholder-count="3"><div role="option" aria-selected="false" style="{{n.style}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{n.who}}" size="24" quiet="{{n.quiet}}" hint-size="24px,24px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{n.name}}</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{n.line}}</span></span></div></sc-for></div></sc-if>
+      <div style="{{s.card}}">
+      <!-- Only while the Task card is out of sight: one line for all of them. A press goes to the card -->
+      <sc-if value="{{crew}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.work}}"><span style="flex: none; display: flex; gap: 6px"><sc-for list="{{crew.marks}}" as="k" hint-placeholder-count="2"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{k}}" size="20" hint-size="20px,20px"></dc-import></sc-for></span><span style="flex: 1; color: var(--fg)">{{crew.text}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
       <sc-if value="{{fix}}" hint-placeholder-val="{{ false }}">
-        <!-- Iris cannot answer until this is settled. The message stays in the chat and is answered by itself afterwards -->
-        <section role="status" aria-label="{{fix.title}}" style="padding: 16px 18px 18px; border-radius: {{radius}}px; background: var(--surface-card)">
+        <!-- Iris cannot go on until this is settled. The message stays in the chat and is answered by itself afterwards -->
+        <section role="status" aria-label="{{fix.title}}" style="padding: 18px">
           <h2 style="margin: 0; font-size: {{ask}}; font-weight: {{strong}}; text-wrap: pretty">{{fix.title}}</h2>
           <p style="margin: 6px 0 0; font-size: 16px; line-height: 22px; color: var(--fg-muted); text-wrap: pretty">{{fix.text}}</p>
-          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px"><sc-for list="{{fix.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+          <div style="{{s.fixes}}"><sc-for list="{{fix.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
         </section>
       </sc-if>
+      <sc-if value="{{asked}}" hint-placeholder-val="{{ true }}"><dc-import name="BotDecisionCard" bare="{{ true }}" theme="{{theme}}" platform="{{platform}}" kind="{{asked.card}}" state="{{asked.state}}" cause="{{asked.cause}}" hint-size="100%,300px"></dc-import></sc-if>
+      <!-- Request changes… moves the cursor here, and this line says what the words are for. The cross gives the field back -->
+      <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; padding: 0 2px 0 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{about}}</span><button type="button" aria-label="Do not request changes" style="{{s.target}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></div></sc-if>
+      <sc-if value="{{line}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
       <div style="{{s.field}}">
         <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
         <span role="textbox" aria-label="Message {{who.name}}" style="flex: 1; min-width: 0; {{draftStyle}}">{{draft}}</span>
-        <button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button>
+        <sc-if value="{{stops}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Stop" style="{{s.target}}"><span style="{{send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3"></rect></svg></span></button></sc-if>
+        <sc-if value="{{sends}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button></sc-if>
+      </div>
       </div>
     </div>
   </sc-if>
   </div>
 
-  <!-- The bar of IOSChat: back, who and where, and one button with everything else (rule T7) -->
+  <!-- The bar of IOSChat: back, who and where, and one button with everything else (rule T7). It opens one sheet with Tasks and Settings side by side, with no menu in between -->
   <div aria-hidden="true" style="{{s.edge}}"></div>
   <header aria-label="Navigation bar" style="{{s.bar}}">
     <a href="IOSInbox.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
@@ -66,20 +77,16 @@ body{margin:0}
       <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who.mark}}" size="24" hint-size="24px,24px"></dc-import>
       <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">{{who.name}}</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
     </div>
-    <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menu}}" style="{{s.round}} visibility: {{more}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
+    <button type="button" aria-label="Tasks and Settings" aria-haspopup="dialog" style="{{s.round}} visibility: {{more}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
   </header>
 
   <sc-if value="{{message}}" hint-placeholder-val="{{ false }}">
     <div style="position: absolute; left: 0; right: 0; bottom: {{messageBottom}}; padding: 0 20px">
+      <sc-if value="{{message.ideas}}" hint-placeholder-val="{{ false }}"><div style="margin-bottom: 18px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who.mark}}" size="56" hint-size="56px,56px"></dc-import></div></sc-if>
       <h2 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: {{heavy}}; text-wrap: balance">{{message.title}}</h2>
       <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{message.text}}</p>
+      <sc-if value="{{message.ideas}}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Ideas" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 20px"><sc-for list="{{message.ideas}}" as="i" hint-placeholder-count="3"><button type="button" style="min-height: 44px; box-sizing: border-box; padding: 10px 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; text-align: left">{{i}}</button></sc-for></div></sc-if>
       <sc-if value="{{message.action}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{filled}} margin-top: 24px;">{{message.action}}</button></sc-if>
-    </div>
-  </sc-if>
-
-  <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="More" style="{{s.menu}}">
-      <sc-for list="{{menuItems}}" as="i" hint-placeholder-count="4"><button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.icon}}"></path></svg><span style="flex: 1">{{i.name}}</span><span style="font-size: 15px; color: var(--fg-muted)">{{i.value}}</span></button></sc-for>
     </div>
   </sc-if>
 
@@ -87,7 +94,7 @@ body{margin:0}
     <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 6; background: var(--fill-scrim)"></div>
     <section role="dialog" aria-modal="true" aria-label="{{sheet.title}}" style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: {{sheetTop}}; background: var(--surface-modal); color: var(--fg)">
       <span aria-hidden="true" style="align-self: center; flex: none; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
-      <header style="display: flex; align-items: center; min-height: 44px; margin-top: 8px"><h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: {{heavy}}">{{sheet.title}}</h2><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; margin-right: -4px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
+      <header style="display: flex; align-items: center; min-height: 44px; margin-top: 8px"><sc-if value="{{sheet.back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; margin: 0 4px 0 -14px; border: 0; background: transparent; color: var(--fg)"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button></sc-if><sc-if value="{{sheet.tabs}}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Tasks and Settings" style="flex: 1; display: flex; margin-right: 14px; padding: 3px; border-radius: 999px; background: var(--fill-segment)"><sc-for list="{{sheet.tabs}}" as="b" hint-placeholder-count="2"><button type="button" role="tab" aria-selected="{{b.on}}" style="{{b.style}}">{{b.name}}</button></sc-for></div></sc-if><sc-if value="{{sheet.head}}" hint-placeholder-val="{{ true }}"><h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: {{heavy}}">{{sheet.title}}</h2></sc-if><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; margin-right: -4px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
       <sc-if value="{{sheet.text}}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty">{{sheet.text}}</p></sc-if>
       <sc-if value="{{sheet.notice}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{sheet.noticeStyle}}">{{sheet.notice}}</p></sc-if>
       <sc-if value="{{sheet.main}}" hint-placeholder-val="{{ false }}"><button type="button" disabled="{{sheet.off}}" style="{{sheet.mainStyle}}">{{sheet.main}}</button></sc-if>
@@ -98,20 +105,30 @@ body{margin:0}
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2"><button type="button" style="{{r.style}}">
             <sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
             <sc-if value="{{r.d}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true" style="flex: none"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></sc-if>
+            <sc-if value="{{r.next}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 24px; display: grid; place-items: center"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: 999px"></span></span></sc-if>
+            <sc-if value="{{r.tick}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 24px; display: grid; place-items: center; color: var(--status-done)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span></sc-if>
             <span style="{{r.body}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="{{r.nameStyle}}">{{r.name}}</span><sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; line-height: 20px; color: {{r.tone}}">{{r.line}}</span></sc-if></span>
-              <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span><span role="button" aria-label="Details of {{r.name}}" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; margin: -8px -14px -8px 0; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></span></sc-if>
+              <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
               <sc-if value="{{r.works}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 10px; height: 18px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" state="working" size="18" hint-size="10px,18px"></dc-import></span></sc-if>
-              <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg></sc-if>
+              <sc-if value="{{r.value}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--fg-muted)">{{r.value}}</span></sc-if>
+              <sc-if value="{{r.marks}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.marksLabel}}" style="flex: none; display: flex; gap: 9px; margin-right: 4px"><sc-for list="{{r.marks}}" as="k" hint-placeholder-count="3"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{k}}" size="19" hint-size="19px,19px"></dc-import></sc-for></span></sc-if>
+              <sc-if value="{{r.menu}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: -6px; color: var(--fg-subtle)"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></sc-if>
+              <sc-if value="{{r.opens}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: -6px; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
               <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{r.time}}</time></sc-if>
               <sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--accent)"><path d="M3 8.500l3.200 3L13 5"></path></svg></sc-if></span></button></sc-for>
         </div>
       </sc-for>
+      <!-- Rules and Memory are one text to write in, as on Desktop -->
+      <sc-if value="{{sheet.doc}}" hint-placeholder-val="{{ false }}"><div role="textbox" aria-multiline="true" aria-label="{{sheet.title}}" style="box-sizing: border-box; height: 420px; overflow: hidden; margin: 16px -4px 0; padding: 14px 18px; border-radius: {{radius}}px; background: var(--fill-faint)"><sc-for list="{{sheet.doc}}" as="d" hint-placeholder-count="3"><h3 style="margin: 0 0 4px; font: inherit; font-weight: {{strong}}">{{d.name}}</h3><ul style="margin: 0 0 16px; padding-left: 20px"><sc-for list="{{d.lines}}" as="l" hint-placeholder-count="3"><li>{{l}}</li></sc-for></ul></sc-for></div></sc-if>
+      <!-- What Sigo makes sure of and what it cannot: text, not rows to press -->
+      <sc-for list="{{sheet.facts}}" as="f" hint-placeholder-count="2"><sc-if value="{{f.name}}" hint-placeholder-val="{{ true }}"><h3 style="margin: 0; padding: 20px 0 6px; font-size: 15px; line-height: 20px; font-weight: {{strong}}; color: var(--fg-muted)">{{f.name}}</h3></sc-if><ul style="margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{f.lines}}" as="l" hint-placeholder-count="3"><li>{{l}}</li></sc-for></ul></sc-for>
+      <sc-if value="{{sheet.foot}}" hint-placeholder-val="{{ false }}"><p style="margin: 14px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{sheet.foot}}</p></sc-if>
       <sc-if value="{{sheet.action}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{second}} margin-top: 24px;">{{sheet.action}}</button></sc-if>
     </section>
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","taskDetails","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","reconnect","reconnectWaiting","reconnectNotSignedIn","reconnected","turnOn","turnedOn","connect","viaTelegram","proposal","outside","outsideEmpty","outsideOffline"],"default":"guardrail"},"bot":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","longText","outsideText","notSent","question","agentAsks","agentGuardrail","agentTerminal","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","tasksMixed","tasksAway","typing","mention","botAsked","botAnswered","botOffline","fromBot","routine","modelError","interrupted","paused","asleep","outOfTime","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","tasks","tasksEmpty","taskDetails","task","settings","settingsFix","asks","knowledge","limits","rules","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","reconnect","reconnectWaiting","reconnectNotSignedIn","reconnected","turnOn","turnedOn","connect","viaTelegram","proposal","outside","outsideEmpty","outsideOffline"],"default":"guardrail"},"bot":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -120,14 +137,15 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed. superseded: r1 is a line and r2 is the card. leftover: r1 is accepted, and the Worktree holds more. answers: whom the Bot asks, and what Sigo guarantees. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
+    // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed, and the field at the bottom takes the words. superseded: the result before is a line and the new one is the card. leftover: the result is accepted, and there are changes that are not in it. agent*: an agent that works for Iris asks, and the card names its Task. paused: the person paused the Bot. asleep: the Bot's computer is offline. outOfTime: the Cloud computer is used up for today. tasks, settings: the two halves of the one sheet. asks, knowledge and model open from Settings, limits from asks, rules from knowledge. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
-    // viaTelegram: the last message was written in the direct chat of Telegram. proposal: someone asked for work in an Outside conversation. outside: every Outside conversation, from the menu; a row opens IOSOutsideConversation. outsideOffline: the Bot's computer cannot be reached
+    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: their card is out of sight. waits: agents that stand still; their rows say why. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. routine: a Routine began the turn. mention: @ in the message field. task: one Task, opened from its line
+    // viaTelegram: the last message was written in the direct chat of Telegram. proposal: someone asked for work in an Outside conversation. outside: every Outside conversation, from Settings; a row opens IOSOutsideConversation. outsideOffline: the Bot's computer cannot be reached
     const state = this.props.state ?? 'guardrail';
     // bot: whose chat it is when another board shows this one behind a sheet; the chat itself is Iris's
     // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
-    const local = this.props.bot === 'iris' || ['menu', 'signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
-    const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'MacBook Pro' } }[this.props.bot] ?? { mark: 'iris', name: 'Iris', place: local ? 'MacBook Pro' : 'Cloud computer' };
+    const local = this.props.bot === 'iris' || ['signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
+    const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'MacBook Pro' } }[this.props.bot] ?? (state === 'fromBot' ? { mark: 'acceptance', name: 'PR acceptance', place: 'MacBook Pro' } : null) ?? { mark: 'iris', name: 'Iris', place: local ? 'MacBook Pro' : 'Cloud computer' };
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
     const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
@@ -144,29 +162,34 @@ class Component extends DCLogic {
       freshUnconfirmed: 'The computer that runs Iris did not confirm it. Check the connection and try again.'
     }[state] ?? '';
     const freshWrong = state === 'freshOutdated' || state === 'freshUnconfirmed', freshWaits = !!freshNotice && !freshWrong;
-    const mine = (t) => ({ mine: t }), iris = (t) => ({ iris: t }), review = (state, checks = 'unverified') => ({ review: state, checks }), card = (kind, st = 'open', cause = 'none') => ({ card: kind, state: st, cause }), working = (t) => ({ working: t });
+    const mine = (t) => ({ mine: t }), iris = (t) => ({ iris: t }), review = (state, checks = 'unverified') => ({ review: state, checks }), card = (kind, st = 'open', cause = 'none') => ({ card: kind, state: st, cause }), working = (t) => ({ working: t }), block = (name) => ({ block: name });
     const slow = [mine('The orders page takes a second to open. Can you find out why?'), iris('It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.')];
     const notes = [mine('Write the release notes for 0.2.0 from what was merged.')];
-    const guard = [...slow, card('guardrail')];
+    const guard = [...slow, card('guardrail')], done = [...slow, card('guardrail', 'resolved')];
+    const safari = [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.')], given = iris('On it. I’ll tell you when there is something to decide.');
+    const shown = [...safari, iris('It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.')], answered = [...shown, block('botAnswered'), iris('I’ll show it to you when both versions work.'), block('taskAgain')];
     const outsideRow = (name, line, time, works) => ({ name, line, time: works && state !== 'outsideOffline' ? '' : time, works: !!works && state !== 'outsideOffline', quiet: state === 'outsideOffline' });
+    const works = iris('It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.');
     const threads = {
       outside: guard, outsideEmpty: guard, outsideOffline: [...slow, card('guardrail', 'resolved')],
-      viaTelegram: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), mine('Now make the checkout page open faster.'), iris('I started an agent on it in its own Worktree. I will write to you there and here when it is done.')].map((m, i) => (i === 2 ? { ...m, via: 'via Telegram' } : m)),
+      viaTelegram: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), mine('Now make the checkout page open faster.'), iris('On it. I’ll write to you there and here when it is done.')].map((m, i) => (i === 2 ? { ...m, via: 'via Telegram' } : m)),
       proposal: [card('proposal')],
-      guardrail: guard, menu: guard, tasks: guard, taskDetails: guard, model: guard, modelProblem: notes, note: [...slow, card('guardrail', 'note')], notSent: [...slow, card('guardrail', 'notSent')],
-      question: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), card('question')],
-      review: [review('open')], reviewEnd: [review('open')], reviewNote: [review('note')], reviewOffline: [review('offline')],
-      superseded: [{ ...review('supersededLine'), when: '40m' }, mine('Show the total on the button too.'), iris('Done. I had it checked again, with VoiceOver this time.'), { ...review('open', 'met'), revision: 2 }],
+      ...Object.fromEntries(['guardrail', 'tasks', 'tasksEmpty', 'taskDetails', 'settings', 'asks', 'knowledge', 'limits', 'rules', 'model'].map((name) => [name, guard])), modelProblem: notes, settingsFix: notes, paused: done, asleep: done, outOfTime: done,
+      longText: [...slow, card('guardrail', 'longText')], outsideText: [...slow, card('guardrail', 'outsideText')], notSent: [...slow, card('guardrail', 'notSent')],
+      question: [...safari, card('question')], agentAsks: [...safari, block('taskWaits'), card('agentPermission')], agentGuardrail: [...safari, card('agentGuardrail')], agentTerminal: [...safari, card('agentTerminal')],
+      review: [works, review('open')], reviewEnd: [review('open')], reviewNote: [review('open')], reviewOffline: [review('offline')],
+      superseded: [review('supersededLine'), mine('Show the total on the button too.'), iris('Done. PR acceptance tried it with VoiceOver this time.'), review('open', 'met')],
       leftover: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), review('resolved'), review('leftover')],
-      waits: [mine('People can’t pay in Safari. Can you look?'), iris('I asked the agent for your changes.'), { waits: [
-        { title: 'Let two coupons work together', text: 'Queued · Starts when another agent is finished' },
-        { title: 'Release notes for 0.2.0', text: 'Waiting for agent limit · Goes on at 14:30' },
-        { title: 'Update Vite to 7.2', text: 'Its terminal cannot be reached · Goes on by itself when it can' },
-        { title: 'Fix Safari pay click', text: 'Your text is in the agent’s message field · Send or clear it, and the agent goes on', button: 'Open terminal' },
-        { title: 'Tidy the settings page', text: 'Sigo cannot read the agent’s message field · Open the terminal to see what it waits for', button: 'Open terminal' }] }],
-      failure: [mine('Update Vite to 7.2, please.'), card('question', 'open', 'gaveUp')], answers: guard,
+      waits: [mine('How is it going?'), iris('One of these needs a moment from you. The rest goes on by itself.'), block('tasksStuck')],
+      failure: [mine('Update Vite to 7.2, please.'), card('question', 'open', 'gaveUp')],
       answered: [...slow, card('guardrail', 'resolved'), working('Adding the index')], answeredElsewhere: [...slow, card('guardrail', 'resolvedElsewhere'), working('Adding the index')],
-      working: [...notes, working('Reading 14 merged pull requests')], typing: [...notes, working('Reading 14 merged pull requests')],
+      working: [mine('Now make the checkout page open faster.'), given, block('tasks'), working('Planning the next step')], typing: [mine('Now make the checkout page open faster.'), given, block('tasks')],
+      tasksMixed: [mine('People can’t pay in Safari. And two coupons should work together.'), iris('These are separate, so two agents are on it.'), block('tasksMixed'), card('agentPermission')],
+      tasksAway: [mine('Which version of Safari do most of our customers have?'), iris('Safari 17: 81 of 100. Safari 16 has 14, and the rest is older.')],
+      mention: safari, botAsked: [...shown, block('botAsked')], botAnswered: answered, task: answered,
+      botOffline: [mine('Is error 8F21 gone for good?'), iris('My part of it is fixed. Sentry on-call watches the errors, so I asked it too.'), block('botOffline')],
+      fromBot: [block('fromBot'), iris('No. The pay window opens twice when you press fast. Safari 17 is fine.'), iris('Iris has the recording and goes on with it.')],
+      routine: [block('fromRoutine'), iris('One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.'), block('taskFromRoutine')],
       modelError: [...notes, card('question', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('question', 'open', 'interrupted')],
       noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, connecting: slow, offline: [...slow, card('guardrail', 'resolved')],
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
@@ -179,38 +202,65 @@ class Component extends DCLogic {
       turnOn: [...wiki, card('turnOn')], turnedOn: [...wiki, card('turnOn', 'resolved'), working('Reading Refund rules in Notion')], connect: [...wiki, card('connect')]
     });
     if (this.props.bot === 'sentry') threads[state] = [mine('Any new errors since the release?'), iris('Two, both from the same timeout in the payment window. I wrote them down in PAY-39.')];
+    // One thing at a time in the card at the bottom: what is asked now, else what stops the Bot. How its Tasks stand is on their card in the text. What is settled stays in the text as one line
+    const settled = ['resolved', 'resolvedElsewhere', 'declined', 'stale'], thread = threads[state] ?? [], last = thread.at(-1);
+    const asked = last?.card && !settled.includes(last.state) ? last : null;
+    const crew = state === 'tasksAway' ? { marks: ['claude', 'codex'], text: '2 agents working' } : null;
+    const key = ['DeepSeek rejected the key', 'Iris goes on as soon as it has a new one.', ['Replace key', 'Use another model']];
     const fixes = {
-      noModel: ['Iris has nothing to think with yet', 'Use a plan you already pay for, or paste a key.', ['Choose a model']],
-      signIn: ['Codex signed you out', 'Iris goes on as soon as you sign in again.', ['Sign in', 'Use another model']],
-      limitReached: ['Your ChatGPT plan is used up until 14:30', 'Iris goes on then, or now with another model.', ['Use another model']],
-      keyRejected: ['DeepSeek rejected the key', 'Iris goes on as soon as it has a new one.', ['Replace key', 'Use another model']]
+      paused: ['Iris is paused', 'Nothing is lost. It goes on as soon as you resume it.', ['Resume']],
+      asleep: ['Mac mini is offline', 'Iris goes on by itself when it is back.', []],
+      outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00 by itself.', ['See plans']],
+      noModel: ['Iris needs a model', 'Use a plan you already pay for, or paste a key.', ['Choose a model']],
+      signIn: ['Codex needs you to sign in', 'Iris goes on as soon as you are signed in.', ['Sign in', 'Use another model']],
+      limitReached: ['Your Codex plan is used up until 14:30', 'Iris goes on then, or now with another model.', ['Use another model']],
+      keyRejected: key, settingsFix: key, modelProblem: key
     }[state];
-    const row = (r, i, all) => ({ who: '', d: '', line: '', time: '', needs: false, runs: false, works: false, quiet: false, on: false, ...r, nameStyle: 'font-weight: ' + (r.needs || r.on ? 600 : 400) + ';' + (r.quiet ? ' color: var(--fg-muted);' : ''), tone: r.bad ? 'var(--danger)' : 'var(--fg-muted)',
+    const row = (r, i, all) => ({ who: '', d: '', line: '', time: '', value: '', menu: false, next: false, tick: false, marks: null, marksLabel: '', opens: false, needs: false, works: false, quiet: false, on: false, ...r, nameStyle: 'font-weight: ' + (r.needs || r.on && !r.light ? 600 : 400) + ';' + (r.danger ? ' color: var(--danger);' : r.quiet || r.soft ? ' color: var(--fg-muted);' : ''), tone: r.bad ? 'var(--danger)' : r.needs ? 'var(--fg)' : 'var(--fg-muted)',
       style: 'width: 100%; display: flex; align-items: center; gap: 14px; padding: 0 0 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
-      body: 'flex: 1; min-width: 0; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 11px 18px 11px 0;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') });
+      body: 'flex: 1; min-width: 0; min-height: ' + (r.line ? 66 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 11px 18px 11px 0;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') });
     // The same rows as in Bot home on the desk (DeskBotMaterials)
     const talkRows = [outsideRow('The payout export times out', '#eng (Telegram)', '13m', true), outsideRow('Which test covers the Safari button?', 'Payments (Telegram)', '26m'), outsideRow('Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'), outsideRow('Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'), outsideRow('Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'), outsideRow('Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9')];
+    // Settings holds what the phone can change, in the order of the desk. The computer stands under the name in the bar
+    const settings = (first) => ({ title: 'Settings', tab: true, text: '', action: '', foot: 'Computer, routines and skills are set on your computer.', groups: [
+      { label: '', rows: [first, { name: 'Asks you', value: 'When unsure', opens: true }, { name: 'Connectors', marks: ['github', 'linear', 'sentry'], marksLabel: 'GitHub, Linear, Sentry', opens: true }, { name: 'Chat apps', value: 'Telegram', opens: true }, { name: 'Knowledge', value: '8 rules', opens: true }] },
+      { label: '', rows: [{ name: 'Pause' }, { name: 'Start fresh…' }, { name: 'Delete…', danger: true }] }] });
+    const plans = (deep) => ({ title: 'Model', back: true, text: '', action: 'Add provider…', groups: [{ label: '', rows: [{ ...deepseek, name: 'DeepSeek Chat', line: 'API key', on: true, ...deep }, { who: 'codex', name: 'Codex', line: 'Your plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in required' }] }] });
     const sheet = {
-      tasks: { title: 'Tasks', text: '', action: '', groups: [
-        { label: 'Needs you', rows: [{ name: 'Orders page is slow', line: 'Add an index to the orders table?', needs: true }] },
-        { label: 'Working', rows: [{ name: 'Release notes for 0.2.0', line: 'Reading 14 merged pull requests', runs: true }] },
-        { label: 'Done', rows: [{ name: 'Fix the Safari pay click', line: 'You accepted it', time: '2d' }, { name: 'Retire the old payment SDK', line: 'You accepted it', time: 'Dec 18' }] }] },
-      // A press on a working Task, or on one that nobody works on, shows its words in the place of the list; the three dots do it for one that needs you
-      taskDetails: { title: 'Tasks', text: '', action: '', details: ios ? 'ios' : 'android', groups: [] },
-      outside: { title: 'Outside conversations', text: '', action: '', groups: [{ label: '', rows: talkRows }] },
-      outsideOffline: { title: 'Outside conversations', text: 'Computer offline. These are the conversations this phone has.', action: '', groups: [{ label: '', rows: talkRows }] },
-      outsideEmpty: { title: 'Outside conversations', text: 'What people ask Iris in a chat app shows up here.', action: '', groups: [] },
-      model: { title: 'Model', text: 'What Iris thinks with, also in its routines.', action: 'Add provider', groups: [{ label: '', rows: [
-        state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },
-        { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] },
-      // The two levels and, right under them, what holds at both. The same words as Bot home on the desk (DeskBotMaterials)
-      answers: { title: 'When an agent asks', text: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
-        { label: '', rows: [{ name: 'Answer for me', line: 'Iris answers what it can judge and brings you the rest.', on: true }, { name: 'Ask me everything', line: 'Every question of an agent comes to you.' }] },
-        { label: 'Sigo makes sure', rows: [{ name: 'Iris runs no command and writes no file itself' }, { name: 'Only you answer a guardrail' }, { name: 'Iris never allows something from now on' }, { name: 'Iris never stops a terminal you lent' }, { name: 'Every answer is listed in the chat' }] },
-        { label: 'Sigo cannot make sure', rows: [{ name: 'What an agent does with access it already has' }] }] }
-    }[state === 'modelProblem' ? 'model' : state] ?? (fresh ? { title: 'Start fresh with Iris?', text: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', groups: [], action: '', notice: freshNotice, noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (freshWrong ? 'var(--danger)' : 'var(--fg)') + ';', main: state === 'freshStarting' ? 'Starting…' : freshWrong ? 'Try again' : 'Start fresh', off: freshWaits || state === 'freshStarting', mainStyle: (freshWaits ? second + ' color: var(--fg-disabled);' : filled) + ' margin-top: 24px;' } : undefined);
+      // The same rows as on the Task card in the conversation (BotBlocks)
+      tasks: { title: 'Tasks', tab: true, text: '', action: '', groups: [
+        { label: '', rows: [{ who: 'claude', name: 'Add an index to the orders table', line: 'Needs your answer', needs: true }, { who: 'claude', name: 'Make the checkout page open faster', line: 'Claude Code is finding what is slow', works: true }, { next: true, name: 'Let two coupons work together', line: 'Starts next' }] },
+        { label: 'Not started', rows: [{ next: true, name: 'Remove the old payment code' }] },
+        { label: 'Done', rows: [{ tick: true, name: 'Fix Safari pay click', soft: true }, { tick: true, name: 'Show the end date of coupons', soft: true }, { name: 'Show all 12', opens: true, soft: true }] }] },
+      // The same Task as beside the conversation on the desk: what it is, when it is done, and what happened, now first
+      task: { title: 'Fix Safari pay click', back: true, text: 'The pay button on the checkout page does not respond to clicks in Safari.', action: 'Open terminal', groups: [
+        { label: 'Done when, 2 of 3', rows: [{ tick: true, name: 'The pay window opens within 300 ms in Safari 17' }, { tick: true, name: 'Chrome and Firefox behave as before' }, { next: true, name: 'It opens only once in Safari 16' }] },
+        { label: 'What happened', rows: [{ who: 'claude', name: 'Claude Code is fixing Safari 16', works: true, needs: false, strong: true }, { who: 'acceptance', name: 'PR acceptance saw the pay window open twice in Safari 16', time: '3m', soft: true }, { who: 'claude', name: 'Claude Code made it work in Safari 17', time: '12m', soft: true }] },
+        { label: '', rows: [{ name: 'PAY-41 in Payments', opens: true }] }] },
+      tasksEmpty: { title: 'Tasks', tab: true, text: 'No Tasks yet. Tell Iris what to do, and each thing it takes on shows up here.', action: 'Write to Iris', groups: [] },
+      settings: settings({ name: 'Model', value: 'DeepSeek Chat', opens: true }), settingsFix: settings({ name: 'Model', line: 'Key rejected', bad: true, opens: true }),
+      // A Task that nobody started: its words, and the way to give it to an agent
+      taskDetails: { title: 'Tasks', back: true, text: '', action: '', details: ios ? 'ios' : 'android', groups: [] },
+      outside: { title: 'Outside conversations', back: true, text: '', action: '', groups: [{ label: '', rows: talkRows }] },
+      outsideOffline: { title: 'Outside conversations', back: true, text: 'Computer offline. These are the conversations this phone has.', action: '', groups: [{ label: '', rows: talkRows }] },
+      outsideEmpty: { title: 'Outside conversations', back: true, text: 'What people ask Iris in a chat app shows up here.', action: '', groups: [] },
+      model: plans({}), modelProblem: plans({ line: 'Key rejected', bad: true }),
+      // The same words as on the desk (DeskBotMaterials). The sentence of ADR-0104 stands above the choice
+      asks: { title: 'Asks you', back: true, text: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
+        { label: '', rows: [{ name: 'When unsure', line: 'Iris answers what it can judge and brings you the rest.', on: true }, { name: 'Every time', line: 'Every question of an agent comes to you.' }] },
+        { label: 'Always asks you about', rows: [{ name: 'Merging into main' }, { name: 'Signing in, or a code for it' }, { name: 'Changing your live database' }] },
+        { label: '', rows: [{ name: 'What Sigo makes sure of', opens: true }] }] },
+      knowledge: { title: 'Knowledge', back: true, text: '', action: '', groups: [{ label: '', rows: [{ name: 'Rules', line: 'What you always want', value: '8', opens: true }, { name: 'Memory', line: 'What Iris learned by itself', value: '14', opens: true }, { name: 'Outside conversations', line: 'What people asked in chat apps', value: '6', opens: true }] }] },
+      limits: { title: 'What Sigo makes sure of', back: true, text: '', action: '', groups: [], facts: [
+        { name: '', lines: ['Iris runs no command and writes no file itself.', 'Iris never allows an agent something from now on.', 'Iris never stops a terminal you lent.', 'Every answer Iris gives is listed in the conversation, with Correct.'] },
+        { name: 'What Sigo cannot make sure of', lines: ['What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.'] }] },
+      rules: { title: 'Rules', back: true, text: 'Iris reads these before every task.', action: '', groups: [], doc: [
+        { name: 'Its work', lines: ['Checkout and payments in acme-app', 'Small pull requests, one per issue', 'New checkout errors within a day'] },
+        { name: 'Always', lines: ['Never push to main. Open a pull request.', 'Ask before changing the database', 'Run the checkout tests first'] },
+        { name: 'How to talk to me', lines: ['Start with what you need from me', 'Say when you are not sure'] }] }
+    }[state] ?? (fresh ? { title: 'Start fresh with Iris?', text: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', groups: [], action: '', notice: freshNotice, noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (freshWrong ? 'var(--danger)' : 'var(--fg)') + ';', main: state === 'freshStarting' ? 'Starting…' : freshWrong ? 'Try again' : 'Start fresh', off: freshWaits || state === 'freshStarting', mainStyle: (freshWaits ? second + ' color: var(--fg-disabled);' : filled) + ' margin-top: 24px;' } : undefined);
     const message = {
-      first: { title: 'What should Iris do?', text: 'It works on its own, on the Cloud computer, and asks you here when it needs a decision.', action: '' },
+      first: { title: 'What should Iris do?', text: 'Tell it here. It works on its own and asks you when it needs a decision.', action: '', ideas: ['Take my Linear issues and open pull requests', 'Watch Sentry and fix new errors', 'Check pull requests against their issues'] },
       loadingSlow: { title: 'This is taking longer than usual', text: 'Waiting for Cloud computer to answer.', action: 'Try again' },
       failed: { title: 'The chat could not be loaded', text: 'The Cloud computer did not answer. Iris is not affected.', action: 'Try again' },
       update: { title: 'Update Sigo to read this chat', text: 'Iris already uses a newer version than this phone.', action: ios ? 'Open App Store' : 'Open Google Play' },
@@ -218,43 +268,38 @@ class Component extends DCLogic {
     }[state] ?? null;
     // Text runs under the bar only when a long card is scrolled to its end
     const under = ['reviewEnd', 'reviewNote', 'reviewOffline'].includes(state);
+    const noting = state === 'reviewNote', stops = state === 'working';
     const typing = state === 'typing', composer = !message || state === 'first' || state === 'loadingSlow';
     const end = state !== 'review' && state !== 'superseded';
     const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
       theme, platform, ios, android: !ios, font, radius, strong, heavy, body, who, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
-      place: state === 'outsideOffline' ? 'Cloud computer · offline' : state === 'offline' || state === 'freshOffline' ? 'No connection' : who.place, more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
-      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', via: '', iris: '', card: '', state: '', cause: '', review: '', checks: '', when: '2m', revision: 1, working: '', ...m })) : null,
+      place: state === 'asleep' ? 'Mac mini · offline' : state === 'paused' ? 'Paused' : state === 'outsideOffline' ? 'Cloud computer · offline' : state === 'offline' || state === 'freshOffline' ? 'No connection' : who.place, more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
+      thread: thread.length ? thread.filter((m) => m !== asked).map((m) => ({ mine: '', via: '', iris: '', card: '', block: '', state: '', cause: '', review: '', checks: '', pictures: String(m.review === 'open'), working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
       connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
       loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
       fix: fixes ? { title: fixes[0], text: fixes[1], buttons: fixes[2].map((text, i) => ({ text, style: i ? second : filled })) } : null,
-      draft: typing ? 'Leave out the test changes' : state === 'offline' ? 'Kept until you are back' : 'Message ' + who.name, draftStyle: 'padding: 0 4px; color: var(' + (typing ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
-      send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (typing ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(--fg-disabled);'),
+      crew, mention: state !== 'mention' ? null : [['acceptance', 'PR acceptance', 'Tries pull requests before you see them'], ['sentry', 'Sentry on-call', 'Mac mini is offline'], ['claude', 'Make the checkout page open faster', 'Claude Code is finding what is slow'], ['codex', 'Let two coupons work together', 'Codex is writing the tests']].map(([mark, name, line], i, all) => ({ who: mark, name, line, quiet: String(mark === 'sentry'), style: 'min-height: 58px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 8px 18px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') })),
+      asked, about: noting ? 'Changes to Fix Safari pay click' : '', line: !!(crew || fixes || asked || noting), stops, sends: !stops,
+      draft: state === 'mention' ? 'Try it in Safari 16 too, @' : typing ? 'Keep the old page for tests' : state === 'offline' ? 'Kept until you are back' : noting ? 'What should be different?' : (asked && { guardrail: 'Or say what to do instead', agentPermission: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', question: { none: 'Or answer in your own words', gaveUp: 'Or say what to try next' }[asked.cause] }[asked.card]) || 'Message ' + who.name, draftStyle: 'padding: 0 4px; color: var(' + (typing || state === 'mention' ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
+      send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (typing ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(' + (stops ? '--fg' : '--fg-disabled') + ');'),
       s: {
+        // The bottom card of IOSChat
+        card: 'overflow: hidden; border-radius: ' + (ios ? 26 : 28) + 'px; ' + (ios ? 'background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'background: var(--surface-modal);'),
+        mention: 'overflow: hidden; border-radius: ' + (ios ? 26 : 16) + 'px; background: var(--surface-modal); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);',
+        fixes: 'display: flex; flex-direction: column; gap: 8px;' + (fixes && fixes[2].length ? ' margin-top: 16px;' : ''),
+        work: 'width: 100%; min-height: ' + (ios ? 44 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 6px 18px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 16px; line-height: 21px; text-align: left;',
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
         bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
         who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
         round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         name: 'margin: 0; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
-        field: 'position: relative; box-sizing: border-box; display: flex; align-items: center; ' + (ios ? 'min-height: 50px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);' : 'min-height: 56px; padding: 0 4px; border-radius: 28px; background: var(--surface-modal);'),
+        field: 'position: relative; box-sizing: border-box; display: flex; align-items: center; ' + (ios ? 'min-height: 50px;' : 'min-height: 56px; padding: 0 4px;'),
         target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
-        menu: 'position: absolute; z-index: 6; width: 270px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;'),
-        menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;'
       },
-      menu: state === 'menu',
-      menuItems: [
-        { name: 'Tasks', value: '2 open', icon: 'M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010' },
-        { name: 'Outside conversations', value: '', icon: 'M3 5h12v8H8l-4 3v-3H3zM18 9h3v8h-1v3l-4-3h-5v-1' },
-        { name: 'Model', value: 'DeepSeek', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z' },
-        { name: 'Connectors', value: '3', icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' },
-        { name: 'Answers', value: 'For me', icon: 'M4 5h16v11H9l-5 4z' },
-        { name: 'Open terminal', value: '', icon: 'm5 7 5 5-5 5M12.500 18H19' },
-        { name: 'Start fresh…', value: '', icon: 'M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500' },
-        { name: 'Pause Iris', value: '', icon: 'M8 5v14M16 5v14' }
-      ],
-      sheet: sheet ? { notice: '', main: '', ...sheet, groups: sheet.groups.map((g) => ({ ...g, top: g.label ? '0' : '16px', rows: g.rows.map(row) })) } : null
+      sheet: sheet ? { notice: '', main: '', back: false, doc: null, facts: [], foot: '', ...sheet, head: !sheet.tab, tabs: sheet.tab ? ['Tasks', 'Settings'].map((name) => ({ name, on: String(name === sheet.title), style: 'flex: 1; min-height: 38px; border: 0; border-radius: 999px; font: inherit; font-size: 16px; font-weight: ' + strong + '; ' + (name === sheet.title ? 'background: var(--fill-segment-on); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') })) : null, groups: sheet.groups.map((g) => ({ ...g, top: g.label ? '0' : '16px', rows: g.rows.map(row) })) } : null
     };
   }
 }

@@ -3,7 +3,7 @@
 # Component · ModelNeededCard model needed card (ModelNeededCard)
 
 - Source: [ModelNeededCard.dc.html](../ModelNeededCard.dc.html)
-- Source hash: `sha256:25780177dd3adfc3`
+- Source hash: `sha256:c4e01538898461e7`
 - Page title: Component · Model needed card
 - Group: Shared components
 - Preview size: 696 × 160
@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=noModel / notInstalled / signIn / limitReached | desktop | implemented | 0 |
+| kind=noModel / notInstalled / signIn / limitReached | desktop | partial | 0 |
 | kind=keyRejected / outOfCredit | desktop | partial | 0 |
 | kind=keyRejected / outOfCredit | web | partial | 0 |
 | kind=installing | desktop | not-started | 0 |
@@ -53,7 +53,7 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--radius-capsule`, `--radius-card`
+`--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--radius-capsule`
 
 ## Structure
 
@@ -77,20 +77,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Sentry on-call”
 - “Iris”
-- “has nothing to think with yet”
+- “needs a model”
 - “Use a plan you already pay for, or paste a key.”
 - “Choose a model”
-- “Codex is not on the Cloud computer yet”
-- “needs it to use your ChatGPT plan. Installing takes about a minute.”
-- “Install Codex”
+- “Codex is not on the cloud computer yet”
+- “goes on by itself once it is installed.”
+- “Install guide”
 - “Use another model”
 - “Installing Codex on the Cloud computer”
 - “goes on by itself when it is done.”
 - “Installing…”
-- “Codex signed you out”
-- “goes on as soon as you sign in again.”
+- “Codex needs you to sign in”
+- “goes on as soon as you are signed in.”
 - “Sign in”
-- “Your ChatGPT plan is used up until 14:30”
+- “Your Codex plan is used up until 14:30”
 - “goes on then, or now with another model.”
 - “DeepSeek rejected the key”
 - “goes on as soon as it has a new one.”

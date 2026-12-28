@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · AssigneePicker who has a Task</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{stageStyle}}">
+  <!-- Assignee picker (decisions 0065 and 0072): the one drawing behind every place that chooses who has a Task; only the next step of a Task offers its Bots in a menu of its own. The property of a Task (A), its row, the bulk bar, New Task, a sub-task, and the Assignee filter. A Task has one Assignee, so there is one list. You come first, because taking a Task is the most common choice; Unassign is last, behind a line, and is there only while someone has the Task. Guests are never listed -->
+  <sc-if value="{{picker}}" hint-placeholder-val="{{ true }}">
+  <div role="dialog" aria-label="{{picker.label}}" style="{{picker.style}}">
+    <div style="height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
+      <div role="combobox" aria-expanded="true" aria-controls="assignee-options" aria-activedescendant="assignee-active" aria-autocomplete="list" aria-label="{{picker.placeholder}}" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 13px; line-height: 20px">
+        <span style="white-space: nowrap">{{picker.query}}</span>
+        <span aria-hidden="true" style="width: 1.5px; height: 16px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
+        <sc-if value="{{picker.noQuery}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{picker.placeholder}}</span></sc-if>
+      </div>
+      <sc-if value="{{picker.query}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Clear search" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button></sc-if>
+    </div>
+    <div id="assignee-options" role="listbox" aria-multiselectable="{{picker.multi}}" aria-label="People" style="box-sizing: border-box; padding: 4px">
+      <sc-for list="{{picker.rows}}" as="r" hint-placeholder-count="5">
+        <sc-if value="{{r.line}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
+        <div id="{{r.id}}" role="option" aria-selected="{{r.on}}" aria-disabled="{{r.off}}" aria-label="{{r.aria}}" style="{{r.style}}">
+          <sc-if value="{{r.check}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{r.check}}"><sc-if value="{{r.isOn}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span></sc-if>
+          <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.who.who}}" letter="{{r.who.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if>
+          <!-- Nobody: a dashed ring in the place of a face, the same as on a row -->
+          <sc-if value="{{r.nobody}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="9" cy="9" r="7.5" stroke-dasharray="2.6 2.1"></circle></svg></sc-if>
+          <span style="flex: none; white-space: nowrap">{{r.pre}}<span style="font-weight: 600">{{r.hit}}</span>{{r.post}}</span>
+          <span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.note}}</span>
+          <sc-if value="{{r.current}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Current" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+        </div>
+      </sc-for>
+      <sc-if value="{{picker.none}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 5px 8px; line-height: 18px; color: var(--fg-muted)">{{picker.none}}</p></sc-if>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- Someone started an agent on this Task. Taking the Task away ends that work and cannot be undone, so it asks once and says what is lost and what stays (rules D1 to D3, D10) -->
+  <sc-if value="{{ask}}" hint-placeholder-val="{{ false }}">
+  <section role="alertdialog" aria-modal="true" aria-label="{{ask.title}}" aria-describedby="assignee-ends" style="{{ask.style}}">
+    <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{ask.title}}</h2>
+    <p id="assignee-ends" style="margin: 6px 0 0; color: var(--fg-muted)">{{ask.text}}</p>
+    <footer style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px"><button type="button" aria-keyshortcuts="Escape" style="height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-weight: 500">Cancel</button><button type="button" aria-keyshortcuts="Meta+Enter" style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--danger); color: var(--fg-on-danger); font: inherit; font-weight: 500; white-space: nowrap">{{ask.action}}<span aria-hidden="true" style="font-size: 12px; opacity: .7">⌘⏎</span></button></footer>
+  </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["unassigned","me","other","former","search","no-match","guest-match","several","filter","bots","confirm-unassign","confirm-assign","confirm-several"],"default":"unassigned"},"placed":{"editor":null},"$preview":{"width":480,"height":420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'unassigned', placed = this.props.placed === true || this.props.placed === 'true';
+    // Who has the Task now: unassigned = nobody, me, other = Leen, former = Noor, who has left Payments (a Task that was restored after that). Noor stays readable and cannot be picked.
+    // search, no-match = typing. guest-match = the name is that of a Guest, and the list says why it is not there. several = eight selected Tasks of different people. filter = the Assignee filter: Me stands for whoever looks, so a shared View works for everyone.
+    // bots = your own Bots stand under you, each with its computer. They come with the second step of ADR-0115; until then the list is the one in the other states.
+    // confirm-unassign, confirm-assign, confirm-several = someone started an agent on the Task, and the choice ends that work. Handing your own Task to your Bot on the same computer, or back, ends nothing and does not ask
+    const person = (name) => ({ who: 'person', letter: name.charAt(0).toUpperCase() });
+    const BOTS = [['Iris', 'iris', 'Cloud computer'], ['PR acceptance', 'acceptance', 'MacBook Pro'], ['Sentry on-call', 'sentry', 'Mac mini']];
+    const setup = {
+      unassigned: { active: 'Assign to me' }, me: { current: 'zio-314', active: 'Ana' }, other: { current: 'Leen', active: 'Assign to me' }, former: { current: 'Noor', active: 'Assign to me' },
+      search: { query: 'le', active: 'Leen' }, 'no-match': { query: 'zoe', none: 'Nobody in Payments has that name.' }, 'guest-match': { query: 'sam', none: 'Sam is a Guest. Guests cannot be assigned.' }, several: { label: 'Assign 8 Tasks', placeholder: 'Assign 8 Tasks to…', active: 'Assign to me', unassign: true },
+      filter: { label: 'Filter by Assignee', placeholder: 'Filter by Assignee', picked: ['Me', 'Unassigned'], active: 'Unassigned' }, bots: { active: 'Iris' }
+    }[state];
+    const row = 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; ';
+    let picker = null;
+    if (setup) {
+      const { current = '', query = '', active = '', picked = null } = setup;
+      const split = (text) => { const i = query ? text.toLowerCase().indexOf(query) : -1; return i < 0 ? { pre: text, hit: '', post: '' } : { pre: text.slice(0, i), hit: text.slice(i, i + query.length), post: text.slice(i + query.length) }; };
+      const option = (name, o) => { const isOn = !!picked?.includes(name), off = !!o?.off;
+        return { who: person(name), nobody: false, note: '', line: false, ...(o ?? {}), ...split(name), id: name === active ? 'assignee-active' : undefined, isOn, current: name === current, on: String(isOn || name === current), off: String(off), aria: name + (o?.note ? ', ' + o.note : '') + (name === current ? ', current' : ''),
+          check: picked ? 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (isOn ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') : '',
+          style: row + 'padding: 0 8px 0 ' + (o?.under ? 26 : 8) + 'px;' + (off ? ' color: var(--fg-muted);' : '') + (name === active ? ' background: var(--fill-strong);' : '') }; };
+      const you = picked ? option('Me', { who: person('zio-314'), note: 'zio-314' }) : current === 'zio-314' ? option('zio-314', { note: 'You' }) : option('Assign to me', { who: person('zio-314'), note: 'zio-314' });
+      const nobody = (name) => option(name, { who: null, nobody: true, line: true });
+      const all = [you, ...(state === 'bots' ? BOTS.map(([name, who, where]) => option(name, { who: { who, letter: '' }, note: where, under: true })) : []),
+        ...['Ana', 'Ken', 'Leen', 'Mei'].map((name) => option(name)), ...(current === 'Noor' ? [option('Noor', { off: true, note: 'Former member' })] : []), ...(picked ? [nobody('Unassigned')] : current || setup.unassign ? [nobody('Unassign')] : [])];
+      const rows = query ? all.filter((r) => r.hit) : all;
+      picker = { label: setup.label ?? 'Assignee', placeholder: setup.placeholder ?? 'Assign to…', query, noQuery: !query, multi: String(!!picked), rows, none: setup.none ?? '',
+        style: 'width: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);' };
+    }
+    const stays = 'Its terminal and files stay there.';
+    const ask = { 'confirm-unassign': { title: 'Unassign PAY-39?', action: 'Unassign', text: 'This ends the work of Claude Code on Leen’s MacBook. ' + stays }, 'confirm-assign': { title: 'Assign PAY-39 to Mei?', action: 'Assign to Mei', text: 'This ends the work of Claude Code on Leen’s MacBook. ' + stays },
+      'confirm-several': { title: 'Assign 8 Tasks to Mei?', action: 'Assign to Mei', text: 'This ends the work of Claude Code on Leen’s MacBook for PAY-39. ' + stays } }[state];
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', picker,
+      ask: ask ? { ...ask, style: 'width: 400px; box-sizing: border-box; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line);' } : null,
+      stageStyle: (placed ? '' : 'min-height: 420px; box-sizing: border-box; padding: 40px; background: var(--surface-card); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased'
+    };
+  }
+}
+</script>
+</body>
+</html>
