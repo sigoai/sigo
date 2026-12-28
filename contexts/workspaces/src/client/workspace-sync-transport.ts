@@ -129,7 +129,7 @@ export function createWorkspaceSyncTransport(
     async probeRevocation(sinceSeq) {
       if (!options.fetch && typeof globalThis.fetch === "undefined") return undefined;
       try {
-        await createHttpClient().pull({ sinceSeq });
+        await createHttpClient().pull({ sinceSeq, withoutDeferred: true });
       } catch (error) {
         if (error instanceof ORPCError && error.code === "NOT_FOUND") return "member_removed";
         if (error instanceof SyncUpgradeRequiredError) throw error;

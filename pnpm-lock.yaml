@@ -786,6 +786,9 @@ importers:
       embla-carousel-react:
         specifier: ^8.6.0
         version: 8.6.0(react@19.3.1)
+      emojilib:
+        specifier: 4.0.3
+        version: 4.0.3
       fake-indexeddb:
         specifier: 6.2.9
         version: 6.2.9
@@ -849,6 +852,9 @@ importers:
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
+      unicode-emoji-json:
+        specifier: 0.9.0
+        version: 0.9.0
       use-stick-to-bottom:
         specifier: 1.1.6
         version: 1.1.6(react@19.3.1)
@@ -1406,6 +1412,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/state':
+        specifier: workspace:*
+        version: link:../../packages/state
       '@sigo/workspaces':
         specifier: workspace:*
         version: link:../workspaces
@@ -7331,6 +7340,9 @@ packages:
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
 
+  emojilib@4.0.3:
+    resolution: {integrity: sha512-KbWiYre9aRSaPbHrHZIz9zmoM+21LAsK1VFJtnTh1VCtWE/rNMDviGhQTmselFl95dhqtGlY22iH0leG5BuW0g==}
+
   empathic@2.1.0:
     resolution: {integrity: sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw==}
     engines: {node: '>=14'}
@@ -10195,6 +10207,9 @@ packages:
   unicode-canonical-property-names-ecmascript@2.0.1:
     resolution: {integrity: sha512-dA8WbNeb2a6oQzAQ55YlT5vQAWGV9WXOsi3SskE3bcCdM0P4SDd+24zS/OCacdRq5BkdsRj9q3Pg6YyQoxIGqg==}
     engines: {node: '>=4'}
+
+  unicode-emoji-json@0.9.0:
+    resolution: {integrity: sha512-HdrQW/7SdbXUsTd8uTATv7LvQJkCSgbAgRCDCtOhQ6xn3EAx+xZHQtRniOXWJK3ywIqPegkNhP4U4EbuFsiQng==}
 
   unicode-match-property-ecmascript@2.0.0:
     resolution: {integrity: sha512-5kaZCrbp5mmbz5ulBkDkbY0SsPOjKqVS35VpL9ulMPfSl0J0Xsm+9Evphv9CoIZFwre7aJoa94AY6seMKGVN5Q==}
@@ -16481,6 +16496,8 @@ snapshots:
 
   emoji-regex@8.0.0: {}
 
+  emojilib@4.0.3: {}
+
   empathic@2.1.0: {}
 
   encodeurl@1.0.4: {}
@@ -20388,6 +20405,8 @@ snapshots:
       pathe: 2.0.3
 
   unicode-canonical-property-names-ecmascript@2.0.1: {}
+
+  unicode-emoji-json@0.9.0: {}
 
   unicode-match-property-ecmascript@2.0.0:
     dependencies:

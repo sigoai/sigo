@@ -2,6 +2,10 @@ export * from "./domain/assignee.ts";
 export * from "./contract/tasks.ts";
 export * from "./contract/task-work.ts";
 export * from "./domain/task-work.ts";
+export * from "./contract/task-comments.ts";
+export * from "./contract/task-comment-reactions.ts";
+export * from "./contract/task-followers.ts";
+export * from "./contract/task-updates.ts";
 export * from "./contract/task-status-settings.ts";
 export * from "./contract/task-labels.ts";
 export * from "./contract/task-label-merge.ts";
@@ -14,6 +18,7 @@ export {
   ALL_TASKS_VIEW,
   BUILT_IN_TASK_VIEWS,
   DEFAULT_TASK_VIEW_DEFINITION,
+  UPDATES_TASK_VIEW,
   sameTaskViewDefinition,
   taskViewDefinitionSchema,
   type BuiltInTaskView,

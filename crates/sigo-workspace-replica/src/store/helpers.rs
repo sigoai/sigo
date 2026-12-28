@@ -1,9 +1,12 @@
+use crate::comments::{
+    TaskComment, TaskCommentThread, TaskCommentThreadView, group_task_comment_threads,
+};
 use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
 use crate::store::invalid_data;
 use crate::types::WorkspaceScopeKey;
 use crate::types::{
-    TASK_COMMENTS_COLLECTION, TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskComment, TaskLabel, TaskRow, TaskStatusRow, format_task_identifier,
+    TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskLabel, TaskRow,
+    TaskStatusRow, format_task_identifier,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_service_client::{Workspace, WorkspaceRole};
@@ -79,6 +82,22 @@ pub(super) fn read_task_checkpoint(
         "SELECT seq, synced_at FROM replica_sync WHERE scope_id = ?1 AND workspace_id = ?2",
         params![scope_id, workspace_id.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+/// The cursor of a replica that holds everything. `None` for one that needs a snapshot.
+pub(super) fn read_whole_checkpoint(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+) -> Result<Option<i64>, StoreError> {
+    conn.query_row(
+        "SELECT seq FROM replica_sync
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND needs_content_snapshot = 0",
+        params![scope_id, workspace_id.as_str()],
+        |r| r.get(0),
     )
     .optional()
     .map_err(StoreError::from)
@@ -211,35 +230,45 @@ pub(super) fn read_all_tasks(
     Ok(tasks)
 }
 
-pub(super) fn read_task_comments(
+/// Reads the discussion of one Task through the partial indexes of migration 10, whose collection
+/// names have to be literals here.
+pub(super) fn read_task_comment_threads(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
     workspace_id: &WorkspaceId,
     task_id: &TaskId,
-) -> Result<Vec<TaskComment>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT data FROM replica_entities
-         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3
-           AND json_extract(data, '$.taskId') = ?4
-         ORDER BY json_extract(data, '$.createdAt'), id",
-    )?;
-    let rows = stmt.query_map(
-        params![
-            scope_id,
-            workspace_id.as_str(),
-            TASK_COMMENTS_COLLECTION,
-            task_id.as_str()
-        ],
-        |r| r.get::<_, String>(0),
-    )?;
-    let mut comments = Vec::new();
-    for raw in rows {
-        let text = raw?;
-        let comment: TaskComment = serde_json::from_str(&text)
-            .map_err(|err| invalid_data(format!("invalid comment row: {err}")))?;
-        comments.push(comment);
+) -> Result<Vec<TaskCommentThreadView>, StoreError> {
+    fn rows<T: serde::de::DeserializeOwned>(
+        conn: &Connection,
+        sql: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<T>, StoreError> {
+        conn.prepare(sql)?
+            .query_map(params, |row| row.get::<_, String>(0))?
+            .map(|raw| {
+                serde_json::from_str(&raw?)
+                    .map_err(|err| invalid_data(format!("invalid comment row: {err}")))
+            })
+            .collect()
     }
-    Ok(comments)
+    let threads: Vec<TaskCommentThread> = rows(
+        conn,
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'task_comment_threads'
+           AND json_extract(data, '$.taskId') = ?3",
+        params![scope_id, workspace_id.as_str(), task_id.as_str()],
+    )?;
+    let mut comments: Vec<TaskComment> = Vec::new();
+    for thread in &threads {
+        comments.extend(rows::<TaskComment>(
+            conn,
+            "SELECT data FROM replica_entities
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'task_comments'
+               AND json_extract(data, '$.threadId') = ?3",
+            params![scope_id, workspace_id.as_str(), thread.id.as_str()],
+        )?);
+    }
+    Ok(group_task_comment_threads(threads, comments))
 }
 
 pub(super) fn load_cached_task(

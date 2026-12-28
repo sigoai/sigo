@@ -1,212 +1,99 @@
-import { createDefaultBotGuardrails, type BotDocument, type BotSummary } from "@sigo/bots/contract";
-import { render as renderView, screen, within } from "@testing-library/react";
+import { createDefaultBotGuardrails } from "@sigo/bots/contract";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
-import { describe, expect, test, vi } from "vitest";
+import type { ComponentProps } from "react";
+import { expect, test, vi } from "vitest";
 
-import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
-import { createModalStackStore } from "../../ui/modal-stack-store.ts";
-import { BotHomePanel } from "./bot-home-panel.tsx";
-import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
+import { HomePanel } from "./testing/home-panel.tsx";
+import { iris } from "./testing/iris.ts";
 
-function render(ui: ReactElement) {
-  const modalStackStore = createModalStackStore();
-  return renderView(ui, {
-    wrapper: ({ children }) => (
-      <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
-    ),
-  });
+vi.mock("../environment/use-open-terminal-pane.ts", () => ({
+  useOpenTerminalPane: () => () => undefined,
+}));
+
+function settings(over: Partial<ComponentProps<typeof HomePanel>> = {}) {
+  const calls = {
+    onTogglePause: vi.fn(),
+    onStartFresh: vi.fn(),
+    onUpdateAutonomy: vi.fn(),
+    onDelete: vi.fn(),
+    onOpenMigration: vi.fn(),
+  };
+  render(<HomePanel first={{ page: "settings" }} {...calls} {...over} />);
+  return calls;
 }
 
-vi.mock("../skills/bot-skills-section.tsx", () => ({
-  BotSkillsSection: () => null,
-}));
+const press = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 
-vi.mock("./bot-model-settings.tsx", () => ({
-  BotModelSettingsSection: () => null,
-}));
+test("Delete asks first and says what is gone; Cancel keeps the Bot", async () => {
+  const { onDelete } = settings();
+  await press("Delete\u2026");
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete Iris?" });
+  expect(dialog).toHaveTextContent(
+    "Its Tasks are assigned to you. Work in progress continues. This removes Iris with its conversation, its rules and what it has learned. It cannot be undone.",
+  );
+  await press("Cancel");
+  expect(onDelete).not.toHaveBeenCalled();
 
-const sampleBot: BotSummary = {
-  id: "bot_iris",
-  ownerConversationId: "bot_iris",
-  environmentId: "env_local",
-  name: "Iris",
-  preset: "issue-to-pr",
-  avatar: { seed: 1, tone: 1 },
-  responsibility: "Turn issues into verified PRs",
-  runtime: "local",
-  agentDriver: "claude-code",
-  status: "active",
-  createdAt: 1_000,
-  updatedAt: 2_000,
-  lastActivityAt: 2_000,
-  lastMessagePreview: "Ready for review",
-  lastMessageSeq: 4,
-  readSeq: 4,
-  unread: false,
-  needsYouCount: 1,
-  inProgressCount: 1,
-  pausedAt: null,
-  soulUpdatedAt: 1_000,
-  soulUpdatedBy: "user",
-  memoryUpdatedAt: 1_500,
-  memoryUpdatedBy: "bot",
-  memoryNoteCount: 2,
-  autonomyLevel: "answer_for_me",
-  guardrails: [],
-};
+  await press("Delete\u2026");
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),
+  );
+  expect(onDelete).toHaveBeenCalledOnce();
+});
 
-const sampleDocs: readonly BotDocument[] = [
-  {
-    kind: "soul",
-    fileName: "SOUL.md",
-    content: "# Iris",
-    updatedAt: 1_000,
-    updatedBy: "user",
-  },
-  {
-    kind: "memory",
-    fileName: "MEMORY.md",
-    content: "- Use pnpm",
-    updatedAt: 1_500,
-    updatedBy: "bot",
-  },
-];
+test("the Bot is paused and resumed here, but not twice at once", async () => {
+  const { onTogglePause } = settings();
+  await press("Pause");
+  expect(onTogglePause).toHaveBeenCalledOnce();
+  settings({ bot: { ...iris, status: "paused" }, updatingBot: true });
+  expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+});
 
-describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
-  function renderSettings(overrides: Partial<Parameters<typeof BotHomePanel>[0]> = {}) {
-    const handlers = {
-      onTogglePause: vi.fn(),
-      onUpdateAutonomy: vi.fn(),
-      onDelete: vi.fn(),
-      onOpenMigration: vi.fn(),
-    };
-    const onViewChange = vi.fn();
-    render(
-      <BotHomePanel
-        environmentId="env_test"
-        bot={{ ...sampleBot, guardrails: createDefaultBotGuardrails() }}
-        tasks={homeTasks()}
-        livePreview={idleLivePreview}
-        documents={sampleDocs}
-        savingDocument={false}
-        updatingBot={false}
-        updatingPolicy={false}
-        deletingBot={false}
-        onShowTask={() => undefined}
-        onSaveDocument={async () => undefined}
-        view={{ tab: "settings" }}
-        onViewChange={onViewChange}
-        onWrite={() => undefined}
-        {...handlers}
-        {...overrides}
-      />,
-    );
-    return { ...handlers, onViewChange };
-  }
+test("the conversation can be forgotten from here", async () => {
+  const { onStartFresh } = settings();
+  await press("Start fresh\u2026");
+  expect(onStartFresh).toHaveBeenCalledOnce();
+});
 
-  test("Settings is one of three tabs, which the arrow keys move between", async () => {
-    const user = userEvent.setup();
-    const { onViewChange } = renderSettings();
-
-    const settings = screen.getByRole("tab", { name: "Settings", selected: true });
-    for (const section of ["Working alone", "Computer"]) {
-      expect(screen.getByRole("region", { name: section })).toBeTruthy();
-    }
-    settings.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "tasks" });
-    await user.click(screen.getByRole("tab", { name: "Materials" }));
-    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "materials" });
+test("whom an agent asks is chosen on its page, which names what is asked in any case", async () => {
+  const { onUpdateAutonomy } = settings({
+    bot: { ...iris, guardrails: createDefaultBotGuardrails() },
   });
+  await press(/^Asks you/);
+  // The row is gone, so the keyboard goes on at the way back.
+  expect(screen.getByRole("button", { name: "Back to Settings" })).toHaveFocus();
+  expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(2);
+  await userEvent.click(screen.getAllByRole("radio")[1]!);
+  expect(onUpdateAutonomy).toHaveBeenCalledExactlyOnceWith("ask_everything");
 
-  test("Pause and Delete live in the More menu, and Delete still asks for confirmation", async () => {
-    const user = userEvent.setup();
-    const { onTogglePause, onDelete } = renderSettings();
+  await press(/^What Sigo/);
+  expect(screen.getByRole("region", { name: "What Sigo cannot make sure of" })).toBeVisible();
+  await press("Back to Asks you");
+  await press("Back to Settings");
+  expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+});
 
-    await user.click(screen.getByRole("button", { name: "More for Iris" }));
-    await user.click(screen.getByRole("menuitem", { name: "Pause Bot" }));
-    expect(onTogglePause).toHaveBeenCalledTimes(1);
+test("another computer opens the way to move there, and the one it is on does nothing", async () => {
+  const { onOpenMigration } = settings();
+  await press("Computer: Studio");
+  await userEvent.click(screen.getByRole("menuitemradio", { name: /^Studio/ }));
+  expect(onOpenMigration).not.toHaveBeenCalled();
+  await press("Computer: Studio");
+  await userEvent.click(screen.getByRole("menuitemradio", { name: /^Cloud computer/ }));
+  expect(onOpenMigration).toHaveBeenCalledExactlyOnceWith("to_cloud");
+});
 
-    await user.click(screen.getByRole("button", { name: "More for Iris" }));
-    await user.click(screen.getByRole("menuitem", { name: "Delete Bot" }));
-    expect(onDelete).not.toHaveBeenCalled();
-    const confirm = await screen.findByRole("alertdialog");
-    expect(confirm.textContent).toContain("Delete Iris?");
-    expect(confirm.textContent).toContain(
-      "Its Tasks are assigned to you. Work in progress continues.",
-    );
-    await user.click(screen.getByRole("button", { name: "Delete Bot" }));
-    expect(onDelete).toHaveBeenCalledTimes(1);
-  });
+test("what is read from the computer cannot be opened while it sleeps", () => {
+  settings({ canReadLive: false });
+  expect(screen.getByRole("button", { name: /^Connectors/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Routines/ })).toBeDisabled();
+  // Rules and Memory are here already.
+  expect(screen.getByRole("button", { name: /^Knowledge/ })).toBeEnabled();
+});
 
-  test("the conversation can be forgotten from the Working alone group, after a question", async () => {
-    const onStartFresh = vi.fn();
-    renderSettings({ onStartFresh });
-    const group = within(screen.getByRole("region", { name: "Working alone" }));
-    expect(group.getByText("Iris remembers it")).toBeTruthy();
-    await userEvent.click(group.getByRole("button", { name: "Start fresh…" }));
-    expect(onStartFresh).toHaveBeenCalledOnce();
-  });
-
-  test("a paused Bot offers Resume Bot", async () => {
-    const user = userEvent.setup();
-    renderSettings({ bot: { ...sampleBot, status: "paused" } });
-
-    await user.click(screen.getByRole("button", { name: "More for Iris" }));
-    expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
-  });
-
-  test("whom an agent asks has two levels", async () => {
-    const user = userEvent.setup();
-    const { onUpdateAutonomy } = renderSettings();
-
-    const group = screen.getByRole("region", { name: "Working alone" });
-    expect(group.textContent).toContain(
-      "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
-    );
-    await user.click(screen.getByRole("button", { name: "When an agent asks: Answer for me" }));
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
-    await user.click(screen.getByRole("menuitemradio", { name: /^Ask me everything/ }));
-    expect(onUpdateAutonomy).toHaveBeenCalledWith("ask_everything");
-  });
-
-  test("What Sigo guarantees is a page with a way back to Settings", async () => {
-    const user = userEvent.setup();
-    const { onViewChange } = renderSettings();
-    await user.click(screen.getByRole("button", { name: "What Sigo guarantees" }));
-    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "settings", page: "guarantees" });
-
-    const page = renderSettings({ view: { tab: "settings", page: "guarantees" } });
-    expect(screen.getByRole("heading", { name: "What Sigo guarantees" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Sigo cannot make sure" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Back to Settings" }));
-    expect(page.onViewChange).toHaveBeenLastCalledWith({ tab: "settings" });
-  });
-
-  test("Always asks you first counts the rules and shows them", async () => {
-    const user = userEvent.setup();
-    renderSettings();
-
-    const toggle = screen.getByRole("button", { name: /^Always asks you first/ });
-    expect(toggle.textContent).toContain("2 things");
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(0);
-
-    await user.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(2);
-    expect(screen.getByText("No unapproved merge to main branch")).toBeTruthy();
-  });
-
-  test("Works on names the computer and offers Move…", async () => {
-    const user = userEvent.setup();
-    const { onOpenMigration } = renderSettings();
-
-    const computer = screen.getByRole("region", { name: "Computer" });
-    expect(computer.textContent).toContain("Works on");
-    expect(computer.textContent).toContain("This computer");
-    await user.click(screen.getByRole("button", { name: "Move…" }));
-    expect(onOpenMigration).toHaveBeenCalledWith("to_cloud");
-  });
+test("the Connectors that were read last can be seen while its computer is offline", () => {
+  settings({ canReadLive: false, offlineComputer: "Studio" });
+  expect(screen.getByRole("button", { name: /^Connectors/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /^Routines/ })).toBeDisabled();
 });

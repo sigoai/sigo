@@ -1,0 +1,214 @@
+{
+  "$comment": "The browser replica of the last released contract v2, with one Task that was made offline and never sent. Written by the Web app of commit 45add09b3 against its own Service (SIGO-1378), read out of IndexedDB. Only the names of the Service, Workspace and Account were replaced, and the leader lease was left out.",
+  "database": {
+    "name": "sigo-workspace-sync:v2:{service}:{account}:{workspace}",
+    "version": 1,
+    "stores": [
+      {
+        "name": "meta",
+        "keyPath": "key",
+        "indexes": [],
+        "records": [
+          {
+            "key": "snapshot",
+            "collections": {
+              "task_statuses": [
+                {
+                  "id": "status_backlog",
+                  "name": "Backlog",
+                  "nameKey": "backlog",
+                  "description": "",
+                  "color": "label-gray",
+                  "category": "backlog",
+                  "position": 0,
+                  "roles": [],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_planned",
+                  "name": "Planned",
+                  "nameKey": "planned",
+                  "description": "",
+                  "color": "label-gray",
+                  "category": "unstarted",
+                  "position": 0,
+                  "roles": ["new_task"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_in_progress",
+                  "name": "In progress",
+                  "nameKey": "in progress",
+                  "description": "",
+                  "color": "label-yellow",
+                  "category": "started",
+                  "position": 0,
+                  "roles": ["work_started"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_in_review",
+                  "name": "In review",
+                  "nameKey": "in review",
+                  "description": "",
+                  "color": "label-blue",
+                  "category": "started",
+                  "position": 1,
+                  "roles": ["review_requested"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_changes_requested",
+                  "name": "Changes requested",
+                  "nameKey": "changes requested",
+                  "description": "",
+                  "color": "label-red",
+                  "category": "started",
+                  "position": 2,
+                  "roles": ["changes_requested"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_accepted",
+                  "name": "Accepted",
+                  "nameKey": "accepted",
+                  "description": "",
+                  "color": "label-green",
+                  "category": "completed",
+                  "position": 0,
+                  "roles": ["accepted"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_canceled",
+                  "name": "Canceled",
+                  "nameKey": "canceled",
+                  "description": "",
+                  "color": "label-gray",
+                  "category": "canceled",
+                  "position": 0,
+                  "roles": ["canceled"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                },
+                {
+                  "id": "status_duplicate",
+                  "name": "Duplicate",
+                  "nameKey": "duplicate",
+                  "description": "",
+                  "color": "label-gray",
+                  "category": "canceled",
+                  "position": 1,
+                  "roles": ["duplicate"],
+                  "mergedIntoId": null,
+                  "deletedAt": null,
+                  "createdBy": "",
+                  "updatedBy": "",
+                  "createdAt": 0,
+                  "updatedAt": 0
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "bf1240de-0e1f-4eb5-a205-df7f55d03650",
+                  "number": 1,
+                  "identifier": "PAY-1",
+                  "title": "Fix Safari pay click",
+                  "statusId": "status_planned",
+                  "priority": "none",
+                  "ownerId": null,
+                  "dueDate": null,
+                  "descriptionMarkdown": "",
+                  "descriptionSource": "client",
+                  "projectId": null,
+                  "parentTaskId": null,
+                  "subTaskOrderKey": null,
+                  "manualOrderKey": "aVyv",
+                  "labelIds": [],
+                  "createdBy": "{account}",
+                  "createdAt": 1798389957213,
+                  "updatedAt": 1798389957213,
+                  "deletedAt": null,
+                  "deletedBy": null
+                }
+              ],
+              "task_completions": [],
+              "task_labels": [],
+              "task_label_groups": [],
+              "task_views": [],
+              "documents": [],
+              "projects": [],
+              "project_events": [],
+              "explainerShares": []
+            }
+          },
+          {
+            "key": "state",
+            "workspaceId": "{workspace}",
+            "workspaceKey": "PAY",
+            "seq": 4,
+            "role": "owner",
+            "updatedAt": 1798389959546
+          }
+        ]
+      },
+      {
+        "name": "outbox",
+        "keyPath": "key",
+        "indexes": [],
+        "records": [
+          {
+            "key": "tx:01a2b865-0c85-7dce-9179-ab33c685747b",
+            "value": "{\"id\":\"01a2b865-0c85-7dce-9179-ab33c685747b\",\"mutationFnName\":\"sync.mutate\",\"mutations\":[],\"keys\":[\"sync\"],\"idempotencyKey\":\"01a2b865-0c85-7dce-9179-ab33c685747b\",\"createdAt\":\"2026-12-27T16:45:59.813Z\",\"retryCount\":0,\"nextAttemptAt\":0,\"metadata\":{\"enqueueSeq\":1,\"mutationId\":\"01a2b865-0c85-7dce-9179-ab33c685747b\",\"type\":\"tasks.create\",\"payload\":{\"id\":\"01a2b865-0c85-76f1-a524-4f34b29b4b54\",\"title\":\"Written on the train\",\"statusId\":\"status_planned\",\"priority\":\"none\",\"ownerId\":null,\"dueDate\":null},\"optimistic\":[{\"collection\":\"tasks\",\"op\":\"upsert\",\"item\":{\"id\":\"01a2b865-0c85-76f1-a524-4f34b29b4b54\",\"number\":null,\"identifier\":null,\"title\":\"Written on the train\",\"statusId\":\"status_planned\",\"priority\":\"none\",\"ownerId\":null,\"dueDate\":null,\"descriptionMarkdown\":\"\",\"descriptionSource\":\"client\",\"projectId\":null,\"parentTaskId\":null,\"subTaskOrderKey\":null,\"manualOrderKey\":\"I6P\",\"labelIds\":[],\"createdBy\":\"{account}\",\"createdAt\":1798389959813,\"updatedAt\":1798389959813,\"deletedAt\":null,\"deletedBy\":null}}],\"contractVersion\":2},\"version\":1,\"valueEncoding\":3}"
+          }
+        ]
+      },
+      {
+        "name": "rows",
+        "keyPath": "pk",
+        "indexes": [
+          {
+            "name": "byCollection",
+            "keyPath": "collection",
+            "multiEntry": false
+          }
+        ],
+        "records": []
+      }
+    ]
+  }
+}

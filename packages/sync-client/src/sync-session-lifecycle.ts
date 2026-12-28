@@ -1,5 +1,12 @@
 import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
+import {
+  adoptPartitions,
+  holdPartition,
+  releasePartitions,
+  reloadPartitions,
+} from "./sync-session-partition.ts";
+import { scheduleRemoval } from "./sync-session-removal.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
@@ -47,7 +54,10 @@ async function rejectOutdatedMutations(
   return current;
 }
 
-export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<void> {
+export async function hydrateFromStorage(
+  runtime: SyncSessionRuntime,
+  opening = false,
+): Promise<void> {
   const { storage, options } = runtime;
   if (storage) {
     try {
@@ -56,17 +66,30 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
         const invalidRows = [...(cached.invalidRows ?? [])];
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
-        runtime.needsCollectionSnapshot = options.collections.some(
-          ({ name }) => !cachedNames.has(name),
-        );
+        // What this session could not store is only with the Service.
+        const lostStorage = storage.partitions !== undefined && runtime.memoryPartitions !== null;
+        runtime.needsCollectionSnapshot =
+          lostStorage || options.collections.some(({ name }) => !cachedNames.has(name));
+        adoptPartitions(runtime, cached.collections);
+        reloadPartitions(runtime);
+        // Before the other rows, which show the page: it has all of them in its first frame.
+        const first = opening ? options.startAt?.(cached.collections) : undefined;
+        if (first !== undefined) await holdPartition(runtime, first);
+        if (runtime.closed || runtime.revoked) {
+          runtime.resolveLocalReady();
+          return;
+        }
         runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
-        for (const [name, col] of runtime.collectionsByName) {
-          const items = cached.collections[name];
-          if (!items) continue;
-          const invalid = col.replaceAllSynced(items);
-          if (invalid) invalidRows.push(invalid);
-        }
+        runtime.batchCollectionChanges(() => {
+          for (const [name, col] of runtime.collectionsByName) {
+            const items = cached.collections[name];
+            if (!items || col.entry.partitionOf) continue;
+            const invalid = col.replaceAllSynced(items);
+            if (invalid) invalidRows.push(invalid);
+          }
+        });
+        scheduleRemoval(runtime);
         // The valid rows stay readable while a full snapshot replaces the damaged replica.
         if (invalidRows.length > 0) runtime.needsCollectionSnapshot = true;
         for (const invalid of invalidRows) runtime.reportProtocolError(invalid, "replica");
@@ -110,6 +133,7 @@ export async function handleRevoked(
     runtime.activeRpcClient = null;
   }
 
+  releasePartitions(runtime);
   for (const col of runtime.collectionsByName.values()) col.clearAll();
   runtime.setPendingCount(0);
 

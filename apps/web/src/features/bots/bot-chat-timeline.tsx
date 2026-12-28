@@ -1,62 +1,54 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
-  formatBotRelativeTime,
   botReplyText,
   type ActiveBotTurn,
+  type BotActivityEntry,
   type BotConversationItem,
-  type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
-import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
+import { Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
-import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
-import { ConnectorCardInChat } from "../connectors/connector-card-in-chat.tsx";
-import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
-import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
+import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 
 interface BotChatTimelineProps {
-  readonly linkedTask?: string | undefined;
-  readonly linkedItem?: string | undefined;
+  /** The result that a link led to. */
+  readonly linked?: string | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
-  /** What waits for the owner on the Local Tasks. */
+  /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
   readonly environmentId: string;
-  readonly now: number;
   readonly hasEarlierMessages: boolean;
   readonly loadingEarlier: boolean;
-  readonly isFirstMessage: boolean;
-  readonly firstMessageDisabled: boolean;
-  readonly answerPending: boolean;
   readonly onLoadEarlier: () => Promise<void>;
-  readonly onSendStarter: (text: string) => void;
-  readonly onViewGuardrails: () => void;
-  readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
-  readonly onOpenBotSettings: () => void;
-  readonly onOpenOutside?: ((id: string) => void) | undefined;
-  readonly onStartReply: (card: BotDecisionCardView) => void;
-  readonly onReply: (cardId: string, text: string) => void;
+  readonly onOpenOutside: (id: string) => void;
 }
 
-/**
- * Conversation timeline body: notices, decision cards, user and assistant messages, live activity,
- * first-message starters, and the streaming reply.
- */
+const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
+  "delegated_answer",
+  "memory_receipt",
+  "migration_receipt",
+  "skill_receipt",
+]);
+
+/** A settled card has nothing left to answer. */
+const NO_ANSWER = () => undefined;
+
+/** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
   timelineRef,
-  linkedItem,
-  linkedTask,
+  linked,
   items,
   taskCards,
   activeTurn,
@@ -64,23 +56,13 @@ export function BotChatTimeline({
   bot,
   cardsById,
   environmentId,
-  now,
   hasEarlierMessages,
   loadingEarlier,
-  isFirstMessage,
-  firstMessageDisabled,
-  answerPending,
   onLoadEarlier,
-  onSendStarter,
-  onViewGuardrails,
-  onAnswer,
-  onOpenBotSettings,
   onOpenOutside,
-  onStartReply,
-  onReply,
 }: BotChatTimelineProps) {
   return (
-    <BotTimeline ref={timelineRef} linked={linkedItem ?? linkedTask}>
+    <BotTimeline ref={timelineRef} linked={linked}>
       {hasEarlierMessages && (
         <div className="flex justify-center">
           <Button
@@ -130,53 +112,17 @@ export function BotChatTimeline({
         }
         if (item.kind === "decision_card") {
           const card = cardsById.get(item.cardId);
-          if (!card) return null;
-          const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
-          if (card.kind === "connector")
-            return (
-              <ConnectorCardInChat
-                key={item.id}
-                environmentId={environmentId}
-                bot={bot}
-                card={card}
-                when={relTime}
-                currentDeviceLabel="This computer"
-                pending={answerPending}
-                onNotNow={() => onAnswer(card, { decision: "not_now" })}
-              />
-            );
-          const settingContent =
-            card.kind === "setting" && card.payload.settingKind === "connect" ? (
-              <ConnectServicesCardBody
-                environmentId={environmentId}
-                botId={bot.id}
-                details={card.payload.details}
-                disabled={card.status !== "pending"}
-              />
-            ) : card.kind === "setting" && card.payload.settingKind === "automation" ? (
-              <AutomationCardBody details={card.payload.details} />
-            ) : undefined;
+          // What waits stands in the card at the bottom; in the text it only leaves its line.
+          if (!card || (card.status === "pending" && card.kind !== "delivery")) return null;
           return (
-            <div
+            <BotAskCard
               key={item.id}
-              data-linked-decision={linkedItem === item.id ? "" : undefined}
-              className={linkedItem === item.id ? "rounded-panel ring-2 ring-accent" : undefined}
-            >
-              <BotDecisionCard
-                card={card}
-                currentDeviceLabel="This computer"
-                timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
-                pending={answerPending}
-                onAnswer={(answer) => onAnswer(card, answer)}
-                botName={bot.name}
-                onOpenModelSettings={onOpenBotSettings}
-                onOpenBotSettings={onOpenBotSettings}
-                onOpenOutside={onOpenOutside}
-                onStartReply={() => onStartReply(card)}
-                onReply={(text) => onReply(card.id, text)}
-                {...(settingContent !== undefined && { settingContent })}
-              />
-            </div>
+              environmentId={environmentId}
+              bot={bot}
+              card={card}
+              onAnswer={NO_ANSWER}
+              onOpenOutside={onOpenOutside}
+            />
           );
         }
         if (item.kind === "user_message") {
@@ -205,6 +151,8 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "activity_summary") {
+          // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).
+          if (!item.entries.some(({ kind }) => TOLD.has(kind))) return null;
           return <ActivitySummaryRow key={item.id} label={item.label} entries={item.entries} />;
         }
         return (
@@ -219,14 +167,6 @@ export function BotChatTimeline({
       })}
 
       {taskCards}
-
-      {isFirstMessage && (
-        <BotFirstMessagePrompts
-          disabled={firstMessageDisabled}
-          onSelectStarter={onSendStarter}
-          onViewGuardrails={onViewGuardrails}
-        />
-      )}
 
       {activeTurn &&
         !items.some(

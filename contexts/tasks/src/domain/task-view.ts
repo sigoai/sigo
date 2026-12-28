@@ -64,7 +64,7 @@ export const DEFAULT_TASK_VIEW_DEFINITION: TaskViewDefinition = {
 };
 
 export interface BuiltInTaskView {
-  readonly id: "all" | "mine" | "active" | "backlog";
+  readonly id: "all" | "mine" | "active" | "backlog" | "updates";
   readonly name: string;
   readonly definition: TaskViewDefinition;
 }
@@ -79,12 +79,16 @@ function builtIn(
 
 export const ALL_TASKS_VIEW: BuiltInTaskView = builtIn("all", "All tasks", {});
 
+/** What is new on the Tasks that a person follows. It is read from their updates and has nothing to arrange. */
+export const UPDATES_TASK_VIEW: BuiltInTaskView = builtIn("updates", "Updates", {});
+
 /** Views every Workspace has. They are never renamed, changed or deleted. */
 export const BUILT_IN_TASK_VIEWS: readonly BuiltInTaskView[] = [
   ALL_TASKS_VIEW,
   builtIn("mine", "My tasks", { assignees: [TASK_ASSIGNEE_ME] }),
   builtIn("active", "Active", { categories: ["unstarted", "started"] }),
   builtIn("backlog", "Backlog", { categories: ["backlog"] }),
+  UPDATES_TASK_VIEW,
 ];
 
 function sorted(values: readonly unknown[] | undefined): readonly string[] | undefined {

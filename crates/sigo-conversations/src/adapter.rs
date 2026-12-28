@@ -15,7 +15,7 @@ use crate::keys::KeyFacts;
 use crate::lending::PermissionMode;
 use crate::limits::Reading;
 use crate::log::Source;
-use crate::look::ScreenFacts;
+use crate::look::{Look, ScreenFacts};
 use crate::model::PermissionEntry;
 use crate::paint::Screen;
 use crate::query::Queries;
@@ -51,10 +51,18 @@ const ADAPTERS: &[&Adapter] = &[
     &crate::claude::ADAPTER,
     &crate::codex::ADAPTER,
     &crate::agy::ADAPTER,
+    &crate::opencode::ADAPTER,
+    &crate::pi::ADAPTER,
 ];
 
 pub(crate) fn adapter(app: &str) -> Option<&'static Adapter> {
     ADAPTERS.iter().copied().find(|known| known.app == app)
+}
+
+/// The name people read for the agent that `herdr-core` reports as `app`. `None` for an agent Sigo
+/// does not know.
+pub fn agent_name(app: &str) -> Option<&'static str> {
+    adapter(app).map(|adapter| adapter.name)
 }
 
 /// What `find` says about a terminal.
@@ -98,10 +106,10 @@ pub(crate) struct Conversation {
     pub watch: Vec<PathBuf>,
 }
 
-/// The file a permission hook writes, and what reads it for this conversation.
+/// Where a permission request is recorded, and what reads it for this conversation and what the screen shows.
 pub(crate) struct PermissionReport {
     pub path: PathBuf,
-    pub read: fn(&Path, &CliSessionId) -> Option<PermissionEntry>,
+    pub read: fn(&Path, &CliSessionId, &Look) -> Option<PermissionEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +182,9 @@ pub struct AdapterPaths {
     pub claude_home: PathBuf,
     pub codex_home: PathBuf,
     pub agy_home: PathBuf,
+    /// Where `OpenCode` keeps its database, and what the person set up for it.
+    pub opencode_data: PathBuf,
+    pub opencode_config: PathBuf,
     /// What the hooks of launched agents write.
     pub reports: PathBuf,
 }
@@ -195,6 +206,10 @@ pub struct TerminalFacts {
     pub cwd: PathBuf,
     pub remote_machine: bool,
     pub labels: BTreeMap<String, String>,
+    /// The title that the program gave the terminal.
+    pub title: String,
+    /// The ids under which a program reports on several things.
+    pub records: Vec<String>,
 }
 
 impl TerminalFacts {
@@ -238,6 +253,8 @@ impl TerminalFacts {
                 .into(),
             remote_machine: false,
             labels: term.labels.clone(),
+            title: term.title.clone(),
+            records: term.records.keys().cloned().collect(),
         }
     }
 
@@ -311,6 +328,8 @@ mod tests {
             ("claude-code", "Claude Code"),
             ("codex", "Codex"),
             ("antigravity", "Antigravity"),
+            ("opencode", "OpenCode"),
+            ("pi", "Pi"),
         ] {
             assert_eq!(adapter(app).map(|adapter| adapter.name), Some(name));
         }

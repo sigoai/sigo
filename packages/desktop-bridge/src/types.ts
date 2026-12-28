@@ -223,6 +223,8 @@ export interface DesktopBridgeClient {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  /** Whether somebody who mentioned the person waits, in any Workspace. */
+  reportWaitingMentions(waiting: boolean): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;

@@ -1,8 +1,8 @@
 use super::{
-    AboveViewportRow, Arc, CaptureScope, CellSize, DefaultColors, Duration, GridSize,
-    KITTY_MAX_BYTES, KITTY_MAX_SIDE, KittyImageData, Ordering, PaneAccessibilitySnapshot, PaneCore,
-    PaneFrameExtras, PaneGridText, REDRAW_RESTORE_MS, RenderState, TerminalClientError,
-    TerminalEvent, TerminalFontSettings, TerminalPane, UpstreamRecord, extract_selection_text,
+    AboveViewportRow, Arc, CaptureScope, CellSize, DefaultColors, GridSize, KITTY_MAX_BYTES,
+    KITTY_MAX_SIDE, KittyImageData, Ordering, PaneAccessibilitySnapshot, PaneCore, PaneFrameExtras,
+    PaneGridText, REDRAW_SETTLE, RenderState, TerminalAction, TerminalClientError, TerminalEvent,
+    TerminalFontSettings, TerminalPane, extract_selection_text,
 };
 
 impl TerminalPane {
@@ -32,47 +32,36 @@ impl TerminalPane {
         self.lock_core().font.clone()
     }
 
-    /// Triggers one row-shrink and restore `SIGWINCH` cycle on a controlled PTY (`DP-082`).
-    /// Returns `true` if the cycle was dispatched, `false` if not controlled or `rows <= 1`.
-    pub fn trigger_redraw(&self) -> bool {
-        let mut core = self.lock_core();
-        let mut resizes = core
-            .machine
-            .transition(TerminalEvent::RedrawRequested)
-            .into_iter()
-            .filter_map(|action| self.upstream_record(&core, action));
-        let (Some(shorter), Some(restored)) = (resizes.next(), resizes.next()) else {
-            return false;
-        };
-        let UpstreamRecord::Resize { seq, .. } = shorter else {
-            return false;
-        };
-        self.pending_redraw_token.store(seq, Ordering::Release);
-        let upstream_tx = self
-            .upstream_tx
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if upstream_tx.send(shorter).is_err() {
-            return false;
-        }
-        drop(core);
-        let pending = Arc::clone(&self.pending_redraw_token);
-        let shutdown = self.shutdown.clone();
-        drop(self.tracker.spawn(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                () = tokio::time::sleep(Duration::from_millis(REDRAW_RESTORE_MS)) => {
-                    if pending
-                        .compare_exchange(seq, 0, Ordering::AcqRel, Ordering::Acquire)
-                        .is_ok()
-                    {
-                        let _ = upstream_tx.send(restored);
-                    }
-                }
+    /// Triggers one row-shrink and restore `SIGWINCH` cycle on a controlled PTY (`DP-082`). Any
+    /// thread may call it. Returns whether the cycle started: a pane without control, or with a
+    /// single row, has none.
+    pub fn trigger_redraw(self: &Arc<Self>) -> bool {
+        let seq = {
+            let mut core = self.lock_core();
+            let actions = core.machine.transition(TerminalEvent::RedrawRequested);
+            let Some(&TerminalAction::SendResize { seq, .. }) = actions.first() else {
+                return false;
+            };
+            if !self.dispatch_locked(&core, actions) {
+                return false;
             }
-        }));
+            seq
+        };
+        let pane = Arc::downgrade(self);
+        self.tasks.spawn_after(REDRAW_SETTLE, move || {
+            if let Some(pane) = pane.upgrade() {
+                pane.settle_redraw(seq);
+            }
+        });
         true
+    }
+
+    fn settle_redraw(&self, seq: u32) {
+        let mut core = self.lock_core();
+        let actions = core
+            .machine
+            .transition(TerminalEvent::RedrawSettled { seq });
+        self.dispatch_locked(&core, actions);
     }
 
     /// Reports the grid that fits the pane's viewport. The first one mounts the pane (ADR-0095). In
@@ -99,9 +88,9 @@ impl TerminalPane {
                 TerminalEvent::GridResized { grid, cell }
             };
             let actions = core.machine.transition(event);
-            if !self.fit_vt_locked(&mut core) && recell {
+            if !core.fit_vt() && recell {
                 let same = core.vt_grid;
-                self.resize_vt_locked(&mut core, same);
+                core.resize_vt(same);
             }
             self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);

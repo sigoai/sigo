@@ -5,6 +5,7 @@ import {
   type Workspace,
   type WorkspaceInboxAccessRequestItem,
   type WorkspaceInboxItem,
+  type WorkspaceInboxMention,
   type WorkspaceInboxOwnershipTransferItem,
   type WorkspaceInviteRole,
   type TransferAcceptedNotification,
@@ -56,10 +57,14 @@ export {
 // Actionable items render in Inbox `Needs you` (invitations, access requests, and ownership transfers).
 // Informational notifications render as single lines in Inbox `Done` and clear when read.
 
+const NO_MENTIONS: readonly WorkspaceInboxMention[] = [];
+
 export interface AccountWorkspaceInboxState {
   readonly api: WorkspacesApi | undefined;
   readonly items: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
+  /** Who waits in each Workspace, the longest wait first. Undefined until the Inbox was read. */
+  readonly mentions: readonly WorkspaceInboxMention[] | undefined;
 }
 
 /**
@@ -88,6 +93,7 @@ export function useAccountWorkspaceInbox(enabled = true): AccountWorkspaceInboxS
     api,
     items: query.data?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS,
     notifications: query.data?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS,
+    mentions: query.data && (query.data.mentions ?? NO_MENTIONS),
   };
 }
 

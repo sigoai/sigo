@@ -51,6 +51,9 @@ export type ProposalView =
       readonly offline?: string;
     };
 
+/** It still asks which terminal to lend. */
+export type OpenProposalView = Exclude<ProposalView, { kind: "settled" }>;
+
 export const lentTerminalKey = ({ coreId, terminalId }: LentTerminal): string =>
   JSON.stringify([coreId, terminalId]);
 

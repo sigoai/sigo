@@ -285,6 +285,8 @@ export function createSyncTabCoordinator(
       setLeader(won);
       return won;
     } catch {
+      // Storage that cannot be used at the start is not shared either: this tab syncs for itself.
+      if (!disposed && (force || timer === null)) setLeader(true);
       return leader;
     } finally {
       claiming = false;

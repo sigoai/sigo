@@ -48,6 +48,8 @@ interface CardProps extends Omit<ViewProps, "children" | "style"> {
   radius?: CardRadius;
   /** Selected state (active account / chosen option): elevates surface to `fill`. */
   selected?: boolean;
+  /** On a sheet, whose ground is the card's own color in light: filled, so its edge shows. */
+  onSheet?: boolean | undefined;
   /** Makes the whole card tappable: renders as Pressable (defaults to `accessibilityRole="button"`). */
   onPress?: () => void;
   onLongPress?: () => void;
@@ -66,6 +68,7 @@ export function Card({
   pad = "lg",
   radius = "card",
   selected = false,
+  onSheet = false,
   onPress,
   onLongPress,
   disabled = false,
@@ -75,7 +78,7 @@ export function Card({
   style,
   ...props
 }: CardProps) {
-  const surface = selected ? "bg-fill-strong" : "bg-surface-card";
+  const surface = selected ? "bg-fill-strong" : onSheet ? "bg-fill-regular" : "bg-surface-card";
   const cardClassName = className === undefined ? surface : `${surface} ${className}`;
   const cardStyle: StyleProp<ViewStyle> = [
     { borderRadius: cardRadius(radius), ...CARD_PADDING[pad] },

@@ -42,3 +42,4 @@ packages/desktop-bridge/src/gen/
 
 # NSH generated build artifacts, type declarations, and runner workspaces
 .nsh/
+apps/web/.vitest/

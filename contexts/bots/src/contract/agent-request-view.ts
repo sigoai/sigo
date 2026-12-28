@@ -2,6 +2,7 @@
 // Presentational, like review-view.ts. All words of a request are the agent's: untrusted, never Markdown.
 import { reviewFields, type ApprovalReview } from "./approval-review.ts";
 import type { AgentRequestAnswer, AgentRequestQuestion } from "./local-tasks.ts";
+import { guardrailName } from "./policy.ts";
 import {
   settledNote,
   type AnswerDelivery,
@@ -61,12 +62,20 @@ export interface AgentRequestView {
   readonly state: AgentRequestStateView;
 }
 
-export function requestTitle({ ask }: AgentRequestView, step = 0): string {
+/** What a yes allows, without the words of the agent's own dialog. */
+const allowed = ({ command, files }: Pick<AgentRequestView, "command" | "files">) =>
+  command ? "Run this command?" : files.length === 1 ? "Change this file?" : "Change these files?";
+
+export function requestTitle({ ask, command, files }: AgentRequestView, step = 0): string {
   switch (ask.kind) {
     case "questions":
-      return ask.questions[step]?.text ?? ask.questions[0].text;
+      return ask.permission && (command || files.length > 0)
+        ? allowed({ command, files })
+        : (ask.questions[step]?.text ?? ask.questions[0].text);
     case "approval":
-      return ask.question || "Allow this?";
+      return command || files.length > 0
+        ? allowed({ command, files })
+        : ask.question || "Allow this?";
     case "terminal":
       return ask.notSignedIn ? "The agent is not signed in" : "Answer the agent in its terminal";
   }
@@ -74,7 +83,7 @@ export function requestTitle({ ask }: AgentRequestView, step = 0): string {
 
 /** Sigo's own words under the title. */
 export function requestExplanation({ ask, guardrail }: AgentRequestView): string | undefined {
-  const rule = guardrail && `${guardrail}: always asks you first.`;
+  const rule = guardrail && `${guardrailName(guardrail)}: this always comes to you.`;
   if (ask.kind !== "terminal") return rule;
   if (ask.notSignedIn) return "Open its terminal and sign in there. Then tell it to go on.";
   const why = "Sigo cannot show all of this request, so it cannot be answered here.";

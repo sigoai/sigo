@@ -1,19 +1,33 @@
-// What a Review, a failed Question and the changes left after Accept have in common on a phone (ReviewCard board,
-// platform=ios and android).
+// What a Review, a failed Question, a request of an agent and a card of the Bot have in common on a phone (ReviewCard and
+// BotDecisionCard boards, platform=ios and android).
 import type { AskingBotView, SettledLine, TaskComputerView } from "@sigo/bots/contract";
-import type { ReactNode } from "react";
+import { Children, createContext, use, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import Svg, { Circle, Path } from "react-native-svg";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { AgentMark } from "../../primitives/agent-mark/AgentMark.tsx";
 import { BotAvatar } from "../../primitives/bot-avatar/BotAvatar.tsx";
-import { Button } from "../../primitives/button/Button.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { ChatCapsule } from "../chat-thread/ChatNote.tsx";
+import { useChatLook } from "../chat-thread/useChatLook.ts";
+import { VerdictMark } from "./cardMarks.tsx";
 
 /** Where the card is shown. A chat already says who asks and where (rule A1). */
 export type DecisionCardPlace =
-  | { readonly kind: "chat"; readonly onOpenTerminal?: (() => void) | undefined }
+  /** In the text of the conversation. */
+  | { readonly kind: "chat" }
+  /**
+   * In the one card at the bottom of the conversation, above the message field (decision 0225). It has no frame of its
+   * own, and no button for words: they go in the field below.
+   */
+  | {
+      readonly kind: "bottom";
+      /** The agent that asks. */
+      readonly agent?: string | undefined;
+      /** Only used where nothing but the terminal can answer. */
+      readonly onOpenTerminal?: (() => void) | undefined;
+    }
   | {
       /** The deck of `Needs you` on Home. */
       readonly kind: "home";
@@ -24,28 +38,43 @@ export type DecisionCardPlace =
       readonly onLater: () => void;
     };
 
+/** The parts of a card at the bottom of the conversation stand closer together. */
+const Bare = createContext(false);
+
 export function CardSurface({
   label,
+  place = "chat",
   testID,
   children,
 }: {
   readonly label: string;
+  readonly place?: DecisionCardPlace["kind"] | undefined;
   readonly testID: string;
   readonly children: ReactNode;
 }) {
-  const android = useMobilePlatform() === "android";
+  const { radius } = useChatLook();
+  const bare = place === "bottom";
   return (
-    <View
-      testID={testID}
-      accessibilityLabel={label}
-      className={`${android ? "rounded-[24px]" : "rounded-[26px]"} bg-surface-card px-[18px] pb-[18px] pt-4`}
-    >
-      {children}
-    </View>
+    <Bare value={bare}>
+      <View
+        testID={testID}
+        accessibilityLabel={label}
+        className={
+          bare
+            ? "px-[18px] pb-[14px] pt-[18px]"
+            : `${radius} bg-surface-card px-[18px] pb-[18px] pt-4`
+        }
+      >
+        {children}
+      </View>
+    </Bare>
   );
 }
 
-/** Who asks when that is not already on the screen, what it is, and since when. */
+/**
+ * Who asks when that is not already on the screen, what it is, and since when. In a conversation only what is new there:
+ * the Task or the service.
+ */
 export function CardHeader({
   place,
   mark,
@@ -53,56 +82,73 @@ export function CardHeader({
   waiting,
 }: {
   readonly place: DecisionCardPlace;
-  /** A word in color before the rest. */
+  /** On Home, a word in color before the rest. */
   readonly mark?: "failed" | "guardrail" | undefined;
   readonly what: string | undefined;
   readonly waiting: string;
 }) {
+  const { strong } = useChatLook();
+  if (place.kind !== "home")
+    return (
+      what && (
+        <View className="mb-1.5 flex-row items-center gap-2">
+          {place.kind === "bottom" && place.agent !== undefined && (
+            <AgentMark agent={place.agent} />
+          )}
+          <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
+            {what}
+          </Text>
+        </View>
+      )
+    );
   return (
-    <View className="flex-row items-center gap-2.5">
-      {place.kind === "home" && place.bot && (
-        <>
-          <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} size="sm" />
-          <Text className="text-body font-semibold text-fg">{place.bot.name}</Text>
-        </>
+    <View className="mb-3 flex-row items-center gap-2.5">
+      {place.bot && (
+        <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} size="sm" />
       )}
-      {mark === "failed" && <Text className="text-label font-semibold text-danger">Failed</Text>}
-      {mark === "guardrail" && (
-        <Text className="text-label font-semibold text-status-attention">Guardrail</Text>
-      )}
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-        {what}
-      </Text>
-      <Text className="text-label text-fg-muted">{waiting}</Text>
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1} className={`text-body text-fg ${strong}`}>
+          {place.bot?.name}
+        </Text>
+        <Text numberOfLines={1} className="text-label text-fg-muted">
+          {mark === "failed" && <Text className={`text-danger ${strong}`}>{"Failed \u00b7 "}</Text>}
+          {mark === "guardrail" && (
+            <Text className={`text-status-attention ${strong}`}>{"Guardrail \u00b7 "}</Text>
+          )}
+          {what}
+        </Text>
+      </View>
+      <Text className="text-label tabular-nums text-fg-muted">{waiting}</Text>
     </View>
   );
 }
 
 export function CardTitle({ children }: { readonly children: string }) {
-  const android = useMobilePlatform() === "android";
+  const { strong } = useChatLook();
   return (
-    <Text
-      accessibilityRole="header"
-      className={`mb-1 mt-3 text-title-lg text-fg ${android ? "font-medium" : "font-semibold"}`}
-    >
-      {children}
-    </Text>
-  );
-}
-
-export function CardLabel({ children }: { readonly children: string }) {
-  return (
-    <Text
-      accessibilityRole="header"
-      className="mb-0.5 mt-[18px] text-label font-medium text-fg-muted"
-    >
+    <Text accessibilityRole="header" className={`text-title-lg text-fg ${strong}`}>
       {children}
     </Text>
   );
 }
 
 export function CardText({ children }: { readonly children: ReactNode }) {
-  return <Text className="text-callout text-fg-muted">{children}</Text>;
+  return (
+    <Text className={`mt-1 text-fg-muted ${use(Bare) ? "text-body" : "text-callout"}`}>
+      {children}
+    </Text>
+  );
+}
+
+/** What the person had sent. */
+export function CardMessage({ children }: { readonly children: string }) {
+  return (
+    <View className="mt-3 self-start rounded-[18px] bg-fill-regular px-4 py-2.5">
+      <Text accessibilityLabel={`Your message. ${children}`} className="text-callout text-fg">
+        {children}
+      </Text>
+    </View>
+  );
 }
 
 /** What a list above does not show. */
@@ -176,55 +222,94 @@ export function CardNote({
         value={value}
         onChangeText={onChange}
         textAlignVertical="top"
-        className="max-h-60 min-h-[88px] rounded-[16px] bg-fill-regular px-4 py-3 text-callout text-fg"
+        className="max-h-60 min-h-[88px] rounded-[16px] bg-fill-faint px-[14px] py-3 text-callout text-fg"
       />
     </View>
   );
 }
 
-/** Full-width buttons under each other, the first one filled. */
-export function CardActions({ children }: { readonly children: ReactNode }) {
-  return <View className="mt-[18px] gap-2">{children}</View>;
+/** The way on comes first. `row`: short answers stand beside each other. */
+export function CardActions({
+  row = false,
+  children,
+}: {
+  readonly row?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
+  if (!row) return <View className="mt-4 gap-2">{children}</View>;
+  return (
+    <View className="mt-4 flex-row gap-2">
+      {Children.map(children, (child) => (
+        <View className="flex-1">{child}</View>
+      ))}
+    </View>
+  );
 }
+
+const TONES = {
+  primary: "primary",
+  secondary: "strong",
+  ghost: "plain",
+  destructive: "danger",
+} as const;
 
 export function CardButton({
   tone,
   disabled,
+  testID,
   onPress,
   children,
 }: {
-  readonly tone: "primary" | "secondary" | "ghost" | "destructive";
+  readonly tone: keyof typeof TONES;
   readonly disabled?: boolean;
+  readonly testID?: string | undefined;
   readonly onPress: () => void;
   readonly children: string;
 }) {
   return (
-    <Button full variant={tone} disabled={disabled ?? false} onPress={onPress}>
-      {children}
-    </Button>
+    <ChatCapsule
+      label={children}
+      tone={TONES[tone]}
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+    />
   );
 }
 
 /** A small button inside the card, next to what it is about. */
 export function CardSmallButton({
   disabled = false,
+  label,
+  testID,
   onPress,
+  className = "mt-2.5 self-start",
   children,
 }: {
   readonly disabled?: boolean;
+  /** What a screen reader says when the word alone is not enough. */
+  readonly label?: string | undefined;
+  readonly testID?: string | undefined;
   readonly onPress: () => void;
+  /** Its place only. */
+  readonly className?: string | undefined;
   readonly children: string;
 }) {
+  const { strong } = useChatLook();
   return (
-    <Button
-      variant="secondary"
-      size="small"
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label ?? children}
+      accessibilityState={{ disabled }}
       disabled={disabled}
+      testID={testID}
       onPress={onPress}
-      className="mt-2.5 self-start"
+      className={`min-h-[44px] justify-center rounded-full bg-fill-strong px-[18px] active:opacity-70 ${className}`}
     >
-      {children}
-    </Button>
+      <Text className={`text-body ${strong} ${disabled ? "text-fg-disabled" : "text-fg"}`}>
+        {children}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -234,27 +319,32 @@ export function CardWaysOut({
   offline,
 }: {
   readonly place: DecisionCardPlace;
-  readonly offline: boolean;
+  readonly offline?: boolean;
 }) {
   if (place.kind === "home")
     return (
       <View className="-mb-2 mt-1.5 flex-row justify-between">
-        <QuietButton onPress={place.onLater}>Later</QuietButton>
-        {place.bot && <QuietButton onPress={place.onOpenChat}>Open chat</QuietButton>}
+        <CardQuietButton onPress={place.onLater}>Later</CardQuietButton>
+        {place.bot && <CardQuietButton onPress={place.onOpenChat}>Open chat</CardQuietButton>}
       </View>
     );
-  if (offline || !place.onOpenTerminal) return null;
+  if (offline || place.kind !== "bottom" || !place.onOpenTerminal) return null;
   return (
-    <View className="-mb-2 mt-1.5 flex-row justify-center">
-      <QuietButton onPress={place.onOpenTerminal}>Open terminal</QuietButton>
+    <View className="-mx-2 -mb-2 mt-1.5 flex-row justify-between">
+      <CardQuietButton onPress={place.onOpenTerminal}>Open terminal</CardQuietButton>
     </View>
   );
 }
 
-function QuietButton({
+/** Plain words under the answers. */
+export function CardQuietButton({
+  disabled = false,
+  testID,
   onPress,
   children,
 }: {
+  readonly disabled?: boolean | undefined;
+  readonly testID?: string | undefined;
   readonly onPress: () => void;
   readonly children: string;
 }) {
@@ -262,17 +352,27 @@ function QuietButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      testID={testID}
       onPress={onPress}
-      className={`${android ? "min-h-[48px]" : "min-h-[44px]"} justify-center px-2`}
+      className={`${android ? "min-h-[48px]" : "min-h-[44px]"} items-center justify-center px-2 active:opacity-70`}
     >
-      <Text className="text-body text-fg-muted">{children}</Text>
+      <Text
+        className={`text-callout font-medium ${disabled ? "text-fg-disabled" : "text-fg-muted"}`}
+      >
+        {children}
+      </Text>
     </Pressable>
   );
 }
 
-/** Settled: one line in the conversation. It opens the card again, without its buttons. */
+/**
+ * Settled: one line in the conversation. It opens the card again, without its buttons. An answer comes before what was
+ * asked; a result is named first, and how it ended stands at the right.
+ */
 export function SettledLineButton({
-  line,
+  line: { result, note, done },
   title,
   expanded,
   onToggle,
@@ -283,19 +383,28 @@ export function SettledLineButton({
   readonly onToggle: () => void;
 }) {
   const colors = useThemeColors();
+  const words = note === undefined ? [title, result] : [result, title, note];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ expanded }}
-      accessibilityLabel={`${line.result}, ${title}, ${line.note}`}
+      accessibilityLabel={words.join(", ")}
       onPress={onToggle}
-      className="min-h-[48px] flex-row items-center gap-2"
+      className="min-h-[48px] flex-row items-center gap-2 active:opacity-70"
     >
-      <Text className="text-body font-medium text-fg-muted">{line.result}</Text>
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-        {title}
-      </Text>
-      <Text className="text-label text-fg-muted">{line.note}</Text>
+      {done && <VerdictMark verdict="met" size={16} />}
+      <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2 py-1.5">
+        {note !== undefined && (
+          <Text numberOfLines={1} className="max-w-[50%] text-body font-medium text-fg-muted">
+            {result}
+          </Text>
+        )}
+        {/* A long note goes under it. */}
+        <Text numberOfLines={1} className="min-w-[45%] flex-1 text-body text-fg-muted">
+          {title}
+        </Text>
+        <Text className="text-label text-fg-muted">{note ?? result}</Text>
+      </View>
       <Icon
         accessible={false}
         name={expanded ? "chevron-down" : "chevron-forward"}
@@ -303,59 +412,5 @@ export function SettledLineButton({
         color={colors.fgSubtle}
       />
     </Pressable>
-  );
-}
-
-/** The marks of a verdict are neutral and differ in shape; red is for errors and for what needs you (rule A15). */
-export function VerdictMark({
-  verdict,
-  size,
-}: {
-  readonly verdict: "met" | "not_met" | "not_verified";
-  readonly size: number;
-}) {
-  const colors = useThemeColors();
-  return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      strokeWidth={2.4}
-      strokeLinejoin="round"
-      accessible={false}
-    >
-      {verdict === "met" && (
-        <Path d="M20 6 9 17l-5-5" stroke={colors.statusDone} strokeLinecap="round" />
-      )}
-      {verdict === "not_met" && (
-        <>
-          <Circle cx={12} cy={12} r={10} fill={colors.fg} />
-          <Path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke={colors.surfaceCard} strokeLinecap="round" />
-        </>
-      )}
-      {verdict === "not_verified" && (
-        <Circle cx={12} cy={12} r={8.5} stroke={colors.fg} strokeDasharray="3.5 3.2" />
-      )}
-    </Svg>
-  );
-}
-
-/** How many lines a change adds and removes. */
-export function LineCounts({
-  added,
-  removed,
-}: {
-  readonly added: number;
-  readonly removed: number;
-}) {
-  return (
-    <Text className="text-body">
-      <Text className="text-fg-diff-added">+{added}</Text>{" "}
-      <Text className="text-fg-diff-removed">
-        {"\u2212"}
-        {removed}
-      </Text>
-    </Text>
   );
 }

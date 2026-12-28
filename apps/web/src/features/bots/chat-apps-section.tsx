@@ -1,14 +1,18 @@
 import { useBotChatAccounts, useTelegramSetup } from "@sigo/chat-apps/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
-import { Check, ChevronDown, Send } from "lucide-react";
+import { Check, ChevronsUpDown, Send } from "lucide-react";
 
-import { Button, Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
+import { Button, cn, Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { QrCode } from "../../ui/qr-code.tsx";
+import { BotHomePage } from "./bot-home-card.tsx";
+import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import {
   BOT_SETTINGS_FIELD_LABEL_CLASS,
   BOT_SETTINGS_INPUT_CLASS,
+  BOT_SETTINGS_PILL_ACTION_CLASS,
+  BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
-  BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BOT_SETTINGS_VALUE_MENU_CLASS,
   BotSettingsRowText,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
@@ -20,28 +24,33 @@ interface Props {
   readonly computerName: string;
   readonly offline: boolean;
   readonly onTryAgain: () => void;
+  readonly onOpenModel: () => void;
+  readonly onBack: () => void;
 }
 
-export function ChatAppsSection({
+/** Where people reach the Bot (decision 0220), as a page of Settings (decision 0225). */
+export function ChatAppsPage({
   rpc,
   environmentKey,
   bot,
   computerName,
   offline,
   onTryAgain,
+  onOpenModel,
+  onBack,
 }: Props) {
   const api = useBotChatAccounts(environmentKey, rpc, bot.id, !offline);
   const flow = useTelegramSetup(api, { botName: bot.name, computerName, offline, onTryAgain });
   const { account, dialog, notice, row } = flow;
   return (
-    <BotSettingsSection label="Chat apps">
-      <div className="rounded-card bg-surface-group">
+    <BotHomePage title={BOT_HOME_TITLES.chatApps} to={BOT_HOME_TITLES.settings} onBack={onBack}>
+      <BotSettingsSection label={BOT_HOME_TITLES.chatApps} quiet>
         <div className={BOT_SETTINGS_ROW_CLASS}>
           {account ? (
             <>
               <Send aria-hidden="true" className="size-4 shrink-0" />
               <BotSettingsRowText title="Telegram" sub={`@${account.username}`} />
-              <span role="status" className="flex items-center gap-1 text-label text-fg-muted">
+              <span role="status" className="flex items-center gap-1.25 text-body text-fg-muted">
                 {row.connected && (
                   <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-done" />
                 )}
@@ -50,8 +59,8 @@ export function ChatAppsSection({
             </>
           ) : flow.add ? (
             <>
-              <BotSettingsRowText title="No chat apps yet" />
-              <button type="button" className={BOT_SETTINGS_TEXT_ACTION_CLASS} onClick={flow.add}>
+              <BotSettingsRowText title="No chat apps yet" soft />
+              <button type="button" className={BOT_SETTINGS_PILL_ACTION_CLASS} onClick={flow.add}>
                 Add chat app
               </button>
             </>
@@ -60,13 +69,13 @@ export function ChatAppsSection({
           )}
         </div>
         {row.help && (
-          <div className="px-2 pb-2 text-label text-fg-muted">
+          <div className="flex flex-col items-start gap-2 px-2 pb-2 text-label text-fg-muted">
             <p className="m-0">{row.help}</p>
             {row.action && (
               <button
                 type="button"
                 disabled={flow.busy}
-                className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+                className={BOT_SETTINGS_PILL_ACTION_CLASS}
                 onClick={row.action}
               >
                 {row.label}
@@ -74,73 +83,66 @@ export function ChatAppsSection({
             )}
           </div>
         )}
-        {flow.groups.length > 0 && (
-          <div className="mx-2 border-t border-line-hair py-2">
-            <h2 className="text-label font-semibold text-fg-subtle">Allowed groups</h2>
-            {flow.groups.map((group) => {
-              const access = group.access === "read" ? "Can read" : "Answer only";
-              return (
-                <div key={group.id} className="border-b border-line-hair last:border-b-0">
-                  <div className="flex min-h-11 items-center gap-2 py-1 text-body text-fg">
-                    <bdi className="min-w-0 flex-1 break-words">{group.label}</bdi>
+        {!dialog && flow.problem && (
+          <p role="alert" className="m-0 px-2 text-label text-danger">
+            {flow.problem}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="m-0 px-2 text-label text-fg-muted">
+            {notice}
+          </p>
+        )}
+      </BotSettingsSection>
+      {flow.groups.length > 0 && (
+        <BotSettingsSection label="Allowed groups" lined>
+          {flow.groups.map((group) => {
+            const access = group.access === "read" ? "Can read" : "Answer only";
+            return (
+              <div key={group.id}>
+                <div className={BOT_SETTINGS_ROW_CLASS}>
+                  <bdi className="min-w-0 flex-1 wrap-anywhere">{group.label}</bdi>
+                  <button
+                    type="button"
+                    className={BOT_SETTINGS_VALUE_MENU_CLASS}
+                    aria-haspopup="dialog"
+                    aria-label={`${group.label} access, ${access}`}
+                    disabled={!flow.editGroup}
+                    onClick={() => flow.editGroup?.(group)}
+                  >
+                    {access}
+                    <ChevronsUpDown aria-hidden="true" className="size-3" />
+                  </button>
+                </div>
+                {group.changeModel && (
+                  <div className="flex flex-col items-start gap-2 px-2 pb-2">
+                    <p className="m-0 text-label text-danger">
+                      {bot.name} cannot use this model in groups.
+                    </p>
                     <button
                       type="button"
-                      className={BOT_SETTINGS_TEXT_ACTION_CLASS}
-                      aria-haspopup="dialog"
-                      aria-label={`${group.label} access, ${access}`}
-                      disabled={!flow.editGroup}
-                      onClick={() => flow.editGroup?.(group)}
+                      disabled={offline}
+                      className={BOT_SETTINGS_PILL_ACTION_CLASS}
+                      onClick={onOpenModel}
                     >
-                      {access}
-                      <ChevronDown aria-hidden="true" className="size-3" />
+                      Change model
                     </button>
                   </div>
-                  {group.changeModel && (
-                    <>
-                      <p className="text-label text-danger">
-                        {bot.name} cannot use this model in groups.
-                      </p>
-                      <button
-                        type="button"
-                        disabled={offline}
-                        className={BOT_SETTINGS_TEXT_ACTION_CLASS}
-                        onClick={() =>
-                          document
-                            .querySelector<HTMLElement>('[data-slot="bot-model-settings"]')
-                            ?.scrollIntoView({ block: "start" })
-                        }
-                      >
-                        Change model
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {flow.remove && (
-          <div className="mx-2 border-t border-line-hair py-1">
-            <button
-              type="button"
-              disabled={offline || flow.busy || api.accounts.isError}
-              className={BOT_SETTINGS_TEXT_ACTION_CLASS}
-              onClick={flow.remove}
-            >
-              Remove...
-            </button>
-          </div>
-        )}
-      </div>
-      {!dialog && flow.problem && (
-        <p role="alert" className="text-label text-danger">
-          {flow.problem}
-        </p>
+                )}
+              </div>
+            );
+          })}
+        </BotSettingsSection>
       )}
-      {notice && (
-        <p role="status" className="mt-2 text-label text-fg-muted">
-          {notice}
-        </p>
+      {flow.remove && (
+        <button
+          type="button"
+          disabled={offline || flow.busy || api.accounts.isError}
+          className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, "text-danger")}
+          onClick={flow.remove}
+        >
+          Remove...
+        </button>
       )}
       <Dialog
         open={!!dialog}
@@ -273,6 +275,6 @@ export function ChatAppsSection({
           </DialogContent>
         )}
       </Dialog>
-    </BotSettingsSection>
+    </BotHomePage>
   );
 }

@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 import {
-  COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES,
+  INLINE_ATTACHMENT_TYPES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   type CollabRoomRouteMatch,
@@ -99,10 +99,10 @@ export function workspaceAttachmentR2Prefix(workspaceId: string): string {
   return `workspaces/${workspaceId}/attachments/`;
 }
 
-/** Returns whether a MIME type is permitted for Workspace description image attachments. */
-export function isAllowedCollabAttachmentMimeType(contentType: string): boolean {
+/** Whether an attachment of this type is shown in the page. */
+export function isInlineAttachmentType(contentType: string): boolean {
   const normalized = (contentType.split(";")[0] ?? "").trim().toLowerCase();
-  return (COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES as readonly string[]).includes(normalized);
+  return (INLINE_ATTACHMENT_TYPES as readonly string[]).includes(normalized);
 }
 
 const SAFE_ATTACHMENT_ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -161,6 +161,14 @@ export function readWorkspaceAttachmentRoute(
     return { workspaceId, attachmentId, mode: "get" };
   }
   return undefined;
+}
+
+/** The path of an attachment as the Service writes it, or undefined for every other address. */
+export function readAttachmentPath(url: string): string | undefined {
+  const route = readWorkspaceAttachmentRoute(url);
+  return route?.mode === "get"
+    ? workspaceAttachmentPath(route.workspaceId, route.attachmentId)
+    : undefined;
 }
 
 function decodeSegment(segment: string): string | undefined {

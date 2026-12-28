@@ -85,6 +85,7 @@ function FixtureApp() {
             codex: boot.state === "notInstalled" ? "missing" : "available",
             opencode: "available",
             antigravity: "available",
+            pi: "available",
           })}
           onDispatch={dispatch}
         />

@@ -6,7 +6,7 @@ import { SkillList, skillToggleRef } from "./bot-skill-rows.tsx";
 import { useBotSkills } from "./skills-api.ts";
 
 /**
- * Skills in Materials: turns them on and off, and opens one, or Add a skill, as a page over it.
+ * Skills of one Bot: turns them on and off, and opens one, or Add a skill, as a page of their own.
  */
 export function BotSkillsSection({
   environmentId,
@@ -14,12 +14,14 @@ export function BotSkillsSection({
   botName,
   onOpenSkill,
   onImportSkill,
+  onBack,
 }: {
   readonly environmentId: string;
   readonly botId: string;
   readonly botName: string;
   readonly onOpenSkill: (slug: string) => void;
   readonly onImportSkill: () => void;
+  readonly onBack: () => void;
 }) {
   const { skills, toggleSkill } = useBotSkills(environmentId, botId);
   const now = useNow();
@@ -44,6 +46,7 @@ export function BotSkillsSection({
       onToggle={handleToggle}
       onOpen={onOpenSkill}
       onImport={onImportSkill}
+      onBack={onBack}
     />
   );
 }

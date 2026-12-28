@@ -13,6 +13,7 @@ export const WORKSPACE_DATA = ["demo", "empty", "large"] as const;
 export type WorkspaceData = (typeof WORKSPACE_DATA)[number];
 
 const LARGE_TASKS = 10_000;
+const LARGE_COMMENTS = 50_000;
 
 export type WorkspaceDataResult =
   | { readonly state: "kept" }
@@ -68,6 +69,7 @@ export async function writeWorkspaceData(
       ownerAccountIds: [ada.accountId],
       nested: true,
       labels: true,
+      comments: LARGE_COMMENTS,
     });
   } finally {
     await service.dispose();

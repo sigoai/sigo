@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import {
   useWorkspaceSyncCollection,
   type UseWorkspaceSyncCollectionResult,
@@ -6,9 +7,14 @@ import {
 import { useMemo } from "react";
 
 import {
+  createTaskDiscussion,
+  createTaskFollowers,
   taskStatusesCollectionDescriptor,
+  taskUpdatesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
+  type TaskDiscussionState,
+  type TaskFollowersState,
 } from "../client.ts";
 import {
   DEFAULT_TASK_STATUSES,
@@ -21,9 +27,13 @@ import {
   type TaskLabelIndex,
   type TaskRow,
   type TaskStatusRow,
+  type TaskUpdate,
   type TaskViewRow,
 } from "../contract.ts";
 import { buildTaskListRows } from "../domain/task-list-rows.ts";
+
+// This package is built without the React Compiler, so its hooks memoize by hand: a discussion keeps its open partition,
+// and derived rows keep their identity for the clients that measure them.
 
 export {
   TASK_SYNC_COLLECTIONS,
@@ -77,6 +87,33 @@ export function useWorkspaceTaskStatuses(
     items: result.items.length > 0 ? result.items : DEFAULT_TASK_STATUSES,
     isReady: result.isReady,
   };
+}
+
+/**
+ * What was said about one Task, oldest thread first. The Task is open for as long as this is used, and a
+ * thread that did not change stays the same object.
+ */
+export function useTaskDiscussion(
+  session: WorkspaceSyncSession,
+  taskId: string,
+): TaskDiscussionState {
+  const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
+  return useStore(discussion, (state) => state);
+}
+
+/** Who follows one Task. It is open for as long as this is used. */
+export function useTaskFollowers(
+  session: WorkspaceSyncSession,
+  taskId: string,
+): TaskFollowersState {
+  const followers = useMemo(() => createTaskFollowers(session, taskId), [session, taskId]);
+  return useStore(followers, (state) => state);
+}
+
+/** What is new for this person, by Task. It keeps its identity until something in it changes. */
+export function useTaskUpdates(session: WorkspaceSyncSession): ReadonlyMap<string, TaskUpdate> {
+  const { items } = useWorkspaceSyncCollection(session, taskUpdatesCollectionDescriptor);
+  return useMemo(() => new Map(items.map((update) => [update.id, update])), [items]);
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

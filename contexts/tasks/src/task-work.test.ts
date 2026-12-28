@@ -42,7 +42,7 @@ async function fixture() {
     verifyOutgoing: true,
     mutationRetentionMs: 50,
     now: () => now,
-    modules: [createTasksWorkspaceModule(async (id) => links.get(id))],
+    modules: [createTasksWorkspaceModule({ resolveEnvironment: async (id) => links.get(id) })],
   });
   await kernel.applyRosterSnapshot(roster, { init: true });
   const mutate = (type: string, payload: object, mutationId: string, accountId = "leen") =>

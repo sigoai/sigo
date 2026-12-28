@@ -2,7 +2,7 @@
 
 mod commands;
 pub(crate) mod resolve;
-mod skills;
+pub(crate) mod skills;
 pub(crate) mod transcript;
 
 use std::fs;
@@ -23,10 +23,10 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, Setting, Settings, TerminalFacts,
     Unreadable, VersionRange,
 };
-use crate::keys::{KeyFacts, OwnWords, Refusal};
+use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::Source;
-use crate::look::ScreenFacts;
+use crate::look::{Field, ScreenFacts};
 use crate::paint::Screen;
 use crate::words;
 
@@ -38,6 +38,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         below: [1, 7, 0],
     },
     screen: ScreenFacts {
+        field: Field::Marked,
         marks: &['>', '\u{276f}'],
         examples: &[],
         suggests: false,
@@ -49,7 +50,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: Some("esc"),
         hands_back: false,
-        completes: false,
+        completes: Completes::Nothing,
     },
     find,
     commands: commands::list,
@@ -97,6 +98,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToke
             }),
             first_line_counts: false,
             before: None,
+            table: None,
         },
         permission: None,
         subagents: None,

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · What a Bot sends in Lark</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.lc{box-sizing:border-box;width:680px;min-height:760px;display:flex;flex-direction:column;background:var(--surface-canvas);color:var(--fg);font:14px/22px var(--font-sans);-webkit-font-smoothing:antialiased}
+.lc *{box-sizing:border-box}
+.lc h1,.lc h2,.lc p,.lc ol,.lc pre{margin:0;padding:0;list-style:none}
+.lc .meta{padding:16px 24px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.lc .meta h1{font-size:13px;line-height:20px;font-weight:600;color:var(--fg)}
+.lc header.meta{border-bottom:1px solid var(--line-hair)}
+.lc footer.meta{border-top:1px solid var(--line-hair)}
+.lc .meta code{font-family:var(--font-mono)}
+.lc .place{padding:14px 24px 0;font-size:13px;line-height:20px;color:var(--fg-subtle);text-align:center}
+.lc .chat{flex:1;display:flex;flex-direction:column;gap:18px;padding:16px 24px 24px}
+.lc .msg{display:flex;gap:10px}
+.lc .msg.reply{margin-left:42px}
+.lc .face{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);color:var(--fg-muted);font-size:13px;line-height:20px;font-weight:500}
+.lc .body{min-width:0;flex:1;display:flex;flex-direction:column;align-items:flex-start}
+.lc .who{font-size:12px;line-height:16px;margin-bottom:4px;color:var(--fg-subtle)}
+.lc .bubble{max-width:460px;padding:8px 12px;border-radius:var(--radius-row);background:var(--fill-regular);text-wrap:pretty}
+.lc .at{color:var(--label-blue)}
+.lc .picture{width:176px;height:112px;display:grid;place-items:center;border-radius:var(--radius-row);background:var(--fill-regular);color:var(--fg-subtle)}
+.lc .reaction{margin-top:6px;padding:2px 8px;border-radius:var(--radius-capsule);background:var(--fill-regular);font-size:12px;line-height:18px;color:var(--fg-muted)}
+.lc .card{width:460px;max-width:100%;display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-row);background:var(--surface-card);text-wrap:pretty}
+.lc .card.compact{width:360px}
+.lc .card h2{font-size:15px;line-height:22px;font-weight:600}
+.lc .card h3{margin:2px 0 -6px;font-size:14px;line-height:22px;font-weight:600}
+.lc .now{display:flex;align-items:center;gap:8px}
+.lc .now svg{flex:none;color:var(--fg-subtle)}
+.lc .now.yes svg{color:var(--status-done)}
+.lc .now.warn svg{color:var(--danger)}
+.lc .now span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc .now.past{color:var(--fg-muted)}
+.lc .card button{min-height:32px;padding:0 12px;border:1px solid var(--line-control);border-radius:var(--radius-inner);background:none;color:inherit;font:inherit;text-align:center}
+.lc .card .stop{min-height:26px;padding:0 8px;font-size:12px;line-height:18px}
+.lc .card .main{align-self:flex-start}
+.lc .choices{display:flex;flex-direction:column;gap:8px}
+.lc .grey{font-size:12px;line-height:18px;color:var(--fg-subtle)}
+.lc pre{padding:10px 12px;border-radius:var(--radius-inner);background:var(--fill-faint);font:12px/20px var(--font-mono);white-space:pre-wrap}
+.lc .table{border:1px solid var(--line);border-radius:var(--radius-inner);font-size:13px;line-height:20px;font-variant-numeric:tabular-nums}
+.lc .table>div{display:grid;grid-template-columns:repeat(3,1fr)}
+.lc .table>div+div{border-top:1px solid var(--line)}
+.lc .table b,.lc .table span{padding:6px 10px;font-weight:400}
+.lc .table b{font-weight:500;background:var(--fill-faint)}
+</style>
+</helmet>
+<!-- What Iris sends to Lark (ADR-0119, decision 0226). Lark draws the chat, the names, the frame of a card, its buttons and colors; they are sketched here in Sigo's grays and are not a design. What this board settles is what a message holds: its words, its order and which card JSON 2.0 elements it uses, named at the bottom -->
+<div class="lc {{themeClass}}" data-moment="{{moment}}">
+  <header class="meta"><h1>{{title}}</h1><p>{{why}}</p></header>
+  <p class="place">{{place}}</p>
+  <ol class="chat" aria-label="Chat in Lark, sketched">
+    <sc-for list="{{messages}}" as="m" hint-placeholder-count="2">
+      <li class="msg {{m.reply}}">
+        <span class="face" aria-hidden="true">{{m.letter}}</span>
+        <div class="body">
+          <span class="who">{{m.who}}</span>
+          <sc-if value="{{m.text}}" hint-placeholder-val="{{ true }}"><p class="bubble"><sc-if value="{{m.at}}" hint-placeholder-val="{{ false }}"><span class="at">{{m.at}}</span> </sc-if>{{m.text}}</p></sc-if>
+          <sc-if value="{{m.picture}}" hint-placeholder-val="{{ false }}"><div class="picture" role="img" aria-label="A screenshot"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="10" r="1.500"></circle><path d="m4 18 5-4 3 2 4-4 4 4"></path></svg></div></sc-if>
+          <sc-if value="{{m.card}}" hint-placeholder-val="{{ false }}">
+            <article class="card {{m.card.size}}" aria-label="Card from Iris">
+              <sc-if value="{{m.card.title}}" hint-placeholder-val="{{ false }}"><h2>{{m.card.title}}</h2></sc-if>
+              <sc-if value="{{m.card.line}}" hint-placeholder-val="{{ false }}">
+                <div class="now {{m.card.tone}}">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.card.icon}}"></path></svg>
+                  <span>{{m.card.line}}</span>
+                  <sc-if value="{{m.card.stop}}" hint-placeholder-val="{{ false }}"><button type="button" class="stop">Stop</button></sc-if>
+                </div>
+              </sc-if>
+              <sc-for list="{{m.card.parts}}" as="p" hint-placeholder-count="1">
+                <sc-if value="{{p.head}}" hint-placeholder-val="{{ false }}"><h3>{{p.head}}</h3></sc-if>
+                <sc-if value="{{p.say}}" hint-placeholder-val="{{ true }}"><p>{{p.say}}</p></sc-if>
+                <sc-if value="{{p.code}}" hint-placeholder-val="{{ false }}"><pre>{{p.code}}</pre></sc-if>
+                <sc-if value="{{p.rows}}" hint-placeholder-val="{{ false }}"><div class="table" role="table"><div role="row"><b role="columnheader">Day</b><b role="columnheader">Receipts</b><b role="columnheader">Sent twice</b></div><sc-for list="{{p.rows}}" as="r" hint-placeholder-count="3"><div role="row"><span role="cell">{{r.day}}</span><span role="cell">{{r.all}}</span><span role="cell">{{r.twice}}</span></div></sc-for></div></sc-if>
+              </sc-for>
+              <sc-if value="{{m.card.choices}}" hint-placeholder-val="{{ false }}"><div class="choices"><sc-for list="{{m.card.choices}}" as="c" hint-placeholder-count="2"><button type="button">{{c}}</button></sc-for></div></sc-if>
+              <sc-if value="{{m.card.button}}" hint-placeholder-val="{{ false }}"><button type="button" class="main">{{m.card.button}}</button></sc-if>
+              <sc-if value="{{m.card.grey}}" hint-placeholder-val="{{ false }}"><p class="grey">{{m.card.grey}}</p></sc-if>
+            </article>
+          </sc-if>
+          <sc-if value="{{m.reaction}}" hint-placeholder-val="{{ false }}"><span class="reaction">{{m.reaction}}</span></sc-if>
+        </div>
+      </li>
+    </sc-for>
+  </ol>
+  <footer class="meta"><p>Sent as: <code>{{made}}</code></p></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"moment":{"editor":"enum","options":["arrived","quick","working","workingGroup","answered","answeredGroup","stopped","failed","long","decision","question","chosen","textOnly","private","notAllowed"],"default":"working"},"$preview":{"width":680,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const moment = this.props.moment ?? 'working';
+    const icons = { time: 'M8 2.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11ZM8 5v3l2 1.500', yes: 'm3 8.500 3.300 3.300L13 5', stop: 'M4.500 4.500h7v7h-7Z', warn: 'M8 2.500 14 13H2ZM8 6.500v3M8 11.300v.1' };
+    const ask = (text, more) => ({ who: 'zio-314', letter: 'Z', text, ...more });
+    const mei = (text, more) => ({ who: 'Mei', letter: 'M', text, ...more });
+    const say = (text, more) => ({ who: 'Iris for Payments', letter: 'I', text, ...more });
+    const card = (c, more) => ({ who: 'Iris for Payments', letter: 'I', card: { parts: [], size: '', tone: '', ...c }, ...more });
+    const line = (icon, words, more) => ({ size: 'compact', icon: icons[icon], line: words, tone: icon === 'yes' ? 'yes past' : icon === 'warn' ? 'warn past' : icon === 'stop' ? 'past' : '', ...more });
+    const seen = { reaction: 'OnIt  Iris for Payments' };
+    const asked = ask('Why did some receipts arrive twice on Friday?', seen);
+    const groupAsked = mei('Which test covers the Safari button?', { at: '@Iris for Payments', ...seen });
+    const answer = card({ parts: [{ say: 'The payment provider waits 10 seconds for an answer. On Friday the webhook took 12, so the provider sent the same payment again, and each call wrote a receipt.' }, { say: '37 people got two receipts. Nobody paid twice.' }] });
+    const direct = 'Direct chat', group = 'Payments team';
+    const status = 'column_set, div with standard_icon, button (callback)';
+    const settled = 'div with standard_icon';
+    const [title, why, place, messages, made] = {
+      arrived: ['The message arrives', 'A reaction at once, before a model is asked. In a group only on a message that mentions Iris.', direct, [asked], 'reaction OnIt'],
+      quick: ['The answer is there within 3 seconds', 'No card in between.', direct, [ask('Is the payment page up?', seen), card({ parts: [{ say: 'Yes. It opened in 0.8 seconds just now.' }] })], 'markdown'],
+      working: ['It takes longer, direct chat', 'One card with the step it is at. The step changes in place, and nobody is notified.', direct, [asked, card(line('time', 'Reading Friday’s webhook log', { stop: true }))], status],
+      workingGroup: ['It takes longer, group', 'In a thread under the question, and without the step: it could name a file, a tool or a connection. Stop works for Mei, who asked, and for the owner.', group, [groupAsked, card(line('time', 'Working', { stop: true }), { reply: 'reply' })], status],
+      answered: ['The answer, direct chat', 'The card shrinks to one line. The answer is a message of its own, so that it can notify.', direct, [asked, card(line('yes', 'Done in 42 seconds')), answer], settled + '; then markdown'],
+      answeredGroup: ['The answer, and going on in the thread', 'Mei mentioned Iris in this thread, so the next question needs no mention. It gets no reaction, because Iris may stay silent on it.', group, [
+        groupAsked, card(line('yes', 'Done in 18 seconds'), { reply: 'reply' }),
+        card({ parts: [{ say: 'The checkout test opens the pay window in Safari 17 and presses the button. Safari 16 is not covered.' }] }, { reply: 'reply' }),
+        mei('And with pop-ups blocked?', { reply: 'reply' }),
+        card({ parts: [{ say: 'Yes, in the same test. It expects the message that asks to allow pop-ups.' }] }, { reply: 'reply' })
+      ], settled + '; then markdown'],
+      stopped: ['Stopped', 'The line says who stopped it. No other message follows.', direct, [asked, card(line('stop', 'Stopped by zio-314'))], settled],
+      failed: ['Failed', 'What happened and what to do come as a message, so that it can notify. In a group it is only: I could not finish this. My owner can see why in Sigo.', direct, [
+        asked, card(line('warn', 'Not finished')),
+        card({ parts: [{ say: 'I could not finish this, because the model did not answer. Send your message again, or choose another model in Sigo.' }], button: 'Open in Sigo' })
+      ], settled + '; then markdown, button (open_url)'],
+      long: ['A long answer', 'Split below 30 KB, never inside a code block, with three tables at most in a card. The next part follows as the next message.', direct, [
+        card({ parts: [
+          { head: 'What happened' }, { say: 'The webhook wrote a receipt for every call, also when the same payment came again.' },
+          { rows: [{ day: 'Thu, Dec 17', all: '1,180', twice: '0' }, { day: 'Fri, Dec 18', all: '1,204', twice: '37' }, { day: 'Sat, Dec 19', all: '964', twice: '0' }] },
+          { head: 'What stops it' }, { say: 'Look for the receipt before sending it:' },
+          { code: 'if (await receipts.exists(payment.id)) return\nawait receipts.send(payment)' }
+        ] }),
+        card({ parts: [{ head: 'What is left' }, { say: 'The 37 people have not been told yet. I can write the message for them.' }] })
+      ], 'markdown (headings, table, code block); then markdown'],
+      decision: ['A decision for a Trusted device', 'What it is about and one button that opens it. Lark never approves, declines or accepts, and an answer typed here does not either.', direct, [
+        card({ title: 'Iris needs your approval', parts: [{ say: 'Add an index to the orders table?' }], button: 'Open in Sigo', grey: 'You can answer this only in Sigo.' })
+      ], 'header, markdown, button (open_url), markdown'],
+      question: ['A Question, direct chat', 'A press is the same as typing that answer, and counts only from the paired owner. A group never sees it.', direct, [
+        card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], choices: ['Only Friday', 'The last 30 days'], grey: 'Or type your answer.' })
+      ], 'header, markdown, button (callback) for each choice, markdown'],
+      chosen: ['A Question, answered', 'The buttons are gone, wherever it was answered: here, by typing or in Sigo. A late second press finds nothing to press.', direct, [
+        card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], grey: 'You answered: The last 30 days' }),
+        card(line('time', 'Reading the receipts of 30 days', { stop: true }))
+      ], 'header, markdown, markdown; then ' + status],
+      textOnly: ['Not a text message', 'For pictures, files, voice and stickers, until Iris can read them.', direct, [ask('', { picture: true }), say('I can only read text for now. Tell me in words what you want me to see.')], 'text'],
+      private: ['Somebody else, direct chat', 'At most once an hour. It does not say who the owner is.', direct, [{ who: 'Priya', letter: 'P', text: 'Hi, can you look up an order for me?' }, say('This Bot is private.')], 'text'],
+      notAllowed: ['A group that is not allowed', 'Once in each group, after the first mention. Then nothing.', 'Design Crit', [mei('Can you summarize this?', { at: '@Iris for Payments' }), say('My owner has to allow this group in Sigo before I can answer here.', { reply: 'reply' })], 'text']
+    }[moment];
+    return { theme, themeClass: 'sd-' + theme, moment, title, why, place, messages, made };
+  }
+}
+</script>
+</body>
+</html>

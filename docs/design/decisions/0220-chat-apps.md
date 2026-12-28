@@ -9,6 +9,10 @@ date: 2026-12-28
 
 > SIGO-1343, under [ADR-0109](../../adr/0109-chat-apps.md) and [ADR-0105](../../adr/0105-outside-conversations.md). Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html). SIGO-1345 implements setup and account states. SIGO-1349 implements groups.
 
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Chat apps is a row of Settings that says `Telegram` or `None` and opens a page of its own, on every device. The section between Connectors and Computer and the More menu of the phone are gone; the steps, the states and the words below stay.
+
+> Extended by [0226](./0226-lark-as-a-chat-app.md) (2026-12-28): Lark is the second choice of Add chat app, a Bot can have both, and each account has its own `Remove Telegram...` or `Remove Lark...` at the end of its block.
+
 ## Where it lives
 
 People reach Iris in Telegram. The owner needs to know which account answers, who can speak as them and what a group can see. The account belongs to Iris and its token stays on the computer where Iris works.

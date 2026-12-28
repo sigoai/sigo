@@ -12,7 +12,7 @@ use sigo_os_service::ServiceError as DaemonServiceError;
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_service_client::DETAIL_REQUIRED_VERSION;
-use sigo_service_client::ServiceError;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, ServiceError};
 use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::{DocumentId, EnvironmentId, WorkspaceMutationId};
 
@@ -90,6 +90,8 @@ pub enum FailureContext<'a> {
     /// A Workspace write sent to the Service.
     WorkspaceWrite {
         project_write: bool,
+        /// Whether the Service's own words say why it refused, such as who deleted the Task.
+        explained: bool,
         mutation_id: &'a WorkspaceMutationId,
     },
     /// Opening (`saving: false`) or saving a Document.
@@ -149,8 +151,9 @@ impl CliError {
             Context::WorkspaceRead => workspace_read(&error),
             Context::WorkspaceWrite {
                 project_write,
+                explained,
                 mutation_id,
-            } => workspace_write(&error, project_write, mutation_id),
+            } => workspace_write(&error, project_write, explained, mutation_id),
             Context::DocumentEditor {
                 document_id,
                 saving,
@@ -872,6 +875,7 @@ fn service_code(error: &DomainError) -> Option<&str> {
 fn workspace_write(
     error: &DomainError,
     project_write: bool,
+    explained: bool,
     mutation_id: &WorkspaceMutationId,
 ) -> CliError {
     const REJECTED: &str =
@@ -905,13 +909,12 @@ fn workspace_write(
         return unconfirmed_service_write(mutation_id);
     }
     if service_code(error) == Some("GUEST_READ_ONLY") {
-        return usage("Guests can only view this Workspace.", next);
+        return usage(GUEST_REFUSAL_MESSAGE, next);
     }
-    // Project rules, such as a duplicate name, are only known to the Service.
     let reason = error
         .details
         .get(DETAIL_SERVICE_MESSAGE)
-        .filter(|_| project_write)
+        .filter(|_| explained)
         .map(|message| sanitize_display(message))
         .filter(|message| !message.trim().is_empty());
     usage(reason.unwrap_or_else(|| REJECTED.to_owned()), next)

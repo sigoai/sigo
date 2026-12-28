@@ -5,7 +5,6 @@ import {
 } from "@sigo/workspaces/server";
 
 import {
-  COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   START_TASK_WORK_MUTATION,
   END_TASK_WORK_MUTATION,
@@ -27,7 +26,6 @@ import {
   SEARCH_TASK_LABELS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
-  TASK_COMMENTS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
@@ -42,7 +40,6 @@ import {
   UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
-  taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
@@ -68,6 +65,7 @@ import {
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
+import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
 import {
   CREATE_TASK_VIEW_MUTATION,
   DELETE_TASK_VIEW_MUTATION,
@@ -76,6 +74,8 @@ import {
   UPDATE_TASK_VIEW_MUTATION,
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import { forgetDeletedTaskComments } from "./task-comment-changes.ts";
+import { TASK_COMMENT_MUTATIONS, readTaskCommentCollections } from "./task-comment-module.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -89,6 +89,12 @@ import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-lab
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
+import { releaseTasksOfMember } from "./task-member-departure.ts";
+import {
+  markAllMentionSummaries,
+  publishMentionSummaries,
+  type PublishMentionSummaries,
+} from "./task-mention-summary.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -105,7 +111,7 @@ import {
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCreateTask } from "./task-store-create.ts";
-import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
+import { handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleTaskBoardMove, handleTaskManualOrder } from "./task-store-manual-order.ts";
@@ -134,8 +140,8 @@ import {
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { readTaskUpdates } from "./task-updates.ts";
 import {
-  deletePrivateTaskViews,
   handleCreateTaskView,
   handleDeleteTaskView,
   handleRestoreTaskView,
@@ -191,9 +197,14 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 // never calls `CollabRoom` directly, and handles member departure & 30-day permanent purge alarms.
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
-export function createTasksWorkspaceModule(
-  resolveEnvironment?: ResolveEnvironment,
-): WorkspaceContentModule {
+export function createTasksWorkspaceModule({
+  resolveEnvironment,
+  publishMentions = () => Promise.resolve(),
+}: {
+  readonly resolveEnvironment?: ResolveEnvironment;
+  /** Copies who waits for whom to where the account Inbox reads it. */
+  readonly publishMentions?: PublishMentionSummaries | undefined;
+} = {}): WorkspaceContentModule {
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
@@ -202,49 +213,47 @@ export function createTasksWorkspaceModule(
       [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
       [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
     },
-    mutations: {
-      [START_TASK_WORK_MUTATION]: handleStartWork,
-      [END_TASK_WORK_MUTATION]: handleEndWork,
-      ...Object.fromEntries(
-        Object.entries({
-          [CREATE_TASK_MUTATION]: handleCreateTask,
-          [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
-          [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
-          [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
-          [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
-          [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
-          [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
-          [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
-          [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
-          [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
-          [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
-          [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
-          [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
-          [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
-          [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
-          [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
-          [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
-          [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
-          [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
-          [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
-          [UPDATE_TASK_MUTATION]: handleUpdateTask,
-          [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
-          [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
-          [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
-          [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
-          [MOVE_TASK_MUTATION]: handleMoveTask,
-          [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
-          [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
-          [DELETE_TASK_MUTATION]: handleDeleteTask,
-          [RESTORE_TASK_MUTATION]: handleRestoreTask,
-          [COMMENT_TASK_MUTATION]: handleCommentTask,
-          [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
-          [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
-          [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
-          [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
-        }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
-      ),
-    },
+    mutations: Object.fromEntries(
+      Object.entries({
+        [START_TASK_WORK_MUTATION]: handleStartWork,
+        [END_TASK_WORK_MUTATION]: handleEndWork,
+        [CREATE_TASK_MUTATION]: handleCreateTask,
+        [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
+        [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
+        [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
+        [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
+        [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
+        [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
+        [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
+        [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
+        [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
+        [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
+        [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
+        [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
+        [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
+        [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
+        [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
+        [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
+        [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
+        [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
+        [UPDATE_TASK_MUTATION]: handleUpdateTask,
+        [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
+        [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
+        [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
+        [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
+        [MOVE_TASK_MUTATION]: handleMoveTask,
+        [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
+        [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
+        [DELETE_TASK_MUTATION]: handleDeleteTask,
+        [RESTORE_TASK_MUTATION]: handleRestoreTask,
+        ...TASK_COMMENT_MUTATIONS,
+        [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
+        [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
+        [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
+        [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
+      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
+    ),
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
@@ -315,6 +324,7 @@ export function createTasksWorkspaceModule(
       );
 
       return [
+        { collection: TASK_UPDATES_COLLECTION, items: readTaskUpdates(tx, accountId) },
         { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
@@ -337,15 +347,9 @@ export function createTasksWorkspaceModule(
               WHERE ${taskCompletionEventPredicate}`)
             .map((raw) => taskCompletionSchema.parse(raw)),
         },
-        {
-          collection: TASK_COMMENTS_COLLECTION,
-          items: tx
-            .all(`SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
-            FROM task_comments ORDER BY created_at, id`)
-            .map((raw) => taskCommentSchema.parse(raw)),
-        },
       ];
     },
+    readDeferredSnapshot: readTaskCommentCollections,
     hooks: {
       onWorkspaceInitialized: async (ctx) => {
         await ctx.runSystemTransaction((txCtx) => {
@@ -354,7 +358,7 @@ export function createTasksWorkspaceModule(
       },
       onMemberRemoved: (ctx, event) =>
         ctx.runSystemTransaction((txCtx) => {
-          deletePrivateTaskViews(txCtx, event.accountId);
+          releaseTasksOfMember(txCtx, event.accountId);
           clearAssignments(txCtx, event, false);
         }),
       onMemberRoleChanged: async (ctx, event) => {
@@ -362,6 +366,7 @@ export function createTasksWorkspaceModule(
           await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
         }
       },
+      onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {
       // Only roots project this reference. Clear old stored child references too.
@@ -377,8 +382,10 @@ export function createTasksWorkspaceModule(
       }
     },
     async onAlarm(ctx) {
+      await publishMentionSummaries(ctx, publishMentions);
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
+      await forgetDeletedTaskComments(ctx);
     },
   };
 }

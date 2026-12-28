@@ -45,6 +45,21 @@ const CALLOUT_META: Readonly<
   CAUTION: { label: "Caution", icon: OctagonAlert, iconClass: "text-danger" },
 };
 
+/** The icon of a callout where its kind cannot be changed. */
+export function CalloutIcon({ variant }: { readonly variant: CollabCalloutVariant }) {
+  const { label, icon: Icon, iconClass } = CALLOUT_META[variant];
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      contentEditable={false}
+      className={cn("sigo-collab-callout-icon", iconClass)}
+    >
+      <Icon aria-hidden className="size-4" />
+    </span>
+  );
+}
+
 function nextCalloutVariant(current: CollabCalloutVariant): CollabCalloutVariant {
   const index = COLLAB_CALLOUT_VARIANTS.indexOf(current);
   const next = COLLAB_CALLOUT_VARIANTS[(index + 1) % COLLAB_CALLOUT_VARIANTS.length];
@@ -116,13 +131,7 @@ function CalloutNodeView(props: NodeViewProps) {
           <Icon aria-hidden className="size-4" />
         </button>
       ) : (
-        <span
-          aria-label={`Callout: ${meta.label}`}
-          contentEditable={false}
-          className={cn("sigo-collab-callout-icon", meta.iconClass)}
-        >
-          <Icon aria-hidden className="size-4" />
-        </span>
+        <CalloutIcon variant={variant} />
       )}
       <NodeViewContent className="sigo-collab-callout-body min-w-0 flex-1" />
     </NodeViewWrapper>

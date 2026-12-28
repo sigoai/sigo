@@ -24,6 +24,7 @@ export function syncStoreSchemaSql(prefix: string): {
   readonly createTables: string;
   readonly addMutationChanges: string;
   readonly addChangeAudience: string;
+  readonly addChangeNeverShared: string;
 } {
   const { meta, changes, mutations, alarms } = syncStoreTables(prefix);
   return {
@@ -63,6 +64,7 @@ export function syncStoreSchemaSql(prefix: string): {
     `,
     addMutationChanges: `ALTER TABLE ${mutations} ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';`,
     addChangeAudience: `ALTER TABLE ${changes} ADD COLUMN audience_account_id TEXT;`,
+    addChangeNeverShared: `ALTER TABLE ${changes} ADD COLUMN never_shared INTEGER NOT NULL DEFAULT 0;`,
   };
 }
 
@@ -78,5 +80,6 @@ export const syncStoreMigrations: NamespaceMigrationSet = {
       sql: sql.createTables + sql.addMutationChanges,
     },
     { version: 2, name: "add_change_audience", sql: sql.addChangeAudience },
+    { version: 3, name: "add_change_never_shared", sql: sql.addChangeNeverShared },
   ],
 };

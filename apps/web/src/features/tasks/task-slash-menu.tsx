@@ -3,7 +3,6 @@ import type { Editor } from "@tiptap/core";
 import {
   DOCUMENT_SLASH_ITEMS,
   DocumentSlashMenu,
-  applyDocumentSlashItem,
   filterDocumentSlashItems,
   type ActiveDocumentSlashCommand,
   type DocumentSlashBlockId,
@@ -52,16 +51,6 @@ export function findActiveSlashCommand(editor: Editor): ActiveSlashCommand | nul
   const from = to - slashTokenLength;
   if (from < 0) return null;
   return { from, to, query };
-}
-
-/** Applies a chosen slash block item, deleting the `/query` trigger first. */
-export function applySlashBlockItem(
-  editor: Editor,
-  command: ActiveSlashCommand,
-  itemId: SlashBlockId,
-  onPickImage?: () => void,
-): void {
-  applyDocumentSlashItem(editor, command, itemId, onPickImage);
 }
 
 export function TaskSlashMenu(props: TaskSlashMenuProps) {

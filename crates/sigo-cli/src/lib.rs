@@ -12,6 +12,7 @@ pub mod browser_sign_in;
 pub mod child_env;
 pub mod cli;
 pub mod codes;
+mod comment_mentions;
 pub mod completion;
 pub mod completion_scripts;
 pub mod computer;

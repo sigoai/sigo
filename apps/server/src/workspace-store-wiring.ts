@@ -8,6 +8,7 @@ import {
   createProjectsWorkspaceModule,
   syncChangeFor,
   WorkspaceStoreKernel,
+  writeMentionSummaries,
   type WorkspaceContentModule,
   type WorkspaceStorePort,
 } from "@sigo/workspaces/server";
@@ -62,9 +63,13 @@ export function defaultWorkspaceContentModules(
   env: WorkspaceStoreBindings,
 ): readonly WorkspaceContentModule[] {
   return [
-    createTasksWorkspaceModule(async (id) => {
-      const link = await findEnvironmentLinkState(openDatabase(env.DB), id);
-      return link?.unlinking ? undefined : link;
+    createTasksWorkspaceModule({
+      publishMentions: (workspaceId, summaries) =>
+        writeMentionSummaries(openDatabase(env.DB), workspaceId, summaries),
+      resolveEnvironment: async (id) => {
+        const link = await findEnvironmentLinkState(openDatabase(env.DB), id);
+        return link?.unlinking ? undefined : link;
+      },
     }),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),

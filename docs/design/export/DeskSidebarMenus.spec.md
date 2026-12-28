@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:cd5858586a4b72ab`
+- Source hash: `sha256:aed80175d86dbbfa`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -236,7 +236,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Start an agent”
 - “Claude Code”
 - “Codex”
+- “OpenCode”
 - “Antigravity”
+- “Pi”
 - “New terminal…”
 - “New scratch terminal”
 - “⌘J”

@@ -1,36 +1,48 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import type { ReactNode } from "react";
 
 import {
-  BotHomeCardBar,
   BOT_HOME_BAR_TITLE_CLASS,
-  BotHomeCardBody,
+  BotHomeCardBar,
+  BotHomePage,
 } from "../../features/bots/bot-home-card.tsx";
+import { BOT_HOME_TITLES } from "../../features/bots/bot-home-view.ts";
 import {
   OutsideConversationView,
   OutsideList,
 } from "../../features/bots/bot-outside-conversation.tsx";
 import { GalleryState } from "../gallery-frame.tsx";
 import { conversations, outside, transcript } from "./bot-outside-fixtures.ts";
+import { BotPanelFrame } from "./bot-panel-frame.tsx";
 
 const noop = () => undefined;
-
-export function RailCard({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="flex h-225 w-87 flex-none">
-      <div className="bot-page">
-        <div className="bot-page-card bot-page-home w-83">{children}</div>
-      </div>
-    </div>
-  );
-}
 
 export function OutsideGallery({ bot }: { readonly bot: BotSummary }) {
   return (
     <>
-      <GalleryState title="Reading along" code="view=oneOutside">
-        <RailCard>
-          <BotHomeCardBar onBack={noop}>
+      <GalleryState
+        title="Outside conversations, and while the computer is offline"
+        code="view=outside|outsideOffline"
+      >
+        {[false, true].map((offline) => (
+          <BotPanelFrame key={String(offline)}>
+            <BotHomePage
+              title={BOT_HOME_TITLES.outsideList}
+              to={BOT_HOME_TITLES.knowledge}
+              onBack={noop}
+            >
+              <OutsideList
+                botName={bot.name}
+                conversations={conversations}
+                offline={offline}
+                onOpen={noop}
+              />
+            </BotHomePage>
+          </BotPanelFrame>
+        ))}
+      </GalleryState>
+      <GalleryState title="One Outside conversation" code="view=oneOutside">
+        <BotPanelFrame>
+          <BotHomeCardBar to={BOT_HOME_TITLES.outsideList} onBack={noop}>
             <h2 className={BOT_HOME_BAR_TITLE_CLASS}>{outside.title}</h2>
           </BotHomeCardBar>
           <OutsideConversationView
@@ -43,26 +55,7 @@ export function OutsideGallery({ bot }: { readonly bot: BotSummary }) {
             onStop={noop}
             onFresh={noop}
           />
-        </RailCard>
-      </GalleryState>
-      <GalleryState title="Outside conversations" code="view=outside|outsideOffline">
-        {[false, true].map((offline) => (
-          <RailCard key={String(offline)}>
-            <BotHomeCardBar onBack={noop}>
-              <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Outside conversations</h2>
-            </BotHomeCardBar>
-            <BotHomeCardBody>
-              <OutsideList
-                botName="Iris"
-                conversations={conversations}
-                offline={offline}
-                all
-                onShowAll={noop}
-                onOpen={noop}
-              />
-            </BotHomeCardBody>
-          </RailCard>
-        ))}
+        </BotPanelFrame>
       </GalleryState>
     </>
   );

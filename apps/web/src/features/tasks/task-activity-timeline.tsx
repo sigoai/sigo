@@ -1,181 +1,161 @@
-import { listTaskEvents } from "@sigo/tasks/client";
 import {
-  collapseTaskTimeline,
-  mergeTaskLabelActivity,
-  type TaskEvent,
-  type TaskStatusRow,
-} from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronsUpDown } from "lucide-react";
-import { useState } from "react";
+  setTaskCommentReactionOptimistically,
+  setTaskFollowingOptimistically,
+} from "@sigo/tasks/client";
+import type { TaskComment, TaskActivityEntry, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
+import { useRef } from "react";
 
-import { ActivityEventRow } from "./task-activity-event-row.tsx";
+import { CommentReferencesContext } from "../comments/comment-references.ts";
+import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
+import { NewCommentsButton } from "./new-comments-button.tsx";
+import { sendTaskComment } from "./send-task-comment.ts";
+import { taskActivityRoster } from "./task-activity-people.tsx";
+import { TaskActivityView } from "./task-activity-view.tsx";
+import { TaskFollowButton } from "./task-follow-button.tsx";
+import { FloatOverTaskPage } from "./task-page-scroll.tsx";
+import { useNewComments } from "./use-new-comments.ts";
+import { usePointedComment } from "./use-pointed-comment.ts";
+import { useTaskActivityEvents } from "./use-task-activity-events.ts";
+import { useTaskCommentActions } from "./use-task-comment-actions.ts";
+import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
+import { useTaskCommentReferences } from "./use-task-comment-references.ts";
+import { useTaskReading } from "./use-task-reading.ts";
+import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
-// Task Activity system timeline matching DeskTaskDetail (Decision 0066, 0072, 0124; SIGO-654):
-// fetches & caches on demand via `listTaskEvents`, renders all system event kinds including
-// `unassigned` and `marked accepted without review`, collapses runs of > 3 consecutive
-// system lines into "Show N earlier events", and labels departed members `Former member`.
+// The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
+// was said, oldest first. Comments are read from this device when the page opens. System events come from
+// the Service a moment later and never move a comment that is being read.
 
 export interface TaskActivityTimelineProps {
-  readonly serviceOrigin: string;
-  readonly workspaceId: string;
-  readonly taskId: string;
-  readonly taskUpdatedAt: number;
-  readonly session: WorkspaceSyncSession;
-  readonly sessionSeq: number;
+  readonly task: TaskRow;
+  /** Ids of the direct sub-tasks that the Service has: adding one is an event of this Task. */
+  readonly subTaskIds: string;
   readonly statuses: readonly TaskStatusRow[];
-  readonly members: readonly WorkspaceMember[];
-  readonly isOffline: boolean;
   readonly now: number;
   /** Optional static events for tests and Gallery fixtures. */
-  readonly eventsOverride?: readonly TaskEvent[] | undefined;
+  readonly eventsOverride?: readonly TaskActivityEntry[] | undefined;
+  /** The comment that a link leads to. */
+  readonly linkedCommentId?: string | undefined;
 }
 
+/** Give it the Task as `key`: what is being written belongs to one Task. */
 export function TaskActivityTimeline({
-  serviceOrigin,
-  workspaceId,
-  taskId,
-  taskUpdatedAt,
-  session,
-  sessionSeq,
+  task,
+  subTaskIds,
   statuses,
-  members,
-  isOffline,
   now,
   eventsOverride,
+  linkedCommentId,
 }: TaskActivityTimelineProps) {
-  const [expandedFoldKeys, setExpandedFoldKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const {
+    session,
+    members,
+    currentAccountId,
+    commentDrafts,
+    isOffline,
+    syncStatus,
+    showInfoToast,
+  } = useWorkspaceTasksSession();
+  const root = useRef<HTMLElement>(null);
+  const { threads, known } = useTaskDiscussion(session, task.id);
+  const onScreen = usePageOnScreen();
+  const { firstNewId, mayLeadToNew } = useTaskReading(task.id, known, onScreen);
+  const { pointed, point } = usePointedComment({
+    root,
+    linked: linkedCommentId,
+    firstNewId,
+    mayLeadToNew,
+    threads,
+    known,
+    isSynced: syncStatus === "synced",
+    isOffline,
+    notify: showInfoToast,
+  });
+  const followers = useTaskFollowers(session, task.id);
+  const news = useNewComments({ root, threads, known, onScreen, accountId: currentAccountId });
+  const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
+  const roster = taskActivityRoster(members);
+  // Guests write here too, so this is not `canMutate`.
+  const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
+  const editing = useTaskCommentEditing(task.id);
+  const actionsFor = useTaskCommentActions(task, editing, canPost);
 
-  const eventsQuery = useQuery({
-    queryKey: [
-      "service",
-      serviceOrigin,
-      "workspaces",
-      workspaceId,
-      "tasks",
+  const references = useTaskCommentReferences(task, threads, statuses);
+
+  function post(body: string, threadId?: string) {
+    if (currentAccountId === null) return;
+    const author = { id: currentAccountId, name: roster.get(currentAccountId) ?? null };
+    const target =
+      threadId === undefined ? (`task:${task.id}` as const) : (`thread:${threadId}` as const);
+    sendTaskComment(session, commentDrafts, author, commentDrafts.send(target, task.id, body));
+  }
+
+  function react({ id, taskId }: TaskComment, emoji: string, reacted: boolean) {
+    if (currentAccountId === null) return;
+    const sent = setTaskCommentReactionOptimistically(session, {
       taskId,
-      "events",
-      taskUpdatedAt,
-      sessionSeq,
-    ],
-    queryFn: () => listTaskEvents(session, taskId),
-    enabled: eventsOverride === undefined && !isOffline,
-    placeholderData: (previous) => previous,
-    retry: false,
-  });
-
-  const events = eventsOverride ?? eventsQuery.data ?? [];
-  const statusNames = new Map<string, string>();
-  for (const status of statuses) {
-    statusNames.set(status.id, status.name);
-  }
-  const memberNames = new Map<string, string>();
-  const activeMemberIds = new Set<string>();
-  for (const member of members) {
-    memberNames.set(member.accountId, member.name);
-    activeMemberIds.add(member.accountId);
-  }
-  const hasRoster = members.length > 0;
-  const currentAccountId = members.find((member) => member.you)?.accountId;
-
-  const timeline = mergeTaskLabelActivity(events);
-  const nextEvent = new Map(timeline.map((event, index) => [event.id, timeline[index + 1]]));
-  const collapsed = collapseTaskTimeline(timeline, {
-    isCollapsible: (event) =>
-      event.via === undefined &&
-      event.kind !== "labels_changed" &&
-      event.kind !== "unknown" &&
-      event.kind !== "work_started" &&
-      event.kind !== "work_ended",
-  });
-
-  function expandFold(foldKey: string) {
-    setExpandedFoldKeys((previous) => {
-      const next = new Set(previous);
-      next.add(foldKey);
-      return next;
+      commentId: id,
+      emoji,
+      reacted,
+      accountId: currentAccountId,
+      accountName: roster.get(currentAccountId) ?? null,
     });
+    // A refusal is reported through `onMutationRejected`.
+    void sent.catch(() => undefined);
+  }
+
+  function follow(following: boolean) {
+    if (currentAccountId === null) return;
+    // A refusal is reported through `onMutationRejected`.
+    void setTaskFollowingOptimistically(session, {
+      taskId: task.id,
+      accountId: currentAccountId,
+      following,
+    }).catch(() => undefined);
   }
 
   return (
-    <section
-      aria-label="Activity"
-      data-slot="task-activity"
-      className="flex flex-col gap-3 border-t border-line-hair pt-3.5"
-    >
-      <div className="flex items-center gap-2.5">
-        <h2 className="m-0 text-body-lg font-semibold text-fg">Activity</h2>
-      </div>
-
-      {events.length === 0 && isOffline ? (
-        <p className="m-0 text-body text-fg-subtle">Activity will load once you are back online.</p>
-      ) : events.length === 0 && eventsQuery.isError ? (
-        <div className="flex items-center gap-2 text-body text-fg-subtle">
-          <span>Could not load activity.</span>
-          <button
-            type="button"
-            onClick={() => void eventsQuery.refetch()}
-            className="cursor-pointer rounded-capsule border-0 bg-fill-regular px-2.5 py-0.5 text-label font-medium text-fg hover:bg-fill-hover"
-          >
-            Retry
-          </button>
-        </div>
-      ) : (
-        <ol className="m-0 flex list-none flex-col gap-3 p-0">
-          {collapsed.map((item) => {
-            if (item.kind === "event") {
-              return (
-                <ActivityEventRow
-                  key={item.event.id}
-                  event={item.event}
-                  next={nextEvent.get(item.event.id)}
-                  statusNames={statusNames}
-                  memberNames={memberNames}
-                  activeMemberIds={activeMemberIds}
-                  currentAccountId={currentAccountId}
-                  hasRoster={hasRoster}
-                  now={now}
-                />
-              );
-            }
-            const foldKey = item.events.map((ev) => ev.id).join(",");
-            if (expandedFoldKeys.has(foldKey)) {
-              return item.events.map((ev) => (
-                <ActivityEventRow
-                  key={ev.id}
-                  event={ev}
-                  next={nextEvent.get(ev.id)}
-                  statusNames={statusNames}
-                  memberNames={memberNames}
-                  activeMemberIds={activeMemberIds}
-                  currentAccountId={currentAccountId}
-                  hasRoster={hasRoster}
-                  now={now}
-                />
-              ));
-            }
-            return (
-              <li key={foldKey} data-slot="task-activity-collapsed" className="flex items-center">
-                <button
-                  type="button"
-                  onClick={() => expandFold(foldKey)}
-                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-0 py-0.5 text-left text-body leading-5 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="grid size-5 flex-none place-items-center text-fg-subtle"
-                  >
-                    <ChevronsUpDown className="size-3" strokeWidth={1.6} />
-                  </span>
-                  <span className="font-medium text-fg-muted">{item.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </section>
+    <CommentReferencesContext value={references}>
+      <TaskActivityView
+        ref={root}
+        settled={known}
+        complete={known && syncStatus === "synced"}
+        pointed={pointed}
+        firstNewId={firstNewId}
+        task={task}
+        history={history}
+        threads={threads}
+        statuses={statuses}
+        reader={{
+          accountId: currentAccountId,
+          roster,
+          isOffline,
+          canPost,
+          drafts: commentDrafts,
+          now,
+          actionsFor,
+          onReact: react,
+          editing,
+        }}
+        loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
+        follow={
+          // `Follow` before the followers are known would tell a follower that they are none.
+          canPost &&
+          followers.known && (
+            <TaskFollowButton
+              followers={followers.accountIds}
+              accountId={currentAccountId}
+              roster={roster}
+              onChange={follow}
+            />
+          )
+        }
+        onPost={post}
+      />
+      <FloatOverTaskPage>
+        <NewCommentsButton news={news} onShow={point} />
+      </FloatOverTaskPage>
+    </CommentReferencesContext>
   );
 }

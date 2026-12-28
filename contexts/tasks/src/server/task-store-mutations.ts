@@ -18,6 +18,7 @@ import {
   type TaskStatusRow,
   type UpdateTaskInput,
 } from "../contract.ts";
+import { followTask } from "./task-followers.ts";
 import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
@@ -41,6 +42,7 @@ import {
   toTaskRow,
   type StoredTaskRow,
 } from "./task-store-schema.ts";
+import { announceTaskTitle, recordTaskChangeNews } from "./task-updates.ts";
 
 // Task update mutation (SIGO-652, ADR-0059, ADR-0060).
 
@@ -293,6 +295,17 @@ export function applyTaskUpdate(
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
 
   emitTask(ctx, task);
+  const previousAccountId = assigneeAccountId(parseAssignee(existing.assignee));
+  const nextAccountId = assigneeAccountId(task.assignee);
+  const ownerChanged = nextAccountId !== previousAccountId;
+  if (ownerChanged) followTask(ctx, task.id, nextAccountId);
+  if (nextTitle !== existing.title) announceTaskTitle(ctx, task.id);
+  recordTaskChangeNews(ctx, task.id, {
+    ...(nextStatusId !== existing.status_id && {
+      status: { from: existing.status_id, to: nextStatusId },
+    }),
+    ...(ownerChanged && { owner: { from: previousAccountId, to: nextAccountId } }),
+  });
   if (nextProjectId !== previousProjectId) {
     emitTaskDescendants(ctx, task.id, nextProjectId);
   }

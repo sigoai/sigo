@@ -173,41 +173,7 @@ pub(super) fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
     out
 }
 
-/// Projects per-Space repository metadata (ADR-0009, SIGO-198) for `LayoutService/ReadLayout`.
-///
-/// Returns `(repositories_json, pending_repositories)` matching `projectSpaceRepositories` in TS.
-pub(crate) async fn project_space_repositories(
-    doc: Option<&Value>,
-    terminal_cwds: &HashMap<String, String>,
-) -> (HashMap<String, String>, Vec<String>) {
-    let Some(spaces) = doc.and_then(|d| d.get("spaces")).and_then(Value::as_array) else {
-        return (HashMap::new(), Vec::new());
-    };
-    let places = space_places(doc, terminal_cwds);
-    let mut by_place: HashMap<String, Option<String>> = HashMap::new();
-    let mut repositories_json = HashMap::new();
-    let mut pending = Vec::new();
-
-    for space in spaces {
-        let Some(space_id) = space.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(place) = places.get(space_id) else {
-            pending.push(space_id.to_owned());
-            continue;
-        };
-        if !by_place.contains_key(place) {
-            let computed = compute_repository_projection_json(place).await;
-            by_place.insert(place.clone(), computed);
-        }
-        if let Some(Some(json_str)) = by_place.get(place) {
-            repositories_json.insert(space_id.to_owned(), json_str.clone());
-        }
-    }
-
-    (repositories_json, pending)
-}
-
+/// Reads the repository of one folder, or `None` when it has none.
 pub(super) async fn compute_repository_projection_json(place: &str) -> Option<String> {
     let location = git_location(place).await.ok()??;
     let entries = git_worktree_list(&location.checkout).await.ok()?;

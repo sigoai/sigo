@@ -12,7 +12,10 @@ import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
-import { inspectWorkspaceStorageInPage } from "./workspace-task-acceptance-storage.ts";
+import {
+  inspectWorkspaceStorageInPage,
+  measureStoredReplica,
+} from "./workspace-task-acceptance-storage.ts";
 
 // Workspace Tasks v1 — End-to-end multi-user, offline, permission, collab, and 10,000-Task
 // performance budget acceptance suite (SIGO-656, ADR-0059, ADR-0060, Decision 0124).
@@ -23,6 +26,9 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 // The two named benchmark labels are assignable. Their merged alias is not.
 const EXTRA_PERFORMANCE_LABELS = 498;
+const PERFORMANCE_COMMENTS = 50_000;
+/** Tasks that the person has not read. A tenth of them mention them. */
+const PERFORMANCE_UPDATES = 1_000;
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
 
 test.use({
@@ -382,7 +388,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
     }
   });
 
-  test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks and 500 labels in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
+  test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks, 50,000 comments and 500 labels in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
     browser,
   }) => {
     requirePerfLane(true);
@@ -428,6 +434,8 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           nested: true,
           labels: true,
           extraLabels: EXTRA_PERFORMANCE_LABELS,
+          comments: PERFORMANCE_COMMENTS,
+          updates: PERFORMANCE_UPDATES,
         }),
       });
       expect(seedRes.status).toBe(200);
@@ -558,10 +566,14 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       expect.soft(firstLoadRenderMs, "first replica mounts within 2 s").toBeLessThanOrEqual(2_000);
       expect(firstLoadWallMs).toBeLessThanOrEqual(2_500);
 
-      // Wait briefly for bulk IndexedDB snapshot write to commit cleanly (~20 ms).
-      await expect
-        .poll(() => inspectWorkspaceStorageInPage(ownerPage, workspace.id), { timeout: 5_000 })
-        .toMatchObject({ hasSyncDb: true });
+      // The progress counts what the list waits for, not the comments that follow it.
+      expect(firstLoadProbe.progressCopies.join(" ")).not.toMatch(/of [5-9]\d,\d{3} Tasks/);
+
+      // The comments arrive behind the list. The cached open below reads them too.
+      const { syncDbNames } = await inspectWorkspaceStorageInPage(ownerPage, workspace.id);
+      const replica = await measureStoredReplica(ownerPage, syncDbNames[0] ?? "");
+      expect(replica.comments).toBe(PERFORMANCE_COMMENTS);
+      const allStoredMs = Math.round(replica.storedAt - firstLoadProbe.workspaceMountedAt);
 
       // 2. BUDGET 2: Cached Task list first paint <= 100 ms with ZERO skeleton!
       // Reload the cached page and measure exact in-page time from WorkspacesView mount to first visible task-row!
@@ -658,6 +670,31 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
       await taskViewTab(ownerPage, "All tasks").click();
       expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
+
+      // `Updates` over the same Tasks, with enough of them unread to fill many screens.
+      // The switch back to `All tasks` just above has to be over, or it counts here as well.
+      await expect(taskViewTab(ownerPage, "All tasks")).toHaveAttribute("aria-current", "page");
+      await ownerPage.evaluate(
+        () => new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1_000 })),
+      );
+      const updatesMs = await ownerPage.evaluate(async () => {
+        const tab = document.querySelector<HTMLElement>(
+          'nav[aria-label="Views"] button[aria-label^="Updates,"]',
+        );
+        if (!tab) throw new Error("Missing Updates tab");
+        const start = performance.now();
+        tab.click();
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return performance.now() - start;
+      });
+      await expect(ownerPage.getByRole("heading", { name: /^Mentions you/, level: 2 })).toHaveText(
+        `Mentions you${String(PERFORMANCE_UPDATES / 10)}`,
+      );
+      await taskViewTab(ownerPage, "All tasks").click();
+      await expect(ownerPage.getByText("7000 open", { exact: true })).toBeVisible();
+      expect.soft(updatesMs, "Updates opens within 50 ms").toBeLessThanOrEqual(50);
 
       // Measure the actual Label display switch over the same unfiltered 10,000 Tasks.
       await ownerPage.getByRole("button", { name: "Display" }).click();
@@ -825,6 +862,11 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             firstLoadRenderMs,
             firstLoadWallMs,
             firstLoadProgressSeen: firstLoadProbe.progressSeen,
+            comments: replica.comments,
+            allStoredMs,
+            firstViewMB: Math.round(replica.firstViewBytes / 1e5) / 10,
+            deferredMB: Math.round(replica.deferredBytes / 1e5) / 10,
+            diskMB: Math.round(replica.diskBytes / 1e5) / 10,
             cachedFirstPaintMs,
             cachedSkeletonSeen: cachedReloadProbe.skeletonSeen,
             filterMs: Math.round(filterMs * 10) / 10,
@@ -832,6 +874,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             assignableLabels: EXTRA_PERFORMANCE_LABELS + 2,
             labelGroupMs: Math.round(labelGroupMs * 10) / 10,
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
+            updatesMs: Math.round(updatesMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,
             remoteLabelEditVisibleMs,

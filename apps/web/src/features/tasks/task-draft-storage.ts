@@ -8,6 +8,10 @@ import {
 import { workspaceSchema, type Workspace } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
+import {
+  clearAllTaskCommentDrafts,
+  clearWorkspaceTaskCommentDrafts,
+} from "./task-comment-drafts.ts";
 import { clearDescriptionConversionIntents } from "./task-description-conversion-storage.ts";
 
 // Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
@@ -130,13 +134,15 @@ export function clearNewTaskDraft(
 
 export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: string): void {
   clearDescriptionConversionIntents(serviceOrigin, workspaceId);
+  clearWorkspaceTaskCommentDrafts(serviceOrigin, workspaceId);
   clearNewTaskDraft(serviceOrigin, workspaceId);
   clearTaskDraftsByPrefix(`${newTaskDraftKey(serviceOrigin, workspaceId)}:`);
   clearTaskDraftsByPrefix(taskLabelRecentPrefix(serviceOrigin, workspaceId));
 }
 
-export function clearAllNewTaskDrafts(serviceOrigin: string): void {
+export function clearAllTaskDrafts(serviceOrigin: string): void {
   clearDescriptionConversionIntents(serviceOrigin);
+  clearAllTaskCommentDrafts(serviceOrigin);
   clearTaskDraftsByPrefix(`${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`);
   clearTaskDraftsByPrefix(taskLabelRecentPrefix(serviceOrigin));
 }

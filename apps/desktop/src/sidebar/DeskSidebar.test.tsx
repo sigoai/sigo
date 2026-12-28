@@ -79,6 +79,17 @@ test("sidebar rendered: a device that waits has the red dot on the account", asy
   expect(app.shows("label:A device waits for approval")).toBe(true);
 });
 
+test("sidebar rendered: Workspaces has the red dot while somebody who mentioned you waits", async () => {
+  const app = await openSidebar();
+  expect(app.shows("id:sidebar-workspaces-dot")).toBe(false);
+  await app.press("id:fixture-mention");
+  await app.waitFor("id:sidebar-workspaces-dot");
+  expect(app.shows("label:Workspaces, someone waits for you")).toBe(true);
+  expect(app.shows("id:sidebar-explainers-dot")).toBe(false);
+  await app.press("id:fixture-mention");
+  await app.waitUntil(() => !app.shows("id:sidebar-workspaces-dot"));
+});
+
 const lastAction = (what: string) => `label:Last action: ${what}`;
 
 test("sidebar rendered: a Space takes another icon at once, and the popover stays open", async () => {

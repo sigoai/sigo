@@ -11,11 +11,14 @@ import {
   Button,
   LendDialog,
   LendProposalCard,
+  LentLine,
   LendTaskCard,
   TaskDetailsCard,
+  TaskFields,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BotDock } from "./bot-dock.tsx";
 
 // Lending a terminal to a Bot (boards LendDialog and BotLendCard, decision 0209).
 
@@ -194,43 +197,45 @@ function BotLendCardGallery() {
   return (
     <div className="flex w-170 max-w-full flex-col gap-5">
       <GalleryState title="Terminals to choose from" code="state=candidates">
-        <LendProposalCard {...proposal} view={candidates} />
+        <BotDock>
+          <LendProposalCard {...proposal} view={candidates} />
+        </BotDock>
       </GalleryState>
       <GalleryState title="One of them ended" code="state=candidateGone">
-        <LendProposalCard {...proposal} view={pick} />
+        <BotDock>
+          <LendProposalCard {...proposal} view={pick} />
+        </BotDock>
       </GalleryState>
       <GalleryState title="Their computer is offline" code="state=candidatesOffline">
-        <LendProposalCard
-          {...proposal}
-          view={{
-            ...candidates,
-            rows: candidatesAway,
-            offline: "You can lend a terminal when MacBook Pro is back.",
-          }}
-        />
+        <BotDock>
+          <LendProposalCard
+            {...proposal}
+            view={{
+              ...candidates,
+              rows: candidatesAway,
+              offline: "You can lend a terminal when MacBook Pro is back.",
+            }}
+          />
+        </BotDock>
       </GalleryState>
       <GalleryState title="Nothing can be lent" code="state=candidatesNone">
-        <LendProposalCard
-          {...proposal}
-          view={{
-            kind: "none",
-            title: "No terminal here can be lent",
-            about:
-              "No agent that can be lent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.",
-          }}
-        />
+        <BotDock>
+          <LendProposalCard
+            {...proposal}
+            view={{
+              kind: "none",
+              title: "No terminal here can be lent",
+              about:
+                "No agent that can be lent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.",
+            }}
+          />
+        </BotDock>
       </GalleryState>
       <GalleryState title="Lent" code="state=lent">
-        <LendProposalCard
-          {...proposal}
-          view={{ kind: "settled", title: "SIGO-13 wrap-up", note: "2m" }}
-        />
+        <LentLine title="SIGO-13 wrap-up" note="2m" />
       </GalleryState>
       <GalleryState title="Lent on another device" code="state=lentElsewhere">
-        <LendProposalCard
-          {...proposal}
-          view={{ kind: "settled", title: "SIGO-13 wrap-up", note: "on iPhone \u00b7 2m" }}
-        />
+        <LentLine title="SIGO-13 wrap-up" note={"on iPhone \u00b7 2m"} />
       </GalleryState>
       <GalleryState title="The Bot reads the conversation" code="state=reading">
         <LendTaskCard
@@ -297,6 +302,9 @@ function BotLendCardGallery() {
       <GalleryState title="A Task that an agent works on" code="state=handed">
         <TaskDetailsCard {...details} view={handed} onShowInChat={noop} />
       </GalleryState>
+      <GalleryState title="Its words as fields">
+        <TaskFields view={handed} onSave={async () => "conflict"} onDone={noop} />
+      </GalleryState>
       <GalleryState title="A Task that needs you" code="state=asks">
         <TaskDetailsCard {...details} view={{ ...quiet, what: "Needs you" }} onShowInChat={noop} />
       </GalleryState>
@@ -327,7 +335,7 @@ function BotLendCardGallery() {
 
 export const lendingEntries = {
   "bot-lend-card": {
-    covers: [LendProposalCard, LendTaskCard, TaskDetailsCard],
+    covers: [LendProposalCard, LentLine, LendTaskCard, TaskDetailsCard, TaskFields],
     render: BotLendCardGallery,
   },
   "lend-dialog": { covers: [LendDialog], render: LendDialogGallery },

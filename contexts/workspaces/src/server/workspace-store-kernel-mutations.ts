@@ -26,10 +26,14 @@ export async function executeWorkspaceMutation(
   },
 ): Promise<WorkspaceMutateOutput> {
   const lifecycleEvents: WorkspaceEntityLifecycleEvent[] = [];
+  const mutation = runtime.mutations.get(input.type);
   const authorize = (tx: SqliteExecutor) => {
     const access = readWorkspaceAccess(tx, input.accountId);
-    if (access.role === "guest") {
-      throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
+    if (access.role === "guest" && mutation?.minimumRole !== "guest") {
+      throw new WorkspaceStoreError(
+        "GUEST_READ_ONLY",
+        "Guests can only view and comment in this Workspace.",
+      );
     }
     if (!input.internal && input.mutationId.startsWith("room:")) {
       throw new WorkspaceStoreError("INVALID_MUTATION", "This mutation ID is reserved for rooms.");
@@ -52,11 +56,10 @@ export async function executeWorkspaceMutation(
     authorize,
     apply: (context, access) => {
       const { tx, now } = context;
-      const handler = runtime.mutationHandlers.get(input.type);
-      if (!handler) {
+      if (!mutation) {
         throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown mutation type: ${input.type}`);
       }
-      return handler(
+      return mutation.handler(
         {
           ...context,
           workspaceId: access.workspaceId,
@@ -82,6 +85,11 @@ export async function executeWorkspaceMutation(
             };
           },
           nextCounter: (name) => nextCounterTx(tx, name),
+          syncTextReferences: (text) => {
+            const { workspaceId } = access;
+            for (const mod of runtime.modules)
+              mod.onSyncTextReferences?.({ tx, workspaceId, now }, text);
+          },
           emitLifecycleEvent: (event) => {
             lifecycleEvents.push(event);
             if (event.kind === "entity_purged") {

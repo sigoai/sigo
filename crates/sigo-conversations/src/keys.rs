@@ -24,20 +24,38 @@ pub(crate) struct KeyFacts {
     pub stop: Option<&'static str>,
     /// A stopped message that had no answer yet comes back to its message field.
     pub hands_back: bool,
-    /// While a message ends in `$skill` or `@file`, a list to complete it is open and takes the `Enter`.
-    pub completes: bool,
+    pub completes: Completes,
 }
 
 impl KeyFacts {
     /// `message` with an end after which `Enter` sends it as it was written. The space closes the list of an agent that
-    /// completes, and Codex drops it (measured on codex-cli 0.179.0, SIGO-1302).
+    /// completes. Codex drops it (measured on codex-cli 0.179.0, SIGO-1302); `OpenCode` keeps it, and takes a command
+    /// with a space behind it for a message (2.5.1).
     pub(crate) fn ready_to_send(&self, mut message: String) -> String {
+        let completes = match self.completes {
+            Completes::Nothing => false,
+            Completes::Anything => !message.ends_with(' '),
+            Completes::Files => {
+                let last = message.rsplit(char::is_whitespace).next();
+                last.is_some_and(|word| word.starts_with('@'))
+            }
+        };
         // A backslash before Enter makes a new line.
-        if message.ends_with('\\') || (self.completes && !message.ends_with(' ')) {
+        if message.ends_with('\\') || completes {
             message.push(' ');
         }
         message
     }
+}
+
+/// While a message ends in one of these, a list to complete it is open and takes the `Enter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Completes {
+    Nothing,
+    /// `@file`.
+    Files,
+    /// `@file`, `$skill` or `/command`.
+    Anything,
 }
 
 /// Where a person's own answer to a question is typed.
@@ -263,7 +281,12 @@ impl Seat<'_> {
                     Err(Miss::Stuck)
                 };
             }
-            let key = if distance > 0 { "down" } else { "up" };
+            let key = match (list.across, distance > 0) {
+                (false, true) => "down",
+                (false, false) => "up",
+                (true, true) => "right",
+                (true, false) => "left",
+            };
             let steps = usize::try_from(distance.unsigned_abs().min(100)).unwrap_or(1);
             self.press(&vec![key; steps]).await?;
             let there = self
@@ -336,7 +359,15 @@ impl Seat<'_> {
             }
         }
         // Some agents show the answers once more, to be sent.
-        if let Look::List(list) = self.look().await?
+        let look = self.look().await?;
+        if let Look::Panel { keys, .. } = &look
+            && keys
+                .iter()
+                .any(|hint| hint.key == "enter" && hint.words == "submit")
+        {
+            return self.press_and_see(&["enter"]).await;
+        }
+        if let Look::List(list) = look
             && go_on_row(&list).is_some()
         {
             let review = |list: &List| go_on_row(list).is_some();
@@ -408,8 +439,14 @@ impl Seat<'_> {
         {
             return self.press(&[&hint.key]).await;
         }
-        if list.hints.iter().any(|hint| hint.key == "enter") {
-            return self.press(&["enter"]).await;
+        if let Some(hint) = list.hints.iter().find(|hint| hint.key == "enter") {
+            // Where it ticks a choice, `Tab` goes on (`OpenCode`).
+            let key = if hint.words == "toggle" {
+                "tab"
+            } else {
+                "enter"
+            };
+            return self.press(&[key]).await;
         }
         self.move_to(Goal::GoOn(count + 1), is_it).await?;
         self.press(&["enter"]).await
@@ -429,6 +466,10 @@ impl Seat<'_> {
             OwnWords::OpensField => {
                 self.move_to(Goal::After(choices), is_it).await?;
                 self.press_and_see(&["enter"]).await?;
+                let panel = |look: &Look| matches!(look, Look::Panel { .. });
+                if panel(&self.look().await?) {
+                    return self.write_until(text, |look| !panel(look)).await;
+                }
                 // shortcut: core's seconds pass before the next question, see what this field shows after Enter when
                 // that gets common.
                 return self.write(text).await;
@@ -457,7 +498,12 @@ impl Seat<'_> {
                 && list.rows.len() == asked.rows.len()
         };
         let at = if reply.text.is_empty() {
-            *reply.choices.first().ok_or(Miss::Stuck)?
+            let chosen = *reply.choices.first().ok_or(Miss::Stuck)?;
+            let told = |at: &usize| asked.rows.get(*at).is_some_and(|row| !row.untold);
+            (0..asked.rows.len())
+                .filter(told)
+                .nth(chosen)
+                .ok_or(Miss::Stuck)?
         } else {
             refusal_row(asked).ok_or(Miss::Stuck)?
         };
@@ -634,9 +680,11 @@ pub(crate) fn still_there(look: &Look, sent: &str) -> bool {
 /// The row that refuses.
 pub(crate) fn refusal_row(list: &List) -> Option<usize> {
     list.rows.iter().position(|row| {
-        row.label
-            .strip_prefix("No")
-            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        !["No", "Reject"].iter().all(|refuses| {
+            row.label
+                .strip_prefix(refuses)
+                .is_none_or(|rest| rest.starts_with(char::is_alphanumeric))
+        })
     })
 }
 

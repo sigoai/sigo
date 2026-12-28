@@ -230,8 +230,11 @@ pub enum TerminalEvent {
     /// `seq` is the last resize of this pane that it follows. It is never attention: another
     /// viewer's size stays until the user types or takes control (ADR-0016).
     PtyMoved { seq: u32, grid: GridSize },
-    /// The user asked the program to draw its screen again: one row less, then the pane's size.
+    /// The user asked the program to draw its screen again: one row less, and the pane's size once
+    /// the caller reports [`TerminalEvent::RedrawSettled`].
     RedrawRequested,
+    /// The program had time to see the shorter size, which resize `seq` asked for.
+    RedrawSettled { seq: u32 },
     /// Host daemon sent a `DownstreamRecord::Control` update.
     ControlUpdate {
         epoch: u32,
@@ -674,6 +677,14 @@ impl TerminalMachine {
                     let epoch = *epoch;
                     let shorter = GridSize::new(grid.cols, grid.rows - 1);
                     self.send_resize(epoch, shorter, &mut actions);
+                }
+            }
+            TerminalEvent::RedrawSettled { seq } => {
+                // A later resize already gave the PTY the pane's size.
+                if let (ControlState::Controlled { epoch }, Some(grid)) = (&self.state, self.grid)
+                    && seq == self.pty.sent
+                {
+                    let epoch = *epoch;
                     self.send_resize(epoch, grid, &mut actions);
                 }
             }
@@ -1818,10 +1829,66 @@ mod tests {
         };
         assert_eq!(
             machine.transition(TerminalEvent::RedrawRequested),
-            vec![sent(1, grid.rows - 1), sent(2, grid.rows)]
+            vec![sent(1, grid.rows - 1)]
+        );
+        // The Host daemon may report the shorter size back, and the pane still restores its own.
+        let _ = machine.transition(TerminalEvent::PtyMoved {
+            seq: 1,
+            grid: GridSize::new(grid.cols, grid.rows - 1),
+        });
+        assert_eq!(
+            machine.transition(TerminalEvent::RedrawSettled { seq: 1 }),
+            vec![sent(2, grid.rows)]
         );
         assert_eq!(
             mounting_machine().transition(TerminalEvent::RedrawRequested),
+            Vec::<TerminalAction>::new()
+        );
+    }
+
+    #[test]
+    fn a_newer_resize_replaces_the_size_a_redraw_gives_back() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::RedrawRequested);
+        let grid = GridSize::new(123, 45);
+        assert_eq!(
+            machine.transition(TerminalEvent::GridResized { grid, cell: None }),
+            vec![TerminalAction::SendResize {
+                epoch: 2,
+                seq: 2,
+                grid
+            }]
+        );
+        assert_eq!(
+            machine.transition(TerminalEvent::RedrawSettled { seq: 1 }),
+            Vec::<TerminalAction>::new()
+        );
+    }
+
+    #[test]
+    fn a_repeated_redraw_gives_the_row_back_once() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::RedrawRequested);
+        let _ = machine.transition(TerminalEvent::RedrawRequested);
+        assert_eq!(
+            machine.transition(TerminalEvent::RedrawSettled { seq: 1 }),
+            Vec::<TerminalAction>::new()
+        );
+        assert!(matches!(
+            machine
+                .transition(TerminalEvent::RedrawSettled { seq: 2 })
+                .as_slice(),
+            [TerminalAction::SendResize { seq: 3, .. }]
+        ));
+    }
+
+    #[test]
+    fn a_redraw_resizes_nothing_after_control_is_lost() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::RedrawRequested);
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        assert_eq!(
+            machine.transition(TerminalEvent::RedrawSettled { seq: 1 }),
             Vec::<TerminalAction>::new()
         );
     }
@@ -2053,6 +2120,7 @@ mod tests {
                 }
             }),
             Just(TerminalEvent::RedrawRequested),
+            (0_u32..3).prop_map(|seq| TerminalEvent::RedrawSettled { seq }),
             (0_u32..50, 0_u8..4, 0_u8..3, 1_u16..300, 1_u16..100).prop_map(
                 |(epoch, take_idx, owner_idx, cols, rows)| {
                     let take = match take_idx {

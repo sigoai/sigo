@@ -98,6 +98,8 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
       if (runtime.closed || runtime.revoked || runtime.activeSocket !== connectedSocket) break;
       const event = runtime.options.transport.decodeEvent(rawEvent);
       if (event) runtime.applyEvent(event);
+      // A snapshot goes to the device as fast as the device takes it, not into memory.
+      if (event?.type === "snapshot_chunk") await runtime.storageQueue;
     }
   } catch (error) {
     // Socket close listener handles disconnect, revocation, and reconnect.

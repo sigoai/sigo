@@ -808,11 +808,13 @@ mod tests {
             codex: AgentPresetAvailabilityInfo::Missing,
             opencode: AgentPresetAvailabilityInfo::Unspecified,
             antigravity: AgentPresetAvailabilityInfo::Missing,
+            pi: AgentPresetAvailabilityInfo::Available,
         });
         assert_eq!(vm.claude, "available");
         assert_eq!(vm.codex, "missing");
         assert_eq!(vm.opencode, "unspecified");
         assert_eq!(vm.antigravity, "missing");
+        assert_eq!(vm.pi, "available");
     }
 
     #[test]

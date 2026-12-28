@@ -7,16 +7,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, ForgetRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
-    WorkspaceReplicaService,
+    CatalogRequest, ForgetRequest, GetTaskRequest, ListTasksRequest, MutateRequest,
+    ReplicaScopeCredential, WorkspaceReplicaService,
 };
-use sigo_rpc::{RpcAuthorizer, RpcCapability, Trailer};
+use sigo_rpc::{RpcAuthorizer, RpcCapability, TerminalOwnerCall, Trailer};
 use sigo_service_client::{Workspace, WorkspaceRole};
+use sigo_types::BoxFuture;
 use sigo_types::id::AccountId;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretString;
-use sigo_types::time::{Clock, FakeClock, UnixMs};
+use sigo_types::time::{Clock, FakeClock, SystemClock, UnixMs};
 use sigo_workspace_replica::{
-    ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
+    ActiveAccountLink, ActiveAccountLinkPort, CallerAgentPort, Config, ReplicaCredentialPort,
     StoredReplicaCredential, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, WorkspaceReplicaManager,
     WorkspaceReplicaRpc, WorkspaceReplicaScope, WorkspaceReplicaStore, default_task_statuses,
     parse_replica_entity,
@@ -27,6 +29,21 @@ use uuid::Uuid;
 const SERVICE: &str = "http://127.0.0.1:1";
 
 struct DummyCtx;
+
+impl TerminalOwnerCall for DummyCtx {
+    fn terminal_peer(&self) -> PeerCredentials {
+        PeerCredentials::non_owner()
+    }
+}
+
+/// Knows one agent, whoever calls.
+struct FakeCallerAgent(Option<&'static str>);
+
+impl CallerAgentPort for FakeCallerAgent {
+    fn agent_name(&self, _caller: PeerCredentials) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async { self.0.map(ToOwned::to_owned) })
+    }
+}
 
 impl RpcCapability for DummyCtx {
     fn revalidate(&self) -> Result<(), Trailer> {
@@ -107,10 +124,7 @@ struct FakeCredentialPort {
 }
 
 impl ReplicaCredentialPort for FakeCredentialPort {
-    fn read<'a>(
-        &'a self,
-        service: &'a str,
-    ) -> sigo_types::BoxFuture<'a, Option<StoredReplicaCredential>> {
+    fn read<'a>(&'a self, service: &'a str) -> BoxFuture<'a, Option<StoredReplicaCredential>> {
         Box::pin(async move {
             self.reads.fetch_add(1, Ordering::SeqCst);
             (service == SERVICE).then(|| StoredReplicaCredential {
@@ -125,7 +139,7 @@ impl ReplicaCredentialPort for FakeCredentialPort {
 struct FakeAccountLinkPort;
 
 impl ActiveAccountLinkPort for FakeAccountLinkPort {
-    fn active_account_link(&self) -> sigo_types::BoxFuture<'_, Option<ActiveAccountLink>> {
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>> {
         Box::pin(async {
             Some(ActiveAccountLink {
                 service: SERVICE.to_owned(),
@@ -243,7 +257,7 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
     let tracker = TaskTracker::new();
     let manager =
         WorkspaceReplicaManager::new(cram_config(&dir, Arc::clone(&clock), tracker.clone()));
-    let rpc = WorkspaceReplicaRpc::new(manager.clone());
+    let rpc = WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(None)));
 
     let credential = ReplicaScopeCredential {
         service: SERVICE.to_owned(),
@@ -412,5 +426,89 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
     manager.shutdown().await;
     assert!(tracker.is_closed());
     assert!(tracker.is_empty(), "shutdown waits for outbox tasks");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_claims() {
+    let dir = temp_state_dir("sigo-replica-via");
+    // The sender gives up on writes that are older than the Service remembers, by the real clock.
+    let clock = Arc::new(FakeClock::new(SystemClock.now()));
+    seed_replica(&dir, Arc::clone(&clock)).await;
+    let tracker = TaskTracker::new();
+    let manager = WorkspaceReplicaManager::new(cram_config(&dir, clock, tracker));
+    let credential = ReplicaScopeCredential {
+        service: SERVICE.to_owned(),
+        token: String::new(),
+    };
+    let task = WorkspaceReplicaService::<TestAuthorizer>::list_tasks(
+        &WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(None))),
+        DummyCtx,
+        ListTasksRequest {
+            credential: Some(credential.clone()),
+            workspace_id: "ws-sim".to_owned(),
+            filters: None,
+        },
+    )
+    .await
+    .unwrap()
+    .tasks
+    .remove(0);
+
+    for (seen, id) in [
+        (Some("Codex"), "by-codex"),
+        (None, "by-a-person"),
+        (Some("two\nlines"), "by-a-strange-agent"),
+    ] {
+        let rpc = WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(seen)));
+        let posted = WorkspaceReplicaService::<TestAuthorizer>::mutate(
+            &rpc,
+            DummyCtx,
+            MutateRequest {
+                credential: Some(credential.clone()),
+                workspace_id: "ws-sim".to_owned(),
+                mutation_id: Uuid::new_v4().to_string(),
+                mutation_type: "tasks.postComment".to_owned(),
+                payload_json: serde_json::json!({
+                    "id": id, "taskId": task.id, "body": "Fixed", "via": "Claimed"
+                })
+                .to_string(),
+                wait: false,
+            },
+        )
+        .await
+        .expect("an uncertain agent never blocks a comment");
+        assert!(posted.queued);
+    }
+
+    let view = WorkspaceReplicaService::<TestAuthorizer>::get_task(
+        &WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(None))),
+        DummyCtx,
+        GetTaskRequest {
+            credential: Some(credential),
+            workspace_id: "ws-sim".to_owned(),
+            has_number: false,
+            number: 0,
+            task_id: task.id,
+        },
+    )
+    .await
+    .unwrap();
+    let mut via: Vec<_> = view
+        .comment_threads
+        .into_iter()
+        .flat_map(|thread| thread.comments)
+        .map(|comment| (comment.id, comment.via))
+        .collect();
+    via.sort();
+    assert_eq!(
+        via,
+        [
+            ("by-a-person".to_owned(), None),
+            ("by-a-strange-agent".to_owned(), None),
+            ("by-codex".to_owned(), Some("Codex".to_owned())),
+        ]
+    );
+    manager.shutdown().await;
     let _ = fs::remove_dir_all(&dir);
 }

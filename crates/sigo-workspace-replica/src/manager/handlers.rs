@@ -1,19 +1,20 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId};
+use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use std::time::{Duration, Instant};
 
-use sigo_service_client::WorkspaceQueryInput;
+use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceQueryInput};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
+use crate::comments::{POST_TASK_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
 use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
-    ProjectListSnapshot, ProjectViewSnapshot, TaskListSnapshot, TaskViewSnapshot,
+    ProjectListSnapshot, ProjectViewSnapshot, TaskListSnapshot, TaskViewSnapshot, UnsentChange,
 };
 use crate::mutations::{
     CacheInfo, MutationOutcome, ReplicaMutation, TaskFilters, validate_replica_mutation,
@@ -264,7 +265,7 @@ impl WorkspaceReplicaManager {
         account: &AccountId,
         workspace: &WorkspaceId,
         task: &TaskId,
-        work: &sigo_types::id::WorkspaceMutationId,
+        work: &WorkspaceMutationId,
     ) -> Result<crate::WorkCheck, ReplicaError> {
         let credential = self.work_credential(service, account).await?;
         let store = self.ensure_store().await?;
@@ -291,6 +292,8 @@ impl WorkspaceReplicaManager {
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+            .await?;
+        self.wait_for_whole_replica(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let task_id = task_id?;
         if number.is_some() == task_id.is_some() {
@@ -446,6 +449,8 @@ impl WorkspaceReplicaManager {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")
             } else if mutation.mutation_type.starts_with("projects.") {
                 ReplicaError::usage("Check the Project name and metadata.")
+            } else if mutation.mutation_type == POST_TASK_COMMENT_MUTATION {
+                ReplicaError::usage(TASK_COMMENT_LENGTH_RULE)
             } else {
                 ReplicaError::usage(format!("Invalid Task fields: {error}."))
             }
@@ -471,7 +476,7 @@ impl WorkspaceReplicaManager {
                 {
                     EnqueueResult::Ok => {}
                     EnqueueResult::Guest => {
-                        return Err(ReplicaError::usage("Guests can only view this Workspace."));
+                        return Err(ReplicaError::usage(GUEST_REFUSAL_MESSAGE));
                     }
                     EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
                     EnqueueResult::Conflict => {
@@ -583,6 +588,47 @@ impl WorkspaceReplicaManager {
             return Err(ReplicaError::sign_in_required());
         }
         Ok(None)
+    }
+
+    /// Reads what is on this computer. Neither needs the Service to be reachable.
+    pub(crate) async fn handle_list_unsent(
+        &self,
+        cred: Credential,
+    ) -> Result<Vec<UnsentChange>, ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .unsent_changes(&credential.scope)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
+    }
+
+    pub(crate) async fn handle_discard_unsent(
+        &self,
+        cred: Credential,
+        mutation_ids: Vec<WorkspaceMutationId>,
+    ) -> Result<(), ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .discard_unsent(&credential.scope, mutation_ids)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
+    }
+
+    pub(crate) async fn handle_announce_unsent(
+        &self,
+        cred: Credential,
+    ) -> Result<i64, ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .announce_unsent(&credential.scope)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
     }
 
     pub(crate) async fn handle_forget(

@@ -1,6 +1,7 @@
 import type { WorkspaceMutationRejection, WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { useEffect, useState } from "react";
 
+import { refusedTaskComment } from "./refused-task-comments.ts";
 import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 
 async function copyChanges(changes: readonly WorkspaceMutationRejection[]): Promise<boolean> {
@@ -37,7 +38,9 @@ export function useOutdatedChangeRecovery(session: WorkspaceSyncSession | null) 
         ?.listArchivedMutations?.()
         .then((entries) => {
           if (!cancelled && session && current === request) {
-            setArchive({ session, edits: entries });
+            // The text of a comment goes back to its field instead.
+            const edits = entries.filter((entry) => !refusedTaskComment(entry));
+            setArchive({ session, edits });
           }
         })
         .catch(() => {

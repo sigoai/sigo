@@ -1,10 +1,12 @@
 import type { SyncMutateInput, SyncMutateOutput } from "./protocol.ts";
 import {
   classifySyncMutationRejection,
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
 } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
+import { storeDelta } from "./sync-session-partition.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { isBrowserOffline, untilLost } from "./sync-transport.ts";
 
@@ -41,11 +43,15 @@ export async function enqueuePersistentMutation(
         throw new SyncMutationRejectedError(existing);
       }
       if (existing || runtime.mutationWaiters.get(input.mutationId) !== waiter) {
+        if (existing) input.onQueued?.();
         if (runtime.leader) void runtime.drainOutbox();
         return completion;
       }
     }
-    const inserted = await outboxStore.enqueue(input);
+    const inserted = await outboxStore.enqueue(input).catch((error: unknown) => {
+      throw new SyncMutationNotQueuedError(error);
+    });
+    input.onQueued?.();
     if (!inserted || runtime.mutationWaiters.get(input.mutationId) !== waiter) {
       if (runtime.leader) void runtime.drainOutbox();
       return completion;
@@ -139,13 +145,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         if (runtime.closed || runtime.revoked) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
-        for (const change of changes) {
-          const { storage } = runtime;
-          if (storage) {
-            const deltaSeq = change.seq;
-            await runtime.enqueueStorageWrite(() => storage.saveDelta({ seq: deltaSeq, change }));
-          }
-        }
+        await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
         if (runtime.closed || runtime.revoked) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);
         if (ack.seq > runtime.seq) {
@@ -183,7 +183,9 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         );
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
-          await runtime.outboxStore.remove(nextEntry.mutationId);
+          await (runtime.options.archiveRejectedTypes?.has(rejection.type)
+            ? runtime.outboxStore.archive(rejection)
+            : runtime.outboxStore.remove(nextEntry.mutationId));
           const remaining = await runtime.outboxStore.count();
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({

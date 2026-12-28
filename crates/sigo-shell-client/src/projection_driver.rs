@@ -9,9 +9,11 @@ use sigo_environment_client::{
     ConnectedCoreHandle, EnvironmentClient, WindowDemand, WindowWorkGate,
 };
 use sigo_layout_client::LayoutSceneView;
+use sigo_service_client::ServiceClient;
 use sigo_types::{
     BoxFuture,
     id::{CoreId, EnvironmentId, PaneId, SpaceId},
+    secret::SecretString,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -20,6 +22,11 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
+/// As often as the Web and Mobile apps ask for the account Inbox.
+const MENTIONS_POLL_INTERVAL: Duration = Duration::from_mins(1);
+
+/// Asks the Service as the signed-in account.
+type AccountSession = (ServiceClient, SecretString);
 
 pub struct PaneInput {
     pub id: PaneId,
@@ -39,13 +46,7 @@ pub trait ShellSource: Send {
     fn changed(&mut self) -> BoxFuture<'_, bool>;
     fn workspace_session(
         &self,
-    ) -> BoxFuture<
-        '_,
-        Option<(
-            sigo_service_client::ServiceOrigin,
-            sigo_types::secret::SecretString,
-        )>,
-    >;
+    ) -> BoxFuture<'_, Option<(sigo_service_client::ServiceOrigin, SecretString)>>;
 }
 
 pub struct ProjectionSources {
@@ -137,9 +138,11 @@ impl ProjectionDriver {
         } = sources;
         let mut gate = WindowWorkGate::new(&window, &shutdown, "projection");
         while gate.enter().await {
+            let (sessions, mut session) = watch::channel(None);
             let work = async {
                 tokio::join!(
-                    self.follow_shell(shell.as_mut()),
+                    self.follow_shell(shell.as_mut(), &sessions),
+                    self.follow_mentions(&mut session),
                     self.follow_computers(&mut computers),
                     self.follow_layout(&mut scene, &mut front),
                     self.follow_local_inbox(&mut environment),
@@ -154,7 +157,11 @@ impl ProjectionDriver {
         }
     }
 
-    async fn follow_shell(&self, source: &mut dyn ShellSource) {
+    async fn follow_shell(
+        &self,
+        source: &mut dyn ShellSource,
+        sessions: &watch::Sender<Option<AccountSession>>,
+    ) {
         let mut last_signed_in = false;
         loop {
             let input = source.current();
@@ -164,8 +171,14 @@ impl ProjectionDriver {
                 input.reduced_motion,
             );
             if input.signed_in && !last_signed_in {
-                if let Some((origin, bearer)) = source.workspace_session().await
-                    && let Ok(client) = sigo_service_client::ServiceClient::new(origin)
+                let session = match source.workspace_session().await {
+                    Some((origin, bearer)) => ServiceClient::new(origin)
+                        .ok()
+                        .map(|client| (client, bearer)),
+                    None => None,
+                };
+                sessions.send_replace(session.clone());
+                if let Some((client, bearer)) = session
                     && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
                 {
                     self.projection.set_workspaces(
@@ -181,6 +194,7 @@ impl ProjectionDriver {
                     );
                 }
             } else if !input.signed_in && last_signed_in {
+                sessions.send_replace(None);
                 self.projection.set_workspaces(Vec::new());
                 self.projection.reset_web_bridge_summaries();
             }
@@ -192,6 +206,41 @@ impl ProjectionDriver {
             }
             if !source.changed().await {
                 break;
+            }
+        }
+    }
+
+    /// Keeps the red dot of Workspaces right, also while no page of the Web surface is open.
+    async fn follow_mentions(&self, sessions: &mut watch::Receiver<Option<AccountSession>>) {
+        loop {
+            let session = sessions.borrow_and_update().clone();
+            let poll = async {
+                let Some((client, bearer)) = session else {
+                    return std::future::pending().await;
+                };
+                loop {
+                    tokio::select! {
+                        // What the Service answers now may be older than what the page just said.
+                        () = self.projection.mentions_reported() => {}
+                        waits = client.mention_waits(bearer.expose_secret()) => {
+                            // Without an answer the dot stays as it was.
+                            if let Ok(waits) = waits {
+                                self.projection.set_mention_waiting(waits);
+                            }
+                        }
+                    }
+                    while tokio::time::timeout(
+                        MENTIONS_POLL_INTERVAL,
+                        self.projection.mentions_reported(),
+                    )
+                    .await
+                    .is_ok()
+                    {}
+                }
+            };
+            tokio::select! {
+                () = poll => {}
+                changed = sessions.changed() => if changed.is_err() { break },
             }
         }
     }
@@ -378,13 +427,7 @@ mod tests {
 
         fn workspace_session(
             &self,
-        ) -> BoxFuture<
-            '_,
-            Option<(
-                sigo_service_client::ServiceOrigin,
-                sigo_types::secret::SecretString,
-            )>,
-        > {
+        ) -> BoxFuture<'_, Option<(sigo_service_client::ServiceOrigin, SecretString)>> {
             self.session_requests.fetch_add(1, Ordering::Relaxed);
             Box::pin(async { None })
         }
@@ -435,6 +478,82 @@ mod tests {
         chrome.changed().await.unwrap();
         assert_eq!(requests.load(Ordering::Relaxed), 2);
         shutdown.cancel();
+        actor.await.unwrap();
+    }
+
+    /// Answers each `GET /v1/workspaces/inbox` with what the channel says, once it says it.
+    async fn inbox_service(
+        mut answers: tokio::sync::mpsc::Receiver<&'static str>,
+        asked: Arc<Notify>,
+    ) -> AccountSession {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 4096];
+                let read = socket.read(&mut request).await.unwrap();
+                assert!(request[..read].starts_with(b"GET /v1/workspaces/inbox "));
+                asked.notify_one();
+                let Some(body) = answers.recv().await else {
+                    return;
+                };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(body.as_bytes()).await;
+            }
+        });
+        let origin = sigo_service_client::ServiceOrigin::parse(&origin).unwrap();
+        (
+            ServiceClient::new(origin).unwrap(),
+            SecretString::new("session".into()),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_mention_lights_workspaces_and_what_the_page_says_wins_over_an_older_answer() {
+        const WAITS: &str = r#"{"items":[],"notifications":[],"mentions":[{"taskKey":"PAY-1"}]}"#;
+        let projection = WorkbenchProjection::new();
+        projection.set_shell_flags("connected", true, false);
+        let mut bots = projection.subscribe_sidebar_bots();
+        let (answer, answers) = tokio::sync::mpsc::channel(4);
+        let asked = Arc::new(Notify::new());
+        let session = inbox_service(answers, Arc::clone(&asked)).await;
+        let (sessions, mut rx) = watch::channel(Some(session.clone()));
+        let driver = ProjectionDriver::new(projection.clone());
+        let actor = tokio::spawn(async move { driver.follow_mentions(&mut rx).await });
+
+        asked.notified().await;
+        assert!(!bots.borrow_and_update_clone().mention_waiting);
+        answer.send(WAITS).await.unwrap();
+        bots.changed().await.unwrap();
+        assert!(bots.borrow_and_update_clone().mention_waiting);
+
+        // The person reads it in the page while the Service is asked again.
+        sessions.send_replace(Some(session.clone()));
+        asked.notified().await;
+        projection.report_waiting_mentions(false);
+        bots.changed().await.unwrap();
+        answer.send(WAITS).await.unwrap();
+        // The next sign-in is asked after that answer, so it was dropped.
+        sessions.send_replace(Some(session));
+        asked.notified().await;
+        assert!(!bots.borrow_and_update_clone().mention_waiting);
+
+        // Ordinary updates and an older Service say nothing of mentions.
+        answer
+            .send(r#"{"items":[],"notifications":[]}"#)
+            .await
+            .unwrap();
+        projection.report_waiting_mentions(true);
+        assert!(projection.sidebar_bots().mention_waiting);
+        projection.reset_web_bridge_summaries();
+        assert!(!projection.sidebar_bots().mention_waiting);
+        drop(sessions);
         actor.await.unwrap();
     }
 }

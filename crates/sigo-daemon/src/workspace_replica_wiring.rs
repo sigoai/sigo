@@ -7,13 +7,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sigo_environment_store::EnvironmentStore;
+use sigo_inbox::AgentContext;
+use sigo_types::id::EnvironmentId;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::time::SystemClock;
 use sigo_workspace_replica::{
-    ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
+    ActiveAccountLink, ActiveAccountLinkPort, CallerAgentPort, Config, ReplicaCredentialPort,
     WorkspaceReplicaManager,
 };
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+
+use crate::streams::TerminalStreamManager;
 
 struct EnvironmentAccountLinkPort {
     state_dir: std::path::PathBuf,
@@ -32,6 +37,27 @@ impl ActiveAccountLinkPort for EnvironmentAccountLinkPort {
                 service: link.service,
                 account_id: link.account_id,
             })
+        })
+    }
+}
+
+/// Names the coding agent whose terminal a local caller runs in.
+pub(crate) struct CallerAgent {
+    pub(crate) streams: TerminalStreamManager,
+    pub(crate) environment_id: EnvironmentId,
+}
+
+impl CallerAgentPort for CallerAgent {
+    fn agent_name(&self, caller: PeerCredentials) -> sigo_types::BoxFuture<'_, Option<String>> {
+        Box::pin(async move {
+            let context =
+                crate::inbox_wiring::classify_caller(&caller, &self.streams, &self.environment_id)
+                    .await;
+            let AgentContext::Agent(pane) = context else {
+                return None;
+            };
+            let app = pane.agent?;
+            Some(sigo_conversations::agent_name(&app).map_or(app, ToOwned::to_owned))
         })
     }
 }

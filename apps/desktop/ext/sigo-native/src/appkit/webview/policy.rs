@@ -454,11 +454,22 @@ fn is_allowed_app_url(url: &str, origin_mode: &WebOriginMode) -> bool {
     }
 }
 
-fn is_allowed_blob_subframe_url(url: &str, origin_mode: &WebOriginMode) -> bool {
+fn is_app_blob_url(url: &str, origin_mode: &WebOriginMode) -> bool {
     let Some(inner) = url.strip_prefix("blob:") else {
         return false;
     };
     is_allowed_app_url(inner, origin_mode)
+}
+
+/// Whether the page may save this file. Only the Web surface itself saves what it made: an Explainer
+/// in a frame does not, and no address of another site becomes a file.
+#[must_use]
+pub(crate) fn is_app_download(
+    url: &str,
+    is_from_main_frame: bool,
+    origin_mode: &WebOriginMode,
+) -> bool {
+    is_from_main_frame && is_app_blob_url(url, origin_mode)
 }
 
 /// Classifies a `WKWebView` navigation request according to ADR-0087 §5:
@@ -492,7 +503,7 @@ pub(crate) fn classify_navigation(
     if is_allowed_app_url(url, origin_mode)
         || url.eq_ignore_ascii_case("about:blank")
         || url.eq_ignore_ascii_case("about:srcdoc")
-        || is_allowed_blob_subframe_url(url, origin_mode)
+        || is_app_blob_url(url, origin_mode)
     {
         NavigationDecision::Allow
     } else {
@@ -1110,5 +1121,28 @@ mod tests {
             classify_navigation("blob:sigo-app://web/1234", false, false, true, &bundled),
             NavigationDecision::Allow
         );
+    }
+
+    #[test]
+    fn only_the_web_surface_itself_saves_files() {
+        let bundled = WebOriginMode::BundledScheme {
+            root: PathBuf::from("/web-dist"),
+        };
+        assert!(is_app_download("blob:sigo-app://web/1234", true, &bundled));
+        assert!(!is_app_download(
+            "blob:sigo-app://web/1234",
+            false,
+            &bundled
+        ));
+        for url in [
+            "blob:null/1234",
+            "blob:https://evil.example/1234",
+            "https://evil.example/run.dmg",
+            "sigo-app://web/index.html",
+            "data:text/html,hi",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_app_download(url, true, &bundled), "{url}");
+        }
     }
 }

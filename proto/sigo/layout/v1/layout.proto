@@ -46,6 +46,7 @@ enum AgentPreset {
   AGENT_PRESET_CODEX = 2;
   AGENT_PRESET_OPENCODE = 3;
   AGENT_PRESET_ANTIGRAVITY = 4;
+  AGENT_PRESET_PI = 5;
 }
 
 // Order-preserving versioned `herdr-app` JSON document snapshot.

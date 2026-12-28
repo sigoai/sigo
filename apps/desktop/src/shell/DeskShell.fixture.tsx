@@ -14,6 +14,7 @@ import type {
 import { DesktopShell } from "../DesktopShell.tsx";
 import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
+import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 import { Button } from "../ui/index.ts";
 import {
   fixtureShellSignals,
@@ -84,6 +85,7 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
+const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo", false, false, false));
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
@@ -238,6 +240,18 @@ mount(() => (
               onPress={() => runComponentCommand("toggle-sidebar")}
             />
             <Button
+              testID="btn-no-agent-waits"
+              size="sm"
+              label="No agent waits"
+              onPress={() => sidebarInbox.set({ ...sidebarInbox(), needsYouCount: 0 })}
+            />
+            <Button
+              testID="btn-mention"
+              size="sm"
+              label="Mention"
+              onPress={() => sidebarBots.set({ ...sidebarBots(), mentionWaiting: true })}
+            />
+            <Button
               testID="btn-toggle-recovery"
               size="sm"
               label="Toggle startup recovery"
@@ -279,6 +293,7 @@ mount(() => (
           filesRail={filesRail}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
+          sidebarBots={sidebarBots}
           layout={layoutSnap}
           tabBar={tabBar}
           computerSnapshot={computerSnap}

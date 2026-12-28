@@ -11,9 +11,9 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
-  COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
+  POST_TASK_COMMENT_MUTATION,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import {
@@ -365,13 +365,15 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       const viewed = runSigoCapture(cliEnv, ["task", "view", "PAY-1", "--json"]);
       expect(JSON.parse(viewed.stdout)).toMatchObject({
         task: { title: "Offline edits converge" },
-        comments: [{ id: replay.id, body }],
+        commentThreads: [{ id: replay.id, taskId, resolution: null, comments: [{ body }] }],
       });
       const next = runSigoCapture(cliEnv, [
         "task",
         "comment",
         "PAY-1",
         following,
+        "--thread",
+        replay.id,
         "--no-wait",
         "--json",
       ]);
@@ -386,7 +388,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       service,
       id,
       headers,
-      COMMENT_TASK_MUTATION,
+      POST_TASK_COMMENT_MUTATION,
       { id: replay.id, taskId, body },
       replay.mutationId,
     );
@@ -405,15 +407,48 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       .toContain(following);
     await checkSyncedTaskFields(liveEnv, projectId, file, taskId);
     const final = JSON.parse(runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout);
-    expect(final.comments).toEqual([
-      { id: replay.id, taskId, body, authorId: account.accountId, createdAt: expect.any(Number) },
-      expect.objectContaining({ body: following }),
+    const written = {
+      taskId,
+      threadId: replay.id,
+      authorId: account.accountId,
+      authorName: expect.any(String),
+      via: null,
+      createdAt: expect.any(Number),
+      editedAt: null,
+      deletedAt: null,
+    };
+    expect(final.commentThreads).toEqual([
+      {
+        id: replay.id,
+        taskId,
+        resolution: null,
+        comments: [
+          { ...written, id: replay.id, body },
+          { ...written, id: expect.any(String), body: following },
+        ],
+      },
     ]);
+    const readable = runSigoCapture(cliEnv, ["task", "view", "PAY-1"]).stdout;
+    expect(readable).toContain(`Thread ${replay.id}`);
+    expect(readable.indexOf(body)).toBeLessThan(readable.indexOf(following));
+    const elsewhere = runSigoCapture(cliEnv, [
+      "task",
+      "comment",
+      "PAY-2",
+      "Wrong Task",
+      "--thread",
+      replay.id,
+      "--json",
+    ]);
+    expect(elsewhere.code).toBe(2);
+    expect(JSON.parse(elsewhere.stdout)).toMatchObject({
+      error: { message: "No comment thread on this Task matches that ID." },
+    });
     const repeated = await mutateTask(
       service,
       id,
       headers,
-      COMMENT_TASK_MUTATION,
+      POST_TASK_COMMENT_MUTATION,
       { id: replay.id, taskId, body },
       replay.mutationId,
     );
@@ -544,29 +579,29 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
     const guest = runSigoCapture(env, ["task", "view", "ops-1"]);
     expect(guest.code, guest.output).toBe(0);
     expect(guest.stdout).toContain(otherTask.title);
-    expect(guest.stdout).toContain("Guest (can view only)");
-    const rejectedEdit = runSigoCapture(env, [
-      "task",
-      "edit",
-      "OPS-1",
-      "--description",
-      "Refused edit",
-      "--json",
-    ]);
-    expect(rejectedEdit.code).toBe(2);
-    expect(JSON.parse(rejectedEdit.stdout)).toMatchObject({
-      error: { message: "Guests can only view this Workspace." },
-    });
-    const rejectedComment = runSigoCapture(env, [
+    expect(guest.stdout).toContain("Guest (can view and comment)");
+    const guestComment = runSigoCapture(env, [
       "task",
       "comment",
       "OPS-1",
-      "Refused comment",
+      "Asked by a Guest",
       "--json",
     ]);
-    expect(rejectedComment.code).toBe(2);
-    expect(JSON.parse(rejectedComment.stdout)).toMatchObject({
-      error: { message: "Guests can only view this Workspace." },
+    expect(guestComment.code, guestComment.output).toBe(0);
+    await expect
+      .poll(() => runSigoCapture(otherEnv, ["task", "view", "OPS-1"]).stdout)
+      .toContain("Asked by a Guest");
+    const refusedEdit = runSigoCapture(env, [
+      "task",
+      "edit",
+      "OPS-1",
+      "--title",
+      "Refused title",
+      "--json",
+    ]);
+    expect(refusedEdit.code).toBe(2);
+    expect(JSON.parse(refusedEdit.stdout)).toMatchObject({
+      error: { message: "Guests can only view and comment in this Workspace." },
     });
     expect(
       (
@@ -624,7 +659,7 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
 
     await expect
       .poll(() => runSigoCapture(env, ["task", "view", "OPS-1"]).stdout)
-      .toContain("Guest (can view only)");
+      .toContain("Guest (can view and comment)");
     await expect
       .poll(() => runSigoCapture(otherEnv, ["task", "view", "OPS-1"]).stdout)
       .toContain(otherTask.title);

@@ -110,6 +110,7 @@ mount(() => (
               codex: "available",
               opencode: "missing",
               antigravity: "available",
+              pi: "available",
             }),
           }}
         />

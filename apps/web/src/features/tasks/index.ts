@@ -4,6 +4,8 @@ export {
   useActiveWorkspaceTasksBridge,
   type ActiveWorkspaceTasksBridgeState,
 } from "./active-workspace-tasks-bridge.ts";
+export { useTaskListClock } from "./use-task-list-clock.ts";
+export { useOpenWorkspaceMentions } from "./use-open-workspace-mentions.ts";
 export { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 export { TaskLabelDot } from "./task-label-chip.tsx";
 export { NewTaskDialog } from "./new-task-dialog.tsx";
@@ -57,7 +59,6 @@ export {
   type TaskRichDescriptionInputProps,
 } from "./task-rich-description-input.tsx";
 export {
-  applySlashBlockItem,
   filterSlashBlockItems,
   findActiveSlashCommand,
   SLASH_BLOCK_ITEMS,
@@ -96,7 +97,7 @@ export {
   type TaskDetailViewProps,
 } from "./task-detail-view.tsx";
 export {
-  clearAllNewTaskDrafts,
+  clearAllTaskDrafts,
   clearCachedWorkspaces,
   clearWorkspaceTaskDrafts,
   createBlankNewTaskDraft,

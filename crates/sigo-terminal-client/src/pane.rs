@@ -30,8 +30,6 @@ use sigo_vt::{
     RenderState, ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{oneshot, watch};
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use crate::control::{
     PaneControlSnapshot, map_control_owner, map_take_result, map_unmount_reason,
@@ -47,6 +45,7 @@ use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
 use crate::selection::{AbsCellPos, SelectionMode, SelectionState, VtRows, extract_selection_text};
+use crate::tasks::SessionTasks;
 use crate::types::{
     AboveViewportRow, KeyboardAccessMode, PaneAccessibilitySnapshot, PaneFrameExtras, PaneGridText,
     TerminalAddress, TerminalClientError, TerminalFontSettings, TerminalPaneConfig,
@@ -56,9 +55,10 @@ use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelSta
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
-const REDRAW_RESTORE_MS: u64 = 100;
+/// How long a redraw leaves the PTY one row short, so that the program sees both sizes.
+const REDRAW_SETTLE: Duration = Duration::from_millis(100);
 /// A search reads the whole history, so output refreshes it at most this often.
-const SEARCH_REFRESH_MS: u64 = 200;
+const SEARCH_REFRESH: Duration = Duration::from_millis(200);
 /// Local VT size until the layout measures the pane or the PTY's size arrives. Never sent to the
 /// Host daemon.
 const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
@@ -137,9 +137,7 @@ pub struct TerminalPane {
     address: TerminalAddress,
     upstream_tx: Mutex<LaneSender>,
     input_refused: AtomicBool,
-    tracker: TaskTracker,
-    shutdown: CancellationToken,
-    pending_redraw_token: Arc<AtomicU32>,
+    tasks: SessionTasks,
     core: Mutex<PaneCore>,
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
     drawn: AtomicBool,
@@ -172,8 +170,7 @@ impl TerminalPane {
         mount_id: u32,
         config: &TerminalPaneConfig,
         upstream_tx: LaneSender,
-        tracker: TaskTracker,
-        shutdown: CancellationToken,
+        tasks: SessionTasks,
     ) -> Result<Self, TerminalClientError> {
         let vt_grid = config.grid.unwrap_or(UNMEASURED_VT_GRID);
         let GridSize { cols, rows } = vt_grid;
@@ -253,9 +250,7 @@ impl TerminalPane {
             address: config.address.clone(),
             upstream_tx: Mutex::new(upstream_tx),
             input_refused: AtomicBool::new(false),
-            tracker,
-            shutdown,
-            pending_redraw_token: Arc::new(AtomicU32::new(0)),
+            tasks,
             core: Mutex::new(PaneCore {
                 vt,
                 scrollback_config: config.scrollback,

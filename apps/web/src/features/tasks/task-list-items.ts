@@ -6,6 +6,7 @@ import {
   type TaskCategoryGroup,
   type TaskListPresentationRow,
   type TaskRow,
+  type TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
@@ -38,8 +39,15 @@ export type VirtualListItem =
       readonly section: TaskLabelSection;
       readonly taskIds: readonly string[];
     }
+  | {
+      readonly kind: "updates-header";
+      readonly name: string;
+      readonly taskIds: readonly string[];
+    }
   | ({
       readonly kind: "task";
+      /** Set in `Updates`: the row says what is new. */
+      readonly update?: TaskUpdate;
       readonly section?: TaskLabelSection;
       readonly occurrence?: string;
     } & TaskListPresentationRow);
@@ -82,6 +90,7 @@ export function virtualItemKey(item: VirtualListItem, index: number): string {
   if (item.kind === "task") return "task-" + taskOccurrence(item);
   if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
   if (item.kind === "property-header") return "property-" + item.column.id;
+  if (item.kind === "updates-header") return "updates-" + item.name;
   if (item.kind === "open-header" || item.kind === "closed-header")
     return item.kind + "-" + item.group.statusId;
   return item.kind + "-" + String(index);
@@ -177,7 +186,8 @@ export function itemRowHeight(item: VirtualListItem | undefined, rem: number): n
     item.kind === "open-header" ||
     item.kind === "project-header" ||
     item.kind === "label-header" ||
-    item.kind === "property-header"
+    item.kind === "property-header" ||
+    item.kind === "updates-header"
   )
     return HEADER_REM * rem;
   if (item.kind === "closed-header") return CLOSED_HEADER_REM * rem;

@@ -1,6 +1,6 @@
 import { formatBotRelativeTime } from "@sigo/bots/contract";
-import { ChevronLeft } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronLeft, X } from "lucide-react";
+import { createContext, use, useState, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -16,15 +16,18 @@ import {
   cn,
 } from "../../ui/index.ts";
 
+/** Closes Bot home, from the title row of any of its pages. */
+export const CloseBotHomeContext = createContext<() => void>(() => undefined);
+
 /** "2h ago", or "just now". */
 export function formatAgo(timestampMs: number, nowMs: number): string {
   const ago = formatBotRelativeTime(timestampMs, nowMs);
   return ago === "just now" ? ago : `${ago} ago`;
 }
 
-/** The title of a page over a tab, with an optional marker beside it. */
+/** The title of a page, with an optional marker beside it. */
 export const BOT_HOME_BAR_TITLE_CLASS =
-  "m-0 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5 text-body font-semibold whitespace-nowrap text-fg";
+  "m-0 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-2 text-body font-semibold whitespace-nowrap text-fg [button+&]:pl-0.5";
 
 /** Buttons at the end of a form in Bot home. */
 export const BOT_HOME_FORM_ACTIONS_CLASS = "flex justify-end gap-2";
@@ -74,42 +77,74 @@ export function BotHomeDiscardDialog({
 }
 
 /**
- * The title row of a page over a tab: the way back, then the title and its actions. A page whose
- * draft goes away with it asks first.
+ * The title row of Bot home: the way back to the page that this one was opened from, the title with its actions, and
+ * Close. A page whose draft goes away with it asks first.
  */
 export function BotHomeCardBar({
-  to = "Materials",
+  to,
   onBack,
   discard,
   children,
 }: {
-  /** The tab under the page. */
-  readonly to?: "Materials" | "Settings";
-  readonly onBack: () => void;
+  /** What the way back leads to. `Tasks` and `Settings` themselves have none. */
+  readonly to?: string | undefined;
+  readonly onBack?: (() => void) | undefined;
   /** What unsaved text would be lost on the way back; undefined when nothing is. */
   readonly discard?: string | undefined;
   readonly children: ReactNode;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const close = use(CloseBotHomeContext);
   return (
     <div data-slot="bot-home-card-bar" className="bot-home-bar">
-      <button
-        type="button"
-        aria-label={`Back to ${to}`}
-        title={`Back to ${to}`}
-        onClick={() => (discard === undefined ? onBack() : setConfirmOpen(true))}
-        className="right-rail-icon-btn"
-      >
-        <ChevronLeft aria-hidden="true" className="size-4" />
-      </button>
+      {onBack && (
+        <button
+          type="button"
+          aria-label={`Back to ${to}`}
+          onClick={() => (discard === undefined ? onBack() : setConfirmOpen(true))}
+          className="right-rail-icon-btn"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+      )}
       {children}
-      <BotHomeDiscardDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        subject={discard ?? ""}
-        onDiscard={onBack}
-      />
+      <button type="button" aria-label="Close" onClick={close} className="right-rail-icon-btn">
+        <X aria-hidden="true" className="size-3.5" />
+      </button>
+      {onBack && (
+        <BotHomeDiscardDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          subject={discard ?? ""}
+          onDiscard={onBack}
+        />
+      )}
     </div>
+  );
+}
+
+/** A page of rows, with what adds to it in the title row. */
+export function BotHomePage({
+  title,
+  to,
+  onBack,
+  action,
+  children,
+}: {
+  readonly title: string;
+  readonly to?: string | undefined;
+  readonly onBack?: (() => void) | undefined;
+  readonly action?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <>
+      <BotHomeCardBar to={to} onBack={onBack}>
+        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>{title}</h2>
+        {action}
+      </BotHomeCardBar>
+      <BotHomeCardBody className="gap-5.5">{children}</BotHomeCardBody>
+    </>
   );
 }
 
@@ -138,8 +173,6 @@ export function BotHomeSkeleton() {
     <div data-slot="bot-home-skeleton" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
       <div className="bot-home-bar">
         <Skeleton className="ml-2 h-3 w-10 rounded-capsule" />
-        <Skeleton className="ml-4 h-3 w-14 rounded-capsule" />
-        <Skeleton className="ml-4 h-3 w-12 rounded-capsule" />
       </div>
       <div className="flex flex-col gap-5 px-4 pt-3">
         <Skeleton className="h-3 w-20 rounded-capsule" />
@@ -148,46 +181,5 @@ export function BotHomeSkeleton() {
         <Skeleton className="h-3 w-2/3 rounded-capsule" />
       </div>
     </div>
-  );
-}
-
-export function BotDeleteDialog({
-  botName,
-  open,
-  deleting,
-  onOpenChange,
-  onDelete,
-}: {
-  readonly botName: string;
-  readonly open: boolean;
-  readonly deleting: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onDelete: () => void;
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete {botName}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Its Tasks are assigned to you. Work in progress continues. This permanently removes
-            {botName}, its conversation history, SOUL.md, and MEMORY.md from this computer.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={deleting}
-            onClick={() => {
-              onOpenChange(false);
-              onDelete();
-            }}
-          >
-            Delete Bot
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

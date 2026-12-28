@@ -19,7 +19,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- What a Bot shows in its conversation about terminals it looks after (decision 0209). First the terminals it proposes: nothing happens until the owner presses Lend on one. Then the Task it drafted from the conversation in that terminal, which the owner can change at any time.
-     It is not a decision card: a draft asks for nothing, so it has no filled button and nothing waits in Needs you. The surface and sizes are those of BotDecisionCard -->
+     It is not a decision card: a draft asks for nothing, so it has no filled button and nothing waits in Needs you. The surface and sizes are those of BotDecisionCard. The proposal is a question, so in the conversation it stands in the one card at the bottom, as rows to press (bare, decision 0225); the Task stays a card in the text -->
 <section aria-label="{{label}}" class="{{themeClass}}" style="{{s.root}}">
   <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
     <p style="{{s.line}}"><span style="font-weight: 500; color: var(--fg-muted)">{{line.result}}</span> {{line.title}} <span style="{{s.small}}">{{line.note}}</span></p>
@@ -31,11 +31,12 @@ body{margin:0}
     <sc-if value="{{pick.rows}}" hint-placeholder-val="{{ true }}">
       <ul style="{{s.list}}">
         <sc-for list="{{pick.rows}}" as="r" hint-placeholder-count="3">
-          <li style="{{r.style}}">
+          <sc-if value="{{r.whole}}" hint-placeholder-val="{{ false }}"><li><button type="button" class="blc-quiet" aria-label="Lend {{r.name}}" disabled="{{r.off}}" style="{{r.whole}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="{{mark}}" hint-size="20px,20px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="overflow-wrap: anywhere"><span style="font-weight: 500">{{r.name}}</span> <span style="{{s.second}} white-space: nowrap">{{r.place}}</span></span><sc-if value="{{r.warn}}" hint-placeholder-val="{{ false }}"><span style="{{s.second}}">{{r.warn}}</span></sc-if><sc-if value="{{r.problem}}" hint-placeholder-val="{{ false }}"><span role="status" style="{{s.rowProblem}}">{{r.problem}}</span></sc-if></span></button></li></sc-if>
+          <sc-if value="{{r.own}}" hint-placeholder-val="{{ true }}"><li style="{{r.style}}">
             <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="{{mark}}" hint-size="20px,20px"></dc-import>
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500; overflow-wrap: anywhere">{{r.name}}</span><span style="{{s.second}}">{{r.place}}</span><sc-if value="{{r.warn}}" hint-placeholder-val="{{ false }}"><span style="{{s.warn}}">{{r.warn}}</span></sc-if><sc-if value="{{r.problem}}" hint-placeholder-val="{{ false }}"><span role="status" style="{{s.rowProblem}}">{{r.problem}}</span></sc-if></span>
             <button type="button" aria-label="Lend {{r.name}}" disabled="{{r.off}}" style="{{r.button}}">Lend</button>
-          </li>
+          </li></sc-if>
         </sc-for>
       </ul>
     </sc-if>
@@ -75,7 +76,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["candidates","candidateGone","candidatesNone","candidatesOffline","lent","lentElsewhere","reading","draft","draftWaits","given","edit","editConflict","takenBack","lost","taskOffline","handed","asks","nobody","handedOffline"],"default":"candidates"},"$preview":{"width":680,"height":740}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["candidates","candidateGone","candidatesNone","candidatesOffline","lent","lentElsewhere","reading","draft","draftWaits","given","edit","editConflict","takenBack","lost","taskOffline","handed","asks","nobody","handedOffline"],"default":"candidates"},"bare":{"editor":"boolean","default":false},"$preview":{"width":680,"height":740}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
@@ -91,7 +92,10 @@ class Component extends DCLogic {
     const button = (text, filled, off) => ({ text, off: !!off, style: 'display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; '
       + (phone ? 'width: 100%; min-height: ' + tap + 'px; padding: 0 18px; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + ';' : 'height: 32px; flex: none; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500;')
       + ' background: ' + (filled ? 'var(--fill-primary)' : phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: ' + (off ? 'var(--fg-disabled)' : filled ? 'var(--fg-on-primary)' : 'var(--fg)') + ';' });
-    const row = (who, name, place, o = {}) => ({ who, name, place, warn: '', problem: '', ...o, off: !!(o.problem || offline), style: 'display: flex; align-items: ' + (o.warn || o.problem ? 'flex-start' : 'center') + '; gap: ' + (phone ? 14 : 12) + 'px; padding: ' + (phone ? 11 : 8) + 'px 0;',
+    // bare: the proposal in the one card at the bottom of the conversation. The whole row lends its terminal, so there is no small button at its far end. It has no number key: lending gives an agent to the Bot, so a key pressed by accident must not do it
+    const bare = (this.props.bare === true || this.props.bare === 'true') && is('candidates', 'candidateGone', 'candidatesNone', 'candidatesOffline');
+    const row = (who, name, place, o = {}) => ({ who, name, place, warn: '', problem: '', own: !bare, ...o, off: !!(o.problem || offline),
+      whole: !bare ? '' : 'width: 100%; box-sizing: border-box; min-height: ' + (phone ? tap : 36) + 'px; display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? '12px 18px' : '8px') + '; border: 0; border-radius: ' + (phone ? '0' : 'var(--radius-row)') + ';' + (phone ? ' border-top: .5px solid var(--line-hair);' : '') + ' background: transparent; color: ' + (o.problem || offline ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; text-align: left; text-wrap: pretty;', style: 'display: flex; align-items: ' + (o.warn || o.problem ? 'flex-start' : 'center') + '; gap: ' + (phone ? 14 : 12) + 'px; padding: ' + (phone ? 11 : 8) + 'px 0;',
       button: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 14) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: ' + (o.problem || offline ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + ';' });
     const asks = 'Does not ask before it acts, so guardrails will not see what it does.';
     const pick = !is('candidates', 'candidateGone', 'candidatesNone', 'candidatesOffline') ? null : is('candidatesNone') ? { title: 'No terminal here can be lent', about: 'No agent that can be lent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.', rows: null, others: '' }
@@ -107,7 +111,7 @@ class Component extends DCLogic {
     const buttons = pick ? (is('candidatesNone') ? [button('New terminal…')] : []) : settled || is('reading') ? (is('reading') ? [button('Take back')] : [])
       : editing ? [button(is('editConflict') ? 'Save mine' : 'Save', true), is('editConflict') ? button('Show the other') : button('Cancel')]
         : is('nobody') ? [button('Tell PR acceptance what to do…'), button('Edit'), button('Cancel Task…')] : handed ? [button('Edit', false, offline), button('Cancel Task…', false, offline)] : is('takenBack', 'lost') ? [button('Lend again…'), button('Cancel Task…')] : [button('Edit', false, offline), button('Take back', false, offline)];
-    const quiet = pick && !is('candidatesNone') ? 'None of these' : editing || is('candidatesNone', 'nobody') || settled ? '' : handed ? 'Show in chat' : 'Open terminal';
+    const quiet = pick && !is('candidatesNone') ? 'None of these' : bare ? 'Not now' : editing || is('candidatesNone', 'nobody') || settled ? '' : handed ? 'Show in chat' : 'Open terminal';
     const line = ' resize: none; ' + (phone ? 'height: 66px; padding-top: 11px;' : 'height: 36px; padding-top: 7px;');
     const field = 'box-sizing: border-box; min-width: 0; width: 100%; padding: 0 ' + (phone ? 14 : 12) + 'px; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(' + (phone ? '--line' : '--line-well') + '); color: var(--fg); font: inherit; font-weight: 400; ' + body;
     return {
@@ -118,22 +122,22 @@ class Component extends DCLogic {
       problem: is('editConflict') ? 'This Task was changed on iPhone meanwhile. Your text is still here.' : '',
       s: {
         root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
-          + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float); box-shadow: var(--elevation-composer)') + ';'),
+          + (settled ? '' : bare ? 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 4px' : '16px 18px 10px') + ';' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float); box-shadow: var(--elevation-composer)') + ';'),
         line: 'margin: 0; color: ' + quietText + ';', small, head: 'display: flex; align-items: center; gap: 9px; color: ' + quietText + ';',
-        title: 'margin: ' + (pick ? 0 : phone ? 12 : 10) + 'px 0 ' + (phone ? 0 : 4) + 'px; font-size: ' + (ios ? 20 : phone ? 22 : 18) + 'px; line-height: ' + (phone && !ios ? 28 : 26) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
-        about: 'margin: ' + (phone ? 6 : 0) + 'px 0 0; max-width: 62ch; ' + body + ' color: var(--fg-muted); text-wrap: pretty;',
-        list: 'margin: ' + (phone ? 10 : 12) + 'px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; ' + body, second: mid + ' color: var(--fg-muted);',
+        title: bare ? 'margin: 0; font-size: ' + (phone ? 20 : 15) + 'px; line-height: ' + (phone ? 26 : 22) + 'px; font-weight: ' + strong + '; text-wrap: pretty;' : 'margin: ' + (pick ? 0 : phone ? 12 : 10) + 'px 0 ' + (phone ? 0 : 4) + 'px; font-size: ' + (ios ? 20 : phone ? 22 : 16) + 'px; line-height: ' + (phone ? (ios ? 26 : 28) : 22) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
+        about: 'margin: ' + (phone ? 6 : bare ? 2 : 0) + 'px 0 0; max-width: 62ch; ' + (bare ? mid : body) + ' color: var(--fg-muted); text-wrap: pretty;',
+        list: 'margin: ' + (bare ? (phone ? '12px -18px 0' : '8px -8px 0') : (phone ? 10 : 12) + 'px 0 0') + '; padding: 0; list-style: none; display: flex; flex-direction: column; ' + body, second: mid + ' color: var(--fg-muted);',
         warn: mid + ' color: var(--fg); text-wrap: pretty;', rowProblem: mid + ' color: var(--danger);',
         label: 'margin: 16px 0 ' + (phone ? 4 : 2) + 'px; ' + small + ' font-weight: 500; color: var(--fg-muted);', checks: 'margin: 0; padding: 0; list-style: none;',
         check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 6 : 4) + 'px 0; ' + body, checkMark: 'flex: none; margin-top: ' + (phone ? 3 : 2) + 'px;',
-        reading: 'margin: ' + (phone ? 12 : 10) + 'px 0 0; ' + body, effect: 'margin: 14px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', offline: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + ';',
+        reading: 'margin: ' + (phone ? 12 : 10) + 'px 0 0; ' + body, effect: 'margin: ' + (bare ? 8 : 14) + 'px 0 0; ' + (bare ? small : mid) + ' color: var(--fg-muted); text-wrap: pretty;', offline: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + ';',
         offlineTitle: 'margin: 0; ' + body + ' font-weight: ' + strong + ';', offlineText: 'margin: 2px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', problem: 'margin: 12px 0 0; ' + mid + ' color: var(--danger); text-wrap: pretty;',
         fieldLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 14px; ' + small + ' font-weight: 500; color: var(--fg-muted);', titleField: field + line, itemField: field + ' flex: 1;' + line, area: field + ' height: ' + (phone ? 76 : 62) + 'px; resize: none; padding-top: ' + (phone ? 11 : 9) + 'px;',
         fields: 'min-width: 0; margin: 14px 0 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px;', legend: 'padding: 0 0 6px; ' + small + ' font-weight: 500; color: var(--fg-muted);', item: 'display: flex; align-items: center; gap: 4px;',
         remove: 'width: ' + (ios ? 44 : phone ? 48 : 28) + 'px; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted);',
         add: 'align-self: flex-start; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; margin-left: -10px; padding: 0 10px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; font-weight: 500;',
-        foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 8px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 16px;'),
-        quiet: 'flex: none; border: 0; padding: 0 10px; border-radius: var(--radius-row, 10px); background: transparent; white-space: nowrap; font: inherit; ' + (phone ? 'height: ' + (ios ? 44 : 48) + 'px; margin-bottom: -10px; font-size: 16px; font-weight: 500; color: var(--fg-muted);' : 'height: 30px; margin: 0 -10px 0 auto; color: var(--fg-subtle);')
+        foot: 'display: flex; ' + (bare ? 'justify-content: ' + (phone ? 'center' : 'flex-end') + '; padding-top: 4px;' : phone ? 'flex-direction: column; gap: 8px; padding-top: 16px;' : 'align-items: center; justify-content: flex-end; gap: 8px; padding-top: 16px; margin-right: -4px;'),
+        quiet: 'flex: none; border: 0; padding: 0 10px; border-radius: var(--radius-row, 10px); background: transparent; white-space: nowrap; font: inherit; ' + (phone ? 'height: ' + (ios ? 44 : 48) + 'px; margin-bottom: -10px; font-size: 16px; font-weight: 500; color: var(--fg-muted);' : 'height: 30px; margin: ' + (bare ? '0 -6px 0 auto' : '0 auto 0 -10px; order: -1') + '; color: var(--fg-muted);')
       }
     };
   }

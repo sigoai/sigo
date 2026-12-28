@@ -160,7 +160,7 @@ export function LocalTaskDialog({
       <CardDialog
         open={changes !== undefined}
         closeOnRouteChange={closeOnRouteChange}
-        label={`Changes in r${changes?.revision ?? 1}`}
+        label="Changes"
         onClose={() => setChanges(undefined)}
       >
         {changes && (

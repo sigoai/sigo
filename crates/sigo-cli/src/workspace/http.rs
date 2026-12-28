@@ -1,16 +1,16 @@
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
-    FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, LIST_DOCUMENTS_QUERY,
-    LIVE_HTTP_TIMEOUT, MutationData, PROJECTS_COLLECTION, Path, ProjectListData, ProjectViewData,
-    ReplicaMutation, ResolvedAccount, ResolvedTask, ServiceClient, ServiceError,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskFilters, TaskId, TaskListData,
-    TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, TaskViewData, Value, Workspace,
-    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId, WorkspaceMutateInput,
+    FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, POST_TASK_COMMENT_MUTATION,
+    PROJECTS_COLLECTION, Path, ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount,
+    ResolvedTask, ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext,
+    TaskRow, TaskStatusRow, TaskViewData, Value, Workspace, WorkspaceDocument,
+    WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember, WorkspaceMutateInput,
     WorkspaceOperation, WorkspaceProject, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply,
-    WorkspaceRole, effective_task_project_id, json, matching_workspace_projects,
-    read_workspace_default, resolve_account, resolve_task_status, save_workspace_default,
-    select_task_rows, service_failure, sort_workspace_projects, task_project_progress,
-    unconfirmed_service_write,
+    effective_task_project_id, json, matching_workspace_projects, read_workspace_default,
+    resolve_account, resolve_task_status, save_workspace_default, select_task_rows,
+    service_failure, sort_workspace_projects, task_project_progress, unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -128,15 +128,17 @@ async fn mutate(
     wait: bool,
 ) -> Result<WorkspaceReply, CliError> {
     let project_write = mutation.mutation_type.starts_with("projects.");
+    // Rules such as a duplicate Project name or a deleted Task are only known to the Service.
+    let explained = project_write || mutation.mutation_type == POST_TASK_COMMENT_MUTATION;
     let next_cmd = if project_write {
         "sigo project list"
     } else {
         "sigo task list"
     };
-    if workspace.role == WorkspaceRole::Guest {
+    if !workspace.role.may_send(&mutation.mutation_type) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            GUEST_REFUSAL_MESSAGE,
             next_cmd,
         ));
     }
@@ -171,6 +173,7 @@ async fn mutate(
             service_failure(err),
             FailureContext::WorkspaceWrite {
                 project_write,
+                explained,
                 mutation_id: &mutation.mutation_id,
             },
         )),
@@ -189,8 +192,7 @@ async fn task_view(
     struct LiveTaskContext {
         task: TaskRow,
         status: Option<TaskStatusRow>,
-        #[serde(default)]
-        comments: Vec<TaskComment>,
+        comment_threads: Vec<TaskCommentThreadView>,
         #[serde(default)]
         project: Option<TaskProjectContext>,
         #[serde(default = "default_untrusted")]
@@ -266,7 +268,7 @@ async fn task_view(
         workspace,
         task: detail.task,
         status: detail.status,
-        comments: detail.comments,
+        comment_threads: detail.comment_threads,
         project: detail.project,
         content_trust: detail.content_trust,
         cache: None,
@@ -522,6 +524,19 @@ fn project_view(
         progress: Some(progress),
         cache: None,
     })))
+}
+
+/// Who is in a Workspace. The local replica does not have them.
+pub(crate) async fn read_workspace_members(
+    state_dir: &Path,
+    workspace_id: &WorkspaceId,
+) -> Result<Vec<WorkspaceMember>, CliError> {
+    let account = resolve_account(state_dir, true).await?;
+    ServiceClient::with_timeout(account.service, LIVE_HTTP_TIMEOUT)
+        .map_err(workspace_read_error)?
+        .list_workspace_members(account.credential.bearer.expose_secret(), workspace_id)
+        .await
+        .map_err(workspace_read_error)
 }
 
 pub async fn resolve_live_task(

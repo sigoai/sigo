@@ -178,16 +178,12 @@ export const DEFAULT_NEW_BOT_NAME = "Nova";
 /** Default Bot halftone avatar pre-filled in the single-screen New Bot creation flow (DeskBotNew). */
 export const DEFAULT_NEW_BOT_AVATAR: BotAvatar = { seed: 5, tone: 5 };
 
-/** Fixed starter prompts shown in a newly created Bot's first message (DeskBotNew board). */
-export const BOT_CONVERSATION_STARTERS: readonly string[] = [
-  "Take issues assigned to me and open PRs with evidence",
-  "Watch Sentry and fix new errors on a branch",
-  "Review PRs against their checklist",
+/** What a new Bot could do. A press puts the words in the message field (DeskBotChat board, `state=first`). */
+export const BOT_IDEAS = [
+  "Take my Linear issues and open pull requests",
+  "Watch Sentry and fix new errors",
+  "Check pull requests against their issues",
 ] as const;
-
-/** Summary of the default guardrails displayed beneath first-message starters (DeskBotNew board). */
-export const DEFAULT_GUARDRAILS_SUMMARY =
-  "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.";
 
 /** Format the created separator copy for a newly created Bot (DeskBotNew board). */
 export function formatBotCreatedNotice(

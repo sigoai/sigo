@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Bot blocks</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.bb-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- What stands in the text of a Bot's conversation and in no other chat (decision 0225): the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Whoever works for the owner is one row, always built the same: a mark, a name, one plain sentence about now, and the sign the sidebar uses. No number, no time, no revision: those are on the page of the Task. Never a bubble: a bubble is what the owner wrote -->
+<div data-block="{{block}}" class="{{themeClass}}" style="{{s.root}}">
+
+  <!-- What began this turn, on the line of the time. A press opens it: the Routine, or the Bot that asked -->
+  <sc-if value="{{began}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.began}}"><time>{{began.when}}</time><sc-if value="{{began.by}}" hint-placeholder-val="{{ true }}"><button type="button" class="bb-quiet" style="{{s.beganBy}}">{{began.by}}</button></sc-if></div>
+  </sc-if>
+
+  <!-- One card for all that was given out in this turn. It stays where the work was given out, and its rows change in place: the same row is there when the work starts, when it needs the owner and when it is done. A press opens the Task beside the conversation, or the other Bot -->
+  <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
+    <section aria-label="{{label}}" style="{{s.card}}">
+      <sc-for list="{{rows}}" as="t" hint-placeholder-count="2">
+        <div style="{{t.box}}">
+          <button type="button" class="bb-quiet" aria-label="{{t.label}}" style="{{s.row}}">
+            <span style="{{s.mark}}"><sc-if value="{{t.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{t.who}}" size="{{markSize}}" quiet="{{t.quiet}}" hint-size="22px,22px"></dc-import></sc-if><sc-if value="{{t.next}}" hint-placeholder-val="{{ false }}"><span style="{{s.ring}}"></span></sc-if></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="{{s.name}}">{{t.name}}</span><span style="{{t.lineStyle}}">{{t.line}}</span></span>
+            <sc-if value="{{t.sign}}" hint-placeholder-val="{{ true }}"><span style="{{s.sign}}"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" state="{{t.sign}}" size="{{signSize}}" hint-size="10px,16px"></dc-import></span></sc-if>
+            <sc-if value="{{t.button}}" hint-placeholder-val="{{ false }}"><span style="{{s.button}}">{{t.button}}</span></sc-if>
+          </button>
+          <!-- What another Bot says, in its own words, with what it saw: a picture tells more than how many checks ran -->
+          <sc-if value="{{t.says}}" hint-placeholder-val="{{ false }}">
+            <div style="{{s.says}}">
+              <p style="flex: 1; min-width: 0; margin: 0; text-wrap: pretty">{{t.says}}</p>
+              <sc-if value="{{t.film}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Play the recording, 12 seconds" style="{{s.film}}">
+                <span aria-hidden="true" style="{{s.window}} left: 15%; top: 16%;"><span style="{{s.pay}}"></span></span><span aria-hidden="true" style="{{s.window}} left: 36%; top: 34%;"><span style="{{s.pay}}"></span></span>
+                <span aria-hidden="true" style="{{s.play}}"><svg width="10" height="10" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="currentColor"></path></svg>0:12</span>
+              </button></sc-if>
+            </div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","botAsked","botAnswered","botOffline","fromBot","fromRoutine"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
+    // bare: it stands in a conversation, which has the ground and the margins
+    const bare = this.props.bare === true || this.props.bare === 'true';
+    // tasks: two agents just started. tasksMixed: the same card later, one needs an answer, one works, one starts after it. task: one Task. taskWaits: its agent asks something. taskAgain: the Bot sent it back to the agent after another Bot had found something. taskFromRoutine: found by a Routine. tasksStuck: agents that stand still; the ones only the person can move come first.
+    // botAsked: this Bot asked another one, which is at it. botAnswered: its answer. botOffline: its computer cannot be reached, and the owner may go on without it.
+    // fromBot: in the conversation of the Bot that was asked. fromRoutine: a Routine began the turn
+    const block = this.props.block ?? 'tasksMixed';
+    // sign: needs, working, or nothing. The words never repeat it as a label, they say what is going on
+    const row = (who, name, line, o = {}) => ({ who, next: !who, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
+    const answer = 'Needs your answer';
+    const lists = {
+      tasks: [row('claude', 'Make the checkout page open faster', 'Claude Code is finding what is slow', { sign: 'working' }), row('codex', 'Let two coupons work together', 'Codex is writing the tests', { sign: 'working' })],
+      tasksMixed: [row('claude', 'Fix Safari pay click', answer, { sign: 'needs' }), row('codex', 'Let two coupons work together', 'Codex is writing the tests', { sign: 'working' }), row('', 'Remove the old payment code', 'Starts when Safari works')],
+      task: [row('claude', 'Fix Safari pay click', 'Claude Code is testing it in Safari 17', { sign: 'working' })],
+      taskWaits: [row('claude', 'Fix Safari pay click', answer, { sign: 'needs' })],
+      taskFromRoutine: [row('codex', 'Fix error 7C04', 'Codex is writing a test for it', { sign: 'working' })],
+      taskAgain: [row('claude', 'Fix Safari pay click', 'Claude Code is fixing Safari 16', { sign: 'working' })],
+      tasksStuck: [row('claude', 'Fix Safari pay click', 'Finish what you typed in its terminal', { sign: 'needs' }), row('claude', 'Release notes for 0.2.0', 'Your plan is used up until 14:30'), row('codex', 'Update Vite to 7.2', 'Goes on when Mac mini is back'), row('', 'Let two coupons work together', 'Starts next')],
+      botAsked: [row('acceptance', 'PR acceptance', 'Trying it in Safari 16', { sign: 'working' })],
+      botAnswered: [row('acceptance', 'PR acceptance', 'Tried it in Safari 16', { says: 'The pay window opens twice when you press fast. Safari 17 is fine.', film: true })],
+      botOffline: [row('sentry', 'Sentry on-call', 'Mac mini is offline', { quiet: true, button: 'Go on without it' })],
+      fromBot: [row('iris', 'Iris', 'Asks for help with Fix Safari pay click', { says: 'Does the pay button work in Safari 16 too?' })]
+    };
+    const list = lists[block] ?? null;
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
+    const text = ios ? 'font-size: 17px; line-height: 22px;' : phone ? 'font-size: 16px; line-height: 22px;' : 'font-size: 15px; line-height: 22px;', small = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 18px;';
+    const quiet = 'margin: 0; border: 0; background: transparent; font: inherit; text-align: left;', one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const mark = phone ? 26 : 22, gap = phone ? 14 : 12, side = phone ? 16 : 14;
+    return {
+      theme, platform, block, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
+      began: { fromRoutine: { when: 'Today, 9:00', by: 'Check Sentry for new errors' }, fromBot: { when: 'Today, 9:12', by: '' } }[block] ?? null,
+      label: block.startsWith('task') ? 'Tasks' : list ? list[0].name : '', markSize: mark, signSize: phone ? 18 : 14,
+      rows: list && list.map((r, i) => ({ ...r, label: r.name + '. ' + r.line, box: i ? 'box-shadow: 0 -.5px 0 var(--line-hair);' : '', lineStyle: small + ' ' + one + ' color: ' + (r.sign === 'needs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' })),
+      s: {
+        root: 'box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 16px; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-grouped)' : 'var(--surface-pane)') + ';'),
+        began: 'display: flex; align-items: center; justify-content: center; gap: 2px; ' + (phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;') + ' color: ' + (phone ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+        beganBy: quiet + ' min-height: ' + (phone ? 44 : 24) + 'px; margin: ' + (phone ? '-13px' : '-4px') + ' 0; padding: 0 6px; border-radius: var(--radius-row); font-weight: 500; color: var(--fg-muted);',
+        // An object to open, so it has a surface of its own, but it does not ask: no shadow like the card at the bottom
+        card: 'overflow: hidden; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-pane)') + ';' + (phone ? '' : ' box-shadow: inset 0 0 0 .5px var(--line);'),
+        row: quiet + ' width: 100%; min-height: ' + (phone ? 66 : 58) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + gap + 'px; padding: 8px ' + (side + 2) + 'px 8px ' + side + 'px; color: var(--fg);',
+        mark: 'flex: none; width: ' + mark + 'px; display: grid; place-items: center;', sign: 'flex: none; display: grid; place-items: center;',
+        // Nobody has it yet, so there is no mark to show
+        ring: 'width: ' + (phone ? 14 : 12) + 'px; height: ' + (phone ? 14 : 12) + 'px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: 999px;',
+        name: one + ' font-weight: ' + (ios ? 600 : 500) + ';',
+        button: 'flex: none; height: ' + (phone ? 36 : 28) + 'px; display: flex; align-items: center; padding: 0 ' + (phone ? 14 : 12) + 'px; border-radius: 999px; background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; font-size: ' + (phone ? 15 : 13) + 'px; line-height: 18px; font-weight: 500; white-space: nowrap;',
+        says: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 12px;' : 'gap: 20px;') + ' padding: 0 ' + (side + 2) + 'px ' + (phone ? 18 : 16) + 'px ' + (side + mark + gap) + 'px;',
+        film: 'position: relative; flex: none; width: ' + (phone ? '100%' : '148px') + '; height: ' + (phone ? 132 : 88) + 'px; margin-top: ' + (phone ? 0 : -34) + 'px; padding: 0; overflow: hidden; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--fill-regular); color: var(--fg); font: inherit;',
+        window: 'position: absolute; width: 46%; height: 52%; box-sizing: border-box; display: flex; align-items: flex-end; padding: 7%; border-radius: 6px; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-pane)') + '; box-shadow: 0 0 0 .5px var(--line), var(--elevation-overlay);', pay: 'width: 100%; height: 22%; border-radius: 999px; background: var(--fill-primary);',
+        play: 'position: absolute; right: 7px; bottom: 7px; display: flex; align-items: center; gap: 3px; padding: 2px 7px 2px 5px; border-radius: 999px; background: var(--surface-popover); box-shadow: 0 0 0 .5px var(--line); font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

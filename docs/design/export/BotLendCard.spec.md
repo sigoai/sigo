@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:af1dca351ae4d950`
+- Source hash: `sha256:02cf85f9925f5521`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -18,6 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
 | `state` | enum | candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | "candidates" |
+| `bare` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +28,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | web | partial | 14 |
 | platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | ios | partial | 2 |
 | platform=android, state=candidates | android | partial | 0 |
+| platform=desk, bare=true / false, state=candidates / candidateGone / candidatesNone / candidatesOffline | desktop | not-started | 0 |
+| platform=ios, bare=true / false, state=candidates / candidateGone / candidatesNone / candidatesOffline | ios | not-started | 0 |
+| platform=android, bare=true / false, state=candidates / candidateGone / candidatesNone / candidatesOffline | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export/BotLendCard/`, 2×, not committed):
 
@@ -110,14 +114,63 @@ State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export
 | platform=ios, state=handedOffline | light | `BotLendCard/platform-ios__state-handedOffline.light.png` |
 | platform=android, state=candidates | dark | `BotLendCard/platform-android__state-candidates.dark.png` |
 | platform=android, state=candidates | light | `BotLendCard/platform-android__state-candidates.light.png` |
+| platform=desk, state=candidates, bare=true | dark | `BotLendCard/platform-desk__state-candidates__bare-true.dark.png` |
+| platform=desk, state=candidates, bare=true | light | `BotLendCard/platform-desk__state-candidates__bare-true.light.png` |
+| platform=desk, state=candidates, bare=false | dark | `BotLendCard/platform-desk__state-candidates__bare-false.dark.png` |
+| platform=desk, state=candidates, bare=false | light | `BotLendCard/platform-desk__state-candidates__bare-false.light.png` |
+| platform=desk, state=candidateGone, bare=true | dark | `BotLendCard/platform-desk__state-candidateGone__bare-true.dark.png` |
+| platform=desk, state=candidateGone, bare=true | light | `BotLendCard/platform-desk__state-candidateGone__bare-true.light.png` |
+| platform=desk, state=candidateGone, bare=false | dark | `BotLendCard/platform-desk__state-candidateGone__bare-false.dark.png` |
+| platform=desk, state=candidateGone, bare=false | light | `BotLendCard/platform-desk__state-candidateGone__bare-false.light.png` |
+| platform=desk, state=candidatesNone, bare=true | dark | `BotLendCard/platform-desk__state-candidatesNone__bare-true.dark.png` |
+| platform=desk, state=candidatesNone, bare=true | light | `BotLendCard/platform-desk__state-candidatesNone__bare-true.light.png` |
+| platform=desk, state=candidatesNone, bare=false | dark | `BotLendCard/platform-desk__state-candidatesNone__bare-false.dark.png` |
+| platform=desk, state=candidatesNone, bare=false | light | `BotLendCard/platform-desk__state-candidatesNone__bare-false.light.png` |
+| platform=desk, state=candidatesOffline, bare=true | dark | `BotLendCard/platform-desk__state-candidatesOffline__bare-true.dark.png` |
+| platform=desk, state=candidatesOffline, bare=true | light | `BotLendCard/platform-desk__state-candidatesOffline__bare-true.light.png` |
+| platform=desk, state=candidatesOffline, bare=false | dark | `BotLendCard/platform-desk__state-candidatesOffline__bare-false.dark.png` |
+| platform=desk, state=candidatesOffline, bare=false | light | `BotLendCard/platform-desk__state-candidatesOffline__bare-false.light.png` |
+| platform=ios, state=candidates, bare=true | dark | `BotLendCard/platform-ios__state-candidates__bare-true.dark.png` |
+| platform=ios, state=candidates, bare=true | light | `BotLendCard/platform-ios__state-candidates__bare-true.light.png` |
+| platform=ios, state=candidates, bare=false | dark | `BotLendCard/platform-ios__state-candidates__bare-false.dark.png` |
+| platform=ios, state=candidates, bare=false | light | `BotLendCard/platform-ios__state-candidates__bare-false.light.png` |
+| platform=ios, state=candidateGone, bare=true | dark | `BotLendCard/platform-ios__state-candidateGone__bare-true.dark.png` |
+| platform=ios, state=candidateGone, bare=true | light | `BotLendCard/platform-ios__state-candidateGone__bare-true.light.png` |
+| platform=ios, state=candidateGone, bare=false | dark | `BotLendCard/platform-ios__state-candidateGone__bare-false.dark.png` |
+| platform=ios, state=candidateGone, bare=false | light | `BotLendCard/platform-ios__state-candidateGone__bare-false.light.png` |
+| platform=ios, state=candidatesNone, bare=true | dark | `BotLendCard/platform-ios__state-candidatesNone__bare-true.dark.png` |
+| platform=ios, state=candidatesNone, bare=true | light | `BotLendCard/platform-ios__state-candidatesNone__bare-true.light.png` |
+| platform=ios, state=candidatesNone, bare=false | dark | `BotLendCard/platform-ios__state-candidatesNone__bare-false.dark.png` |
+| platform=ios, state=candidatesNone, bare=false | light | `BotLendCard/platform-ios__state-candidatesNone__bare-false.light.png` |
+| platform=ios, state=candidatesOffline, bare=true | dark | `BotLendCard/platform-ios__state-candidatesOffline__bare-true.dark.png` |
+| platform=ios, state=candidatesOffline, bare=true | light | `BotLendCard/platform-ios__state-candidatesOffline__bare-true.light.png` |
+| platform=ios, state=candidatesOffline, bare=false | dark | `BotLendCard/platform-ios__state-candidatesOffline__bare-false.dark.png` |
+| platform=ios, state=candidatesOffline, bare=false | light | `BotLendCard/platform-ios__state-candidatesOffline__bare-false.light.png` |
+| platform=android, state=candidates, bare=true | dark | `BotLendCard/platform-android__state-candidates__bare-true.dark.png` |
+| platform=android, state=candidates, bare=true | light | `BotLendCard/platform-android__state-candidates__bare-true.light.png` |
+| platform=android, state=candidates, bare=false | dark | `BotLendCard/platform-android__state-candidates__bare-false.dark.png` |
+| platform=android, state=candidates, bare=false | light | `BotLendCard/platform-android__state-candidates__bare-false.light.png` |
+| platform=android, state=candidateGone, bare=true | dark | `BotLendCard/platform-android__state-candidateGone__bare-true.dark.png` |
+| platform=android, state=candidateGone, bare=true | light | `BotLendCard/platform-android__state-candidateGone__bare-true.light.png` |
+| platform=android, state=candidateGone, bare=false | dark | `BotLendCard/platform-android__state-candidateGone__bare-false.dark.png` |
+| platform=android, state=candidateGone, bare=false | light | `BotLendCard/platform-android__state-candidateGone__bare-false.light.png` |
+| platform=android, state=candidatesNone, bare=true | dark | `BotLendCard/platform-android__state-candidatesNone__bare-true.dark.png` |
+| platform=android, state=candidatesNone, bare=true | light | `BotLendCard/platform-android__state-candidatesNone__bare-true.light.png` |
+| platform=android, state=candidatesNone, bare=false | dark | `BotLendCard/platform-android__state-candidatesNone__bare-false.dark.png` |
+| platform=android, state=candidatesNone, bare=false | light | `BotLendCard/platform-android__state-candidatesNone__bare-false.light.png` |
+| platform=android, state=candidatesOffline, bare=true | dark | `BotLendCard/platform-android__state-candidatesOffline__bare-true.dark.png` |
+| platform=android, state=candidatesOffline, bare=true | light | `BotLendCard/platform-android__state-candidatesOffline__bare-true.light.png` |
+| platform=android, state=candidatesOffline, bare=false | dark | `BotLendCard/platform-android__state-candidatesOffline__bare-false.dark.png` |
+| platform=android, state=candidatesOffline, bare=false | light | `BotLendCard/platform-android__state-candidatesOffline__bare-false.light.png` |
 
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size={{mark}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size={{mark}})
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
+`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -135,14 +188,24 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{pick.rows}}`
       - ul
         - each `{{pick.rows}}` as `r`
-          - li
-            - component **MarkIcon**
-            - “{{r.name}}”
-            - “{{r.place}}”
-            - if `{{r.warn}}` “{{r.warn}}”
-            - if `{{r.problem}}`
-              - span role=“status” “{{r.problem}}”
-            - button aria-label=“Lend {{r.name}}” type=“button” “Lend”
+          - if `{{r.whole}}`
+            - li
+              - button aria-label=“Lend {{r.name}}” type=“button”
+                - component **MarkIcon**
+                - “{{r.name}}”
+                - “{{r.place}}”
+                - if `{{r.warn}}` “{{r.warn}}”
+                - if `{{r.problem}}`
+                  - span role=“status” “{{r.problem}}”
+          - if `{{r.own}}`
+            - li
+              - component **MarkIcon**
+              - “{{r.name}}”
+              - “{{r.place}}”
+              - if `{{r.warn}}` “{{r.warn}}”
+              - if `{{r.problem}}`
+                - span role=“status” “{{r.problem}}”
+              - button aria-label=“Lend {{r.name}}” type=“button” “Lend”
     - if `{{pick.others}}`
       - p “{{pick.others}}”
   - if `{{task}}`
@@ -250,6 +313,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cancel Task…”
 - “Lend again…”
 - “None of these”
+- “Not now”
 - “Show in chat”
 - “Open terminal”
 - “Lent SIGO-13 wrap-up”
@@ -260,3 +324,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You can change this or take the terminal back when MacBook Pro is back.”
 - “This Task was changed on iPhone meanwhile. Your text is still here.”
 - “px 0”
+- “px 0 0”

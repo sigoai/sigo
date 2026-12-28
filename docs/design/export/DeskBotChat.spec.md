@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:d4e7741156ec15ca`
+- Source hash: `sha256:86ce84e007c1c590`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal | "guardrail" |
-| `panel` | enum | closed / tasks / materials / settings / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded | "closed" |
+| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal | "guardrail" |
+| `panel` | enum | closed / tasks / task / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
@@ -27,39 +27,51 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks / materials, state=guardrail, width=wide | desktop | partial | 0 |
+| platform=desktop, panel=closed / tasks, state=guardrail, width=wide | desktop | partial | 0 |
 | platform=desktop, panel=tasks, state=guardrail, width=narrow | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=offline / outOfTime, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | not-started | 0 |
-| platform=web, panel=closed / tasks / materials, state=guardrail, width=wide | web | implemented | 0 |
-| platform=web, panel=tasks, state=guardrail, width=narrow | web | implemented | 0 |
-| platform=web, panel=closed, state=offline / outOfTime | web | implemented | 0 |
-| platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | implemented | 0 |
+| platform=desktop, panel=closed, state=question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | partial | 0 |
+| platform=web, panel=closed / tasks, state=guardrail, width=wide | web | partial | 0 |
+| platform=web, panel=tasks, state=guardrail, width=narrow | web | partial | 0 |
+| platform=web, panel=closed, state=offline / outOfTime | web | partial | 0 |
+| platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | partial | 0 |
 | platform=web, panel=settings, state=guardrail / keyRejected | web | partial | 0 |
 | platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
 | platform=desktop, fresh=confirm / deciding / outdated | desktop | implemented | 1 |
 | platform=desktop, fresh=starting / answering / offline / unconfirmed / done | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=reconnect / connect / turnOn | desktop | not-started | 0 |
-| platform=web, panel=closed, state=reconnect / connect / turnOn | web | not-started | 0 |
-| platform=desktop, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=reconnect / connect / turnOn | desktop | partial | 0 |
+| platform=web, panel=closed, state=reconnect / connect / turnOn | web | partial | 0 |
+| platform=desktop, panel=closed, state=review / reviewOffline / superseded / leftover, width=wide | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=failure, width=wide | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=waits, width=wide | desktop | partial | 0 |
 | platform=web, panel=closed, state=waits, width=wide | web | partial | 0 |
-| platform=web, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | web | not-started | 0 |
-| platform=desktop, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
+| platform=web, panel=closed, state=review / reviewOffline / superseded / leftover, width=wide | web | partial | 0 |
+| platform=web, panel=closed, state=failure, width=wide | web | partial | 0 |
+| platform=desktop, panel=outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=outside / oneOutside, state=offline, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=oneOutside, state=guardrail, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=proposal, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=proposal, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=viaTelegram, width=wide, fresh=none | desktop | partial | 0 |
-| platform=web, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=outside / oneOutside, state=offline, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=oneOutside, state=guardrail, width=narrow, fresh=none | web | partial | 0 |
 | platform=web, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | web | partial | 0 |
-| platform=web, panel=closed, state=proposal, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=proposal, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=viaTelegram, width=wide, fresh=none | web | partial | 0 |
+| platform=desktop, panel=closed, state=longText / outsideText / reviewNote / agentAsks / agentGuardrail / agentTerminal / paused, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=connectors, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
+| platform=web, panel=closed, state=longText / outsideText / reviewNote / agentAsks / agentGuardrail / agentTerminal / paused, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=connectors, state=guardrail, width=wide, fresh=none | web | partial | 0 |
+| platform=desktop, panel=closed, state=first, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=task, state=botAnswered, width=wide, fresh=none | desktop | partial | 1 |
+| platform=web, panel=closed, state=first / working, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=task, state=botAnswered, width=wide, fresh=none | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -69,8 +81,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=guardrail, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-closed__width-wide.light.png` |
 | platform=desktop, state=guardrail, panel=tasks, width=wide | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-wide.dark.png` |
 | platform=desktop, state=guardrail, panel=tasks, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-wide.light.png` |
-| platform=desktop, state=guardrail, panel=materials, width=wide | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide.dark.png` |
-| platform=desktop, state=guardrail, panel=materials, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide.light.png` |
 | platform=desktop, state=guardrail, panel=tasks, width=narrow | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.dark.png` |
 | platform=desktop, state=guardrail, panel=tasks, width=narrow | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.light.png` |
 | platform=desktop, state=offline, panel=closed, fresh=none | dark | `DeskBotChat/platform-desktop__state-offline__panel-closed__fresh-none.dark.png` |
@@ -113,8 +123,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=guardrail, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-closed__width-wide.light.png` |
 | platform=web, state=guardrail, panel=tasks, width=wide | dark | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-wide.dark.png` |
 | platform=web, state=guardrail, panel=tasks, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-wide.light.png` |
-| platform=web, state=guardrail, panel=materials, width=wide | dark | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide.dark.png` |
-| platform=web, state=guardrail, panel=materials, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide.light.png` |
 | platform=web, state=guardrail, panel=tasks, width=narrow | dark | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-narrow.dark.png` |
 | platform=web, state=guardrail, panel=tasks, width=narrow | light | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-narrow.light.png` |
 | platform=web, state=offline, panel=closed | dark | `DeskBotChat/platform-web__state-offline__panel-closed.dark.png` |
@@ -193,10 +201,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=leftover, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-leftover__panel-closed__width-wide.light.png` |
 | platform=web, state=failure, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.dark.png` |
 | platform=web, state=failure, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.light.png` |
-| platform=desktop, state=guardrail, panel=materials, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide__fresh-none.dark.png` |
-| platform=desktop, state=guardrail, panel=materials, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide__fresh-none.light.png` |
-| platform=desktop, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.dark.png` |
-| platform=desktop, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.light.png` |
 | platform=desktop, state=guardrail, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-outside__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=guardrail, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-outside__width-wide__fresh-none.light.png` |
 | platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-none.dark.png` |
@@ -219,10 +223,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
-| platform=web, state=guardrail, panel=materials, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.dark.png` |
-| platform=web, state=guardrail, panel=materials, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.light.png` |
-| platform=web, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.dark.png` |
-| platform=web, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.light.png` |
 | platform=web, state=guardrail, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-outside__width-wide__fresh-none.dark.png` |
 | platform=web, state=guardrail, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-outside__width-wide__fresh-none.light.png` |
 | platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-none.dark.png` |
@@ -245,23 +245,100 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=longText, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-longText__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=longText, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-longText__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=outsideText, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-outsideText__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=outsideText, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-outsideText__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=reviewNote, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-reviewNote__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=reviewNote, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-reviewNote__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=agentAsks, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-agentAsks__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=agentAsks, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-agentAsks__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=agentGuardrail, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-agentGuardrail__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=agentGuardrail, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-agentGuardrail__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=agentTerminal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-agentTerminal__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=agentTerminal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-agentTerminal__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=paused, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-paused__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=paused, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-paused__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=connectors, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-connectors__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=connectors, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-connectors__width-wide__fresh-none.light.png` |
+| platform=web, state=longText, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-longText__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=longText, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-longText__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=outsideText, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-outsideText__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=outsideText, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-outsideText__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=reviewNote, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-reviewNote__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=reviewNote, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-reviewNote__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=agentAsks, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-agentAsks__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=agentAsks, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-agentAsks__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=agentGuardrail, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-agentGuardrail__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=agentGuardrail, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-agentGuardrail__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=agentTerminal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-agentTerminal__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=agentTerminal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-agentTerminal__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=paused, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-paused__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=paused, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-paused__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=connectors, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-connectors__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=connectors, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-connectors__width-wide__fresh-none.light.png` |
+| platform=desktop, state=first, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-first__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=first, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-first__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=tasksMixed, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-tasksMixed__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=tasksMixed, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-tasksMixed__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=tasksAway, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-tasksAway__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=tasksAway, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-tasksAway__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=botAsked, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-botAsked__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=botAsked, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-botAsked__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=botAnswered, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-botAnswered__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=botAnswered, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-botAnswered__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=botOffline, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-botOffline__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=botOffline, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-botOffline__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=fromBot, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-fromBot__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=fromBot, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-fromBot__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routine__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routine__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=mention, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-mention__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=mention, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-mention__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=botAnswered, panel=task, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-botAnswered__panel-task__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=botAnswered, panel=task, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-botAnswered__panel-task__width-wide__fresh-none.light.png` |
+| platform=web, state=first, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-first__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=first, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-first__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=working, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-working__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=working, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-working__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=tasksMixed, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-tasksMixed__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=tasksMixed, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-tasksMixed__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=tasksAway, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-tasksAway__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=tasksAway, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-tasksAway__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=botAsked, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-botAsked__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=botAsked, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-botAsked__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=botAnswered, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-botAnswered__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=botAnswered, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-botAnswered__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=botOffline, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-botOffline__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=botOffline, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-botOffline__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=fromBot, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-fromBot__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=fromBot, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-fromBot__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routine__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routine__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=mention, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-mention__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=mention, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-mention__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=botAnswered, panel=task, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-botAnswered__panel-task__width-wide__fresh-none.dark.png` |
+| platform=web, state=botAnswered, panel=task, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-botAnswered__panel-task__width-wide__fresh-none.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected={{bot.name}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=18, quiet={{bot.quiet}})
-- **ChatToolRow** (theme={{theme}}, kind=group, bare={{ true }}, words={{talk.work}})
+- **BotBlocks** (theme={{theme}}, platform=desk, bare={{ true }}, block={{talk.begins}})
 - **ReviewCard** (theme={{theme}}, platform=desk, state=resolved, when=20m)
-- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, when={{v.when}}, revision={{v.revision}})
-- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, when={{v.when}}, revision={{v.revision}})
-- **BotDecisionCard** (theme={{theme}}, platform=desk, kind={{talk.card.kind}}, cause={{talk.card.cause}}, state={{talk.card.state}}, focused={{talk.card.focused}})
+- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, pictures={{v.pictures}})
+- **BotBlocks** (theme={{theme}}, platform=desk, bare={{ true }}, block={{m.block}})
+- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, pictures={{v.pictures}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=52)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{k}}, size=16)
 - **ModelNeededCard** (theme={{theme}}, kind={{model}})
-- **ChatComposer** (theme={{theme}}, bare={{ true }}, who={{bot.name}}, state={{field.state}}, text={{field.text}}, off={{field.off}})
+- **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform=desk, kind={{card.kind}}, cause={{card.cause}}, state={{card.state}}, focused={{card.focused}})
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who={{bot.name}}, state={{field.state}}, text={{field.text}}, placeholder={{field.placeholder}}, off={{field.off}})
 - **DeskBotMaterials** (theme={{theme}}, view={{home}}, bare={{ true }})
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -273,23 +350,17 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **MarkIcon**
     - h1 “{{bot.name}}”
     - “{{bot.place}}”
-    - button aria-label=“{{panelLabel}}” aria-pressed=“{{panelOpen}}” type=“button” title=“{{panelLabel}} ⌥⌘B”
-      - svg
+    - each `{{pages}}` as `g`
+      - button aria-pressed=“{{g.on}}” type=“button” “{{g.name}}”
   - if `{{talk}}`
-    - “{{talk.when}}”
-    - “{{talk.ask}}”
+    - if `{{talk.begins}}`
+      - component **BotBlocks**
+    - if `{{talk.ask}}`
+      - “{{talk.when}}”
+      - “{{talk.ask}}”
     - p “{{talk.first}}”
-    - component **ChatToolRow**
     - if `{{talk.settled}}`
       - component **ReviewCard**
-    - if `{{talk.waits}}`
-      - ul aria-label=“Waiting to go on”
-        - each `{{talk.waits}}` as `w`
-          - li
-            - “{{w.title}}”
-            - “{{w.text}}”
-            - if `{{w.button}}`
-              - button type=“button” “{{w.button}}”
     - each `{{talk.reviews}}` as `v`
       - component **ReviewCard**
     - if `{{talk.again}}` “{{talk.again}}”
@@ -297,22 +368,40 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p “{{talk.via}}”
     - if `{{talk.then}}`
       - p “{{talk.then}}”
+    - each `{{talk.more}}` as `m`
+      - if `{{m.block}}`
+        - component **BotBlocks**
+      - if `{{m.p}}`
+        - p “{{m.p}}”
     - each `{{talk.after}}` as `v`
       - component **ReviewCard**
-    - if `{{talk.card}}`
-      - component **BotDecisionCard**
     - if `{{talk.now}}`
       - div role=“status”
         - “{{talk.now}}”
         - “2m”
   - if `{{loading}}`
     - div aria-label=“Loading the conversation”
+  - if `{{first}}`
+    - component **MarkIcon**
+    - h2 “{{first.title}}”
+    - p “{{first.text}}”
+    - div role=“group” aria-label=“Ideas”
+      - each `{{first.ideas}}` as `i`
+        - button type=“button”
+          - “{{i.text}}”
+          - svg
   - if `{{page}}`
     - div role=“status”
       - p “{{page.title}}”
       - p “{{page.body}}”
       - button type=“button” “{{page.button}}”
   - if `{{dock}}`
+    - if `{{crew}}`
+      - button aria-expanded=“false” type=“button”
+        - each `{{crew.marks}}` as `k`
+          - component **MarkIcon**
+        - “{{crew.text}}”
+        - svg
     - if `{{model}}`
       - component **ModelNeededCard**
     - if `{{block}}`
@@ -321,6 +410,13 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p “{{block.body}}”
         - each `{{block.buttons}}` as `b`
           - button type=“button” “{{b.text}}”
+    - if `{{card}}`
+      - component **BotDecisionCard**
+    - if `{{about}}`
+      - “{{about}}”
+      - button aria-label=“Do not request changes” type=“button”
+        - svg
+    - if `{{line}}`
     - component **ChatComposer**
 - if `{{veil}}`
 - if `{{home}}`
@@ -340,10 +436,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “{{panelLabel}} ⌥⌘B”
-- “Waiting to go on”
 - “2m”
 - “Loading the conversation”
+- “Ideas”
+- “Do not request changes”
 - “Cancel”
 
 ### Script (default data and state-switched copy)
@@ -352,46 +448,50 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cloud computer · offline”
 - “Sentry on-call”
 - “Mac mini · offline”
+- “PR acceptance”
 - “MacBook Pro”
 - “Cloud computer”
+- “· paused”
 - “Today, 8:58”
 - “People can’t pay in Safari. Can you look?”
 - “I found it. Safari holds the click back until the payment window is ready.”
-- “Read 12 files, edited 6 files, ran 9 commands”
 - “The orders page takes a second to open. Can you find out why?”
 - “It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.”
+- “It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.”
+- “On it. I’ll tell you when there is something to decide.”
+- “It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.”
 - “Show the total on the button too.”
-- “Done. I had it checked again, with VoiceOver this time.”
+- “Done. PR acceptance tried it with VoiceOver this time.”
 - “Update Vite to 7.2, please.”
-- “I started an agent on it in its own Worktree.”
 - “What is still open in Linear for Payments v2?”
 - “I am looking it up.”
 - “Compare the checkout page with our spec: notion.so/payments/checkout-spec”
 - “I can’t open that page yet.”
-- “Let two coupons work together”
-- “Queued · Starts when another agent is finished”
-- “Release notes for 0.2.0”
-- “Waiting for agent limit · Goes on at 14:30”
-- “Update Vite to 7.2”
-- “Its terminal cannot be reached · Goes on by itself when it can”
-- “Fix Safari pay click”
-- “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
-- “Open terminal”
-- “Tidy the settings page”
-- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
+- “One of these needs a moment from you. The rest goes on by itself.”
+- “How is it going?”
 - “Now make the checkout page open faster.”
-- “I am measuring what makes it slow first.”
-- “Measuring the checkout page”
+- “People can’t pay in Safari. And two coupons should work together.”
+- “These are separate, so two agents are on it. I’ll tell you when there is something to decide.”
+- “Which version of Safari do most of our customers have?”
+- “Safari 17: 81 of 100. Safari 16 has 14, and the rest is older.”
+- “I’ll show it to you when both versions work.”
+- “Is error 8F21 gone for good?”
+- “My part of it is fixed. Sentry on-call watches the errors, so I asked it too.”
+- “No. The pay window opens twice when you press fast. Safari 17 is fine.”
+- “Iris has the recording and goes on with it.”
+- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
 - “via Telegram”
 - “I started an agent on it in its own Worktree. I will write to you there and here when it is done.”
 - “Write the release notes for 0.2.0 from what was merged.”
 - “Today, 8:31”
 - “Watch checkout errors and fix what you can.”
 - “I look every hour. Error 8F21 is new since this morning, and I am tracing it.”
-- “Read 18 files, ran 6 commands”
 - “It happens when a coupon is removed twice. I am writing a test for that first.”
+- “Iris is paused”
+- “Nothing is lost. It goes on as soon as you resume it.”
+- “Resume”
 - “Mac mini is offline”
-- “Sentry on-call goes on when it is back. Two new errors wait for it. You can write now and send it then.”
+- “Sentry on-call goes on by itself when it is back.”
 - “Move to the cloud…”
 - “Today’s Cloud computer time is used up”
 - “Iris goes on tomorrow at 8:00, or right now on this Mac.”
@@ -401,7 +501,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It was asleep and is starting. This takes up to a minute.”
 - “Try again”
 - “Cloud computer is offline”
-- “Iris goes on when it is back. You can write now and send it then.”
+- “Iris goes on by itself when it is back.”
 - “This conversation did not load”
 - “The Cloud computer did not reply. Iris may still be working.”
 - “Update Sigo to talk to Iris”
@@ -415,14 +515,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The computer that runs Iris is not connected. Start fresh when it is back.”
 - “Update Sigo on the computer that runs Iris first, then try again.”
 - “The computer that runs Iris did not confirm it. Check the connection and try again.”
+- “What should Iris do?”
+- “It works on its own and asks you when it needs a decision.”
+- “Take my Linear issues and open pull requests”
+- “Watch Sentry and fix new errors”
+- “Check pull requests against their issues”
 - “Mac mini”
 - “Add an index to the orders table”
+- “Fix Safari pay click”
+- “Fix only Safari, or both?”
 - “Make the payout export faster”
-- “Upgrade Vite to 7.2”
+- “Update Vite to 7.2”
+- “Changes to Fix Safari pay click”
+- “Show the total on the button too, so VoiceOver reads it.”
 - “Look at the coupon tests too”
 - “Add the index in the evening, not now”
-- “Hide Bot home”
-- “Show Bot home”
+- “Or say what to do instead”
+- “Or answer in your own words”
+- “Or say what to try next”
+- “Tasks”
+- “Settings”
 - “Start fresh in this conversation?”
 - “Start fresh with Iris?”
 - “Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.”

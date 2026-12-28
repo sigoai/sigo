@@ -4,6 +4,7 @@ import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { migrateTaskAssignees } from "./task-assignee-migration.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { TASK_DISCUSSION_MIGRATIONS } from "./task-discussion-migrations.ts";
 import {
   taskLabelsSql,
   taskLabelUndoSql,
@@ -14,6 +15,7 @@ import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
+import { CREATE_TASK_VIEWS_SQL } from "./task-view-migration.ts";
 import { taskWorkSql, taskBatchWorkGuardSql } from "./task-work-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -386,30 +388,14 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 29, name: "normalize_manual_order_keys", sql: normalizeManualOrderKeys },
+    { version: 30, name: "create_task_views", sql: CREATE_TASK_VIEWS_SQL },
+    ...TASK_DISCUSSION_MIGRATIONS,
     {
-      version: 30,
-      name: "create_task_views",
-      sql: `
-        CREATE TABLE task_views (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          visibility TEXT NOT NULL CHECK (visibility IN ('private', 'workspace')),
-          definition TEXT NOT NULL,
-          sort_key TEXT NOT NULL,
-          created_by TEXT NOT NULL,
-          updated_by TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          deleted_at INTEGER
-        );
-      `,
-    },
-    {
-      version: 31,
+      version: 39,
       name: "task_assignee",
       sql: migrateTaskAssignees,
     },
-    { version: 32, name: "task_work", sql: taskWorkSql },
-    { version: 33, name: "task_batch_work_guard", sql: taskBatchWorkGuardSql },
+    { version: 40, name: "task_work", sql: taskWorkSql },
+    { version: 41, name: "task_batch_work_guard", sql: taskBatchWorkGuardSql },
   ],
 };

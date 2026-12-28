@@ -12,6 +12,9 @@ import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
 } from "./active-workspace-tasks-bridge.ts";
+import { useRefusedTaskComments } from "./refused-task-comments.ts";
+import { useUnfinishedTaskComments } from "./send-task-comment.ts";
+import { taskCommentDrafts } from "./task-comment-drafts.ts";
 import { addPendingNewTaskCollabId, removePendingNewTaskCollabId } from "./task-draft-storage.ts";
 import {
   createTaskUndoStack,
@@ -50,6 +53,7 @@ import { useTaskDescriptionConversions } from "./use-task-description-conversion
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
 import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
+import { WorkspaceCommentFiles } from "./workspace-comment-files.tsx";
 
 export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
   if (props.sessionOverride) {
@@ -91,6 +95,7 @@ function ActiveWorkspaceTasksSyncProvider({
   onRoleChanged,
   onManageLabels,
   viewLink,
+  openTaskKey,
   sessionOverride,
   resolveTaskIdentifierOverride,
   taskCreationEnabled = true,
@@ -145,6 +150,7 @@ function ActiveWorkspaceTasksSyncProvider({
     serviceOrigin,
     accountId,
     desktopHost,
+    openTaskKey,
     initialFirstLoad,
     initialProgress,
     initialToast,
@@ -175,10 +181,8 @@ function ActiveWorkspaceTasksSyncProvider({
   }, [session]);
 
   const role: WorkspaceRole = activeState.role ?? workspace?.role ?? "guest";
-  const canMutate =
-    workspace !== undefined &&
-    activeState.syncStatus !== "upgrade-required" &&
-    canMutateTasks(role);
+  const canUndo = workspace !== undefined && activeState.syncStatus !== "upgrade-required";
+  const canMutate = canUndo && canMutateTasks(role);
   const workspaceKey = activeState.workspaceKey || workspace?.key || "";
   const activeCollabPending =
     collabPendingState.workspaceId === workspaceId
@@ -199,7 +203,8 @@ function ActiveWorkspaceTasksSyncProvider({
       browserOnline);
 
   const memberSelf = members.find((member) => member.you);
-  const currentAccountId = explicitAccountId ?? memberSelf?.accountId ?? null;
+  // The account is known before the members are.
+  const currentAccountId = explicitAccountId ?? memberSelf?.accountId ?? accountId ?? null;
 
   const {
     createTask,
@@ -216,6 +221,7 @@ function ActiveWorkspaceTasksSyncProvider({
     session,
     workspaceKey,
     canMutate,
+    canUndo,
     currentAccountId,
     service,
     desktopHost,
@@ -231,7 +237,7 @@ function ActiveWorkspaceTasksSyncProvider({
 
   // Per-window `Cmd+Z` / `Ctrl+Z` undoes the last Task change when focus is outside editable inputs / Yjs editors.
   useEffect(() => {
-    if (!canMutate || !session || typeof window === "undefined") return;
+    if (!canUndo || !session || typeof window === "undefined") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTaskComposingKey(event) || event.defaultPrevented) return;
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
@@ -243,7 +249,7 @@ function ActiveWorkspaceTasksSyncProvider({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canMutate, session]);
+  }, [canUndo, session]);
 
   // Reset prefetch tracking when switching Workspaces.
   useEffect(() => {
@@ -256,6 +262,13 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, desktopHost)();
   }
 
+  const commentDrafts = taskCommentDrafts({
+    serviceOrigin,
+    workspaceId: workspaceId ?? "",
+    accountId: currentAccountId ?? "",
+  });
+  useRefusedTaskComments(session, commentDrafts, showToast);
+  useUnfinishedTaskComments(session, commentDrafts, currentAccountId);
   const outdatedChangeRecovery = useOutdatedChangeRecovery(session);
   const descriptionConversion = useTaskDescriptionConversions(
     workspaceId && service && session && currentAccountId && canMutate
@@ -345,6 +358,7 @@ function ActiveWorkspaceTasksSyncProvider({
           session,
           members,
           currentAccountId,
+          commentDrafts,
           role,
           canMutate,
           syncStatus: activeState.syncStatus,
@@ -388,7 +402,18 @@ function ActiveWorkspaceTasksSyncProvider({
         }
       : null;
 
-  return <WorkspaceTasksContext value={value}>{children}</WorkspaceTasksContext>;
+  return (
+    <WorkspaceTasksContext value={value}>
+      <WorkspaceCommentFiles
+        serviceOrigin={serviceOrigin}
+        workspaceId={workspaceId ?? ""}
+        getToken={getAuthToken}
+        isOffline={isOffline}
+      >
+        {children}
+      </WorkspaceCommentFiles>
+    </WorkspaceTasksContext>
+  );
 }
 
 export function useWorkspaceTasksSession(): WorkspaceTasksContextValue {

@@ -6,12 +6,14 @@ import {
 import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
+  assigneeAccountId,
   CREATE_TASK_MUTATION,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
@@ -22,6 +24,7 @@ import {
   leadingManualTaskKey,
   previewTaskMove,
   resolveTaskStatus,
+  taskFollowerId,
   taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
@@ -159,6 +162,18 @@ export function createTaskOptimistically(
           op: "upsert",
           item: optimisticTask,
         },
+        // Whoever creates or is assigned a Task follows it. Nobody can have stopped following a new one.
+        ...[...new Set([input.actorAccountId, assigneeAccountId(assignee)])].flatMap((accountId) =>
+          accountId
+            ? [
+                {
+                  collection: TASK_FOLLOWERS_COLLECTION,
+                  op: "upsert" as const,
+                  item: { id: taskFollowerId(id, accountId), taskId: id, accountId },
+                },
+              ]
+            : [],
+        ),
         ...(resolveTaskStatus(statusId, new Map(statusRows.map((status) => [status.id, status])))
           ?.category === "started"
           ? optimisticProjectAutoStart(session, projectId, now)

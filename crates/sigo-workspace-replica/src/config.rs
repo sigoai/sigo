@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, ReceiptId};
+use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::sync::CancellationToken;
@@ -49,6 +50,14 @@ impl ActiveAccountLinkPort for NoActiveAccountLink {
     fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>> {
         Box::pin(async { None })
     }
+}
+
+/// Narrow port that names the coding agent behind a local call (ADR-0063). Only the host can tell:
+/// what a caller says about itself is never used.
+pub trait CallerAgentPort: Send + Sync {
+    /// The agent's name as people read it, such as `Codex`. `None` for a person, and whenever the
+    /// host is not sure.
+    fn agent_name(&self, caller: PeerCredentials) -> BoxFuture<'_, Option<String>>;
 }
 
 /// Construction-time configuration for the Workspace replica manager.

@@ -94,6 +94,7 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
       runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       void runtime.hydrateFromStorage().then(() => {
+        runtime.resolveReady();
         runtime.notifySession();
       });
       return;

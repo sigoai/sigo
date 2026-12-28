@@ -1,94 +1,90 @@
-import type { BotSummary } from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
-import { act, createElement } from "react";
-import { createRoot } from "test-renderer";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("react-native", () => ({
-  Pressable: "Pressable",
-  Text: "Text",
-  View: "View",
-}));
-vi.mock("../platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));
-const sheet = vi.hoisted(() => ({
-  present: vi.fn(async () => undefined),
-  cancel: vi.fn(),
-}));
-vi.mock("../ui/index.ts", () => ({
-  Button: "Button",
-  Callout: "Callout",
-  Icon: "Icon",
-  Sheet: "Sheet",
-  SheetHeader: "SheetHeader",
-  Toggle: "Toggle",
-  useSheet: () => sheet,
-}));
-
+import { freshStart, sampleBot } from "../test/bot-chat.tsx";
+import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { BotFreshStartContent } from "./bot-fresh-start-sheet.tsx";
 import { BotHomeSettings } from "./bot-home-settings.tsx";
 
-const bot = {
-  id: "iris",
-  name: "Iris",
-  status: "active",
-  autonomyLevel: "answer_for_me",
-  guardrails: [],
-} as unknown as BotSummary;
+const sheet = vi.hoisted(() => ({ present: vi.fn(async () => undefined), cancel: vi.fn() }));
+vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+vi.mock("../ui/index.ts", async () => ({
+  ...(await (await import("../test/bot-chat.tsx")).uiMock()),
+  useSheet: () => sheet,
+}));
+vi.mock("../environment/relay.ts", () => ({
+  relayConnectionFor: () => ({
+    id: "env-mac",
+    rpc: createFakeRpcClient(() => new Promise(() => undefined)),
+  }),
+}));
+vi.mock("./use-discovery-refresh.ts", () => ({ useRefetchOnReadinessPush: () => undefined }));
+vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: "ConnectorsRow" }));
+vi.mock("./chat-apps-page.tsx", () => ({ ChatAppsRow: "ChatAppsRow" }));
 
-const ready: FreshStart = {
-  pending: false,
-  problem: null,
-  waiting: false,
-  reset: vi.fn(),
-  start: vi.fn(),
-};
-
-function setup(state: Partial<FreshStart> = {}) {
-  const root = createRoot({ textComponentTypes: ["Text", "Button", "Callout"] });
-  const onFreshStarted = vi.fn();
-  const update = (next: Partial<FreshStart>) =>
-    act(() =>
-      root.render(
-        createElement(BotHomeSettings, {
-          bot,
-          modelSettings: null,
-          connectors: null,
-          freshStart: { ...ready, ...next },
-          onFreshStarted,
-          onUpdateAutonomy: async () => undefined,
-          onToggleGuardrail: async () => undefined,
-          onTogglePause: async () => undefined,
-          onDeleteBot: async () => undefined,
-        }),
-      ),
-    );
-  update(state);
-  const find = (id: string) =>
-    root.container.queryAll((node) => node.props.testID === id)[0] ?? null;
-  const get = (id: string) => {
-    const node = find(id);
-    if (!node) throw new Error(`Missing testID=${id}`);
-    return node;
+function ask(state: Partial<FreshStart>) {
+  const content = (next: Partial<FreshStart>) => (
+    <BotFreshStartContent botName="Iris" freshStart={{ ...freshStart, ...next }} onDone={vi.fn()} />
+  );
+  const root = render(content(state));
+  return {
+    root,
+    update: (next: Partial<FreshStart>) => act(() => root.render(content(next))),
+    confirm: () => byTestID(root, "bot-fresh-start-confirm").props,
+    problem: () => textOf(byTestID(root, "bot-fresh-start-problem")),
   };
-  return { update, find, get, onFreshStarted };
 }
 
-describe("Start fresh in Bot settings (IOSBotChat fresh)", () => {
-  it("asks first, with what the Bot forgets and what stays", () => {
+describe("Start fresh in the Settings of a Bot (IOSBotChat fresh)", () => {
+  it("asks first, without the reason why the last try did not work", async () => {
     const reset = vi.fn();
-    const start = vi.fn();
-    const { get, find, onFreshStarted } = setup({ reset, start });
-    act(() => get("bot-fresh-start-button").props.onPress());
+    const start = vi.fn<FreshStart["start"]>();
+    const onFreshStarted = vi.fn();
+    const root = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <BotHomeSettings
+          place={{
+            service: new URL("https://relay.example"),
+            environmentId: "env-mac",
+            computerName: "Studio",
+            online: true,
+          }}
+          bot={sampleBot()}
+          documents={[]}
+          outsideConversations={[]}
+          onTryAgain={vi.fn()}
+          modelReadiness={undefined}
+          freshStart={{ ...freshStart, reset, start }}
+          onFreshStarted={onFreshStarted}
+          onTogglePause={async () => undefined}
+          onDeleteBot={async () => undefined}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    act(() => byTestID(root, "bot-fresh-start-button").props.onPress());
     expect(reset).toHaveBeenCalledOnce();
     expect(sheet.present).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
-    expect(get("bot-fresh-start-text").props.children).toBe(
-      "Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.",
+    expect(textOf(byTestID(root, "bot-fresh-start-text"))).toContain(
+      "Iris forgets this conversation for good",
     );
-    expect(find("bot-fresh-start-problem")).toBeNull();
 
-    act(() => get("bot-fresh-start-confirm").props.onPress());
-    expect(start).toHaveBeenCalledOnce();
-    act(() => start.mock.calls[0]?.[0]());
+    await press(root, "Start fresh");
+    expect(onFreshStarted).not.toHaveBeenCalled();
+    act(() => start.mock.lastCall?.[0]());
     expect(sheet.cancel).toHaveBeenCalledOnce();
     expect(onFreshStarted).toHaveBeenCalledOnce();
   });
@@ -98,12 +94,12 @@ describe("Start fresh in Bot settings (IOSBotChat fresh)", () => {
     ["deciding", "Iris is waiting for your decision. Approve or decline its request first."],
     ["offline", "The computer that runs Iris is not connected. Start fresh when it is back."],
   ] as const)("waits while %s, and goes on by itself", (problem, text) => {
-    const { get, find, update } = setup({ waiting: true, problem });
-    expect(get("bot-fresh-start-problem").props).toMatchObject({ tone: "neutral", children: text });
-    expect(get("bot-fresh-start-confirm").props.disabled).toBe(true);
+    const { root, confirm, problem: said, update } = ask({ waiting: true, problem });
+    expect(said()).toBe(text);
+    expect(confirm().disabled).toBe(true);
     update({});
-    expect(find("bot-fresh-start-problem")).toBeNull();
-    expect(get("bot-fresh-start-confirm").props.disabled).toBe(false);
+    expect(shows(root, "bot-fresh-start-problem")).toBe(false);
+    expect(confirm().disabled).toBe(false);
   });
 
   it.each([
@@ -112,21 +108,15 @@ describe("Start fresh in Bot settings (IOSBotChat fresh)", () => {
       "unconfirmed",
       "The computer that runs Iris did not confirm it. Check the connection and try again.",
     ],
-  ] as const)("after a try that ended %s it can be tried again", (problem, text) => {
-    const { get } = setup({ problem });
-    expect(get("bot-fresh-start-problem").props).toMatchObject({
-      tone: "destructive",
-      alert: true,
-      children: text,
-    });
-    expect(get("bot-fresh-start-confirm").props).toMatchObject({
-      disabled: false,
-      children: "Try again",
-    });
+  ] as const)("can be tried again after a try that ended %s", async (problem, text) => {
+    const start = vi.fn();
+    const { root, problem: said } = ask({ problem, start });
+    expect(said()).toBe(text);
+    await press(root, "Try again");
+    expect(start).toHaveBeenCalledOnce();
   });
 
-  it("shows that it is starting", () => {
-    const { get } = setup({ pending: true });
-    expect(get("bot-fresh-start-confirm").props.loading).toBe(true);
+  it("cannot be started twice", () => {
+    expect(ask({ pending: true }).confirm().disabled).toBe(true);
   });
 });

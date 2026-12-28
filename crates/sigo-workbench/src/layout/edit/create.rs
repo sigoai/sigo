@@ -254,7 +254,8 @@ impl LayoutManager {
             let hook_agent = match preset {
                 ParsedAgentPreset::Claude => Some("claude"),
                 ParsedAgentPreset::Codex => Some("codex"),
-                _ => None,
+                ParsedAgentPreset::Pi => Some("pi"),
+                ParsedAgentPreset::OpenCode | ParsedAgentPreset::Antigravity => None,
             };
             if let Some(agent_name) = hook_agent {
                 let folder = Path::new(cwd.as_deref().unwrap_or("/"));

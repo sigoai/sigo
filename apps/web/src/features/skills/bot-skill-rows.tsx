@@ -2,7 +2,8 @@ import type { SkillSummary } from "@sigo/skills/contract";
 import { groupSkillsForDisplay } from "@sigo/skills/headless";
 
 import { cn, Switch } from "../../ui/index.ts";
-import { formatAgo } from "../bots/bot-home-card.tsx";
+import { BotHomePage, formatAgo } from "../bots/bot-home-card.tsx";
+import { BOT_HOME_TITLES } from "../bots/bot-home-view.ts";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_CLASS,
@@ -27,7 +28,7 @@ const ROW_FOCUS_CLASS =
   "has-[>[data-row-link]:focus-visible]:ring-2 has-[>[data-row-link]:focus-visible]:ring-line-focus has-[>[data-row-link]:focus-visible]:ring-inset";
 
 /**
- * One skill (DeskBotMaterials `view=list`): its name and what it does, then a Switch for whether the
+ * One skill (DeskBotMaterials `view=skills`): its name and what it does, then a Switch for whether the
  * Bot uses it, or Review for one that was added from a file and not read yet. The row opens the
  * skill; its link lies under the Switch, so no control is inside another. A repository's own skills
  * are always on.
@@ -100,7 +101,7 @@ function SkillRow({
   );
 }
 
-/** Skills in Materials: those that wait to be read come first. */
+/** Skills, a page of Knowledge (DeskBotMaterials `view=skills`): those that wait to be read come first. */
 export function SkillList({
   skills,
   botName,
@@ -109,6 +110,7 @@ export function SkillList({
   onToggle,
   onOpen,
   onImport,
+  onBack,
 }: {
   readonly skills: readonly SkillSummary[];
   readonly botName: string;
@@ -118,6 +120,7 @@ export function SkillList({
   readonly onToggle: (skill: SkillSummary, enabled: boolean) => void;
   readonly onOpen: (slug: string) => void;
   readonly onImport: () => void;
+  readonly onBack: () => void;
 }) {
   const { official, custom, untrusted, checkout } = groupSkillsForDisplay(skills);
   const ordered = [
@@ -128,33 +131,38 @@ export function SkillList({
     ...checkout,
   ];
   return (
-    <BotSettingsSection
-      label="Skills"
-      data-slot="bot-skills-section"
+    <BotHomePage
+      title={BOT_HOME_TITLES.skills}
+      to={BOT_HOME_TITLES.knowledge}
+      onBack={onBack}
       action={
         <button
           type="button"
           data-slot="open-import-skill-button"
           aria-label="Add a skill"
           onClick={onImport}
-          className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+          className={`${BOT_SETTINGS_TEXT_ACTION_CLASS} mr-0`}
         >
           Add…
         </button>
       }
     >
-      {ordered.length === 0 && <BotSettingsNote>None yet</BotSettingsNote>}
-      {ordered.map((skill) => (
-        <SkillRow
-          key={skill.id}
-          skill={skill}
-          botName={botName}
-          now={now}
-          toggling={togglingRef === skillToggleRef(skill)}
-          onToggle={onToggle}
-          onOpen={onOpen}
-        />
-      ))}
-    </BotSettingsSection>
+      {ordered.length === 0 && (
+        <BotSettingsNote>With a skill, {botName} can do a thing step by step.</BotSettingsNote>
+      )}
+      <BotSettingsSection label={BOT_HOME_TITLES.skills} quiet lined data-slot="bot-skills-section">
+        {ordered.map((skill) => (
+          <SkillRow
+            key={skill.id}
+            skill={skill}
+            botName={botName}
+            now={now}
+            toggling={togglingRef === skillToggleRef(skill)}
+            onToggle={onToggle}
+            onOpen={onOpen}
+          />
+        ))}
+      </BotSettingsSection>
+    </BotHomePage>
   );
 }

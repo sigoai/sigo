@@ -356,9 +356,6 @@ function answerDone(answer: LocalTaskAnswer): string {
       return "Declined";
     case "answer":
     case "correct":
-    case "retry":
-    case "use_another_model":
-    case "dismiss":
       return "Answered";
   }
 }

@@ -1,7 +1,6 @@
-import { isBotFirstMessageState, type BotDecisionCardView } from "@sigo/bots/contract";
-import { decisionTarget, freshStartOf } from "@sigo/bots/headless";
+import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
+import { decisionTarget, freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
-import { filterSlashSkills, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -19,11 +18,13 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading, botFailureTitle } from "./bot-chat-gate.tsx";
 import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import type { BotBlock, BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { useBotDraft } from "./bot-draft-storage.ts";
+import { BotFirstPage } from "./bot-first-message.tsx";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
-import type { BotHomeRequest } from "./bot-home-view.ts";
+import { botHomeTab, type BotHomeRequest } from "./bot-home-view.ts";
+import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
-import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
@@ -35,11 +36,9 @@ import { useBotHome } from "./use-bot-home.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
-export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
-
 /**
- * A Bot's page (DeskBotChat board, decisions 0050, 0051, 0055, 0203): its one conversation, and Bot
- * home beside or over it. It is the same page in the browser and in a Desktop tab.
+ * A Bot's page (DeskBotChat board, decisions 0050, 0055, 0203, 0225): its one conversation, and `Tasks`
+ * or `Settings` beside or over it. It is the same page in the browser and in a Desktop tab.
  */
 export function BotPage(props: BotPageProps) {
   // Another Bot is another page: nothing typed or chosen for one may reach the other.
@@ -52,6 +51,7 @@ interface BotPageProps {
   /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  /** What a link, such as the one in a chat app, asks the person to decide. */
   readonly decision?: string | undefined;
 }
 
@@ -65,13 +65,12 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
-  const [replyingToCard, setReplyingToCard] = useState<BotDecisionCardView | null>(null);
+  /** The result whose changes the next words say. */
+  const [changesTo, setChangesTo] = useState<LocalTaskCard>();
+  /** The Task that the person went to; what it asks comes first. */
+  const [taskId, setTaskId] = useState<string>();
   const [composerDraft, setComposerDraft] = useBotDraft(environmentId, botId);
-  const [claimedWebhookUrl, setClaimedWebhookUrl] = useState<{
-    readonly title: string;
-    readonly url: string;
-    readonly copied: boolean;
-  } | null>(null);
+  const [claimedWebhookUrl, setClaimedWebhookUrl] = useState<BotChatWebhookUrl | null>(null);
   const timelineRef = useRef<BotTimelineHandle>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const now = useNow();
@@ -95,7 +94,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     hasEarlierMessages,
     loadingEarlier,
     loadEarlierMessages,
-    sendMessage,
     stopTurn,
     markRead,
     updateBot,
@@ -116,19 +114,13 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     botId,
     canReadLive,
   );
-  const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
-  const enabledSkills = filterSlashSkills(skills, "");
 
   const { bot, items, documents, decisionCards, activeTurn } = view;
+  const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
   const botFailed = !isLoading && (Boolean(failure) || !bot);
-  // Where it opens depends on whether there are Tasks, so it waits until they are read or cannot be.
-  const taskCount = localTasks.tasks?.length ?? (localTasks.loading ? undefined : 0);
-  const home = useBotHome(bot && taskCount, request);
-  const openOutside = (id: string) =>
-    home.show({ tab: "materials", page: { kind: "outside", id, fromList: false } });
-  const openBotSettings = () => home.show({ tab: "settings" });
+  const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
-  const linked = decisionTarget(decision, items, cardsById, localTasks, !canReadLive);
+  const linked = decisionTarget(decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
     botId,
@@ -154,6 +146,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const {
     handleStop,
     handleSend,
+    handleReplyCard,
     handleAnswerCard,
     handleUpdateAutonomy,
     handleShowTask,
@@ -169,8 +162,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     routines: { claimProposalUrl, invalidate: invalidateRoutines },
     navigate,
     timelineRef,
-    replyingToCard,
-    setReplyingToCard,
+    composerRef,
     setComposerDraft,
     setClaimedWebhookUrl,
   });
@@ -182,7 +174,9 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
 
   const page = {
     open: home.open,
+    tab: botHomeTab(home.view),
     onOpenChange: home.setOpen,
+    onOpenTab: (tab: "tasks" | "settings") => home.show({ page: tab }),
     panelHost,
   };
   if (botFailed) {
@@ -217,24 +211,46 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     Boolean((bot.runtime === "cloud" || cloudEnv) && cloudUsage.data?.exhausted);
   const isLocalOffline =
     !isQuotaExhausted && bot.runtime === "local" && readOnlySource === "snapshot";
-  const isCloudHibernated =
-    !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
-  const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
   const place = botPlace({
     bot,
     computerName,
     usage: cloudUsage.data,
     quotaExhausted: isQuotaExhausted,
     offline: isLocalOffline,
-    hibernated: isCloudHibernated,
   });
   const resetTimeLabel = cloudUsage.data
     ? formatQuotaResetTime(cloudUsage.data.resetsAt)
     : undefined;
 
-  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
-  const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
-  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
+  let block: BotBlock | undefined;
+  if (isQuotaExhausted) block = "quota";
+  else if (isLocalOffline) block = "offline";
+  else if (isPaused) block = "paused";
+
+  const taskHome = localTaskHome(localTasks.tasks ?? [], {
+    agent: bot.agentDriver,
+    now,
+    offline: isLocalOffline ? computerName : undefined,
+  });
+  const nobodyWroteYet =
+    !localTasks.failed &&
+    !localTasks.tasks?.length &&
+    isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
+  const asks = waitingAsks(decisionCards, localTasks.cards, {
+    answering: activeTurn !== null,
+    taskId,
+    linked: linked?.key,
+  });
+  const openOutside = (id: string) => home.show({ page: "outside", id });
+  const write = (draft?: string) => {
+    if (draft && composerDraft.trim() === "") setComposerDraft(draft);
+    composerRef.current?.focus();
+  };
+  const openTask = (id: string) => {
+    setTaskId(id);
+    home.show({ page: "task", taskId: id });
+    handleShowTask(id);
+  };
 
   return (
     <>
@@ -254,10 +270,9 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
             <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
               {place}
             </span>
-            {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
           </>
         }
-        homeLabel={`${bot.name} home`}
+        homeLabel={`${bot.name}: ${botHomeTab(home.view) === "tasks" ? "Tasks" : "Settings"}`}
         home={
           home.mounted ? (
             <BotChatHome
@@ -266,6 +281,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
               environmentId={environmentId}
               bot={bot}
               tasks={localTasks}
+              taskHome={taskHome}
+              computerName={computerName}
               livePreview={livePreview}
               documents={documents}
               outsideConversations={view.outsideConversations}
@@ -283,10 +300,9 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
               updatingBot={updateBot.isPending}
               updatingPolicy={updatePolicy.isPending}
               deletingBot={deleteBot.isPending}
-              onWrite={(draft) => {
-                if (draft && composerDraft.trim() === "") setComposerDraft(draft);
-                composerRef.current?.focus();
-              }}
+              onWrite={write}
+              onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
+              onOpenTask={openTask}
               onShowTask={handleShowTask}
               onSaveDocument={handleSaveDocument}
               onTogglePause={handleTogglePause}
@@ -305,78 +321,80 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
             {linked.notice}
           </p>
         )}
-        <BotChatTimeline
-          linkedItem={linked?.itemId}
-          linkedTask={linked?.taskKey}
-          timelineRef={timelineRef}
-          items={items}
-          taskCards={
-            <BotWorkCards
-              bot={bot}
-              tasks={localTasks}
-              linkedTask={linked?.taskKey}
-              onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
-              onOpenPreview={livePreview.open}
-              onOpenOutside={openOutside}
-            />
-          }
-          activeTurn={activeTurn}
-          conversation={conversation}
-          bot={bot}
-          cardsById={cardsById}
-          environmentId={environmentId}
-          now={now}
-          hasEarlierMessages={hasEarlierMessages}
-          loadingEarlier={loadingEarlier}
-          isFirstMessage={isFirstMessage}
-          firstMessageDisabled={
-            !canReadLive || isPaused || isQuotaExhausted || modelNotReady || sendMessage.isPending
-          }
-          answerPending={answerDecision.isPending}
-          onLoadEarlier={loadEarlierMessages}
-          onSendStarter={handleSend}
-          onViewGuardrails={openBotSettings}
-          onAnswer={handleAnswerCard}
-          onOpenBotSettings={openBotSettings}
-          onOpenOutside={openOutside}
-          onStartReply={setReplyingToCard}
-          onReply={(cardId, text) => replyDecision.mutate({ cardId, text })}
-        />
+        {nobodyWroteYet ? (
+          <BotFirstPage bot={bot} onPick={write} />
+        ) : (
+          <BotChatTimeline
+            timelineRef={timelineRef}
+            linked={linked?.key}
+            items={items}
+            taskCards={
+              <BotWorkCards
+                botName={bot.name}
+                lend={lend}
+                linked={linked?.key}
+                rows={[...taskHome.now, ...taskHome.notStarted]}
+                tasks={localTasks}
+                onOpenTask={openTask}
+                onRequestChanges={(card) => {
+                  setChangesTo(card);
+                  composerRef.current?.focus();
+                }}
+                onOpenPreview={livePreview.open}
+                onOpenOutside={openOutside}
+              />
+            }
+            activeTurn={activeTurn}
+            conversation={conversation}
+            bot={bot}
+            cardsById={cardsById}
+            environmentId={environmentId}
+            hasEarlierMessages={hasEarlierMessages}
+            loadingEarlier={loadingEarlier}
+            onLoadEarlier={loadEarlierMessages}
+            onOpenOutside={openOutside}
+          />
+        )}
 
         <BotReplyAnnouncement conversation={conversation} botName={bot.name} />
 
         <BotChatComposer
           inputRef={composerRef}
-          bot={bot}
           environmentId={environmentId}
+          bot={bot}
+          asks={asks}
+          tasks={localTasks}
+          proposal={lend.proposal}
+          block={block}
           canReadLive={canReadLive}
-          isQuotaExhausted={isQuotaExhausted}
-          isPaused={isPaused}
-          isLocalOffline={isLocalOffline}
-          isFirstMessage={isFirstMessage}
-          modelNotReady={modelNotReady}
-          modelReadiness={modelReadiness}
+          modelReadiness={isQuotaExhausted ? undefined : view.modelReadiness}
           resetTimeLabel={resetTimeLabel}
           computerName={computerName}
           offlineQueuedCount={offlineQueuedCount}
-          activeTurn={activeTurn}
+          answering={activeTurn !== null}
           stopping={stopTurn.isPending}
           updatingBot={updateBot.isPending}
-          composerDraft={composerDraft}
-          slashSuggestions={slashSuggestions}
-          enabledSkills={enabledSkills}
-          replyingToCard={replyingToCard && { title: replyingToCard.payload.title }}
-          claimedWebhookUrl={claimedWebhookUrl}
-          onComposerDraftChange={setComposerDraft}
+          answerPending={answerDecision.isPending || replyDecision.isPending}
+          answerProblem={answerDecision.isError ? "Not sent. Try again." : undefined}
+          skills={skills}
+          draft={composerDraft}
+          onDraftChange={setComposerDraft}
+          changesTo={changesTo}
+          onChangesTo={setChangesTo}
           onSend={handleSend}
           onStop={handleStop}
+          onAnswerCard={handleAnswerCard}
+          onReplyCard={handleReplyCard}
+          onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
           onTogglePause={handleTogglePause}
-          onOpenModelSettings={openBotSettings}
-          onReplaceKey={(credentialId) => setReplaceCredentialId(credentialId)}
+          onOpenSettings={() => home.show({ page: "settings" })}
+          onOpenModelSettings={() => home.show({ page: "model" })}
+          onOpenOutside={openOutside}
+          onReplaceKey={setReplaceCredentialId}
           onViewPlans={() => void navigate(settingsLink("plan"))}
           onMoveToCloud={() => setMigrationDirection("to_cloud")}
           onMoveToLocal={() => setMigrationDirection("to_local")}
-          onClearReplyingToCard={() => setReplyingToCard(null)}
+          claimedWebhookUrl={claimedWebhookUrl}
           onClaimedWebhookUrlChange={setClaimedWebhookUrl}
         />
       </BotPageLayout>

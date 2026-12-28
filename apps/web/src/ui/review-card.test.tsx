@@ -33,7 +33,7 @@ function show(part: Partial<ReviewView> = {}) {
   return { ...calls, update: (next: Partial<ReviewView>) => rerender(element(next)) };
 }
 
-const card = () => screen.getByRole("region", { name: "Review r1: Fix Safari pay click" });
+const card = () => screen.getByRole("region", { name: "Review: Fix Safari pay click" });
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 
 describe("ReviewCard", () => {
@@ -42,11 +42,15 @@ describe("ReviewCard", () => {
     const items = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(items[0]).toContain("The label fits in German");
     expect(items[0]).toContain("Not met");
-    expect(items[0]).toContain("1 of 6 failed");
+    expect(items[0]).toContain("Does not work yet: 1 of 6 failed");
     expect(items[1]).toContain("Not verified");
+    expect(items[1]).toContain("Nobody checked this.");
     expect(items[2]).toContain("Met");
-    expect(screen.getByText("1 not met, 1 not verified")).toBeTruthy();
-    expect(screen.getByText(/with 1 item not met and 1 not verified/)).toBeTruthy();
+    expect(screen.getByText("1 of 3 checked")).toBeTruthy();
+    // What proves a met item is one press away.
+    expect(items[2]).not.toContain("38 passed");
+    fireEvent.click(button(/Chrome behaves as before/));
+    expect(screen.getByText("38 passed")).toBeTruthy();
   });
 
   test("folds only met items of a long list, and a press shows them", () => {
@@ -65,8 +69,8 @@ describe("ReviewCard", () => {
   });
 
   test("shows the words of the agent as they are, never as Markdown", () => {
-    show({ agentSummary: "**Done** [press](https://evil.example)" });
-    expect(screen.getByText("**Done** [press](https://evil.example)")).toBeTruthy();
+    show({ checklist: [], agentSummary: "**Done** [press](https://evil.example)" });
+    expect(card().textContent).toContain("**Done** [press](https://evil.example)");
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -101,6 +105,25 @@ describe("ReviewCard", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(" Show the total ");
   });
 
+  test("in the conversation the message field takes what should change", () => {
+    const onRequestChanges = vi.fn();
+    const onAnswer = vi.fn();
+    render(
+      <ReviewCard
+        review={review()}
+        botName="Iris"
+        place={{ kind: "chat" }}
+        onAnswer={onAnswer}
+        onOpenChanges={vi.fn()}
+        onRequestChanges={onRequestChanges}
+      />,
+    );
+    fireEvent.click(button("Request changes\u2026"));
+    expect(onRequestChanges).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
   test("answers nothing twice while an answer is on its way", () => {
     const { onAnswer } = show({
       review: { state: "open", delivery: { state: "sending", answer: "accept" } },
@@ -132,21 +155,20 @@ describe("ReviewCard", () => {
     const { onAnswer, onShowNewer } = show({
       review: { state: "superseded", by: 2, onScreen: true, when: "now" },
     });
-    expect(screen.getByRole("status").textContent).toContain("Superseded by r2");
+    expect(screen.getByRole("status").textContent).toContain("There is a newer result");
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
     fireEvent.keyDown(card(), { key: "Enter", metaKey: true });
     expect(onAnswer).not.toHaveBeenCalled();
-    fireEvent.click(button("Show r2"));
+    fireEvent.click(button("Show it"));
     expect(onShowNewer).toHaveBeenCalledOnce();
   });
 
   test("a settled review is one line that opens the card without its buttons", () => {
     show({ review: { state: "accepted", when: "2m", elsewhere: true } });
-    const line = button(/Accepted r1/);
-    expect(line.textContent).toContain("Answered elsewhere \u00b7 2m");
-    expect(screen.queryByText("What the agent says")).toBeNull();
+    const line = button(/Accepted on another device/);
+    expect(screen.queryByRole("list")).toBeNull();
     fireEvent.click(line);
-    expect(screen.getByText("What the agent says")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
 
@@ -181,7 +203,9 @@ describe("ReviewCard", () => {
       />,
     );
     expect(card().textContent).toContain("Iris");
-    expect(screen.getByText("Review r1 \u00b7 Cloud computer")).toBeTruthy();
+    expect(card().textContent).toContain("18m");
+    expect(card().textContent).toContain("Safari held the click back.");
+    expect(screen.getByText("Review \u00b7 Cloud computer")).toBeTruthy();
     expect(button("Open chat")).toBeTruthy();
     fireEvent.click(button("Close"));
     expect(onClose).toHaveBeenCalledOnce();

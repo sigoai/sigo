@@ -1,6 +1,8 @@
 //! Shortcuts of a focused terminal: `SigoPaneImeView` is the window's first responder, so it
 //! decides whether a key is a Sigo command or program input before the IME sees it.
 
+use std::sync::Arc;
+
 use nsh_platform_macos::objc2::runtime::Sel;
 use nsh_platform_macos::objc2::sel;
 use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSResponder};
@@ -195,7 +197,7 @@ impl SigoPaneImeView {
 
     fn run_terminal_command(
         &self,
-        pane: &TerminalPane,
+        pane: &Arc<TerminalPane>,
         command: TerminalKeyCommand,
         event: &NSEvent,
     ) {

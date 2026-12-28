@@ -68,7 +68,7 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 test("a terminal without an agent Chat can follow has no switch", () => {
-  for (const reported of [undefined, null, report(null), report("opencode")]) {
+  for (const reported of [undefined, null, report(null), report("gemini")]) {
     vi.mocked(useTerminalInboxEntry).mockReturnValue(reported);
     show();
     expect(screen.queryByRole("tablist", { name: "View" })).toBeNull();

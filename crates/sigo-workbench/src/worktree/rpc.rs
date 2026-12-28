@@ -110,6 +110,7 @@ where
             codex: status(availability.codex),
             opencode: status(availability.opencode),
             antigravity: status(availability.antigravity),
+            pi: status(availability.pi),
         })
     }
 

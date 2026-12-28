@@ -29,6 +29,7 @@ date: 2026-12-27
 - The composer is the editor of the description, for one person: `/`, `@`, `#`, pasted images, dropped files. It is one line high and grows. `⌘Enter` posts, Enter makes a new line, Esc leaves the field and keeps the text.
 - `Comment`, `Reply` and `Save` are gray: the one filled button of the page stays the next step. While a composer has the focus, `⌘Enter` belongs to it, and the next step does not show the key (rule A7).
 - Every composer keeps its draft on this device: one for the Task, one for each thread, one for each comment being edited.
+- Files stand in rows under the text, images too, and never between the lines. Posting waits for them and says so. An upload goes on when the Task is left, and its file waits in the draft. In a comment, today's image types open large in the page; everything else is only ever saved.
 - A posted comment is there in the same frame, with no spinner. Offline it reads `Sends when you are online` in the place of the time.
 - A comment the service refuses goes back into its field, before anything typed since, with the reason under it. There is no failed comment in the list and no `Retry`: Sigo has already tried again whenever that could help, and `Comment` sends it once more. When the Task itself was deleted, its page shows the text with `Copy text`.
 
@@ -57,6 +58,7 @@ date: 2026-12-27
 - `Updates` stands beside `My tasks` and `All tasks`, for Guests too: `Mentions you` first, then `New`, each with the newest on top. A row says what is new where the labels are, and when. `Mark all as read` empties it. It has a count only while there is one, and nothing to filter or arrange.
 - Opening the Task reads it, on every device. A mention is settled by opening it or by replying.
 - **A red dot still means that somebody waits for you.** Ordinary updates never get one, and no dot of any color says unread ([0009](./0009-unread-bold-no-dot.md)).
+- The card shows one Task at a time, the longest wait first, and names the Workspace when it is another one. `Later` closes it for this Task on this device, and the next one takes its place; it is back when Sigo starts again or when somebody writes again. It does not come up while the person writes, and it never lies over a Task, a Project or a Document that is open.
 - The Activity header says `Following`, or `Follow`. The person who created the Task follows it too. In words to people it is always follow, never subscribe.
 
 ## Rationale

@@ -38,6 +38,7 @@ pub enum AgentPreset {
     Codex,
     OpenCode,
     Antigravity,
+    Pi,
 }
 
 impl AgentPreset {
@@ -48,6 +49,7 @@ impl AgentPreset {
             Self::Codex => "Codex",
             Self::OpenCode => "OpenCode",
             Self::Antigravity => "Antigravity",
+            Self::Pi => "Pi",
         }
     }
 }

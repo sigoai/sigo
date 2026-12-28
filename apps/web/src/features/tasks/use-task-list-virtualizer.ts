@@ -12,7 +12,7 @@ import {
 
 export function useTaskListVirtualizer(
   flatItems: readonly VirtualListItem[],
-  groupedByLabel: boolean,
+  spareRows: number,
   scrollRef: RefObject<HTMLElement | null>,
 ) {
   const rem = useRem();
@@ -34,7 +34,7 @@ export function useTaskListVirtualizer(
     getScrollElement: () => scrollRef.current,
     getItemKey,
     estimateSize,
-    overscan: groupedByLabel ? 3 : 12,
+    overscan: spareRows,
     initialRect: { width: 960, height: 640 },
   });
   useRemeasureOnRem(virtualizer, rem);

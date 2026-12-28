@@ -48,6 +48,11 @@ export function diffSyncContracts(base, next) {
   );
   for (const section of ["mutations", "rpc"]) {
     diffEntries(base[section], next[section], section, report, (a, b, path) => {
+      // Released clients let a Guest write offline what this once allowed.
+      if (a.minimumRole === "guest" && b.minimumRole !== "guest")
+        report.breaking.push(`${path}: no longer open to Guests`);
+      if (a.minimumRole !== "guest" && b.minimumRole === "guest")
+        report.additive.push(`${path}: opened to Guests`);
       diffSchema(a.input, b.input, `${path}.input`, "incoming", report);
       if (a.attribution || b.attribution)
         diffSchema(

@@ -8,6 +8,7 @@ import {
 import { useState } from "react";
 import { Text, View } from "react-native";
 
+import { LineCounts } from "./cardMarks.tsx";
 import {
   CardActions,
   CardBlock,
@@ -17,8 +18,8 @@ import {
   CardProblem,
   CardSurface,
   CardText,
+  CardTitle,
   CardWaysOut,
-  LineCounts,
   type DecisionCardPlace,
 } from "./cardParts.tsx";
 
@@ -36,20 +37,16 @@ export function LeftoverChangesCard({
   readonly onAnswer: (answer: LeftoverAnswer) => void;
 }) {
   const [asking, setAsking] = useState(false);
-  const { canDiscard, directory, files, missing, revision, state } = leftover;
+  const { canDiscard, directory, files, missing, state } = leftover;
   const words = leftoverWords(leftover);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const ready = delivery !== undefined && delivery.state !== "sending";
   return (
-    <CardSurface label={`Changes after r${revision}`} testID="leftover-changes-card">
+    <CardSurface label="Changed after you accepted" testID="leftover-changes-card">
       {place.kind === "home" && (
-        <View className="mb-3">
-          <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
-        </View>
+        <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
       )}
-      <Text accessibilityRole="header" className="mb-1 text-title font-semibold text-fg">
-        {asking ? words.discardTitle : words.title}
-      </Text>
+      <CardTitle>{asking ? words.discardTitle : words.title}</CardTitle>
       <CardText>{asking ? words.discardText : words.text}</CardText>
       {!canDiscard && <Text className="mt-2 font-mono text-label text-fg-muted">{directory}</Text>}
       <View className="mt-3 gap-1.5">
@@ -101,9 +98,7 @@ export function LeftoverChangesCard({
           )}
         </CardActions>
       )}
-      {!asking && place.kind === "home" && (
-        <CardWaysOut place={place} offline={state.state === "offline"} />
-      )}
+      {!asking && <CardWaysOut place={place} offline={state.state === "offline"} />}
     </CardSurface>
   );
 }

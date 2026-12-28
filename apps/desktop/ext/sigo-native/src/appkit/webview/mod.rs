@@ -20,6 +20,7 @@ pub(crate) mod content_rules;
 pub(crate) mod data_store;
 pub(super) mod delegate;
 mod dialog;
+mod download;
 pub(crate) mod policy;
 mod scheme_handler;
 mod window_drag;
@@ -40,6 +41,8 @@ use nsh_platform_macos::objc2::{
 use nsh_platform_macos::objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSResponder, NSView,
 };
+#[cfg(feature = "automation")]
+use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange};
 use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
@@ -886,18 +889,23 @@ pub(crate) fn contains_responder(responder: Retained<NSResponder>) -> bool {
     })
 }
 
+/// The view of the active Web page. Call it on the main thread.
+#[cfg(feature = "automation")]
+fn active_page_view() -> Option<Retained<NSView>> {
+    let web = ACTIVE_WEBVIEW.with(|slot| {
+        let guard = slot.borrow();
+        let (state, _) = guard.as_ref()?;
+        state.borrow().live.as_ref().map(|live| live.web.clone())
+    })?;
+    web.downcast::<NSView>().ok()
+}
+
 /// Clicks the active Web page at viewport coordinates.
 #[cfg(feature = "automation")]
 pub(crate) async fn click_page(x: f64, y: f64) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        let web = ACTIVE_WEBVIEW.with(|slot| {
-            let guard = slot.borrow();
-            let (state, _) = guard.as_ref()?;
-            state.borrow().live.as_ref().map(|live| live.web.clone())
-        });
-        let clicked = web
-            .and_then(|web| web.downcast::<NSView>().ok())
+        let clicked = active_page_view()
             .and_then(|view| {
                 crate::appkit::pane::automation::send_click(
                     &view,
@@ -907,6 +915,30 @@ pub(crate) async fn click_page(x: f64, y: f64) -> bool {
             })
             .is_some();
         let _ = tx.send(clicked);
+    });
+    rx.await.unwrap_or(false)
+}
+
+/// Gives the active Web page text the way an input method does: `composing` text can still change, and
+/// other text ends the composition.
+#[cfg(feature = "automation")]
+pub(crate) async fn input_method_text(text: String, composing: bool) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let view = active_page_view();
+        if let Some(view) = &view {
+            let end = NSRange::new(text.encode_utf16().count(), 0);
+            let text = NSString::from_str(&text);
+            let anywhere = NSRange::new(NSNotFound.cast_unsigned(), 0);
+            if composing {
+                // SAFETY: `WKWebView` is an `NSTextInputClient`, which takes a string and two ranges here.
+                let _: () = unsafe { msg_send![&**view, setMarkedText: &*text, selectedRange: end, replacementRange: anywhere] };
+            } else {
+                // SAFETY: `WKWebView` is an `NSTextInputClient`, which takes a string and a range here.
+                let _: () = unsafe { msg_send![&**view, insertText: &*text, replacementRange: anywhere] };
+            }
+        }
+        let _ = tx.send(view.is_some());
     });
     rx.await.unwrap_or(false)
 }

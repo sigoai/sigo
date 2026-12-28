@@ -6,7 +6,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
-import { ChatAppsSection } from "./chat-apps-section.tsx";
+import { ChatAppsPage } from "./chat-apps-section.tsx";
 
 const account = {
   id: "account",
@@ -65,13 +65,15 @@ function open(status?: ChatAccountStatus, failWrite = false, groups = account.gr
   const cache = createTestQueryClient();
   const show = (offline = false) => (
     <QueryClientProvider client={cache}>
-      <ChatAppsSection
+      <ChatAppsPage
         rpc={rpc}
         environmentKey="computer"
         bot={{ id: "bot", name: "Iris" }}
         computerName="MacBook Pro"
         offline={offline}
         onTryAgain={vi.fn()}
+        onOpenModel={vi.fn()}
+        onBack={vi.fn()}
       />
     </QueryClientProvider>
   );

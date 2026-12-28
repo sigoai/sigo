@@ -38,6 +38,7 @@ use sigo_layout_client::{
 };
 use sigo_service_client::AccountEnvironment;
 use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::coalesce::MetadataCoalescer;
@@ -58,7 +59,7 @@ use crate::slices::{
 };
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
-const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex"];
+const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex", "opencode", "pi"];
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,6 +247,7 @@ struct ProjectionState {
     hidden_bot_ids: BTreeSet<BotId>,
     computer_filter: ComputerFilter,
     workspaces: Vec<SidebarWorkspaceItemSlice>,
+    mention_waiting: bool,
     explainer_available: bool,
     explainer_count: u32,
     explainer_has_unread: bool,
@@ -276,6 +278,7 @@ impl Default for ProjectionState {
             hidden_bot_ids: BTreeSet::new(),
             computer_filter: ComputerFilter::default(),
             workspaces: Vec::new(),
+            mention_waiting: false,
             explainer_available: false,
             explainer_count: 0,
             explainer_has_unread: false,
@@ -287,6 +290,8 @@ impl Default for ProjectionState {
 
 struct ProjectionInner {
     state: Mutex<ProjectionState>,
+    /// The page said whether a mention waits, so an answer of the Service on its way is older.
+    mentions_reported: Notify,
     window_chrome: SliceSlot<WindowChromeSlice>,
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
@@ -315,6 +320,7 @@ impl WorkbenchProjection {
         Self {
             inner: Arc::new(ProjectionInner {
                 state: Mutex::new(ProjectionState::default()),
+                mentions_reported: Notify::new(),
                 window_chrome: SliceSlot::new(WindowChromeSlice::default()),
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),

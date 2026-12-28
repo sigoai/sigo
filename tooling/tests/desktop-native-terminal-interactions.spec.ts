@@ -765,8 +765,16 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect(rows).toBeGreaterThan(1);
     const beforeCount = readWinches().length;
 
-    const ux = new NativeTerminalInteractions(session.client);
-    expect((await ux.redraw("pane-0")).triggered).toBe(true);
+    // The real shortcut runs on the AppKit main thread, outside the Tokio runtime.
+    expect(
+      await session.client.call("test.window.keyDown", {
+        windowPaneId: "probe-pane",
+        expectedPaneId: "probe-pane",
+        text: "r",
+        keyCode: 15,
+        command: true,
+      }),
+    ).toEqual({ firstResponderPaneId: "probe-pane" });
     await expect
       .poll(() => readWinches().slice(beforeCount), { timeout: 10_000 })
       .toEqual([`${cols}x${rows! - 1}`, settled]);

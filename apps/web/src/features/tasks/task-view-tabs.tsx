@@ -39,9 +39,15 @@ interface TaskViewTabsProps {
   readonly onFormChange: (form: TaskViewFormTarget | null) => void;
 }
 
-/** Says in words what the lock shows. */
-function viewLabel({ name, saved }: TaskViewTab): string {
+/** Says in words what the lock and the number show. */
+function viewLabel({ name, saved, newCount }: TaskViewTab): string {
+  if (newCount) return `${name}, ${String(newCount)} new`;
   return saved?.visibility === "private" ? `${name}, only you` : name;
+}
+
+function NewCount({ count }: { readonly count: number | undefined }) {
+  if (!count) return null;
+  return <span className="font-normal text-fg-subtle tabular-nums">{count}</span>;
 }
 
 function TabName({ tab }: { readonly tab: TaskViewTab }) {
@@ -51,8 +57,13 @@ function TabName({ tab }: { readonly tab: TaskViewTab }) {
         <Lock aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
       )}
       <span className="max-w-48 truncate">{tab.name}</span>
+      <NewCount count={tab.newCount} />
     </>
   );
+}
+
+function newCountOf(tabs: readonly TaskViewTab[]): number | undefined {
+  return tabs.find((tab) => tab.newCount)?.newCount;
 }
 
 /** The Views of a Workspace as tabs. What does not fit is behind `More`; the open one always has its tab. */
@@ -64,7 +75,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
   const [shownIds, setShownIds] = useState<readonly string[]>();
   const layoutKey = JSON.stringify([
     open.id,
-    tabs.map(({ id, name, saved }) => [id, name, saved?.visibility]),
+    tabs.map(({ id, name, saved, newCount }) => [id, name, saved?.visibility, newCount]),
   ]);
 
   // Tab widths depend on the font and the names, so the browser measures them in a hidden copy.
@@ -102,6 +113,8 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
 
   const shown = shownIds ? tabs.filter(({ id }) => shownIds.includes(id)) : tabs;
   const hidden = shownIds ? tabs.filter(({ id }) => !shownIds.includes(id)) : [];
+  // In a narrow window `Updates` can be behind `More`, which then says how much is new.
+  const hiddenCount = newCountOf(hidden);
   const formProps = {
     workspaceName,
     currentAccountId,
@@ -133,6 +146,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
         ))}
         <span className={TAB_CLASS}>
           More
+          <NewCount count={newCountOf(tabs)} />
           <ChevronDown className="size-2.5" />
         </span>
         <span className="w-7 flex-none" />
@@ -159,8 +173,13 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
       {hidden.length > 0 && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="More Views" className={cn(TAB_CLASS, QUIET_CLASS)}>
+            <button
+              type="button"
+              aria-label={hiddenCount ? `More Views, ${String(hiddenCount)} new` : "More Views"}
+              className={cn(TAB_CLASS, QUIET_CLASS)}
+            >
               More
+              <NewCount count={hiddenCount} />
               <ChevronDown aria-hidden="true" className="size-2.5" />
             </button>
           </DropdownMenuTrigger>
@@ -172,6 +191,7 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
                 onSelect={() => void view.select(tab.id)}
               >
                 <span className="min-w-0 flex-1 truncate">{tab.name}</span>
+                <NewCount count={tab.newCount} />
                 {tab.saved?.visibility === "private" && (
                   <Lock aria-hidden="true" className="size-3 text-fg-subtle" />
                 )}

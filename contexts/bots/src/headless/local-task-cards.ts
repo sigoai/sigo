@@ -150,10 +150,6 @@ export function decisionOf(
         : undefined;
     case "correct":
       return card.kind === "answers" ? { on: "answers", task, answer } : undefined;
-    case "retry":
-    case "use_another_model":
-    case "dismiss":
-      return undefined;
   }
 }
 

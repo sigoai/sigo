@@ -1,15 +1,18 @@
 import type { DeletedTaskInfo } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Trash2 } from "lucide-react";
 
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { TaskKeyHeader } from "./task-key-header.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { UnsentTaskComments } from "./unsent-task-comments.tsx";
 import { useOptionalWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Deleted Task page matching DeskTaskDetail `deleted` state (Decision 0124, SIGO-654):
 // shows `<KEY>-<N> was deleted`, who deleted it (with `Former member` if departed) and when,
 // the 30-day restore deadline, and the `Restore` button only when `canRestore` is true.
+
+const BUTTON_CLASS =
+  "inline-flex h-8.5 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-regular px-4 text-body font-medium text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-60";
 
 export interface TaskDeletedViewProps {
   readonly workspaceName: string;
@@ -79,38 +82,36 @@ export function TaskDeletedView({
 
       <section
         aria-label={heading}
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4.5 overflow-y-auto px-10 pb-24 text-center"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-11 place-items-center rounded-card bg-fill-regular text-fg-subtle"
-        >
-          <Trash2 className="size-5" strokeWidth={1.4} />
-        </span>
-        <div className="flex max-w-90 flex-col gap-1.5">
+        <div className="flex max-w-100 flex-col gap-1.5">
           <h1 className="m-0 text-title font-semibold text-fg">{heading}</h1>
           <p className="m-0 text-body leading-5 text-fg-muted">
             {description} {restoreTogether ?? restoreCopy}
           </p>
         </div>
-        {deletedInfo.canRestore && (
-          <button
-            type="button"
-            disabled={restoring}
-            onClick={onRestore}
-            className="inline-flex h-8.5 cursor-pointer items-center rounded-capsule border-0 bg-fill-regular px-4 text-body font-medium text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-60"
-          >
+        {session && (
+          <UnsentTaskComments drafts={session.commentDrafts} taskId={deletedInfo.taskId} />
+        )}
+        {deletedInfo.canRestore ? (
+          <button type="button" disabled={restoring} onClick={onRestore} className={BUTTON_CLASS}>
             {restoreLabel}
+          </button>
+        ) : (
+          <button type="button" onClick={onCloseTask} className={BUTTON_CLASS}>
+            All Tasks
           </button>
         )}
       </section>
-      {session?.toastNotice && (session.canMutate || !session.toastNotice.undoable) && (
-        <TaskUndoToast
-          notice={session.toastNotice}
-          onUndo={session.undoLast}
-          onDismiss={session.dismissToast}
-        />
-      )}
+      {session?.toastNotice &&
+        session.toastNotice.aboutTaskId !== deletedInfo.taskId &&
+        (session.canMutate || !session.toastNotice.undoable) && (
+          <TaskUndoToast
+            notice={session.toastNotice}
+            onUndo={session.undoLast}
+            onDismiss={session.dismissToast}
+          />
+        )}
     </div>
   );
 }

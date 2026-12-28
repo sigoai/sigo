@@ -26,7 +26,7 @@ const NAMED_WITHIN: Duration = Duration::from_secs(3);
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
 pub(crate) enum Work {
     Seed(CliSessionId, Before),
-    Limits(&'static Adapter, TerminalFacts, PathBuf),
+    Limits(&'static Adapter, Box<TerminalFacts>, PathBuf),
 }
 
 pub(crate) enum Late {

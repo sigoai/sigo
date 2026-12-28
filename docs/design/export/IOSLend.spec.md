@@ -3,7 +3,7 @@
 # iOS · Lend a terminal (IOSLend)
 
 - Source: [IOSLend.dc.html](../IOSLend.dc.html)
-- Source hash: `sha256:457779bc5720d865`
+- Source hash: `sha256:91e26fa74030b418`
 - Page title: iOS · Lend a terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -73,6 +73,7 @@ State screenshots (run `pnpm design:render IOSLend` into `docs/design/export/IOS
 - **IOSTerminal** (theme={{theme}}, platform={{platform}}, state={{terminal.state}}, lend-item={{terminal.item}}, lent-to={{terminal.lentTo}})
 - **PhoneHome** (theme={{theme}}, platform={{platform}}, state=calm, lent={{homeLine}})
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state={{m.card}})
+- **BotLendCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state=candidates)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who=acceptance, size=24)
 - **LendDialog** (theme={{theme}}, platform={{platform}}, state={{sheet}})
 
@@ -97,6 +98,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p “{{m.mine}}”
       - if `{{m.card}}`
         - component **BotLendCard**
+    - if `{{picks}}`
+      - component **BotLendCard**
+    - span role=“textbox” aria-label=“Message PR acceptance” “{{placeholder}}”
     - header aria-label=“Navigation bar”
       - a aria-label=“Back” → IOSBotsList
         - svg
@@ -105,7 +109,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - span role=“status” “{{place}}”
       - button aria-label=“More” type=“button”
         - svg
-    - span role=“textbox” aria-label=“Message PR acceptance” “Message PR acceptance”
   - if `{{sheet}}`
     - component **LendDialog**
 
@@ -114,11 +117,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Lend a terminal”
+- “Message PR acceptance”
 - “Navigation bar”
 - “Back”
 - “PR acceptance”
 - “More”
-- “Message PR acceptance”
 
 ### Script (default data and state-switched copy)
 
@@ -129,6 +132,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR acceptance is answering”
 - “Computer offline”
 - “MacBook Pro”
+- “Or answer in your own words”
+- “Message PR acceptance”
 - “M15 5l-7 7 7 7”
 - “M19 12H5M11.500 5.500 5 12l6.500 6.500”
 - “M3 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M8 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M13 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800”

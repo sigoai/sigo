@@ -39,6 +39,21 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
+### Releases that raise the Workspace sync contract
+
+When `pnpm check:sync-contract` prints `RELEASE-COUPLED`, the Service, Web, Desktop and CLI go out together ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service accepts one version only: once it changes, every installed Desktop and CLI stops syncing until it is updated. Version 3 (Task comments, SIGO-1369) is such a release.
+
+**A push to `main` deploys the Service and Web by itself** as soon as `ci-ok` passes. Desktop and the CLI, which share one signed feed, only go out with a `desktop-vX.Y.Z` tag. So have them ready first:
+
+1. Set `RELEASE_PAUSED=true` before the push, which holds the automatic deployment. CI still runs.
+2. Push `main`. Wait for `ci-ok`, the macOS checks and the Desktop preview of that exact commit, until the `release-desktop` preflight says `ready`.
+3. Dispatch **Release** with `action=release` and that commit, and push the Desktop tag for the same commit as soon as production serves it. The time until the tagged workflow has published is the time in which installed versions cannot sync.
+4. Check that `updates.sigo.sh` offers the new Desktop and CLI, then remove `RELEASE_PAUSED`.
+
+Neither side can go back alone. A rollback of the Service would refuse the new clients, and Durable Object migrations stay.
+
+What people see: the Web app needs a reload, Desktop updates itself, and the CLI says to run `sigo update`. Changes that an older version had not sent are kept and never sent. Web and Desktop offer to copy them. The CLI says once that there are some, and `sigo workspace unsent` shows and discards them. Whoever hosts Sigo themselves has to update the bundle with the clients. The text of the GitHub Release in `apps/desktop/scripts/publish-desktop-release.sh` says this to users.
+
 ### Idle/recovery benchmark (ADR-0093)
 
 No release waits for this benchmark since 2026-12-28 ([ADR-0093](../adr/0093-event-driven-desktop-and-idle-release-gate.md#release-evidence-p1-p5)). Run Gate 10 by hand, or through `desktop-candidate.yml`, on the quiet Apple Silicon reference runner that `vars.SIGO_DESKTOP_BENCH_RUNNER` names.

@@ -60,6 +60,7 @@ export interface AgentAvailabilityVm {
   codex: string;
   opencode: string;
   antigravity: string;
+  pi: string;
 }
 
 export type AgentLabel = "Needs you" | "In progress" | "Done" | "Idle" | "Error";
@@ -1232,7 +1233,7 @@ export type InboxTargetVm =
 /** Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to the log only. */
 export type InstallCommandOutcome = "installed" | "failed";
 
-export type JsAgentPreset = "claude" | "codex" | "openCode" | "antigravity";
+export type JsAgentPreset = "claude" | "codex" | "openCode" | "antigravity" | "pi";
 
 export type JsAgentState = "needsYou" | "inProgress" | "done" | "idle" | "error";
 
@@ -2431,7 +2432,7 @@ export interface SidebarBotsSliceVm {
   pausedBots: (SidebarBotItemSliceVm)[];
   hiddenBotIds: (string)[];
   newBotRoute: string;
-  hasWorkspacesEntry: boolean;
+  mentionWaiting: boolean;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
   footerAttentionDot: boolean;
   explainer: SidebarExplainerVm;

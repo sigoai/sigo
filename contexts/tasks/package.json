@@ -39,6 +39,7 @@
     "@sigo/collab": "workspace:*",
     "@sigo/commands": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/state": "workspace:*",
     "@sigo/workspaces": "workspace:*",
     "zod": "^4.6.7"
   },

@@ -3,7 +3,6 @@ import {
   HIDE_COMMAND,
   NO_CHECKLIST,
   SHOW_COMMAND,
-  unprovenMark,
   VERDICT_LABEL,
   verdictBasis,
   type ChecklistItemView,
@@ -11,10 +10,11 @@ import {
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { CardSmallButton, VerdictMark } from "./decision-card-parts.tsx";
+import { VerdictMark } from "./decision-card-marks.tsx";
+import { CardSmallButton } from "./decision-card-parts.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
-const LABEL = "m-0 text-label font-medium text-fg-muted";
 const ROW_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 
 export function ReviewChecklist({
@@ -27,21 +27,10 @@ export function ReviewChecklist({
   const [unfolded, setUnfolded] = useState(false);
   if (items.length === 0)
     return <p className="m-0 mt-4 text-body-lg leading-5.25 text-fg-muted">{NO_CHECKLIST}</p>;
-  const { shown, folded, notMet } = checklistView(items);
-  const mark = unprovenMark(items);
+  const { shown, folded } = checklistView(items);
   return (
     <>
-      {mark && (
-        <p
-          data-slot="review-unproven"
-          className="m-0 mt-3.5 flex items-center gap-2 self-start rounded-capsule bg-fill-strong py-1.25 pr-3 pl-2 font-semibold text-fg"
-        >
-          <VerdictMark verdict={notMet > 0 ? "not_met" : "not_verified"} className="size-4" />
-          {mark}
-        </p>
-      )}
-      <h4 className={cn(LABEL, "mt-4.5 mb-0.5")}>What you asked for</h4>
-      <ul className="m-0 flex list-none flex-col p-0">
+      <ul aria-label="What you asked for" className="m-0 mt-2 flex list-none flex-col p-0">
         {[...shown, ...(unfolded ? folded : [])].map((item) => (
           <ChecklistRow key={item.id} item={item} onOpenPreview={onOpenPreview} />
         ))}
@@ -71,41 +60,80 @@ function ChecklistRow({
   readonly item: ChecklistItemView;
   readonly onOpenPreview: (() => void) | undefined;
 }) {
-  const met = item.verdict === "met";
-  const [whole, setWhole] = useState(false);
+  const [open, setOpen] = useState(false);
+  const basis = (
+    <span className="text-body leading-5 wrap-anywhere text-fg-muted">{verdictBasis(item)}</span>
+  );
+  if (item.verdict === "met")
+    return (
+      <li className="flex flex-col">
+        {/* What proves it is one press away. */}
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((shown) => !shown)}
+          className={cn(
+            "-mx-2 flex cursor-pointer items-start gap-2.5 rounded-row border-0 bg-transparent px-2 py-1.5 text-left text-body-lg leading-5.25 text-inherit hover:bg-fill-regular",
+            ROW_FOCUS,
+          )}
+        >
+          <VerdictMark verdict="met" className="mt-px size-4.5" />
+          <span className="sr-only">{VERDICT_LABEL.met}: </span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{item.text}</span>
+        </button>
+        {open && (
+          <span className="flex flex-col pb-1.5 pl-7">
+            {basis}
+            <WholeCommand item={item} />
+          </span>
+        )}
+      </li>
+    );
   return (
     <li className="flex items-start gap-2.5 py-1.5 text-body-lg leading-5.25">
       <VerdictMark verdict={item.verdict} className="mt-px size-4.5" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("wrap-anywhere", !met && "font-semibold")}>{item.text}</span>
-        <span className="text-body leading-5 wrap-anywhere text-fg-muted">
-          {verdictBasis(item, onOpenPreview !== undefined)}
+        <span className="font-semibold wrap-anywhere">
+          <span className="sr-only">{VERDICT_LABEL[item.verdict]}: </span>
+          {item.text}
         </span>
-        {item.verdict !== "not_verified" && item.wholeCommand && (
-          <>
-            {whole && (
-              <pre className="m-0 mt-2 max-h-70 overflow-auto rounded-row bg-fill-faint px-3 py-2.5 font-mono text-label wrap-anywhere whitespace-pre-wrap text-fg">
-                {item.wholeCommand}
-              </pre>
-            )}
-            <CardSmallButton
-              className="mt-2"
-              aria-expanded={whole}
-              onClick={() => setWhole((open) => !open)}
-            >
-              {whole ? HIDE_COMMAND : SHOW_COMMAND}
-            </CardSmallButton>
-          </>
-        )}
-        {item.verdict === "not_verified" && item.inPreview && onOpenPreview && (
-          <CardSmallButton className="mt-2.5" onClick={onOpenPreview}>
-            Open preview
-          </CardSmallButton>
-        )}
+        {basis}
+        <WholeCommand item={item} />
       </span>
-      <span className={cn("mt-0.5 flex-none text-label", met ? "text-fg-subtle" : "font-semibold")}>
-        {VERDICT_LABEL[item.verdict]}
-      </span>
+      {item.verdict === "not_verified" && item.inPreview && onOpenPreview && (
+        <CardSmallButton
+          className="self-center"
+          aria-label={`Try it: ${item.text}`}
+          onClick={onOpenPreview}
+        >
+          Try it
+        </CardSmallButton>
+      )}
     </li>
+  );
+}
+
+/** Only the start of a long command stands in the card. */
+function WholeCommand({ item }: { readonly item: ChecklistItemView }) {
+  const [whole, setWhole] = useState(false);
+  if (item.verdict === "not_verified" || !item.wholeCommand) return null;
+  return (
+    <>
+      {whole && (
+        <pre
+          {...thinScrollPointer}
+          className="thin-scroll m-0 mt-2 max-h-70 overflow-auto rounded-row bg-fill-faint px-3 py-2.5 font-mono text-label wrap-anywhere whitespace-pre-wrap text-fg"
+        >
+          {item.wholeCommand}
+        </pre>
+      )}
+      <CardSmallButton
+        className="mt-2"
+        aria-expanded={whole}
+        onClick={() => setWhole((shown) => !shown)}
+      >
+        {whole ? HIDE_COMMAND : SHOW_COMMAND}
+      </CardSmallButton>
+    </>
   );
 }

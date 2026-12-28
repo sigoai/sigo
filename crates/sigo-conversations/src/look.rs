@@ -8,7 +8,8 @@ use crate::paint::Screen;
 /// What is particular about one agent's screen.
 #[derive(Debug)]
 pub(crate) struct ScreenFacts {
-    /// Marks the message field and the row a list is on.
+    pub field: Field,
+    /// Marks the row a list is on, and the message field of [`Field::Marked`].
     pub marks: &'static [char],
     /// Starts of a quiet text in the message field that is an example, not a suggestion.
     pub examples: &'static [&'static str],
@@ -16,6 +17,17 @@ pub(crate) struct ScreenFacts {
     pub suggests: bool,
     /// The line above a command that waits for permission, and the question below it.
     pub command_box: Option<(&'static str, &'static str)>,
+}
+
+/// How an agent draws its message field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    /// A mark stands before the text.
+    Marked,
+    /// The text stands between two rules, without a mark (Pi).
+    BetweenRules,
+    /// It and the dialogs stand behind a bar (`OpenCode`), which has a reader of its own.
+    BehindBar,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +65,8 @@ pub(crate) struct List {
     pub at: usize,
     /// Rows are hidden above or below.
     pub cut: bool,
+    /// The rows stand next to each other, so left and right move the cursor.
+    pub across: bool,
     pub hints: Vec<Hint>,
 }
 
@@ -63,6 +77,8 @@ pub(crate) struct Row {
     pub description: String,
     /// Set for a row with a checkbox.
     pub checked: Option<bool>,
+    /// The agent tells only while the cursor is on it what it allows, so no card offers it.
+    pub untold: bool,
 }
 
 /// A key from the hint line, in the agent's own words.
@@ -115,10 +131,18 @@ pub(crate) fn same_words(shown: &str, whole: &str) -> bool {
 }
 
 pub(crate) fn look(screen: &Screen, facts: &ScreenFacts) -> Look {
+    if facts.field == Field::BehindBar {
+        return crate::opencode::look(screen);
+    }
     let texts = screen.texts();
     let link = || find_link(&texts);
     let hint_rows = hint_rows(&texts);
-    if let Some(field) = message_field(screen, &texts, facts, !hint_rows.is_empty()) {
+    let field = match facts.field {
+        Field::Marked => message_field(screen, &texts, facts, !hint_rows.is_empty()),
+        Field::BetweenRules => field_between_rules(screen, &texts),
+        Field::BehindBar => None,
+    };
+    if let Some(field) = field {
         return field;
     }
     if hint_rows.is_empty() {
@@ -262,6 +286,32 @@ fn message_field(
     })
 }
 
+/// The text between the two lowest rules. Pi's dialogs stand there too, after a blank line. The upper rule can say what
+/// Pi does, `── ⠴ Working ────`, and both can count the lines that do not fit.
+fn field_between_rules(screen: &Screen, texts: &[String]) -> Option<Look> {
+    let is_edge = |line: &str| line.starts_with("──") && line.ends_with("──");
+    let mut edges = (0..texts.len())
+        .rev()
+        .filter(|at| texts.get(*at).is_some_and(|line| is_edge(line)));
+    let (below, above) = (edges.next()?, edges.next()?);
+    let width = |at: usize| texts.get(at).map(|line| line.chars().count());
+    let field = texts.get(above + 1..below)?;
+    let dialog = field.len() > 1 && field.first()?.trim().is_empty();
+    let elsewhere = screen
+        .cursor
+        .is_some_and(|(at, _)| !(above + 1..below).contains(&at));
+    if field.is_empty() || dialog || elsewhere || width(above) != width(below) {
+        return None;
+    }
+    let draft: Vec<&str> = field.iter().map(|line| line.trim_end()).collect();
+    let draft = draft.join("\n").trim().to_owned();
+    Some(Look::Ready {
+        draft: (!draft.is_empty()).then_some(draft),
+        suggestion: None,
+        example: None,
+    })
+}
+
 /// The lowest lines that name keys, at least one of which leaves or confirms.
 fn hint_rows(texts: &[String]) -> Vec<(usize, Vec<Hint>)> {
     let mut rows = Vec::new();
@@ -273,7 +323,7 @@ fn hint_rows(texts: &[String]) -> Vec<(usize, Vec<Hint>)> {
         .take(4);
     for (at, line) in bottom {
         // A narrow terminal wraps the line, so the part above belongs to it.
-        if hides_more(line) {
+        if hides_more(line) || scrolls_back(line) {
             continue;
         }
         let mut hints = read_hints(inside_box(line));
@@ -304,7 +354,7 @@ fn hint_rows(texts: &[String]) -> Vec<(usize, Vec<Hint>)> {
 }
 
 /// `esc to cancel`, `↑/↓ Navigate`, `ctrl+x r to report`, `Press enter to confirm or esc to cancel`.
-fn read_hints(line: &str) -> Vec<Hint> {
+pub(crate) fn read_hints(line: &str) -> Vec<Hint> {
     let line = line.trim();
     let line = line.strip_prefix("Keyboard:").unwrap_or(line);
     let mut hints = Vec::new();
@@ -350,12 +400,13 @@ fn read_hints(line: &str) -> Vec<Hint> {
     hints
 }
 
-/// The keys one word of a hint line names: `↑/↓`, `Esc`, `⌃]`, `⇧→`, `s`.
+/// The keys one word of a hint line names: `↑/↓`, `escape/ctrl+c`, `Esc`, `⌃]`, `⇧→`, `s`.
 fn key_names(word: &str) -> Option<Vec<String>> {
     if let Some(key) = key_name(word) {
         return Some(vec![key]);
     }
-    if word.starts_with(['←', '→', '↑', '↓']) {
+    if word.starts_with(['←', '→', '↑', '↓']) || word.to_lowercase().starts_with("escape/")
+    {
         return word
             .split('/')
             .flat_map(|part| {
@@ -416,7 +467,7 @@ pub(crate) fn key_name(word: &str) -> Option<String> {
 }
 
 /// The digits of `3. Blue`, and what follows.
-fn split_number(text: &str) -> Option<(u32, &str)> {
+pub(crate) fn split_number(text: &str) -> Option<(u32, &str)> {
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     let number = text.get(..digits)?.parse().ok()?;
     let rest = text.get(digits..)?.strip_prefix('.')?;
@@ -482,6 +533,13 @@ fn read_row(line: &str, facts: &ScreenFacts) -> Line {
 fn hides_more(line: &str) -> bool {
     let line = line.trim();
     matches!(line, "↑" | "↓") || (line.starts_with(['↑', '↓']) && line.ends_with(" more"))
+}
+
+/// Codex says so while its conversation is scrolled up and its message field stays open:
+/// `↓ Back to bottom · esc` above the field, `esc latest` below it.
+fn scrolls_back(line: &str) -> bool {
+    line.trim_end().ends_with("ottom · esc")
+        || line.split('·').any(|part| part.trim() == "esc latest")
 }
 
 fn list_above(screen: &Screen, texts: &[String], end: usize, facts: &ScreenFacts) -> Option<List> {
@@ -551,6 +609,7 @@ fn list_above(screen: &Screen, texts: &[String], end: usize, facts: &ScreenFacts
                 label: read.label.trim_start_matches(['▸', ' ']).to_owned(),
                 description: read.description,
                 checked: read.checked,
+                untold: false,
             });
         } else if let Some(row) = list.rows.last_mut() {
             // A quieter line below a row describes it; in the same style it goes on.
@@ -799,18 +858,14 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) const CLAUDE: ScreenFacts = ScreenFacts {
+        field: Field::Marked,
         marks: &['❯', '>'],
         examples: &["Try \""],
         suggests: true,
         command_box: None,
     };
-    const CODEX: ScreenFacts = ScreenFacts {
-        marks: &['›'],
-        examples: &[],
-        suggests: false,
-        command_box: None,
-    };
     const AGY: ScreenFacts = ScreenFacts {
+        field: Field::Marked,
         marks: &['>'],
         examples: &[],
         suggests: false,
@@ -824,7 +879,9 @@ pub(crate) mod tests {
         let screens: serde_json::Value = serde_json::from_str(raw).unwrap();
         let facts = match &name[..2] {
             "cc" => &CLAUDE,
-            "cx" => &CODEX,
+            "cx" => &crate::codex::ADAPTER.screen,
+            "pi" => &crate::pi::ADAPTER.screen,
+            "oc" => &crate::opencode::ADAPTER.screen,
             _ => &AGY,
         };
         look(&Screen::parse(screens[name].as_str().unwrap()), facts)
@@ -860,6 +917,155 @@ pub(crate) mod tests {
                     example: example.map(str::to_owned),
                 },
                 "{name}"
+            );
+        }
+    }
+
+    /// Codex 0.178.0 draws these lines while its conversation is scrolled up.
+    #[test]
+    fn a_message_field_stays_open_while_the_conversation_is_scrolled_up() {
+        let field = |mark: &str, text: &str, above: &str, below: &str| {
+            look(
+                &Screen::parse(&format!(
+                    "row 19\r\n{above}\r\n\r\n\x1b[48;2;243;243;243m{mark} {text}\x1b[0m\r\n\r\n  \
+                     GPT-6.3-Astra ultra · ~/work/app\r\n  {below}\x1b[4;3H"
+                )),
+                &crate::codex::ADAPTER.screen,
+            )
+        };
+        let ready = |draft: Option<&str>| Look::Ready {
+            draft: draft.map(str::to_owned),
+            suggestion: None,
+            example: None,
+        };
+        for mark in ["›", "»"] {
+            for (above, empty, written) in [
+                ("", "? for shortcuts", "? for shortcuts"),
+                (
+                    "        ↓ Back to bottom · esc ",
+                    "enter/esc latest · ? shortcuts",
+                    "esc latest",
+                ),
+                (
+                    " New activity · ↓ Back to bottom · esc",
+                    "New activity · enter/esc latest",
+                    "New activity · esc latest",
+                ),
+                (" ↓ Bottom · esc", "enter/esc latest", "esc latest"),
+            ] {
+                let placeholder = "\x1b[2mAsk Codex to do anything";
+                assert_eq!(field(mark, placeholder, above, empty), ready(None));
+                assert_eq!(field(mark, "fix it", above, written), ready(Some("fix it")));
+            }
+        }
+        // A key that decides something still opens the panel.
+        assert!(matches!(
+            field("›", "text", "", "enter confirm · esc cancel"),
+            Look::List(_) | Look::Panel { .. }
+        ));
+    }
+
+    /// Claude Code and Antigravity draw a rule above and below the field, and keys around it mean nothing for it.
+    #[test]
+    fn a_message_field_between_rules_is_open_whatever_keys_stand_around_it() {
+        let rule = "─".repeat(40);
+        for facts in [&crate::claude::ADAPTER.screen, &crate::agy::ADAPTER.screen] {
+            let mark = facts.marks[0];
+            let screen = Screen::parse(&format!(
+                "row 19\r\n  ↓ Back to bottom · esc\r\n{rule}\r\n{mark} \r\n{rule}\r\n  esc to cancel"
+            ));
+            assert!(matches!(
+                look(&screen, facts),
+                Look::Ready { draft: None, .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn pi_writes_between_two_rules_and_shows_its_dialogs_there_too() {
+        let ready = |draft: Option<&str>| Look::Ready {
+            draft: draft.map(str::to_owned),
+            suggestion: None,
+            example: None,
+        };
+        for name in ["start", "done", "working", "scrolled", "aborted"] {
+            assert_eq!(seen(&format!("pi-{name}")), ready(None), "{name}");
+        }
+        assert_eq!(seen("pi-draft"), ready(Some("hello world")));
+        assert_eq!(seen("pi-commands"), ready(Some("/")));
+        let choose = list("pi-choose");
+        assert_eq!(choose.title, "Which color do you want?");
+        assert_eq!(labels(&choose), ["Red", "Green", "Blue"]);
+        let sure = list("pi-sure");
+        assert_eq!(sure.title, "Delete it?");
+        assert_eq!(sure.about, "This removes notes.txt.");
+        assert_eq!(labels(&sure), ["Yes", "No"]);
+        // These have a field of their own, or keys that do more. Only Pi's own screen shows that.
+        for name in ["name-it", "model", "thinking", "resume", "tree"] {
+            let look = seen(&format!("pi-{name}"));
+            let answerable = match &look {
+                Look::Ready { .. } => true,
+                Look::List(list) => list.is_plain(),
+                Look::Panel { .. } | Look::Unknown { .. } => false,
+            };
+            assert!(!answerable, "{name} is {look:?}");
+        }
+    }
+
+    #[test]
+    fn opencode_writes_behind_a_bar() {
+        let ready = |draft: Option<&str>, example: Option<&str>| Look::Ready {
+            draft: draft.map(str::to_owned),
+            suggestion: None,
+            example: example.map(str::to_owned),
+        };
+        let example = Some("Ask anything\u{2026} \"Fix broken tests\"");
+        assert_eq!(seen("oc-start"), ready(None, example));
+        for name in ["done", "working", "scrolled", "rejected"] {
+            assert_eq!(seen(&format!("oc-{name}")), ready(None, None), "{name}");
+        }
+        assert_eq!(seen("oc-draft"), ready(Some("hi you"), None));
+        assert_eq!(seen("oc-commands"), ready(Some("/"), None));
+        // Words written now would go to the list that lies over the field.
+        assert!(matches!(seen("oc-models"), Look::Panel { .. }));
+    }
+
+    #[test]
+    fn opencode_asks_behind_a_bar_and_marks_a_choice_only_by_its_color() {
+        for name in ["oc-permission-shell", "oc-wide-permission"] {
+            let shell = list(name);
+            assert_eq!(shell.command, "ls -a", "{name}");
+            assert_eq!(labels(&shell), ["Allow once", "Always allow", "Reject"]);
+            assert_eq!((shell.at, shell.across, shell.partial), (0, true, true));
+            let untold: Vec<bool> = shell.rows.iter().map(|row| row.untold).collect();
+            assert_eq!(untold, [false, true, false]);
+            assert!(!shell.is_plain());
+        }
+        for name in ["edit", "write"] {
+            let file = list(&format!("oc-permission-{name}"));
+            assert_eq!(
+                (file.title.as_str(), file.command.as_str()),
+                ("Edit notes.txt", "")
+            );
+        }
+        assert_eq!(list("oc-permission-always").at, 1);
+
+        let color = list("oc-question-1");
+        assert_eq!(color.title, "Which color do you want?");
+        assert_eq!(labels(&color), ["Red", "Green", "Type your own answer"]);
+        assert_eq!(color.rows[0].description, "Warm");
+        assert_eq!((color.at, color.rows[0].checked), (0, None));
+        let sizes = list("oc-question-2-ticked");
+        assert_eq!(sizes.title, "Which sizes should I make?");
+        assert_eq!((sizes.at, sizes.rows[0].checked), (0, Some(true)));
+        assert_eq!(sizes.rows[1].checked, Some(false));
+        for (name, words) in [("confirm", "submit"), ("own", "submit")] {
+            let Look::Panel { keys, .. } = seen(&format!("oc-question-{name}")) else {
+                panic!("{name}");
+            };
+            assert_eq!(
+                (keys[0].key.as_str(), keys[0].words.as_str()),
+                ("enter", words)
             );
         }
     }

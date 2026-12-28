@@ -198,6 +198,32 @@ export function resolveNewBotCreateDisabledReason(input: {
   return undefined;
 }
 
+/** What the answers in New Bot mean, in one sentence (decision 0225). */
+export function newBotMeans(input: {
+  readonly name: string;
+  readonly runtime: "local" | "cloud";
+  /** Absent: the account has no computer of its own. */
+  readonly computer: { readonly name: string; readonly online: boolean } | undefined;
+  readonly choice: NewBotRuntimeChoice;
+  /** Where the dialog asks what the Bot works with: how that is named, or undefined while nothing is chosen. */
+  readonly model?: { readonly means: string | undefined } | undefined;
+}): string {
+  const { computer, model } = input;
+  const { cloud } = input.choice;
+  const bot = input.name.trim() || "It";
+  if (input.runtime === "cloud") {
+    if (cloud.locked) return cloud.disabledReason ?? cloud.note;
+    return computer && !computer.online
+      ? `${computer.name} is offline, so ${bot} works on the Cloud computer. ${cloud.note}.`
+      : `Works even when your computer sleeps. ${cloud.note}.`;
+  }
+  if (!computer) return `${bot} needs a computer. Install Sigo on yours first.`;
+  if (!computer.online) return `${computer.name} is offline. ${bot} starts when it is back.`;
+  if (model && model.means === undefined)
+    return `${bot} cannot answer before it has one. You can choose it later.`;
+  return `Works while ${computer.name} is awake${model?.means ? `, ${model.means}` : ""}.`;
+}
+
 /**
  * Local-only and Free users never see unsolicited cloud upgrade badges (ADR-0046, Decision 0054):
  * sidebar plan badges appear only when signed into a paid Pro or Max plan.

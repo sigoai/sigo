@@ -45,7 +45,6 @@ pub(crate) fn dispatch(
         "pane.uploadReceipts" => handle_upload_receipts(params, workbench),
         "pane.font" => handle_font(params, workbench),
         "pane.optionAsAlt" => handle_option_as_alt(params, workbench),
-        "pane.redraw" => handle_redraw(params, workbench),
         "pane.keyboardAccess" => handle_keyboard_access(params, workbench),
         "pane.setRemoteMachine" => handle_set_remote_machine(params, workbench),
         "pane.setFallbackCwd" => handle_set_fallback_cwd(params, workbench),
@@ -547,12 +546,6 @@ fn handle_option_as_alt(
     Ok(json!({
         "mode": workbench.interactions().settings().option_as_alt,
     }))
-}
-
-fn handle_redraw(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
-    let pane = require_pane(params, workbench)?;
-    let triggered = pane.trigger_redraw();
-    Ok(json!({ "triggered": triggered }))
 }
 
 fn handle_keyboard_access(

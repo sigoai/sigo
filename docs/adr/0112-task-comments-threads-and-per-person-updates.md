@@ -22,6 +22,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 - Threads, comments and reactions are synced collections with client-generated ids and optimistic writes through the existing outbox. Opening a Task never waits for its comments, and writing works offline.
 - They are streamed after the Tasks in a snapshot, and the Task list is ready before they arrive.
+- Every comment is synced and stored on the device, but a session holds only those of the Tasks that are open. All of them together in memory cost every page of a large Workspace a pause for garbage collection. The Task is the **partition** of a comment, so a comment carries its `taskId`.
 - The body is Markdown, at most 65,536 characters. It is not a Yjs document: a comment has one author, and the last save wins.
 - A write that is refused for good gives its text back to the draft it came from. It is never dropped with the optimistic row, and there is no state for a failed comment.
 
@@ -29,27 +30,38 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 - A delete stamps the comment and sends no body. A deleted comment stays as a placeholder only while its thread has other live comments; otherwise the thread leaves every replica.
 - The person who deleted it may restore it. The store keeps the body for the 30 days a deleted Task has, then removes it.
-- The body is also removed from the retained change log and the recorded mutation results when the comment is deleted, so a client that catches up never receives it.
+- The body is also removed from the retained change log and the recorded mutation results when the comment is deleted, so a client that catches up never receives it. The queue of finished writes on a device lets go of it too, also when the comment was deleted or edited somewhere else.
 - A reply that was written offline to a thread deleted meanwhile brings the thread back with its placeholder. Nobody loses text to someone else's delete.
 
 ### Each mutation names the lowest role that may send it (P2, P5)
 
 - `WorkspaceContentModule.mutations` declares a role for each mutation, `member` when it says nothing. The kernel checks it in the one place where it now refuses every Guest.
-- A Guest may post, react, resolve, subscribe, and edit or delete their own comments. An Owner may also delete anyone's comment, and nobody may edit another person's.
+- A Guest may post, react, resolve, follow, and edit or delete their own comments. An Owner may also delete anyone's comment, and nobody may edit another person's.
 - Guests may upload attachments, because a comment may carry one. An upload that no body refers to is swept as today.
 
 ### Attachments of a comment are counted (P4)
 
 - The weekly sweep reads known tables only and would delete the images of a comment after 30 days. The comment transaction writes its references through `syncEntityAttachmentRefs`, for posting, editing, deleting and restoring.
+- The kernel offers the transaction to every module as `syncTextReferences`, so `tasks` does not know the tables of `collab`. The files of a comment are the last lines of its Markdown, which is why there is no collection for them.
 - Attachments accept any file up to 25 MB. Everything except the image types of today is served as a download with `nosniff`, never inline.
+
+### A mention is a link in the text, and a row in the store (P2)
+
+- `@Mei` is stored as `[@Mei](sigo://member/<account id>)` and a linked Task as `[PAY-12](sigo://task/<task id>)`, the form that Documents already use. The label of a Task is only its key, because a title would be out of date with the next change. The apps show the names, titles and status of now.
+- The transaction of a post or an edit reads these links and writes `task_comment_mentions`. A row stays when an edit takes the mention out, so the store can tell a person who is named for the first time from one who was named before.
+- "Mentioned in PAY-41" is read from these rows with the events of a Task and is not an event of its own. It goes and comes back with the mention, its comment, and the Task of that comment.
 
 ### Updates belong to one person, and the store decides them
 
-- `task_subscriptions` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned are subscribed. An explicit `Unsubscribe` wins over every automatic reason; a mention still arrives, once.
-- `task_updates` holds one row per person and Task: the oldest unread comment, the count, whether a mention waits, and when it was read. It is written in the transaction of the comment or status change that causes it.
+- `task_followers` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned follow it. Stopping wins over every automatic reason; a mention still arrives, once. That somebody stopped is known to the store only. Followers are in the partition of their Task, so a large Workspace does not load them with its Task list.
+- A person has at most one **update** for each Task: the latest news or the latest mention that waits, when it came, since when somebody waits, the first unread comment in the order of the discussion, and how far it goes. It is there only while something is unread. Clients sync it as `task_updates`, with the Task list and not with the comments, because every list shows which Tasks are unread.
+- The store keeps what an update is made of: `task_update_items` has one row for each person and each comment, status change or hand-over that is news to them, written in the transaction that causes it. Counting on the update itself would be wrong as soon as a comment is deleted, restored or edited. The items refer to the comment and hold no text. A status that is back where the person knew it is no news.
+- An update quotes the start of its comment, because no list has comments in memory. The store keeps it once, beside the text of the comment. It changes and goes with that text, and deleting the comment takes it out of the change log and the receipts as well.
+- A Task is read while somebody can see its page: the document, the native surface and its Desktop tab are all shown. `usePageOnScreen` is the one owner of that answer. Behind another tab nothing is read, and the page reads when it comes back.
+- Reading says up to where: a device that was offline never reads something it did not show. A read item stays for a day, so that `Undo` can bring it back. Whoever replies to a thread has dealt with what was said in it.
 - **The sync kernel learns an audience.** A change goes to everyone, as now, or to one Account. Broadcast, catch-up and snapshot all apply it. `task_updates` is private to its person and must not reach another member's replica.
-- **Other Workspaces are a summary.** Only the open Workspace has a session, so after commit the store writes one row per person and Workspace to D1: how many mentions wait, how many Tasks have updates, and the oldest waiting mention. The existing account Inbox endpoint returns it. A failed write is retried by the store's alarm; D1 is never the authority.
-- A person's own writes do not notify them, except when `via` is set. An agent that finishes work and mentions the person it works for is the most useful notice of all.
+- **Other Workspaces are a summary.** Only the open Workspace has a session, so after commit the store writes one row per person and Workspace to D1: the mention that has waited longest, or none. The existing account Inbox endpoint returns it in a field of its own, because installed apps refuse an Inbox with a `kind` they do not know. The transaction that changes a mention notes whose row is out of date, and the store's alarm publishes it, again and again if that fails; D1 is never the authority. The row has no counts, because no app shows them and every ordinary comment would write one. It goes with its person, its comment, its Task and its Workspace.
+- A person's own writes do not notify them, except a comment with `via`. An agent that finishes work and mentions the person it works for is the most useful notice of all.
 
 ### No shared comment domain yet (P3)
 
@@ -70,6 +82,8 @@ The threads change the shape of `task_comments`, so the sync contract is raised 
 
 ## Consequences
 
-- `via` is reported by the client. It says how a comment was written and never grants or removes a right.
+- `via` is reported by the client. It says how a comment was written and never grants or removes a right. The CLI needs the running Host daemon for it, because only the daemon sees which process called. Without the daemon, an agent's comment looks like one that the person typed, and its mention of that person notifies nobody. The CLI does not guess from its environment, which anybody can set.
 - A Workspace with 10,000 Tasks and 50,000 comments of 500 bytes adds about 25 MB to a first replica (an estimate). The first stage measures it against the budgets in Design Decision 0124 before it ships.
+- `@sigo/sync-client` owns the rule, for every collection whose rows each belong to one page. `definePartitionedSyncCollection` names the page of a row, the Service sends the collection as deferred, and only `getPartition` reads it, so asking for all rows does not compile. A partition is read when a page opens it, stays live, and goes 30 seconds after the last page closed it. A change to a closed one is written to the device without loading it. A device that cannot store them keeps them in memory.
+- A later collection that belongs to a discussion, such as reactions, is in the partition of its Task. What a page needs from all Tasks at once, such as a count or `Updates`, comes from its own rows and never from the comments.
 - Mobile has no Task page. It gets comments with that page, and push notifications for mentions are decided there.

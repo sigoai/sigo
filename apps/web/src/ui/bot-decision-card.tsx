@@ -1,323 +1,344 @@
 import {
-  formatDecisionResolvedLine,
+  decisionCardLine,
   isTurnErrorCard,
+  turnErrorWords,
+  type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
+  type QuestionDecisionOption,
+  type SettledLine,
 } from "@sigo/bots/contract";
 import { useApprovalReview } from "@sigo/bots/headless";
-import { Ban, CheckCircle2, Smartphone } from "lucide-react";
-import {
-  useState,
-  type Dispatch,
-  type KeyboardEvent,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
-import { DecisionActions } from "./bot-decision-card-actions.tsx";
-import { DecisionBody } from "./bot-decision-card-body.tsx";
+import { ApprovalText } from "./approval-text.tsx";
+import { isCardShortcut } from "./decision-card-marks.tsx";
 import {
-  BTN_BASE,
-  KindIcon,
-  kindMetaOf,
-  visualStateOf,
-  type InlineComposeMode,
-} from "./bot-decision-card-shared.tsx";
+  CardActions,
+  CardBlock,
+  CardButton,
+  CardCode,
+  CardEffect,
+  CardFooter,
+  CardProblem,
+  CardQuietButton,
+  CardText,
+  CardTitle,
+  DecisionCardSurface,
+  SettledLineButton,
+} from "./decision-card-parts.tsx";
 import { DecisionOrigin } from "./decision-origin.tsx";
-import { cn } from "./lib/utils.ts";
+import { RequestOptions } from "./request-card.tsx";
+import { TaskProposal } from "./task-proposal.tsx";
 
 export interface BotDecisionCardProps {
   readonly card: BotDecisionCardView;
-  readonly onOpenOutside?: ((id: string) => void) | undefined;
-  /** Current device label used to distinguish local settlement vs `"Approved on <Device>"`. */
-  readonly currentDeviceLabel?: string | undefined;
-  /** Relative time label for open/settled timestamps (e.g., `"waiting 1 min"`, `"2 min ago"`). */
-  readonly timeLabel?: string | undefined;
-  /** Disable actions while a CAS mutation is in flight. */
+  /** This device, to tell an answer given here from one of another device. */
+  readonly currentDeviceLabel: string;
+  /** How long ago it was settled, such as `2m`. */
+  readonly when: string;
+  readonly botName: string;
+  /** An answer is on its way. */
   readonly pending?: boolean | undefined;
-  /** Answer a pending card via optimistic CAS. */
-  readonly onAnswer?: ((answer: BotDecisionAnswer) => void) | undefined;
-  /** Send a quoted reply to the Bot. */
-  readonly onReply?: ((text: string) => void) | undefined;
-  /** Optional external reply button handler (for example, focusing the chat composer with quote context). */
-  readonly onStartReply?: (() => void) | undefined;
-  /** Optional rich interactive body for `setting` cards (Connect services, Automations, Repo binding). */
+  /** Why the last answer did not leave (rule A14). */
+  readonly problem?: string | undefined;
+  /** The computer of the Bot while it cannot be reached; then nothing can be answered. */
+  readonly offlineComputer?: string | undefined;
+  /** False while a message is being written: a digit belongs to it. */
+  readonly keys?: boolean | undefined;
+  readonly onAnswer: (answer: BotDecisionAnswer) => void;
+  /** The parts of a card that sets something up. */
   readonly settingContent?: ReactNode | undefined;
-  /** Bot name used in turn `Error` card copy (decision 0122). */
-  readonly botName?: string | undefined;
-  /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
-  readonly onOpenModelSettings?: (() => void) | undefined;
-  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0205). */
+  readonly onUseAnotherModel?: (() => void) | undefined;
+  /** To where a fresh start ends the approvals that text from outside causes (decision 0205). */
   readonly onOpenBotSettings?: (() => void) | undefined;
-  readonly className?: string | undefined;
+  /** To the Outside conversation in which somebody asked for this (decision 0219). */
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
+  readonly ref?: Ref<HTMLElement> | undefined;
 }
 
 /**
- * Shared Bot DecisionCard component matching `docs/design/BotDecisionCard.dc.html` (Decisions 0024, 0050, 0055, 0056).
- * Supports the variants `question`, `guardrail`, `error` and `setting`, one line for old cards about a task, and 4 states
- * (`open`, `resolved`, `resolvedElsewhere`, `stale` / `Expired`). Guardrail approval requires
- * explicit click or `Cmd+Enter` (`Ctrl+Enter` on non-Mac) and never approves on bare `Enter`.
+ * What a Bot itself asks for (BotDecisionCard board, decisions 0024, 0050 and 0225). While it waits it stands in the card
+ * at the bottom of the conversation, and words go in the message field below it. Afterwards it is one line in the text.
  */
-export function BotDecisionCard({
+export function BotDecisionCard(props: BotDecisionCardProps) {
+  const { card, currentDeviceLabel, when } = props;
+  const line = decisionCardLine(card, when, currentDeviceLabel);
+  return line ? <SettledDecision {...props} line={line} /> : <OpenDecision {...props} />;
+}
+
+function OpenDecision({
+  ref,
   card,
-  onOpenOutside,
-  currentDeviceLabel,
-  timeLabel,
-  pending = false,
-  onAnswer,
-  onReply,
-  onStartReply,
-  settingContent,
   botName,
-  onOpenModelSettings,
-  onOpenBotSettings,
-  className,
+  offlineComputer,
+  pending = false,
+  problem,
+  keys = true,
+  settingContent,
+  onAnswer,
+  ...props
 }: BotDecisionCardProps) {
-  const [composeMode, setComposeMode] = useState<InlineComposeMode>(null);
-  const [draft, setDraft] = useState("");
+  const reasonId = useId();
   const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
-  const proposal = card.kind === "question" && card.payload.proposal;
-  const origin = <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />;
-  const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
-  const visualState = visualStateOf(card, resolvedInfo.elsewhere);
-  const isStale = visualState === "stale";
-  // Cards about a task are history: `Review` and `Failed question` cards took their place.
-  const isHistory = card.kind === "delivery" || (card.kind === "error" && !isTurnErrorCard(card));
-  const isLine = isHistory || !(isStale || visualState === "open");
-  const disabled = isStale || pending;
-  const { label: kindLabel, toneClass } = kindMetaOf(card, isStale);
+  const question = card.kind === "question" ? card.payload : undefined;
+  // Other people's words led to it, so it is started like a guardrail is approved, and never by a digit.
+  const proposal = question?.proposal !== undefined;
+  const off = pending || offlineComputer !== undefined;
+  const canApprove = !off && review?.state === "ready";
+  const words = card.kind === "error" ? turnErrorWords(card.payload, botName) : undefined;
 
-  if (isLine) {
-    return (
-      <section
-        data-slot="bot-decision-card"
-        data-card-id={card.id}
-        data-kind={card.kind}
-        data-state={visualState}
-        aria-label={`${kindLabel} ${card.payload.title}`}
-        className={cn(
-          "box-border flex w-full max-w-160 items-center gap-2 rounded-card px-3 py-2 text-label leading-4.5 text-fg-muted ring-1 ring-line-hair",
-          className,
-        )}
-      >
-        {card.status !== "answered" ? (
-          <Ban aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-        ) : visualState === "resolvedElsewhere" ? (
-          <Smartphone aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-        ) : (
-          <CheckCircle2 aria-hidden="true" className="size-3.5 flex-none text-status-done" />
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span data-slot="decision-resolved-text" className="min-w-0 truncate text-fg-muted">
-            {card.status === "answered"
-              ? resolvedInfo.text
-              : [card.payload.title, card.staleReason].filter(Boolean).join(" · ")}
-          </span>
-          {origin}
-        </div>
-        {timeLabel && (
-          <span className="ml-auto flex-none text-label text-fg-subtle">{timeLabel}</span>
-        )}
-      </section>
-    );
-  }
-
-  function submitInlineCompose() {
-    const trimmed = draft.trim();
-    if (!trimmed || disabled) return;
-    if (composeMode === "reply") {
-      if (card.kind === "question" && onAnswer && !onReply) {
-        onAnswer({ kind: "text", text: trimmed });
-      } else {
-        onReply?.(trimmed);
-      }
-    } else if (composeMode === "decline") {
-      onAnswer?.({ decision: "reject", note: trimmed });
-    }
-    setDraft("");
-    setComposeMode(null);
+  function choose({ key, label }: QuestionDecisionOption) {
+    onAnswer({ kind: "option", optionKey: key, label });
   }
 
   function approve() {
-    if (disabled || review?.state !== "ready") return;
-    onAnswer?.({ decision: "approve", fullTextOpened: true });
+    if (!canApprove) return;
+    const start = question?.options[0];
+    if (!start) onAnswer({ decision: "approve", fullTextOpened: true });
+    else
+      onAnswer({
+        kind: "option",
+        optionKey: start.key,
+        label: start.label,
+        ...(fullTextOpened && { fullTextOpened }),
+      });
   }
 
-  function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (disabled) return;
-    const isExplicitCmdEnter = (event.metaKey || event.ctrlKey) && event.key === "Enter";
-    if (card.kind === "guardrail" && isExplicitCmdEnter && composeMode === null) {
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if ((card.kind === "guardrail" || proposal) && isCardShortcut(event)) {
       event.preventDefault();
       approve();
     }
+    if (!question || proposal || !keys || off || event.repeat) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || !/^[1-9]$/u.test(event.key)) return;
+    const option = question.options[Number(event.key) - 1];
+    if (!option) return;
+    event.preventDefault();
+    choose(option);
   }
 
-  const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
-  const headerMeta = isStale
-    ? ""
-    : card.kind === "error"
-      ? (card.payload.meta ?? timeLabel ?? "")
-      : (timeLabel ?? "");
-
   return (
-    <section
+    <DecisionCardSurface
+      ref={ref}
+      place="bottom"
       data-slot="bot-decision-card"
       data-card-id={card.id}
       data-kind={card.kind}
-      data-state={visualState}
-      tabIndex={card.kind === "guardrail" && !disabled ? 0 : undefined}
-      onKeyDown={handleCardKeyDown}
-      aria-label={`${kindLabel} ${card.payload.title}`}
-      className={cn(
-        "box-border flex w-full max-w-160 flex-col gap-3 rounded-card p-3.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-        isStale
-          ? "bg-surface-card-dim text-fg-muted ring-1 ring-line-hair"
-          : proposal
-            ? "bg-surface-popover px-5.5 pt-4.5 pb-4 text-fg shadow-composer"
-            : card.kind === "guardrail"
-              ? "bg-surface-card text-fg ring-1 ring-status-attention-ring"
-              : "bg-surface-card text-fg ring-[0.5px] ring-line-hair",
-        className,
-      )}
+      data-state="open"
+      aria-label={`${card.kind === "guardrail" ? "Needs your approval: " : ""}${proposal ? "Proposed Task: " : ""}${words?.title ?? card.payload.title}`}
+      // Focused when the page opens because it needs the person (rule A16).
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
     >
-      {/* Header */}
-      <header
-        data-slot="bot-decision-card-header"
-        className={cn(
-          "flex min-w-0 items-center gap-2",
-          // The title names what is approved, so it wraps instead of being cut.
-          card.kind === "guardrail" && "flex-wrap",
+      <CardTitle>{words?.title ?? card.payload.title}</CardTitle>
+      <DecisionOrigin origin={card.origin} onOpenOutside={props.onOpenOutside} />
+      {words && <CardText raw>{words.text}</CardText>}
+      {(card.kind === "question" || card.kind === "setting") &&
+        !proposal &&
+        card.payload.prompt !== card.payload.title && (
+          <CardText raw>{card.payload.prompt}</CardText>
         )}
-      >
-        <span
-          className={cn(
-            "inline-flex flex-none items-center gap-1.5 text-label font-semibold",
-            proposal ? "font-normal text-fg-muted" : toneClass,
-          )}
-        >
-          {!proposal && <KindIcon kind={card.kind} />}
-          <span>{kindLabel}</span>
-        </span>
-        {!proposal && (
-          <h3
-            className={cn(
-              "m-0 min-w-0 text-body font-semibold",
-              card.kind === "guardrail" ? "wrap-anywhere" : "truncate",
-              isStale ? "text-fg-muted" : "text-fg",
-            )}
-          >
-            {card.payload.title}
-          </h3>
-        )}
-        <span className="flex-1" />
-        {headerMeta && <span className="flex-none text-label text-fg-subtle">{headerMeta}</span>}
-      </header>
-
-      {proposal && (
-        <h3 className="m-0 text-title-lg font-semibold wrap-anywhere">
-          <bdi>{card.payload.title}</bdi>
-        </h3>
+      {/* Text from outside is the whole reason; a rule has a name. */}
+      {cause && (
+        <CardText>
+          {cause.kind === "outside_text"
+            ? cause.detail
+            : `${cause.label}: this always comes to you.`}
+        </CardText>
       )}
-      {origin}
-
-      {/* Expired / Stale banner */}
-      {isStale && (
-        <p
-          data-slot="decision-stale-banner"
-          className="m-0 flex items-center gap-1.5 rounded-inner bg-fill-faint px-2.5 py-1.5 text-label text-fg-muted"
-        >
-          <Ban aria-hidden="true" className="size-3.5 flex-none" />
-          <span>{card.staleReason ?? "Expired · request is no longer active"}</span>
-        </p>
-      )}
-
-      <DecisionBody
-        card={card}
-        review={review}
-        cause={cause}
-        onShowFullText={showFullText}
-        fullTextOpened={fullTextOpened}
-        isStale={isStale}
-        disabled={disabled}
-        botName={botName}
-        settingContent={settingContent}
-        onAnswer={onAnswer}
-      />
-
-      {/* Inline input for Reply / Decline with note */}
-      {composeMode !== null && !disabled && (
-        <div
-          data-slot="decision-inline-form"
-          className="flex items-center gap-2 rounded-inner bg-surface-card-dim p-2 ring-1 ring-line-hair"
-        >
-          <input
-            type="text"
-            autoFocus
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                submitInlineCompose();
-              } else if (event.key === "Escape") {
-                setComposeMode(null);
-                setDraft("");
-              }
-            }}
-            aria-label={composeMode === "decline" ? "Reason for declining" : "Reply to decision"}
-            placeholder={
-              composeMode === "decline" ? "Explain why to decline…" : "Write your answer…"
-            }
-            className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-body text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-          />
-          <InlineCancel setComposeMode={setComposeMode} setDraft={setDraft} />
-          <button
-            type="button"
-            disabled={draft.trim().length === 0}
-            onClick={submitInlineCompose}
-            className={cn(BTN_BASE, "bg-fill-primary text-fg-on-primary hover:opacity-90")}
-          >
-            Send
-          </button>
+      {review && <ReviewedText {...{ proposal, review, showFullText }} />}
+      {cause?.kind === "rule" && cause.detail && (
+        <div className="mt-2">
+          <CardText>{cause.detail}</CardText>
         </div>
       )}
-
-      {!proposal && (
-        <DecisionActions
-          card={card}
-          review={review}
-          onApprove={approve}
-          isStale={isStale}
-          disabled={disabled}
-          turnError={turnError}
-          onAnswer={onAnswer}
-          onOpenModelSettings={onOpenModelSettings}
-          onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
-          onStartReply={onStartReply}
-          setComposeMode={setComposeMode}
-        />
+      {words?.message && <YourMessage>{words.message}</YourMessage>}
+      {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
+      {settingContent && <div className="mt-2.5">{settingContent}</div>}
+      {offlineComputer !== undefined && (
+        <CardBlock title={`${offlineComputer} is offline`} text="You can answer when it is back." />
       )}
-    </section>
+      {question && !proposal && question.options.length > 0 && (
+        <fieldset disabled={off} className="m-0 -mx-4.5 mt-0.5 -mb-1.5 min-w-0 border-0 p-0">
+          <RequestOptions
+            options={question.options.map(({ key, label, description = "" }) => ({
+              id: key,
+              label,
+              description,
+            }))}
+            ticked={undefined}
+            keys={keys && !off}
+            onChoose={({ id }) => {
+              const option = question.options.find(({ key }) => key === id);
+              if (option) choose(option);
+            }}
+          />
+        </fieldset>
+      )}
+      {problem && <CardProblem>{problem}</CardProblem>}
+      {review && review.state !== "ready" && (
+        <div id={reasonId}>
+          <CardEffect>{review.reason}</CardEffect>
+        </div>
+      )}
+      {(card.kind === "guardrail" || proposal) && (
+        <CardFooter>
+          {cause?.kind === "outside_text" && props.onOpenBotSettings && (
+            <CardQuietButton onClick={props.onOpenBotSettings}>Open Settings</CardQuietButton>
+          )}
+          <CardActions>
+            <CardButton
+              tone="second"
+              disabled={off}
+              onClick={() => {
+                const decline = question?.options[1];
+                if (decline) choose(decline);
+                else onAnswer({ decision: "reject" });
+              }}
+            >
+              {question?.options[1]?.label ?? "Decline"}
+            </CardButton>
+            <CardButton
+              tone="main"
+              shortcut="card"
+              disabled={!canApprove}
+              aria-describedby={review?.state === "ready" ? undefined : reasonId}
+              // Return alone never approves (decision 0050); with the command key it does.
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (event.metaKey || event.ctrlKey) approve();
+              }}
+              onClick={approve}
+            >
+              {question?.options[0]?.label ?? "Approve"}
+            </CardButton>
+          </CardActions>
+        </CardFooter>
+      )}
+      {words && (
+        <CardFooter>
+          <CardActions>
+            {words.steps.toReversed().map((step) => (
+              <CardButton
+                key={step.label}
+                tone={step === words.steps[0] ? "main" : "second"}
+                disabled={off}
+                onClick={() => (step.answer ? onAnswer(step.answer) : props.onUseAnotherModel?.())}
+              >
+                {step.label}
+              </CardButton>
+            ))}
+          </CardActions>
+        </CardFooter>
+      )}
+      {card.kind === "setting" && (
+        <CardFooter>
+          <CardActions>
+            <CardButton
+              tone="second"
+              disabled={off}
+              onClick={() => onAnswer({ decision: "later" })}
+            >
+              {card.payload.secondaryLabel ?? "Later"}
+            </CardButton>
+            <CardButton
+              tone="main"
+              disabled={off}
+              onClick={() => onAnswer({ decision: "confirm" })}
+            >
+              {card.payload.primaryLabel}
+            </CardButton>
+          </CardActions>
+        </CardFooter>
+      )}
+    </DecisionCardSurface>
   );
 }
 
-function InlineCancel({
-  setComposeMode,
-  setDraft,
-}: {
-  setComposeMode: Dispatch<SetStateAction<InlineComposeMode>>;
-  setDraft: Dispatch<SetStateAction<string>>;
-}) {
+/** One line that opens what was asked again, without its buttons (rule A13). */
+function SettledDecision({
+  card,
+  botName,
+  line,
+  onOpenOutside,
+}: BotDecisionCardProps & { readonly line: SettledLine }) {
+  const [expanded, setExpanded] = useState(false);
+  const { review, showFullText } = useApprovalReview(card, botName);
+  const words =
+    isTurnErrorCard(card) && card.kind === "error"
+      ? turnErrorWords(card.payload, botName)
+      : undefined;
+  const title = words?.title ?? card.payload.title;
+  const proposal = card.kind === "question" && card.payload.proposal !== undefined;
+  const about =
+    words?.text ??
+    ("prompt" in card.payload
+      ? card.payload.prompt
+      : "summary" in card.payload
+        ? card.payload.summary
+        : "");
+  const note =
+    card.kind === "guardrail" && card.answer?.decision === "reject" ? card.answer.note?.trim() : "";
   return (
-    <button
-      type="button"
-      onClick={() => {
-        setComposeMode(null);
-        setDraft("");
-      }}
-      className={cn(BTN_BASE, "bg-transparent font-medium text-fg-muted hover:bg-fill-hover")}
+    <div
+      data-slot="bot-decision-card"
+      data-card-id={card.id}
+      data-kind={card.kind}
+      data-state={card.status === "answered" ? "resolved" : "stale"}
+      className="flex w-full max-w-170 flex-col gap-2"
     >
-      Cancel
-    </button>
+      <SettledLineButton
+        line={line}
+        title={title}
+        expanded={expanded}
+        onToggle={() => setExpanded((open) => !open)}
+      />
+      {expanded && (
+        <DecisionCardSurface aria-label={title} tabIndex={-1}>
+          <CardTitle>{title}</CardTitle>
+          <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
+          {about && about !== title && !proposal && <CardText raw>{about}</CardText>}
+          {review && <ReviewedText {...{ proposal, review, showFullText }} />}
+          {words?.message && <YourMessage>{words.message}</YourMessage>}
+          {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
+          {note && (
+            <div className="mt-3">
+              <CardText raw>You said: {note}</CardText>
+            </div>
+          )}
+        </DecisionCardSurface>
+      )}
+    </div>
+  );
+}
+
+/** What has to be read whole before it is approved or started. */
+function ReviewedText({
+  proposal,
+  review,
+  showFullText,
+}: {
+  readonly proposal: boolean;
+  readonly review: ApprovalReview;
+  readonly showFullText: () => void;
+}) {
+  return proposal ? (
+    <TaskProposal review={review} onShowFullText={showFullText} />
+  ) : (
+    <ApprovalText review={review} onShowFullText={showFullText} />
+  );
+}
+
+function YourMessage({ children }: { readonly children: string }) {
+  return (
+    <p
+      role="group"
+      aria-label="Your message"
+      className="m-0 mt-2.5 self-start rounded-card bg-fill-regular px-3.5 py-2 text-body-lg leading-5.25 wrap-anywhere whitespace-pre-wrap"
+    >
+      {children}
+    </p>
   );
 }

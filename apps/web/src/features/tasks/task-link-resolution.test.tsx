@@ -11,10 +11,11 @@ import {
 import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
 import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { clearAllTaskCommentDrafts, taskCommentDrafts } from "./task-comment-drafts.ts";
 import { WorkspaceTasksCardContent } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
@@ -128,6 +129,25 @@ async function createSession(options: {
             result: { task: options.restoredTask },
           };
         }
+        if (input.type === "tasks.delete") {
+          return {
+            mutationId: input.mutationId,
+            seq: 6,
+            deduplicated: false,
+            changes: [
+              {
+                seq: 6,
+                collection: TASKS_COLLECTION,
+                entityId: "t-41",
+                op: "delete",
+                payload: null,
+                actorAccountId: "acc-mei",
+                createdAt: NOW,
+              },
+            ],
+            result: {},
+          };
+        }
         const existing =
           session.getCollection(tasksCollectionDescriptor).list()[0] ??
           makeTask({ id: "t-41", title: "Restored" });
@@ -146,6 +166,7 @@ async function createSession(options: {
 
   return {
     ...session,
+    getStatus: () => "synced",
     query: async (input) => {
       if (input.type === "tasks.getDeletedInfo" && options.deletedInfo) {
         return { deletedInfo: options.deletedInfo };
@@ -163,6 +184,7 @@ describe("WorkspaceTasksCardContent link resolution", () => {
 
   afterEach(() => {
     cleanup();
+    clearAllTaskCommentDrafts("https://api.sigo.sh");
     for (const s of sessions) s.close();
     sessions.length = 0;
   });
@@ -207,6 +229,52 @@ describe("WorkspaceTasksCardContent link resolution", () => {
     await waitFor(() => {
       expect(onCanonicalizeTask).toHaveBeenCalledWith("ws-pay", "PAY-41");
     });
+  });
+
+  it("asks the Service about a missing Task once, when every Task has arrived", async () => {
+    const seeded = await createSession({ tasks: [] });
+    sessions.push(seeded);
+    let status: ReturnType<WorkspaceSyncSession["getStatus"]> = "connecting";
+    const listeners = new Set<() => void>();
+    const query = vi.fn(async () => {
+      throw new Error("NOT_FOUND");
+    });
+    const session: WorkspaceSyncSession = {
+      ...seeded,
+      query,
+      getStatus: () => status,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <WorkspaceTasksSyncProvider
+          workspace={WORKSPACE}
+          members={MEMBERS}
+          currentAccountId="acc-zio"
+          sessionOverride={session}
+          resolveTaskIdentifierOverride={async () => null}
+        >
+          <WorkspaceTasksCardContent
+            selectedTaskKey="PAY-41"
+            onOpenTask={vi.fn()}
+            onCloseTask={vi.fn()}
+          />
+        </WorkspaceTasksSyncProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => undefined);
+    expect(query).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Task not found" })).toBeNull();
+
+    act(() => {
+      status = "synced";
+      for (const listener of listeners) listener();
+    });
+    expect(await screen.findByRole("heading", { name: "Task not found" })).toBeVisible();
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("renders Deleted Task page when opening a deleted Task link and restores with the same number", async () => {
@@ -262,5 +330,73 @@ describe("WorkspaceTasksCardContent link resolution", () => {
       await screen.findByRole("heading", { level: 1, name: "Fix Safari pay click" }),
     ).toBeVisible();
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("PAY-41");
+  });
+
+  it("keeps the unsent texts of a Task that is deleted, with or without a connection", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
+    const deletedInfo: DeletedTaskInfo = {
+      taskId: "t-41",
+      number: 41,
+      identifier: "PAY-41",
+      title: "Fix Safari pay click",
+      deletedBy: "acc-mei",
+      deletedByName: "Mei",
+      deletedAt: NOW,
+      restoreDeadline: NOW + 30 * 86_400_000,
+      canRestore: false,
+    };
+    const drafts = taskCommentDrafts({
+      serviceOrigin: "https://api.sigo.sh",
+      workspaceId: "ws-pay",
+      accountId: "acc-zio",
+    });
+    drafts.write("task:t-41", "t-41", "I will test it **on an iPad**.");
+    drafts.write("thread:c-1", "t-41", "Half a reply");
+    drafts.write("task:t-42", "t-42", "About another Task");
+    const user = userEvent.setup();
+
+    for (const [info, heading] of [
+      [deletedInfo, "PAY-41 was deleted"],
+      [undefined, "Task not found"],
+    ] as const) {
+      const session = await createSession({ tasks: [task], ...(info && { deletedInfo: info }) });
+      sessions.push(session);
+      const onCloseTask = vi.fn();
+      const { unmount } = render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <WorkspaceTasksSyncProvider
+            workspace={WORKSPACE}
+            members={MEMBERS}
+            currentAccountId="acc-zio"
+            sessionOverride={session}
+            resolveTaskIdentifierOverride={async () => null}
+          >
+            <WorkspaceTasksCardContent
+              selectedTaskKey="PAY-41"
+              onOpenTask={vi.fn()}
+              onCloseTask={onCloseTask}
+            />
+          </WorkspaceTasksSyncProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByRole("heading", { level: 1, name: task.title })).toBeVisible();
+      act(() => {
+        void session.mutate({
+          mutationId: "elsewhere",
+          type: "tasks.delete",
+          payload: { id: "t-41" },
+        });
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeVisible();
+      const cards = screen.getAllByRole("region", { name: "Your comment was not posted" });
+      expect(cards.map((card) => card.querySelector(".sigo-rich-text")?.textContent)).toEqual([
+        "I will test it on an iPad.",
+        "Half a reply",
+      ]);
+      await user.click(within(cards[0]!).getByRole("button", { name: "Copy text" }));
+      expect(await navigator.clipboard.readText()).toBe("I will test it **on an iPad**.");
+      expect(within(cards[0]!).getByRole("button", { name: "Copied" })).toBeVisible();
+      unmount();
+    }
   });
 });

@@ -8,12 +8,7 @@ use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo
 
 impl Default for AgentAvailabilityVm {
     fn default() -> Self {
-        Self {
-            claude: String::from("unspecified"),
-            codex: String::from("unspecified"),
-            opencode: String::from("unspecified"),
-            antigravity: String::from("unspecified"),
-        }
+        AgentAvailabilityInfo::default().into()
     }
 }
 
@@ -32,6 +27,7 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
             codex: map_preset_availability(info.codex),
             opencode: map_preset_availability(info.opencode),
             antigravity: map_preset_availability(info.antigravity),
+            pi: map_preset_availability(info.pi),
         }
     }
 }

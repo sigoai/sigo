@@ -74,10 +74,10 @@ pub(crate) fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<T
 
 const PATH_MAX_CHARS: usize = 4096;
 /// Stands above an edit with `replace_all`, which changes more places than it shows.
-const EVERY_MATCH: &str = "@@ every match in the file @@";
+pub(crate) const EVERY_MATCH: &str = "@@ every match in the file @@";
 
 /// Sets `cut` when it leaves something out.
-fn claude_change_file(
+pub(crate) fn change_file(
     path: String,
     before: Option<&str>,
     after: &str,
@@ -177,7 +177,7 @@ pub(crate) fn claude_permission_entry(
         let display_path = shown(path);
         let mut cut = path.chars().count() > PATH_MAX_CHARS;
         let mut change = |before: Option<&str>, after: &str| {
-            claude_change_file(display_path.clone(), before, after, &mut cut)
+            change_file(display_path.clone(), before, after, &mut cut)
         };
         let files = if tool == "Write" {
             let content = input.get("content").and_then(Value::as_str);

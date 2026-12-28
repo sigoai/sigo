@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:653a66a84d3f54c2`
+- Source hash: `sha256:64261bd503972df6`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,8 +59,14 @@ Manifest records (`docs/design/manifest.json`):
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
-| state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=web, width=wide | web | not-started | 0 |
+| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 1 |
+| state=deleted-comment, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 2 |
+| state=comments-unread, platform=desktop, width=wide | desktop | partial | 1 |
+| state=comments / comment-writing, platform=web, width=wide | web | partial | 1 |
+| state=deleted-comment, platform=web, width=wide | web | partial | 0 |
+| state=comment-arrived, platform=web, width=wide | web | partial | 2 |
+| state=comments-unread, platform=web, width=wide | web | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
@@ -292,22 +298,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=comments, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments__width-wide.light.png` |
 | platform=desktop, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.dark.png` |
 | platform=desktop, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.light.png` |
-| platform=desktop, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.dark.png` |
-| platform=desktop, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.light.png` |
-| platform=desktop, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.dark.png` |
-| platform=desktop, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.light.png` |
 | platform=desktop, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.dark.png` |
 | platform=desktop, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.light.png` |
+| platform=desktop, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.dark.png` |
+| platform=desktop, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.light.png` |
+| platform=desktop, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.dark.png` |
+| platform=desktop, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.light.png` |
 | platform=web, state=comments, width=wide | dark | `DeskTaskDetail/platform-web__state-comments__width-wide.dark.png` |
 | platform=web, state=comments, width=wide | light | `DeskTaskDetail/platform-web__state-comments__width-wide.light.png` |
 | platform=web, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.dark.png` |
 | platform=web, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.light.png` |
-| platform=web, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.dark.png` |
-| platform=web, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.light.png` |
-| platform=web, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.dark.png` |
-| platform=web, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.light.png` |
 | platform=web, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.dark.png` |
 | platform=web, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.light.png` |
+| platform=web, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.dark.png` |
+| platform=web, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.light.png` |
+| platform=web, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.dark.png` |
+| platform=web, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.light.png` |
 | platform=desktop, state=unassigned, width=wide | dark | `DeskTaskDetail/platform-desktop__state-unassigned__width-wide.dark.png` |
 | platform=desktop, state=unassigned, width=wide | light | `DeskTaskDetail/platform-desktop__state-unassigned__width-wide.light.png` |
 | platform=desktop, state=unassigned, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-unassigned__width-narrow.dark.png` |
@@ -867,6 +873,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “started on the Cloud computer”
 - “answered Iris: Only Safari”
 - “finished on the Cloud computer”
+- “tried it for Iris”
 - “asked for changes”
 - “accepted the result”
 - “merged #10812”

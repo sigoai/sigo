@@ -20,6 +20,7 @@ import {
   DecisionCardSurface,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 
 /** After Accept, when the Worktree holds more than what was accepted. Nothing is deleted without an answer. */
 export function LeftoverChangesCard({
@@ -34,22 +35,20 @@ export function LeftoverChangesCard({
   readonly ref?: Ref<HTMLElement> | undefined;
 }) {
   const [asking, setAsking] = useState(false);
-  const { canDiscard, directory, files, missing, revision, state } = leftover;
+  const { canDiscard, directory, files, missing, state } = leftover;
   const words = leftoverWords(leftover);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const ready = delivery !== undefined && delivery.state !== "sending";
   return (
     <DecisionCardSurface
       ref={ref}
-      over={place.kind === "needsYou"}
-      aria-label={`Changes after r${revision}`}
+      place={place.kind}
+      aria-label="Changed after you accepted"
       data-slot="leftover-changes-card"
       tabIndex={-1}
     >
       {place.kind === "needsYou" && (
-        <div className="mb-2">
-          <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
-        </div>
+        <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
       )}
       <h3 className="m-0 mb-1 text-title leading-6 font-semibold text-pretty">
         {asking ? words.discardTitle : words.title}
@@ -60,8 +59,9 @@ export function LeftoverChangesCard({
       )}
       {files.length > 0 && (
         <ul
-          aria-label={`Files that changed after r${revision}`}
-          className="m-0 mt-3 max-h-60 list-none overflow-auto p-0"
+          {...thinScrollPointer}
+          aria-label="Files that changed after you accepted"
+          className="thin-scroll m-0 mt-3 max-h-60 list-none overflow-auto p-0"
         >
           {files.map(({ path, lines }) => (
             <li key={path} className="flex gap-3 py-0.75 tabular-nums">
@@ -85,9 +85,13 @@ export function LeftoverChangesCard({
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "decide")} />}
       {delivery?.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
       <CardFooter>
+        {!asking && <CardWayOut place={place} />}
         <CardActions>
           {asking ? (
             <>
+              <CardButton tone="plain" onClick={() => setAsking(false)}>
+                Cancel
+              </CardButton>
               <CardButton
                 tone="danger"
                 disabled={!ready}
@@ -95,12 +99,14 @@ export function LeftoverChangesCard({
               >
                 Discard changes
               </CardButton>
-              <CardButton tone="plain" onClick={() => setAsking(false)}>
-                Cancel
-              </CardButton>
             </>
           ) : (
             <>
+              {canDiscard && (
+                <CardButton tone="second" disabled={!ready} onClick={() => setAsking(true)}>
+                  Discard changes{"\u2026"}
+                </CardButton>
+              )}
               <CardButton
                 tone="main"
                 disabled={!ready}
@@ -108,15 +114,9 @@ export function LeftoverChangesCard({
               >
                 Open follow-up Task
               </CardButton>
-              {canDiscard && (
-                <CardButton tone="second" disabled={!ready} onClick={() => setAsking(true)}>
-                  Discard changes{"\u2026"}
-                </CardButton>
-              )}
             </>
           )}
         </CardActions>
-        {!asking && place.kind === "needsYou" && <CardWayOut place={place} />}
       </CardFooter>
     </DecisionCardSurface>
   );

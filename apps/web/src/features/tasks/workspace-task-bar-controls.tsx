@@ -16,6 +16,7 @@ import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
 import { TaskKeyHeader } from "./task-key-header.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListView } from "./task-list-view.tsx";
+import { UnsentTaskComments } from "./unsent-task-comments.tsx";
 import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
 import { useTaskView } from "./use-task-view.ts";
 import {
@@ -119,6 +120,8 @@ function matchLocalTask(
 
 export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
+  /** The comment of the selected Task that a link leads to. */
+  readonly linkedCommentId?: string | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
@@ -133,6 +136,7 @@ export function WorkspaceTasksCardContent(props: WorkspaceTasksCardContentProps)
 
 function WorkspaceTasksCardLoaded({
   selectedTaskKey,
+  linkedCommentId,
   onOpenTask,
   onCloseTask,
   onOpenProject,
@@ -147,12 +151,23 @@ function WorkspaceTasksCardLoaded({
     restoreTask,
     resolveTaskIdentifier,
     toastNotice,
+    commentDrafts,
+    isOffline,
+    isHydrating,
   } = useWorkspaceTasksSession();
   const tasks = useWorkspaceTasks(session);
+  // Until then a Task that is missing here may still be on its way.
+  const hasEveryTask = !isHydrating && (isOffline || syncStatus !== "connecting");
 
   const selectedTask = selectedTaskKey
     ? matchLocalTask(tasks.items, selectedTaskKey, workspaceKey)
     : undefined;
+
+  // A Task that is deleted elsewhere leaves this device, and without a connection only its id is left.
+  const [lastOpen, setLastOpen] = useState<{ readonly key: string; readonly id: string }>();
+  if (selectedTaskKey && selectedTask && lastOpen?.key !== selectedTaskKey)
+    setLastOpen({ key: selectedTaskKey, id: selectedTask.id });
+  const missingTaskId = lastOpen?.key === selectedTaskKey ? lastOpen?.id : selectedTaskKey;
 
   const [resolution, setResolution] = useState<{
     readonly key: string;
@@ -185,7 +200,7 @@ function WorkspaceTasksCardLoaded({
     const isForeignKey =
       parsed !== null && workspaceKey.length > 0 && parsed.key !== workspaceKey.toUpperCase();
 
-    if (!tasks.isReady && !isForeignKey) return;
+    if (!hasEveryTask && !isForeignKey) return;
 
     let cancelled = false;
 
@@ -259,8 +274,7 @@ function WorkspaceTasksCardLoaded({
     selectedTask,
     selectedTaskKey,
     session,
-    syncStatus,
-    tasks.isReady,
+    hasEveryTask,
     workspace.id,
     workspaceKey,
   ]);
@@ -296,6 +310,7 @@ function WorkspaceTasksCardLoaded({
         selectedTask ? (
           <TaskDetailCollabShell
             task={selectedTask}
+            linkedCommentId={linkedCommentId}
             onOpenTask={onOpenTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}
@@ -325,6 +340,9 @@ function WorkspaceTasksCardLoaded({
               <p className="m-0 max-w-90 text-body text-fg-muted">
                 This Task does not exist in {workspace.name} or has been permanently removed.
               </p>
+              {missingTaskId && (
+                <UnsentTaskComments drafts={commentDrafts} taskId={missingTaskId} />
+              )}
               <button
                 type="button"
                 onClick={onCloseTask}

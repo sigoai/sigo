@@ -62,6 +62,8 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
                         | "sigo-explainers"
                         | "sigo-cli"
                         | "sigo-updater"
+                        // Reads the database of OpenCode, which is no store of Sigo (ADR-0119).
+                        | "sigo-conversations"
                 ),
                 "libsqlite3-sys" => false,
                 _ => continue,
@@ -213,6 +215,7 @@ fn owner(krate: &str, file: &str, function: &str) -> Option<&'static str> {
         ("sigo-explainers", "src/explainer_outbox/store.rs", "open") => "explainer-outbox.sqlite",
         ("sigo-cli", "src/credential_store.rs", "with_lock") => "cli-credentials.lock",
         ("sigo-updater", "src/updater.rs", "acquire") => "update.lock",
+        ("sigo-conversations", "src/opencode/store.rs", "open") => "opencode.db",
         _ => return None,
     })
 }

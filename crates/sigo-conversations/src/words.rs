@@ -47,11 +47,14 @@ fn tool_name(name: &str) -> &str {
 }
 
 fn is_web_page(name: &str) -> bool {
-    matches!(name, "WebFetch" | "read_url_content" | "open_page")
+    matches!(
+        name,
+        "WebFetch" | "read_url_content" | "open_page" | "webfetch"
+    )
 }
 
 fn creates(call: &ToolCallEntry, result: Option<&ToolResultEntry>) -> bool {
-    matches!(call.name.as_str(), "Write" | "write_to_file")
+    matches!(call.name.as_str(), "Write" | "write_to_file" | "write")
         && result.is_none_or(|result| result.hunks.iter().all(|hunk| hunk.old_start == 0))
 }
 

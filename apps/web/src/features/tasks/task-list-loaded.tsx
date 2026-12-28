@@ -5,6 +5,7 @@ import {
   type TaskListFilters,
   type TaskRow,
 } from "@sigo/tasks/contract";
+import { useTaskUpdates } from "@sigo/tasks/headless";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
@@ -24,12 +25,13 @@ import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
+import { useTaskListClock } from "./use-task-list-clock.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
-import { useTaskView } from "./use-task-view.ts";
+import type { OpenTaskView } from "./use-task-view.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -38,7 +40,8 @@ export function TaskListLoaded({
   onOpenProject,
   fixedProjectId,
   now: fixedNow,
-}: TaskListViewProps) {
+  view,
+}: TaskListViewProps & { readonly view: OpenTaskView }) {
   const ctx = useWorkspaceTasksSession();
   const {
     workspace,
@@ -59,7 +62,6 @@ export function TaskListLoaded({
   const syncProblem = useWorkspaceSyncProblem();
 
   const labels = useWorkspaceTaskLabels();
-  const view = useTaskView(fixedProjectId);
   const { definition } = view;
   const { layout, ordering, subTasks } = definition;
   const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -106,13 +108,8 @@ export function TaskListLoaded({
   }, [view.missing]);
   const rowState = useTaskListRowState();
 
-  const [clockNow, setClockNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (fixedNow !== undefined) return;
-    const timer = setInterval(() => setClockNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, [fixedNow]);
-  const now = fixedNow ?? clockNow;
+  const now = useTaskListClock(fixedNow);
+  const updates = useTaskUpdates(session);
   const filtered = useTaskListQuery(session, {
     ordering,
     groupByLabel,
@@ -288,6 +285,7 @@ export function TaskListLoaded({
           members={members}
           projects={projectsById}
           tasksById={tasksById}
+          updates={updates}
           progressByParent={progressByParent}
           statuses={filtered.statuses}
           memberNameById={memberNameById}
@@ -322,7 +320,12 @@ export function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={{ handle: canvasHandle, layout: flatItems, items: preview.items, groupByLabel }}
+          canvas={{
+            handle: canvasHandle,
+            layout: flatItems,
+            items: preview.items,
+            spareRows: groupByLabel ? 3 : 12,
+          }}
           rowState={rowState}
           move={{
             columns: menuColumns,
@@ -348,6 +351,7 @@ export function TaskListLoaded({
             progressByParent,
             statusById,
             isProjectList,
+            updates,
             resolveActive: rows.resolveActive,
           }}
           shared={{

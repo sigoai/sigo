@@ -4,6 +4,7 @@ import type {
   InternalCollectionState,
   SyncCollection,
   SyncCollectionDescriptor,
+  SyncPartitionedCollectionDescriptor,
 } from "./sync-collections.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
@@ -21,11 +22,15 @@ export function isSyncCollectionReady(collection: object): boolean {
   return internalStateByFacade.get(collection)?.isReady() ?? true;
 }
 
+/** With a `partition`, the collection has only the rows of it. */
 export function createTypedFacade<T extends Record<string, unknown>>(
   state: InternalCollectionState,
-  descriptor: SyncCollectionDescriptor<T>,
+  descriptor: SyncCollectionDescriptor<T> | SyncPartitionedCollectionDescriptor<T>,
   reportInvalidRow: (error: SyncRowError) => void,
+  partition?: string,
 ): SyncCollection<T> {
+  const belongs = (row: Record<string, unknown> | undefined): row is Record<string, unknown> =>
+    row !== undefined && (partition === undefined || descriptor.partitionOf?.(row) === partition);
   const reportedRows = new WeakSet<Record<string, unknown>>();
   const localTypedItems = new WeakMap<Record<string, unknown>, T>();
   let cachedSource: readonly Record<string, unknown>[] | null = null;
@@ -55,7 +60,7 @@ export function createTypedFacade<T extends Record<string, unknown>>(
     const items: T[] = [];
     for (let i = 0; i < source.length; i += 1) {
       const row = source[i];
-      if (!row) continue;
+      if (!belongs(row)) continue;
       const typed = readTypedItem(row);
       if (typed !== undefined) items.push(typed);
     }
@@ -68,15 +73,16 @@ export function createTypedFacade<T extends Record<string, unknown>>(
     name: descriptor.name,
     get: (id) => {
       const value = state.effectiveRows.get(id);
-      if (!value) return undefined;
+      if (!belongs(value)) return undefined;
       return readTypedItem(value);
     },
-    has: (id) => state.effectiveRows.has(id),
+    has: (id) => belongs(state.effectiveRows.get(id)),
+    isConfirmed: (id) => belongs(state.syncedRows.get(id)),
     list: readValidatedList,
     getState: readValidatedList,
     getInitialState: readValidatedList,
     get size() {
-      return state.effectiveRows.size;
+      return partition === undefined ? state.effectiveRows.size : readValidatedList().length;
     },
     subscribe: (listener) => {
       state.listeners.add(listener);

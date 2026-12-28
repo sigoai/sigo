@@ -419,6 +419,7 @@ describe("createDesktopBridgeClient", () => {
 
     client.reportExplainerSummary({ available: true, count: 3, hasUnread: true });
     client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
+    client.reportWaitingMentions(true);
 
     deliver({
       requestId: "ps-42",
@@ -432,6 +433,7 @@ describe("createDesktopBridgeClient", () => {
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
       "reportExplainerSummary",
+      "reportWaitingMentions",
       "paletteSearchResponse",
     ]);
     expect(sent[0]?.payload).toMatchObject({
@@ -443,7 +445,8 @@ describe("createDesktopBridgeClient", () => {
       case: "reportExplainerSummary",
       value: { available: false, count: 0, hasUnread: false },
     });
-    expect(sent[2]).toMatchObject({
+    expect(sent[2]?.payload).toMatchObject({ value: { waiting: true } });
+    expect(sent[3]).toMatchObject({
       requestId: "ps-42",
       payload: {
         case: "paletteSearchResponse",

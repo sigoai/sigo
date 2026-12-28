@@ -3,7 +3,7 @@
 # Desktop · Lend a terminal (DeskLend)
 
 - Source: [DeskLend.dc.html](../DeskLend.dc.html)
-- Source hash: `sha256:52c68d002a7ee7b1`
+- Source hash: `sha256:e31663ae2fe50295`
 - Page title: Desktop · Lend a terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -93,11 +93,12 @@ State screenshots (run `pnpm design:render DeskLend` into `docs/design/export/De
 - **LendDialog** (theme={{theme}}, platform=desk, state={{dialog}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=acceptance, size=18)
 - **BotLendCard** (theme={{theme}}, platform=desk, state={{m.card}})
-- **ChatComposer** (theme={{theme}}, bare={{ true }}, who=PR acceptance, state=idle)
+- **BotLendCard** (theme={{theme}}, platform=desk, state=candidates, bare={{ true }})
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who=PR acceptance, state=idle, placeholder={{placeholder}})
 
 ## Token
 
-`--fg`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--font-sans`, `--line`, `--radius-bubble`, `--radius-card`, `--surface-ground`, `--surface-pane`
+`--elevation-composer`, `--fg`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-card`, `--radius-panel`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -119,6 +120,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p “{{m.bot}}”
       - if `{{m.card}}`
         - component **BotLendCard**
+    - if `{{picks}}`
+      - component **BotLendCard**
     - component **ChatComposer**
 
 ## Copy
@@ -150,3 +153,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You took back SIGO-13 wrap-up. PR acceptance no longer types there.”
 - “Keep an eye on the agent that finishes SIGO-13.”
 - “I read the conversation. This is what I will check before I bring you the result. Change it if I got it wrong.”
+- “Or answer in your own words”
+- “Message PR acceptance”

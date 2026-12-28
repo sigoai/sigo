@@ -1,12 +1,17 @@
 import type {
+  SyncPartition as WorkspaceSyncPartition,
+  SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
+  SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
 } from "@sigo/sync-client";
 import type {
   SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory,
+  SyncProgress,
   SyncProtocolError,
   SyncStatus,
+  SyncStoragePort,
 } from "@sigo/sync-client";
 
 import type { WorkspaceRole } from "../contract.ts";
@@ -15,7 +20,6 @@ import type {
   WorkspaceMutateInput,
   WorkspaceMutateOutput,
   WorkspaceQueryInput,
-  WorkspaceSnapshotPhase,
 } from "../sync-contract.ts";
 import type { WorkspaceSyncIdbFactory, WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 import type {
@@ -24,6 +28,9 @@ import type {
 } from "./workspace-sync-outbox.ts";
 
 export type {
+  SyncPartition as WorkspaceSyncPartition,
+  SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
+  SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
@@ -44,14 +51,10 @@ export type WorkspaceSyncConnectWebSocket = (
   headers?: Readonly<Record<string, string>>,
 ) => Promise<WorkspaceSyncWebSocket>;
 
-export interface WorkspaceSyncProgress {
-  readonly loaded: number;
-  readonly total: number;
-  readonly phase?: WorkspaceSnapshotPhase | undefined;
-}
+export type WorkspaceSyncProgress = SyncProgress;
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface WorkspaceSyncStoragePort {
+export interface WorkspaceSyncStoragePort extends Pick<SyncStoragePort, "partitions"> {
   loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
   saveSnapshot(input: {
     readonly seq: number;
@@ -59,7 +62,11 @@ export interface WorkspaceSyncStoragePort {
     readonly role?: WorkspaceRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDelta(input: { readonly seq: number; readonly change: WorkspaceChangeRecord }): Promise<void>;
+  saveDelta(input: {
+    readonly seq: number;
+    readonly change: WorkspaceChangeRecord;
+    readonly partition: string | null;
+  }): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -79,6 +86,11 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly accountId?: string | undefined;
   readonly getToken: () => string | Promise<string>;
   readonly collections: readonly WorkspaceSyncCollectionEntry[];
+  /**
+   * Names the partition that the first page shows, from the stored rows of the other collections. Its
+   * rows are there with `localReady`.
+   */
+  readonly startAt?: ((stored: WorkspaceSyncStoredRows) => string | undefined) | undefined;
   readonly connectWebSocket?: WorkspaceSyncConnectWebSocket | undefined;
   readonly fetch?: typeof globalThis.fetch | undefined;
   readonly storage?: WorkspaceSyncStoragePort | undefined;
@@ -111,6 +123,8 @@ export interface OpenWorkspaceSyncSessionOptions {
     | ((type: string, ack: WorkspaceMutateOutput) => void)
     | undefined;
   readonly onMutationRejected?: ((rejection: WorkspaceMutationRejection) => void) | undefined;
+  /** Mutation types whose refused input stays archived until `discardArchivedMutation`. */
+  readonly archiveRejectedTypes?: ReadonlySet<string> | undefined;
   readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }
 
@@ -129,13 +143,23 @@ export interface WorkspaceSyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: WorkspaceSyncCollectionDescriptor<T>,
   ): WorkspaceSyncCollection<T>;
+  /** The rows of one page in the collections with partitions. It is closed until `open`. */
+  getPartition(partition: string): WorkspaceSyncPartition;
+  /** The partition of a row, also of one that is closed. Undefined when this device has no such row. */
+  findPartition<T extends Record<string, unknown>>(
+    descriptor: WorkspaceSyncPartitionedCollectionDescriptor<T>,
+    id: string,
+  ): Promise<string | undefined>;
   mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput>;
   mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
   query(input: WorkspaceQueryInput): Promise<unknown>;
   reconnect(): void;
   waitForOutboxIdle(): Promise<void>;
   purgeLocalReplica(): Promise<void>;
+  /** Refused and outdated changes that were kept, in the order in which they were made. */
   listArchivedMutations?(): Promise<readonly WorkspaceMutationRejection[]>;
+  /** Forgets a kept change once its content is somewhere else. */
+  discardArchivedMutation?(mutationId: string): Promise<void>;
   onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;

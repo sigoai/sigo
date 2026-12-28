@@ -444,15 +444,21 @@
       ],
       "type": "object"
     },
-    "task_comments": {
+    "task_comment_reactions": {
       "properties": {
-        "authorId": {
+        "accountId": {
           "maxLength": 128,
           "minLength": 1,
           "type": "string"
         },
-        "body": {
-          "maxLength": 4000,
+        "accountName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commentId": {
+          "maxLength": 64,
           "minLength": 1,
           "type": "string"
         },
@@ -461,8 +467,12 @@
           "minimum": 0,
           "type": "integer"
         },
-        "id": {
+        "emoji": {
           "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
           "minLength": 1,
           "type": "string"
         },
@@ -475,9 +485,161 @@
       "required": [
         "id",
         "taskId",
+        "commentId",
+        "emoji",
+        "accountId",
+        "accountName",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "task_comment_threads": {
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "properties": {
+                "conclusionId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolvedAt": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "resolvedBy": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "resolvedByName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "resolvedBy",
+                "resolvedByName",
+                "resolvedAt",
+                "conclusionId"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "resolution"
+      ],
+      "type": "object"
+    },
+    "task_comments": {
+      "properties": {
+        "authorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "authorName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deletedAt": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "editedAt": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "threadId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "via": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "threadId",
         "body",
         "authorId",
-        "createdAt"
+        "authorName",
+        "via",
+        "createdAt",
+        "editedAt",
+        "deletedAt"
       ],
       "type": "object"
     },
@@ -515,6 +677,30 @@
         "actorAccountId",
         "actorName",
         "createdAt"
+      ],
+      "type": "object"
+    },
+    "task_followers": {
+      "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "accountId"
       ],
       "type": "object"
     },
@@ -782,6 +968,168 @@
       ],
       "type": "object"
     },
+    "task_updates": {
+      "properties": {
+        "at": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstCommentId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "mentionedAt": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "news": {
+          "oneOf": [
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commentId": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "comment",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via",
+                "commentId",
+                "excerpt"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "status",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "owner",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "through": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "mentionedAt",
+        "news",
+        "at",
+        "firstCommentId",
+        "through"
+      ],
+      "type": "object"
+    },
     "task_views": {
       "properties": {
         "createdAt": {
@@ -797,67 +1145,6 @@
           "properties": {
             "filters": {
               "properties": {
-                "assignees": {
-                  "items": {
-                    "anyOf": [
-                      {
-                        "anyOf": [
-                          {
-                            "oneOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "accountId": {
-                                    "maxLength": 128,
-                                    "minLength": 1,
-                                    "type": "string"
-                                  },
-                                  "kind": {
-                                    "const": "member",
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "accountId"
-                                ],
-                                "type": "object"
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "botId": {
-                                    "maxLength": 128,
-                                    "minLength": 1,
-                                    "type": "string"
-                                  },
-                                  "kind": {
-                                    "const": "bot",
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "botId"
-                                ],
-                                "type": "object"
-                              }
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      {
-                        "const": "me",
-                        "type": "string"
-                      }
-                    ]
-                  },
-                  "maxItems": 200,
-                  "type": "array"
-                },
                 "categories": {
                   "items": {
                     "enum": [
@@ -978,6 +1265,22 @@
                   ],
                   "type": "object"
                 },
+                "ownerIds": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
                 "priorities": {
                   "items": {
                     "enum": [
@@ -1019,7 +1322,7 @@
                   "enum": [
                     "status",
                     "priority",
-                    "assignee",
+                    "owner",
                     "project",
                     "label"
                   ],
@@ -1068,7 +1371,7 @@
                   "enum": [
                     "status",
                     "priority",
-                    "assignee",
+                    "owner",
                     "project",
                     "label"
                   ],
@@ -1138,55 +1441,6 @@
     },
     "tasks": {
       "properties": {
-        "assignee": {
-          "anyOf": [
-            {
-              "oneOf": [
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "accountId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "kind": {
-                      "const": "member",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "accountId"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "botId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "kind": {
-                      "const": "bot",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "botId"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "createdAt": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
@@ -1276,6 +1530,18 @@
             }
           ]
         },
+        "ownerId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "parentTaskId": {
           "anyOf": [
             {
@@ -1333,43 +1599,6 @@
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
           "type": "integer"
-        },
-        "work": {
-          "properties": {
-            "agentName": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "environmentId": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "environmentName": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "id": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "startedAt": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "id",
-            "environmentId",
-            "environmentName",
-            "agentName",
-            "startedAt"
-          ],
-          "type": "object"
         }
       },
       "required": [
@@ -1379,7 +1608,7 @@
         "title",
         "statusId",
         "priority",
-        "assignee",
+        "ownerId",
         "dueDate",
         "descriptionMarkdown",
         "descriptionSource",
@@ -1522,13 +1751,6 @@
           "items": {},
           "type": "array"
         },
-        "phase": {
-          "enum": [
-            "open",
-            "closed"
-          ],
-          "type": "string"
-        },
         "type": {
           "const": "snapshot_chunk",
           "type": "string"
@@ -1538,6 +1760,33 @@
         "type",
         "collection",
         "items"
+      ],
+      "type": "object"
+    },
+    "snapshot_deferred": {
+      "properties": {
+        "collections": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "totalCount": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "const": "snapshot_deferred",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "collections",
+        "totalCount"
       ],
       "type": "object"
     },
@@ -1561,6 +1810,14 @@
     },
     "snapshot_start": {
       "properties": {
+        "role": {
+          "enum": [
+            "owner",
+            "member",
+            "guest"
+          ],
+          "type": "string"
+        },
         "seq": {
           "maximum": 9007199254740991,
           "minimum": 0,
@@ -1583,6 +1840,7 @@
         "type",
         "seq",
         "workspaceKey",
+        "role",
         "totalCount"
       ],
       "type": "object"
@@ -3718,6 +3976,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -3991,6 +4250,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -4170,6 +4430,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -4382,6 +4643,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -4561,6 +4823,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -4835,6 +5098,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5028,6 +5292,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5213,6 +5478,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5249,6 +5515,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5409,6 +5676,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5601,6 +5869,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -5887,6 +6156,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -6172,6 +6442,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -6362,6 +6633,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -6529,6 +6801,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -6804,6 +7077,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -6981,6 +7255,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -7285,6 +7560,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -7297,67 +7573,6 @@
             "properties": {
               "filters": {
                 "properties": {
-                  "assignees": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "anyOf": [
-                            {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "accountId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "member",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "accountId"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "botId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "bot",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "botId"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        {
-                          "const": "me",
-                          "type": "string"
-                        }
-                      ]
-                    },
-                    "maxItems": 200,
-                    "type": "array"
-                  },
                   "categories": {
                     "items": {
                       "enum": [
@@ -7478,6 +7693,22 @@
                     ],
                     "type": "object"
                   },
+                  "ownerIds": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
                   "priorities": {
                     "items": {
                       "enum": [
@@ -7519,7 +7750,7 @@
                     "enum": [
                       "status",
                       "priority",
-                      "assignee",
+                      "owner",
                       "project",
                       "label"
                     ],
@@ -7568,7 +7799,7 @@
                     "enum": [
                       "status",
                       "priority",
-                      "assignee",
+                      "owner",
                       "project",
                       "label"
                     ],
@@ -7634,6 +7865,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -7664,6 +7896,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -7694,6 +7927,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -7706,67 +7940,6 @@
             "properties": {
               "filters": {
                 "properties": {
-                  "assignees": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "anyOf": [
-                            {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "accountId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "member",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "accountId"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "botId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "bot",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "botId"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        {
-                          "const": "me",
-                          "type": "string"
-                        }
-                      ]
-                    },
-                    "maxItems": 200,
-                    "type": "array"
-                  },
                   "categories": {
                     "items": {
                       "enum": [
@@ -7887,6 +8060,22 @@
                     ],
                     "type": "object"
                   },
+                  "ownerIds": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
                   "priorities": {
                     "items": {
                       "enum": [
@@ -7928,7 +8117,7 @@
                     "enum": [
                       "status",
                       "priority",
-                      "assignee",
+                      "owner",
                       "project",
                       "label"
                     ],
@@ -7977,7 +8166,7 @@
                     "enum": [
                       "status",
                       "priority",
-                      "assignee",
+                      "owner",
                       "project",
                       "label"
                     ],
@@ -8039,6 +8228,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -8109,55 +8299,6 @@
                       },
                       "type": "object"
                     },
-                    "assignee": {
-                      "anyOf": [
-                        {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "accountId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "member",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "accountId"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "botId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "bot",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "botId"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "id": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -8168,6 +8309,18 @@
                       "minLength": 1,
                       "pattern": "^[0-9A-Za-z]+$",
                       "type": "string"
+                    },
+                    "ownerId": {
+                      "anyOf": [
+                        {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "priority": {
                       "enum": [
@@ -8300,55 +8453,6 @@
                   },
                   "type": "object"
                 },
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "id": {
                   "maxLength": 64,
                   "minLength": 1,
@@ -8359,6 +8463,18 @@
                   "minLength": 1,
                   "pattern": "^[0-9A-Za-z]+$",
                   "type": "string"
+                },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "priority": {
                   "enum": [
@@ -8461,55 +8577,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -8599,6 +8666,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -8656,43 +8735,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -8702,7 +8744,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -8728,89 +8770,6 @@
         "type": "object"
       }
     },
-    "tasks.comment": {
-      "attribution": {
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "via": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "input": {
-        "properties": {
-          "body": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "taskId": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "taskId",
-          "body"
-        ],
-        "type": "object"
-      },
-      "result": {
-        "properties": {
-          "comment": {
-            "properties": {
-              "authorId": {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              "body": {
-                "maxLength": 4000,
-                "minLength": 1,
-                "type": "string"
-              },
-              "createdAt": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "id": {
-                "maxLength": 64,
-                "minLength": 1,
-                "type": "string"
-              },
-              "taskId": {
-                "maxLength": 64,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "taskId",
-              "body",
-              "authorId",
-              "createdAt"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "comment"
-        ],
-        "type": "object"
-      }
-    },
     "tasks.create": {
       "attribution": {
         "properties": {
@@ -8818,63 +8777,14 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
         "type": "object"
       },
       "input": {
-        "additionalProperties": false,
         "properties": {
-          "assignee": {
-            "anyOf": [
-              {
-                "oneOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "accountId": {
-                        "maxLength": 128,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "kind": {
-                        "const": "member",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "accountId"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "botId": {
-                        "maxLength": 128,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "kind": {
-                        "const": "bot",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "botId"
-                    ],
-                    "type": "object"
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "beforeTaskId": {
             "maxLength": 64,
             "minLength": 1,
@@ -8914,6 +8824,18 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "ownerId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parentRecovery": {
             "properties": {
@@ -9129,55 +9051,6 @@
           },
           "task": {
             "properties": {
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "createdAt": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -9267,6 +9140,18 @@
                   }
                 ]
               },
+              "ownerId": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -9324,43 +9209,6 @@
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
                 "type": "integer"
-              },
-              "work": {
-                "properties": {
-                  "agentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentId": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "id": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "startedAt": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "environmentId",
-                  "environmentName",
-                  "agentName",
-                  "startedAt"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -9370,7 +9218,7 @@
               "title",
               "statusId",
               "priority",
-              "assignee",
+              "ownerId",
               "dueDate",
               "descriptionMarkdown",
               "descriptionSource",
@@ -9400,6 +9248,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -9520,57 +9369,7 @@
               },
               "tasks": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
-                    "assignee": {
-                      "anyOf": [
-                        {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "accountId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "member",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "accountId"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "botId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "bot",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "botId"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "beforeTaskId": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -9605,6 +9404,18 @@
                     },
                     "labelIds": {
                       "not": {}
+                    },
+                    "ownerId": {
+                      "anyOf": [
+                        {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "parentRecovery": {
                       "properties": {
@@ -9853,55 +9664,6 @@
                     },
                     "task": {
                       "properties": {
-                        "assignee": {
-                          "anyOf": [
-                            {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "accountId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "member",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "accountId"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "botId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "bot",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "botId"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "createdAt": {
                           "maximum": 9007199254740991,
                           "minimum": -9007199254740991,
@@ -9991,6 +9753,18 @@
                             }
                           ]
                         },
+                        "ownerId": {
+                          "anyOf": [
+                            {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "parentTaskId": {
                           "anyOf": [
                             {
@@ -10048,43 +9822,6 @@
                           "maximum": 9007199254740991,
                           "minimum": -9007199254740991,
                           "type": "integer"
-                        },
-                        "work": {
-                          "properties": {
-                            "agentName": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "environmentId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "environmentName": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "id": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "startedAt": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            }
-                          },
-                          "required": [
-                            "id",
-                            "environmentId",
-                            "environmentName",
-                            "agentName",
-                            "startedAt"
-                          ],
-                          "type": "object"
                         }
                       },
                       "required": [
@@ -10094,7 +9831,7 @@
                         "title",
                         "statusId",
                         "priority",
-                        "assignee",
+                        "ownerId",
                         "dueDate",
                         "descriptionMarkdown",
                         "descriptionSource",
@@ -10166,6 +9903,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -10222,6 +9960,48 @@
         "type": "object"
       }
     },
+    "tasks.deleteComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
     "tasks.deleteMany": {
       "attribution": {
         "properties": {
@@ -10229,6 +10009,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -10270,109 +10051,71 @@
         "type": "object"
       }
     },
-    "tasks.endWork": {
+    "tasks.editComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "input": {
         "additionalProperties": false,
         "properties": {
-          "environmentId": {
-            "maxLength": 128,
+          "body": {
+            "maxLength": 65536,
             "minLength": 1,
             "type": "string"
           },
-          "outcome": {
-            "enum": [
-              "completed",
-              "abandoned",
-              "lost",
-              "canceled"
-            ],
-            "type": "string"
-          },
-          "taskId": {
+          "id": {
             "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "workId": {
-            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "taskId",
-          "environmentId",
-          "workId",
-          "outcome"
+          "id",
+          "body"
         ],
         "type": "object"
       },
+      "minimumRole": "guest",
       "result": {
         "properties": {
-          "task": {
+          "comment": {
             "properties": {
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
+              "authorId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "createdAt": {
                 "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
+                "minimum": 0,
                 "type": "integer"
-              },
-              "createdBy": {
-                "type": "string"
               },
               "deletedAt": {
                 "anyOf": [
                   {
                     "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -10380,33 +10123,12 @@
                   }
                 ]
               },
-              "deletedBy": {
+              "editedAt": {
                 "anyOf": [
                   {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "descriptionMarkdown": {
-                "type": "string"
-              },
-              "descriptionSource": {
-                "enum": [
-                  "client",
-                  "markdown"
-                ],
-                "type": "string"
-              },
-              "dueDate": {
-                "anyOf": [
-                  {
-                    "pattern": "^(\\d{4})-(\\d{2})-(\\d{2})$",
-                    "type": "string"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   {
                     "type": "null"
@@ -10418,159 +10140,40 @@
                 "minLength": 1,
                 "type": "string"
               },
-              "identifier": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "labelIds": {
-                "default": [],
-                "items": {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "manualOrderKey": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "number": {
-                "anyOf": [
-                  {
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "parentTaskId": {
-                "anyOf": [
-                  {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "priority": {
-                "enum": [
-                  "urgent",
-                  "high",
-                  "medium",
-                  "low",
-                  "none"
-                ],
-                "type": "string"
-              },
-              "projectId": {
-                "anyOf": [
-                  {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "statusId": {
+              "taskId": {
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
               },
-              "subTaskOrderKey": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "title": {
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
                 "type": "string"
               },
-              "updatedAt": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "work": {
-                "properties": {
-                  "agentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentId": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "id": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "startedAt": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "environmentId",
-                  "environmentName",
-                  "agentName",
-                  "startedAt"
-                ],
-                "type": "object"
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
-              "number",
-              "identifier",
-              "title",
-              "statusId",
-              "priority",
-              "assignee",
-              "dueDate",
-              "descriptionMarkdown",
-              "descriptionSource",
-              "projectId",
-              "parentTaskId",
-              "subTaskOrderKey",
-              "manualOrderKey",
-              "createdBy",
+              "taskId",
+              "threadId",
+              "body",
+              "authorId",
+              "authorName",
+              "via",
               "createdAt",
-              "updatedAt",
-              "deletedAt",
-              "deletedBy"
+              "editedAt",
+              "deletedAt"
             ],
             "type": "object"
           }
         },
         "required": [
-          "task"
+          "comment"
         ],
         "type": "object"
       }
@@ -10582,6 +10185,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -10752,55 +10356,6 @@
                   },
                   "type": "object"
                 },
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "id": {
                   "maxLength": 64,
                   "minLength": 1,
@@ -10811,6 +10366,18 @@
                   "minLength": 1,
                   "pattern": "^[0-9A-Za-z]+$",
                   "type": "string"
+                },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "priority": {
                   "enum": [
@@ -10913,55 +10480,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -11051,6 +10569,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -11108,43 +10638,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -11154,7 +10647,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -11180,6 +10673,49 @@
         "type": "object"
       }
     },
+    "tasks.markUpdatesRead": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "taskIds": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          },
+          "through": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taskIds",
+          "through"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
+      }
+    },
     "tasks.move": {
       "attribution": {
         "properties": {
@@ -11187,6 +10723,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -11257,55 +10794,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -11395,6 +10883,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -11452,43 +10952,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -11498,7 +10961,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -11524,6 +10987,169 @@
         "type": "object"
       }
     },
+    "tasks.postComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "maxLength": 65536,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "taskId",
+              "body"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "maxLength": 65536,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "threadId",
+              "body"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "comment": {
+            "properties": {
+              "authorId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "editedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "taskId",
+              "threadId",
+              "body",
+              "authorId",
+              "authorName",
+              "via",
+              "createdAt",
+              "editedAt",
+              "deletedAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "type": "object"
+      }
+    },
     "tasks.restore": {
       "attribution": {
         "properties": {
@@ -11531,6 +11157,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -11596,55 +11223,6 @@
           },
           "task": {
             "properties": {
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "createdAt": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -11734,6 +11312,18 @@
                   }
                 ]
               },
+              "ownerId": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -11791,43 +11381,6 @@
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
                 "type": "integer"
-              },
-              "work": {
-                "properties": {
-                  "agentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentId": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "id": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "startedAt": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "environmentId",
-                  "environmentName",
-                  "agentName",
-                  "startedAt"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -11837,7 +11390,7 @@
               "title",
               "statusId",
               "priority",
-              "assignee",
+              "ownerId",
               "dueDate",
               "descriptionMarkdown",
               "descriptionSource",
@@ -11860,105 +11413,65 @@
         "type": "object"
       }
     },
-    "tasks.startWork": {
+    "tasks.restoreComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "input": {
         "additionalProperties": false,
         "properties": {
-          "agentName": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "environmentId": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "startedAt": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "taskId": {
+          "id": {
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "taskId",
-          "environmentId",
-          "agentName",
-          "startedAt"
+          "id"
         ],
         "type": "object"
       },
+      "minimumRole": "guest",
       "result": {
         "properties": {
-          "task": {
+          "comment": {
             "properties": {
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
+              "authorId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "createdAt": {
                 "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
+                "minimum": 0,
                 "type": "integer"
-              },
-              "createdBy": {
-                "type": "string"
               },
               "deletedAt": {
                 "anyOf": [
                   {
                     "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -11966,33 +11479,12 @@
                   }
                 ]
               },
-              "deletedBy": {
+              "editedAt": {
                 "anyOf": [
                   {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "descriptionMarkdown": {
-                "type": "string"
-              },
-              "descriptionSource": {
-                "enum": [
-                  "client",
-                  "markdown"
-                ],
-                "type": "string"
-              },
-              "dueDate": {
-                "anyOf": [
-                  {
-                    "pattern": "^(\\d{4})-(\\d{2})-(\\d{2})$",
-                    "type": "string"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   {
                     "type": "null"
@@ -12004,159 +11496,258 @@
                 "minLength": 1,
                 "type": "string"
               },
-              "identifier": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "labelIds": {
-                "default": [],
-                "items": {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "manualOrderKey": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "number": {
-                "anyOf": [
-                  {
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "parentTaskId": {
-                "anyOf": [
-                  {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "priority": {
-                "enum": [
-                  "urgent",
-                  "high",
-                  "medium",
-                  "low",
-                  "none"
-                ],
-                "type": "string"
-              },
-              "projectId": {
-                "anyOf": [
-                  {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "statusId": {
+              "taskId": {
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
               },
-              "subTaskOrderKey": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "title": {
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
                 "type": "string"
               },
-              "updatedAt": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "work": {
-                "properties": {
-                  "agentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentId": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "id": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "startedAt": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "environmentId",
-                  "environmentName",
-                  "agentName",
-                  "startedAt"
-                ],
-                "type": "object"
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
-              "number",
-              "identifier",
-              "title",
-              "statusId",
-              "priority",
-              "assignee",
-              "dueDate",
-              "descriptionMarkdown",
-              "descriptionSource",
-              "projectId",
-              "parentTaskId",
-              "subTaskOrderKey",
-              "manualOrderKey",
-              "createdBy",
+              "taskId",
+              "threadId",
+              "body",
+              "authorId",
+              "authorName",
+              "via",
               "createdAt",
-              "updatedAt",
-              "deletedAt",
-              "deletedBy"
+              "editedAt",
+              "deletedAt"
             ],
             "type": "object"
           }
         },
         "required": [
-          "task"
+          "comment"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.setCommentReaction": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "commentId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "emoji": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reacted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commentId",
+          "emoji",
+          "reacted"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
+      }
+    },
+    "tasks.setCommentThreadResolution": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "resolution": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "conclusionId": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "conclusionId"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threadId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "resolution"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "thread": {
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "resolution": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "conclusionId": {
+                        "anyOf": [
+                          {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "resolvedAt": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "resolvedBy": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "resolvedByName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "resolvedBy",
+                      "resolvedByName",
+                      "resolvedAt",
+                      "conclusionId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "taskId",
+              "resolution"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.setFollowing": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "following": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "following"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "following": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "following"
         ],
         "type": "object"
       }
@@ -12168,6 +11759,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -12314,55 +11906,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -12452,6 +11995,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -12509,43 +12064,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -12555,7 +12073,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -12587,6 +12105,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -12773,55 +12292,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -12911,6 +12381,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -12968,43 +12450,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -13014,7 +12459,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -13046,6 +12491,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -13070,55 +12516,6 @@
           "tasks": {
             "items": {
               "properties": {
-                "assignee": {
-                  "anyOf": [
-                    {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "accountId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "member",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "accountId"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "botId": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "bot",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "botId"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "createdAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -13208,6 +12605,18 @@
                     }
                   ]
                 },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -13265,43 +12674,6 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
-                },
-                "work": {
-                  "properties": {
-                    "agentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentId": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "environmentName": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "id": {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "startedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "environmentId",
-                    "environmentName",
-                    "agentName",
-                    "startedAt"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -13311,7 +12683,7 @@
                 "title",
                 "statusId",
                 "priority",
-                "assignee",
+                "ownerId",
                 "dueDate",
                 "descriptionMarkdown",
                 "descriptionSource",
@@ -13336,6 +12708,38 @@
         "type": "object"
       }
     },
+    "tasks.undoMarkUpdatesRead": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
+      }
+    },
     "tasks.update": {
       "attribution": {
         "properties": {
@@ -13343,6 +12747,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -13359,59 +12764,6 @@
             },
             "type": "array"
           },
-          "assignee": {
-            "anyOf": [
-              {
-                "oneOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "accountId": {
-                        "maxLength": 128,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "kind": {
-                        "const": "member",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "accountId"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "botId": {
-                        "maxLength": 128,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "kind": {
-                        "const": "bot",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "botId"
-                    ],
-                    "type": "object"
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "descriptionMarkdown": {
-            "maxLength": 524288,
-            "type": "string"
-          },
           "dueDate": {
             "anyOf": [
               {
@@ -13423,10 +12775,6 @@
               }
             ]
           },
-          "expectedDescriptionMarkdown": {
-            "maxLength": 524288,
-            "type": "string"
-          },
           "id": {
             "maxLength": 64,
             "minLength": 1,
@@ -13437,10 +12785,10 @@
             "minLength": 1,
             "type": "string"
           },
-          "parentTaskId": {
+          "ownerId": {
             "anyOf": [
               {
-                "maxLength": 64,
+                "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
               },
@@ -13612,55 +12960,6 @@
           },
           "task": {
             "properties": {
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "createdAt": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -13750,6 +13049,18 @@
                   }
                 ]
               },
+              "ownerId": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -13807,43 +13118,6 @@
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
                 "type": "integer"
-              },
-              "work": {
-                "properties": {
-                  "agentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentId": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "environmentName": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "id": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "startedAt": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "environmentId",
-                  "environmentName",
-                  "agentName",
-                  "startedAt"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -13853,7 +13127,7 @@
               "title",
               "statusId",
               "priority",
-              "assignee",
+              "ownerId",
               "dueDate",
               "descriptionMarkdown",
               "descriptionSource",
@@ -13883,6 +13157,7 @@
             "type": "string"
           },
           "via": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -13995,55 +13270,6 @@
                 },
                 "type": "array"
               },
-              "assignee": {
-                "anyOf": [
-                  {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "accountId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "member",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "accountId"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "botId": {
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "const": "bot",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "botId"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "dueDate": {
                 "anyOf": [
                   {
@@ -14059,6 +13285,18 @@
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
+              },
+              "ownerId": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "priority": {
                 "enum": [
@@ -14129,49 +13367,12 @@
                     "patch": {
                       "additionalProperties": false,
                       "properties": {
-                        "assignee": {
+                        "ownerId": {
                           "anyOf": [
                             {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "accountId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "member",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "accountId"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "botId": {
-                                      "maxLength": 128,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "bot",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "botId"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string"
                             },
                             {
                               "type": "null"
@@ -14263,55 +13464,6 @@
               "tasks": {
                 "items": {
                   "properties": {
-                    "assignee": {
-                      "anyOf": [
-                        {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "accountId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "member",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "accountId"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "botId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "bot",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "botId"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "createdAt": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
@@ -14401,6 +13553,18 @@
                         }
                       ]
                     },
+                    "ownerId": {
+                      "anyOf": [
+                        {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parentTaskId": {
                       "anyOf": [
                         {
@@ -14458,43 +13622,6 @@
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
-                    },
-                    "work": {
-                      "properties": {
-                        "agentName": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "environmentId": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "environmentName": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "id": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "startedAt": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "environmentId",
-                        "environmentName",
-                        "agentName",
-                        "startedAt"
-                      ],
-                      "type": "object"
                     }
                   },
                   "required": [
@@ -14504,7 +13631,7 @@
                     "title",
                     "statusId",
                     "priority",
-                    "assignee",
+                    "ownerId",
                     "dueDate",
                     "descriptionMarkdown",
                     "descriptionSource",
@@ -14656,55 +13783,6 @@
               "tasks": {
                 "items": {
                   "properties": {
-                    "assignee": {
-                      "anyOf": [
-                        {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "accountId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "member",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "accountId"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "botId": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "bot",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "botId"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "createdAt": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
@@ -14794,6 +13872,18 @@
                         }
                       ]
                     },
+                    "ownerId": {
+                      "anyOf": [
+                        {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parentTaskId": {
                       "anyOf": [
                         {
@@ -14851,43 +13941,6 @@
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
-                    },
-                    "work": {
-                      "properties": {
-                        "agentName": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "environmentId": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "environmentName": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "id": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "startedAt": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "environmentId",
-                        "environmentName",
-                        "agentName",
-                        "startedAt"
-                      ],
-                      "type": "object"
                     }
                   },
                   "required": [
@@ -14897,7 +13950,7 @@
                     "title",
                     "statusId",
                     "priority",
-                    "assignee",
+                    "ownerId",
                     "dueDate",
                     "descriptionMarkdown",
                     "descriptionSource",
@@ -15029,6 +14082,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "withoutDeferred": {
+            "const": true,
+            "type": "boolean"
           }
         },
         "required": [
@@ -15128,16 +14185,13 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "deferred": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "items": {
                       "items": {},
                       "type": "array"
-                    },
-                    "phase": {
-                      "enum": [
-                        "open",
-                        "closed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [

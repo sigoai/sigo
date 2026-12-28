@@ -6,9 +6,9 @@ import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceMutateInputSchema,
   workspaceMutateOutputSchema,
+  workspacePullInputSchema,
   workspacePullOutputSchema,
   workspaceSyncEventSchema,
-  workspaceSyncInputSchema,
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -17,6 +17,8 @@ import { WORKSPACE_SYNC_CONTRACT_PARTS } from "../src/workspace-sync-contract.ts
 type JsonSchema = Record<string, unknown>;
 
 interface OperationContract {
+  /** Present only for a mutation that a Guest may send. */
+  readonly minimumRole?: "guest";
   readonly input: JsonSchema;
   readonly attribution?: JsonSchema;
   readonly result: JsonSchema;
@@ -54,9 +56,11 @@ export function exportWorkspaceSyncContract(): {
       if (collections[name]) throw new Error(`Duplicate sync collection: ${name}`);
       collections[name] = toJsonSchema(row);
     }
-    for (const [type, { input, attribution, result }] of Object.entries(part.mutations)) {
+    for (const [type, mutation] of Object.entries(part.mutations)) {
+      const { input, attribution, result, minimumRole } = mutation;
       if (mutations[type]) throw new Error(`Duplicate sync mutation: ${type}`);
       mutations[type] = {
+        ...(minimumRole === "guest" && { minimumRole }),
         input: toJsonSchema(input),
         ...(attribution && { attribution: toJsonSchema(attribution) }),
         result: toJsonSchema(result),
@@ -81,7 +85,7 @@ export function exportWorkspaceSyncContract(): {
       mutations,
       rpc: {
         pull: {
-          input: toJsonSchema(workspaceSyncInputSchema),
+          input: toJsonSchema(workspacePullInputSchema),
           result: toJsonSchema(workspacePullOutputSchema),
         },
         mutate: {

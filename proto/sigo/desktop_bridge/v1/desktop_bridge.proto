@@ -30,6 +30,7 @@ message WebToNative {
     PaletteSearchResponse palette_search_response = 18;
     OpenLivePreviewIntent open_live_preview = 19;
     ReportRightPanel report_right_panel = 20;
+    ReportWaitingMentions report_waiting_mentions = 21;
   }
 }
 
@@ -437,6 +438,12 @@ message ReportExplainerSummary {
   bool available = 1;
   uint32 count = 2;
   bool has_unread = 3;
+}
+
+// Pushed by the Web SPA when somebody starts or stops waiting for the person in any Workspace. The page
+// knows the open Workspace at once; native asks the Service for the others by itself.
+message ReportWaitingMentions {
+  bool waiting = 1;
 }
 
 // Sent by native to query Web-owned entities (Tasks, Projects, Documents, Explainers) for Command palette.

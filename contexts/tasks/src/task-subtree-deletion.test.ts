@@ -125,12 +125,14 @@ describe("subtree deletion", () => {
     });
     await expect(h.mutate(RESTORE_TASK_MUTATION, { id: "root" })).resolves.toMatchObject({
       changes: expect.arrayContaining(
-        child.changes.map((change) =>
-          expect.objectContaining({
-            entityId: change.entityId,
-            payload: expect.objectContaining({ parentTaskId: "root" }),
-          }),
-        ),
+        child.changes
+          .filter(({ collection }) => collection === "tasks")
+          .map((change) =>
+            expect.objectContaining({
+              entityId: change.entityId,
+              payload: expect.objectContaining({ parentTaskId: "root" }),
+            }),
+          ),
       ),
     });
     await expect(h.info("separate")).resolves.toMatchObject({
@@ -455,7 +457,7 @@ describe("batch creation", () => {
       reason: "added a sub-task",
     },
     {
-      type: "tasks.comment",
+      type: "tasks.postComment",
       payload: { id: "new-comment", taskId: "a", body: "Keep this" },
       reason: "added a comment",
     },

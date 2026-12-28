@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0203 The Bot page owns its two cards: the conversation, and Bot home beside or over it
 
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`. Its size, place and motion hold.
+
 > 2026-12-25, decided by the owner: Desktop and Web both follow the boards, and share one page. Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html). Technical side: [ADR-0071](../../adr/0071-unified-contextual-right-rail.md).
 
 ## Background

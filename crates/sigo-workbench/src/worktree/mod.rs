@@ -72,7 +72,8 @@ const HOST_RUNTIME_DISCOVERY_COMMAND: &str = concat!(
     "probe claude-code \"auth status\" claude\n",
     "probe codex \"login status\" codex\n",
     "probe antigravity \"login --status\" agy antigravity\n",
-    "probe opencode \"\" opencode",
+    "probe opencode \"\" opencode\n",
+    "probe pi \"\" pi",
     "'",
 );
 
@@ -125,6 +126,7 @@ struct AgentAvailability {
     codex: AgentPresetAvailability,
     opencode: AgentPresetAvailability,
     antigravity: AgentPresetAvailability,
+    pi: AgentPresetAvailability,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +239,7 @@ mod git;
 mod helpers;
 mod removal;
 mod repo;
+mod repository_reads;
 mod rpc;
 mod scratch_support;
 mod service_ops;
@@ -245,9 +248,8 @@ mod worktree_ops;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use repo::{
-    add_new_worktree, project_space_repositories, space_repositories_fingerprint,
-};
+pub(crate) use repo::{add_new_worktree, space_repositories_fingerprint};
+pub(crate) use repository_reads::{RepositoryProjection, RepositoryReads};
 pub use rpc::WorktreeRpcService;
 
 use availability::{probe_local_agent_availability, probe_remote_agent_availability};

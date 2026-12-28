@@ -123,7 +123,7 @@ test("+ starts a terminal or an agent found on the computer; the missing ones co
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Terminal | (Start an agent) | Claude Code | Codex | Antigravity | (OpenCode (not installed)) | - | New terminal… | New scratch terminal | - | New worktree… | Open worktree…",
+      "Terminal | (Start an agent) | Claude Code | Codex | Antigravity | Pi | (OpenCode (not installed)) | - | New terminal… | New scratch terminal | - | New worktree… | Open worktree…",
     ),
   ).toBe(true);
   await app.press("id:pick-create-agent-codex");

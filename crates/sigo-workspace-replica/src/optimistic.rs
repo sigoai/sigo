@@ -1,4 +1,4 @@
-use sigo_types::id::{AccountId, OperationId, ProjectId, TaskCommentId, TaskId, TaskLabelId};
+use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
@@ -10,9 +10,9 @@ use crate::sort_key::{
     task_siblings,
 };
 use crate::types::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskAssignee, TaskComment,
-    TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
-    default_task_statuses, find_task_status_by_name, resolve_task_status, task_status_for_role,
+    CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskAssignee, TaskPriority, TaskRow,
+    TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses,
+    find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -369,72 +369,6 @@ fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>
         current.project_id = proj_val.as_str().and_then(|id| id.parse().ok());
     }
     current.updated_at = queued_at;
-}
-
-/// Applies optimistic comment overlay (matches `optimisticTaskComments`).
-pub fn optimistic_task_comments(
-    comments: Vec<TaskComment>,
-    entries: &[OutboxEntry],
-    task_id: &TaskId,
-    account_id: &AccountId,
-) -> Vec<TaskComment> {
-    let mut order: Vec<TaskCommentId> = Vec::with_capacity(comments.len());
-    let mut rows: HashMap<TaskCommentId, TaskComment> = HashMap::with_capacity(comments.len());
-    for comment in comments {
-        order.push(comment.id.clone());
-        rows.insert(comment.id.clone(), comment);
-    }
-    for entry in entries {
-        let mutation = &entry.mutation;
-        if mutation.mutation_type != COMMENT_TASK_MUTATION {
-            continue;
-        }
-        let Some(obj) = mutation.payload.as_object() else {
-            continue;
-        };
-        if obj.get("taskId").and_then(Value::as_str) != Some(task_id.as_str()) {
-            continue;
-        }
-        let Some(id) = obj
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| id.parse::<TaskCommentId>().ok())
-        else {
-            continue;
-        };
-        if let Some(ref result) = entry.result
-            && let Some(comment_val) = result.get("comment")
-            && let Ok(confirmed) = serde_json::from_value::<TaskComment>(comment_val.clone())
-        {
-            if !rows.contains_key(&confirmed.id) {
-                order.push(confirmed.id.clone());
-            }
-            rows.insert(confirmed.id.clone(), confirmed);
-            continue;
-        }
-        if !rows.contains_key(&id) {
-            let body = obj
-                .get("body")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            order.push(id.clone());
-            rows.insert(
-                id.clone(),
-                TaskComment {
-                    id: id.clone(),
-                    task_id: task_id.to_owned(),
-                    body,
-                    author_id: account_id.to_owned(),
-                    created_at: entry.queued_at,
-                },
-            );
-        }
-    }
-    order
-        .into_iter()
-        .filter_map(|id| rows.remove(&id))
-        .collect()
 }
 
 /// Resolves effective project ID walking parent tasks while guarding cycles (`effectiveTaskProjectId`).

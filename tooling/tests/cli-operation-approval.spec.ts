@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -10,33 +10,20 @@ import {
   operationApprovalSchema,
   terminalInboxSchema,
 } from "../../contexts/terminals/src/contract.ts";
+import { createPaneRunner } from "./agent-pane-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 
-const probe = String.raw`
-import json, subprocess, sys, time
-mode, output, body, *command = sys.argv[1:]
-if mode == 'agent':
-    print('\x1b]7501;state=working:app=claude-code\x1b\\', end='', flush=True)
-line = sys.stdin.readline()
-if line:
-    child = subprocess.run(command, input=body, capture_output=True, text=True)
-    with open(output, 'w') as f:
-        json.dump(dict(code=child.returncode, stdout=child.stdout, stderr=child.stderr), f)
-time.sleep(20)
-`;
-
-const receiptSchema = z.object({ code: z.number(), stdout: z.string(), stderr: z.string() });
 const cliApproval = z.object({
   error: z.object({ code: z.literal("approval_required"), requestId: z.uuid() }),
 });
 const nativeApproval = z.object({ kind: z.literal("approval_required"), requestId: z.uuid() });
-const terminalSchema = z.object({ address: z.string(), reported: z.boolean().optional() });
 
 test("real native callers require one human decision only in Agent context", async () => {
   const hc = process.env.SIGO_TEST_HC;
   test.skip(!hc, "Requires an isolated herdr-core.");
+  if (!hc) return;
   test.setTimeout(75_000);
   const root = mkdtempSync("/tmp/sigo-approval-");
   const home = join(root, "computer");
@@ -69,56 +56,7 @@ test("real native callers require one human decision only in Agent context", asy
     expect(outside.code, outside.output).toBe(0);
     expect(policy()).toBe("trust");
 
-    function callCore(...args: string[]) {
-      if (!hc || !core) throw new Error("Isolated core is unavailable.");
-      return execFileSync(hc, args, {
-        cwd: root,
-        env: { ...env, HOME: join(root, "core") },
-        encoding: "utf8",
-        timeout: 10_000,
-      });
-    }
-    async function invokePane(mode: "shell" | "agent", input: string, command: string[]) {
-      const receipt = join(root, `receipt-${mode}-${command.length}.json`);
-      const { address } = terminalSchema.parse(
-        JSON.parse(
-          callCore(
-            "run",
-            "--bg",
-            "--no-parent",
-            "--no-notify",
-            "python3",
-            "-u",
-            "-c",
-            probe,
-            mode,
-            receipt,
-            input,
-            "/usr/bin/env",
-            `SIGO_STATE_DIR=${stateDirectory}`,
-            ...command,
-          ),
-        ),
-      );
-      if (mode === "agent")
-        await expect
-          .poll(() => terminalSchema.parse(JSON.parse(callCore("get", address, "--json"))).reported)
-          .toBe(true);
-      callCore("keys", address, "enter");
-      let result: z.infer<typeof receiptSchema> | undefined;
-      await expect
-        .poll(() => {
-          try {
-            result = receiptSchema.parse(JSON.parse(readFileSync(receipt, "utf8")));
-            return true;
-          } catch {
-            return false;
-          }
-        })
-        .toBe(true);
-      if (!result) throw new Error("The receipt was not written.");
-      return result;
-    }
+    const invokePane = createPaneRunner({ hc, root, env, stateDirectory });
 
     const inPane = (mode: "shell" | "agent", ...command: string[]) => invokePane(mode, "", command);
     const command = [compiledSigo(), "device", "approval", "on", "--yes", "--json"];

@@ -274,19 +274,19 @@ it("opens a personal Review without a Bot conversation", async () => {
 
 it("shows the longest wait whole, and what cannot be answered now behind the others", async () => {
   const deck = await home([waiting("away", 1, true), waiting("iris", 2), waiting("nova", 3)]);
-  expect(deck.cards()).toEqual(["Review r1: Task of iris"]);
+  expect(deck.cards()).toEqual(["Review: Task of iris"]);
   await deck.press("away, Computer offline, Task of away");
-  expect(deck.cards()).toEqual(["Review r1: Task of away"]);
+  expect(deck.cards()).toEqual(["Review: Task of away"]);
   expect(deck.text()).toContain("Computer offline");
 });
 
 it("holds an answer for five seconds while the next card moves up, and Undo takes it back", async () => {
   const deck = await home([waiting("iris", 1), waiting("nova", 2)]);
   await deck.press("Accept");
-  expect(deck.cards()).toEqual(["Review r1: Task of nova"]);
+  expect(deck.cards()).toEqual(["Review: Task of nova"]);
   await later(4_900);
   await deck.press("Undo");
-  expect(deck.cards()).toEqual(["Review r1: Task of iris"]);
+  expect(deck.cards()).toEqual(["Review: Task of iris"]);
   await later(60_000);
   expect(computer.sent).toEqual([]);
 
@@ -308,7 +308,7 @@ it("sends a held answer when the next one is given and when Home closes", async 
 it("Later puts a card at the end, and Open chat leads to its Bot", async () => {
   const deck = await home([waiting("iris", 1), waiting("nova", 2)]);
   await deck.press("Later");
-  expect(deck.cards()).toEqual(["Review r1: Task of nova"]);
+  expect(deck.cards()).toEqual(["Review: Task of nova"]);
   await deck.press("Open chat");
   expect(deck.opened).toHaveBeenCalledWith({ environmentId: "env", botId: "nova" });
 });
@@ -319,10 +319,9 @@ it("says that the card in front was answered elsewhere, and leaves the next one 
   await deck.reread();
   await deck.show([waiting("nova", 2)]);
   expect(deck.cards()).toEqual([]);
-  expect(deck.text()).toContain("Accepted r1");
-  expect(deck.text()).toContain("Answered elsewhere");
+  expect(deck.text()).toContain("Accepted on another device");
   await deck.press("nova, Review, Task of nova");
-  expect(deck.cards()).toEqual(["Review r1: Task of nova"]);
+  expect(deck.cards()).toEqual(["Review: Task of nova"]);
 });
 
 it("shows that a Guardrail waits, and leads to the conversation to decide it", async () => {
@@ -335,7 +334,7 @@ it("shows that a Guardrail waits, and leads to the conversation to decide it", a
   };
   computer.tasks.set("iris", asks("iris", stopped, "guardrailRequestId"));
   const deck = await home([waiting("iris", 1)]);
-  expect(deck.text()).toContain("Allow this command?");
+  expect(deck.text()).toContain("Run this command?");
   await expect(deck.press("Approve")).rejects.toThrow("No button");
   await deck.press("Review");
   expect(deck.opened).toHaveBeenCalledWith({ environmentId: "env", botId: "iris" });
@@ -358,7 +357,7 @@ it("brings a card back with the reason when its computer goes offline before the
   await deck.show([waiting("iris", 1, true), waiting("nova", 2)]);
   await later(5_000);
   expect(computer.sent).toEqual([]);
-  expect(deck.cards()).toEqual(["Review r1: Task of iris"]);
+  expect(deck.cards()).toEqual(["Review: Task of iris"]);
   expect(deck.text()).toContain("Computer offline");
   expect(deck.text()).toContain("Your answer was not sent.");
 });
@@ -401,7 +400,7 @@ it("says that a held answer was not sent when nothing is left to decide", async 
   expect(computer.sent).toEqual([]);
   expect(deck.text()).toContain("Not sent. Nothing is left to decide here.");
   await deck.press("Close");
-  expect(deck.cards()).toEqual(["Review r1: Task of nova"]);
+  expect(deck.cards()).toEqual(["Review: Task of nova"]);
 });
 
 it("does not accept a newer result than the one that was on the screen", async () => {
@@ -419,9 +418,10 @@ it("does not accept a newer result than the one that was on the screen", async (
   await deck.reread();
   await later(5_000);
   expect(computer.sent).toEqual([]);
-  expect(deck.text()).toContain("Superseded by r2");
-  await deck.press("Show r2");
-  expect(deck.cards()).toEqual(["Review r2: Task of iris"]);
+  expect(deck.text()).toContain("There is a newer result");
+  await expect(deck.press("Accept")).rejects.toThrow("No button");
+  await deck.press("Show it");
+  expect(deck.text()).not.toContain("There is a newer result");
 });
 
 it("keeps the words of an answer after Undo and after a failure", async () => {

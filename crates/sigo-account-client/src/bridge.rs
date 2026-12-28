@@ -148,6 +148,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
+            | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
             | web_to_native::Payload::OpenLivePreview(_)
             | web_to_native::Payload::ReportRightPanel(_),
@@ -665,6 +666,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 available: summary.available,
                 count: summary.count,
                 has_unread: summary.has_unread,
+            }
+        }
+        Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
+            BridgeIncoming::ReportWaitingMentions {
+                waiting: report.waiting,
             }
         }
         Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
@@ -1292,6 +1298,18 @@ mod tests {
                 count: 4,
                 has_unread: true,
             }
+        );
+
+        let mentions_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportWaitingMentions(
+                sigo_protocol::desktop_bridge::v1::ReportWaitingMentions { waiting: true },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&mentions_bytes).unwrap(),
+            BridgeIncoming::ReportWaitingMentions { waiting: true }
         );
 
         // Invalid: unread=true when available=false must fail closed.

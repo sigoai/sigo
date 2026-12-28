@@ -271,18 +271,6 @@ export const CAUSES = {
     said: "vite-plugin-pwa 0.19 does not work with Vite 7. I tried its beta and an override. Both end in the same error.",
   },
   lost: { kind: "lost", taskTitle: "Remove the old payment code", tries: 2 },
-  model: {
-    kind: "model",
-    model: "DeepSeek",
-    canRetry: true,
-    said: "503 Service unavailable: the server is overloaded",
-  },
-  interrupted: {
-    kind: "interrupted",
-    computer: { kind: "cloud" },
-    canRetry: true,
-    message: "Checkout totals round wrong for JPY. Take a look.",
-  },
 } as const satisfies Record<string, FailureCauseView>;
 
 const WAITING = {
@@ -290,8 +278,6 @@ const WAITING = {
   not_started: "1m",
   gaveUp: "6m",
   lost: "4m",
-  model: "2m",
-  interrupted: "2m",
 } as const;
 
 export const FAILURE_STATES = {

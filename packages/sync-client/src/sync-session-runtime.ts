@@ -16,6 +16,7 @@ import type {
 import type { InternalCollectionState } from "./sync-collections.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
+import type { SyncMemoryPartitions } from "./sync-partition-storage.ts";
 import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
 import { connectLeaderSocket, scheduleReconnect } from "./sync-session-connection.ts";
 import { failProtocol, reportProtocolError } from "./sync-session-errors.ts";
@@ -27,6 +28,7 @@ import {
   probeAccessRevocation,
 } from "./sync-session-lifecycle.ts";
 import { drainOutbox, sendOverSocket } from "./sync-session-outbox.ts";
+import type { HeldPartition } from "./sync-session-partition.ts";
 import { handleTabMessage } from "./sync-session-tabs.ts";
 import { requireUpgrade, type SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { TabSyncMessage, SyncTabCoordinator } from "./tab-coordinator.ts";
@@ -79,11 +81,20 @@ export interface SyncSessionRuntime {
 
   snapshotBuffer: Map<string, Record<string, unknown>[]> | null;
   snapshotSeenIds: Map<string, Set<string>> | null;
+  /** Collections that the rest of the snapshot holds, once a first view has what it needs. */
+  snapshotDeferred: readonly string[];
   snapshotSeq: number;
   snapshotKey: string;
   snapshotTotal: number;
   snapshotLoaded: number;
 
+  /** The partitions whose rows this session holds, and keeps live. */
+  readonly partitions: Map<string, HeldPartition>;
+  /** All rows with partitions, on a device that cannot store them. */
+  memoryPartitions: SyncMemoryPartitions | null;
+
+  /** Set while stored rows wait to leave the device. */
+  removalTimer: ReturnType<typeof setTimeout> | null;
   storageQueue: Promise<void>;
   readonly sessionListeners: Set<() => void>;
   pendingCollectionNotifications: Set<() => void> | null;
@@ -111,7 +122,8 @@ export interface SyncSessionRuntime {
   clearOptimisticEverywhere(mutationId: string): void;
   applyMutationAck(mutationId: string, changes: readonly SyncChangeRecord[]): void;
   enqueueStorageWrite(task: () => Promise<void>): Promise<void>;
-  hydrateFromStorage(): Promise<void>;
+  /** `opening` is the first load of a session, before it hears from other tabs or the Service. */
+  hydrateFromStorage(opening?: boolean): Promise<void>;
   handleRevoked(reason: string, fromPeerTab?: boolean): Promise<void>;
   reportProtocolError(error: SyncRowError, source: SyncProtocolError["source"]): void;
   failProtocol(error: SyncRowError): void;
@@ -166,10 +178,14 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     drainRequested: false,
     snapshotBuffer: null,
     snapshotSeenIds: null,
+    snapshotDeferred: [],
     snapshotSeq: 0,
     snapshotKey: "",
     snapshotTotal: 0,
     snapshotLoaded: 0,
+    partitions: new Map(),
+    memoryPartitions: null,
+    removalTimer: null,
     storageQueue: Promise.resolve(),
     sessionListeners: new Set(),
     pendingCollectionNotifications: null,
@@ -223,8 +239,8 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     enqueueStorageWrite(task) {
       return enqueueStorageWrite(runtime, task);
     },
-    hydrateFromStorage() {
-      return hydrateFromStorage(runtime);
+    hydrateFromStorage(opening) {
+      return hydrateFromStorage(runtime, opening);
     },
     handleRevoked(reason, fromPeerTab) {
       return handleRevoked(runtime, reason, fromPeerTab);

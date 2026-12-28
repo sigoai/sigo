@@ -18,7 +18,6 @@ import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
 import {
   formatShortDueDate,
-  formatTaskUpdatedTime,
   TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
@@ -27,6 +26,7 @@ import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-contro
 import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { TaskListRowMenu } from "./task-list-row-menu.tsx";
 import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
+import { TaskNewsTime, TaskRowEnd, TaskRowTitle, type TaskRowNews } from "./task-news.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -39,11 +39,6 @@ import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
-// Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
-// Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
-// due date (only within 7 days or overdue), assignee avatar, and updated relative time.
-// For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
-
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
@@ -55,6 +50,10 @@ export interface TaskListRowProps {
     readonly progress: SubTaskProgress | undefined;
   };
   readonly status: TaskStatusRow | undefined;
+  /** This person has not read everything about it. */
+  readonly hasNews?: boolean | undefined;
+  /** Says what is new, in place of what is known about the Task. */
+  readonly news?: TaskRowNews | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly project?: WorkspaceProject | undefined;
@@ -89,6 +88,8 @@ export function TaskListRow({
   workspaceKey,
   hierarchy,
   status,
+  hasNews = false,
+  news,
   statuses,
   members,
   project,
@@ -127,19 +128,17 @@ export function TaskListRow({
   const statusName = status?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
-  const indent = Math.min(depth, 3) * 6;
-  const gutter = selection ? 7 : 0;
+  const indent = Math.min(depth, 3) * 6 + (selection ? 7 : 0);
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}`;
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
 
-  const showDue = shouldShowDueDateInRow(task.dueDate, now);
+  const showDue = !news && shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
 
   const name = assigneeName(task.assignee, memberNameById);
-  const updatedText = formatTaskUpdatedTime(task.updatedAt, now);
 
   return (
     <div
@@ -164,9 +163,7 @@ export function TaskListRow({
         selection.toggle(true);
       }}
       style={
-        indent || gutter
-          ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent + gutter)})` }
-          : undefined
+        indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
       }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
@@ -193,7 +190,7 @@ export function TaskListRow({
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
           className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent + gutter)})` }}
+          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
         >
           <ChevronRight
             aria-hidden="true"
@@ -291,12 +288,12 @@ export function TaskListRow({
             <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
           </>
         )}
-        <span className="min-w-0 truncate">{task.title}</span>
+        <TaskRowTitle title={task.title} hasNews={hasNews} news={news} />
       </a>
 
       {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <SubTaskProgressChip
-        progress={hierarchy?.progress}
+        progress={news ? undefined : hierarchy?.progress}
         statuses={statuses}
         appearance="plain"
         className={LIST_ROW_ROOM.subTasks}
@@ -353,7 +350,7 @@ export function TaskListRow({
         </span>
       ) : null}
 
-      {project && (
+      {!news && project && (
         <TaskProjectChip
           project={project}
           onOpen={onOpenProject}
@@ -361,7 +358,7 @@ export function TaskListRow({
         />
       )}
 
-      {labels && (
+      {!news && labels && (
         <TaskLabelControls
           task={task}
           labels={labels}
@@ -372,6 +369,8 @@ export function TaskListRow({
           onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}
         />
       )}
+
+      {news && <TaskNewsTime news={news} now={now} />}
 
       {/* Assignee avatar */}
       {canMutate ? (
@@ -402,10 +401,7 @@ export function TaskListRow({
         <TaskAssigneeAvatar name={name} />
       )}
 
-      {/* Updated relative time */}
-      <span className="w-8.5 flex-none text-right text-label text-fg-muted tabular-nums">
-        {updatedText}
-      </span>
+      <TaskRowEnd updatedAt={task.updatedAt} news={news} now={now} />
 
       {/* Row overflow menu for Delete Task (hidden for Guests) */}
       {canMutate && (

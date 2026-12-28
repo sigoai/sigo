@@ -144,6 +144,8 @@ mod tests {
             claude_home: home.to_path_buf(),
             codex_home: PathBuf::new(),
             agy_home: PathBuf::new(),
+            opencode_data: PathBuf::new(),
+            opencode_config: PathBuf::new(),
             reports: home.join("reports"),
         };
         let facts = TerminalFacts {

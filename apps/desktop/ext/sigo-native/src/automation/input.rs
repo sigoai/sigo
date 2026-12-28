@@ -1,6 +1,7 @@
 //! Native window input and accessibility probes.
 
 use super::RpcResponse;
+use crate::appkit::ui_automation::TestSelector;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sigo_types::id::PaneId;
@@ -8,12 +9,7 @@ use sigo_types::id::PaneId;
 pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcResponse {
     match method {
         "test.window.elementText" => {
-            let test_id = required_id!(
-                id,
-                &params,
-                "testId",
-                crate::appkit::ui_automation::TestSelector
-            );
+            let test_id = required_id!(id, &params, "testId", TestSelector);
             let text = crate::appkit::view_probe::element_text(test_id).await;
             RpcResponse::ok(id, json!({ "text": text }))
         }
@@ -45,7 +41,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct ClickParams {
-                test_id: crate::appkit::ui_automation::TestSelector,
+                test_id: TestSelector,
                 #[serde(default)]
                 button: crate::appkit::ui_automation::MouseButton,
                 /// `[x, y]` from the top left corner of the view; its center without it.
@@ -72,7 +68,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct KeyParams {
-                test_id: crate::appkit::ui_automation::TestSelector,
+                test_id: TestSelector,
                 text: String,
                 key_code: u16,
             }
@@ -100,17 +96,21 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             let clicked = crate::appkit::webview::click_page(x, y).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
+        "test.window.composeInWebPage" => {
+            let text = params.get("text").and_then(Value::as_str);
+            let composing = params.get("composing").and_then(Value::as_bool);
+            let Some((text, composing)) = text.zip(composing) else {
+                return RpcResponse::err(id, -32602, "expected text and composing", None);
+            };
+            let given = crate::appkit::webview::input_method_text(text.to_owned(), composing).await;
+            RpcResponse::ok(id, json!({ "given": given }))
+        }
         "test.ui.visibleIds" => RpcResponse::ok(
             id,
             json!({ "ids": crate::appkit::ui_automation::visible_ids().await }),
         ),
         "test.ui.insertText" => {
-            let test_id = required_id!(
-                id,
-                &params,
-                "testId",
-                crate::appkit::ui_automation::TestSelector
-            );
+            let test_id = required_id!(id, &params, "testId", TestSelector);
             let Some(text) = params.get("text").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected testId and text", None);
             };
@@ -136,12 +136,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             RpcResponse::ok(id, json!({ "chosen": chosen }))
         }
         "test.window.elementLabel" => {
-            let test_id = required_id!(
-                id,
-                &params,
-                "testId",
-                crate::appkit::ui_automation::TestSelector
-            );
+            let test_id = required_id!(id, &params, "testId", TestSelector);
             let label = crate::appkit::ui_automation::label(test_id).await;
             RpcResponse::ok(id, json!({ "label": label }))
         }
@@ -167,12 +162,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
                     );
                 }
             };
-            let test_id = required_id!(
-                id,
-                &params,
-                "testId",
-                crate::appkit::ui_automation::TestSelector
-            );
+            let test_id = required_id!(id, &params, "testId", TestSelector);
             let pasted = crate::appkit::pane::automation::paste(test_id, content).await;
             RpcResponse::ok(id, json!({ "pasted": pasted }))
         }

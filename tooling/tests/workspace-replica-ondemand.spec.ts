@@ -13,7 +13,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
-  COMMENT_TASK_MUTATION,
+  POST_TASK_COMMENT_MUTATION,
   CREATE_TASK_MUTATION,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
@@ -601,7 +601,7 @@ test("compiled Workspace outbox delivers pending writes without live subscriptio
           service,
           payments.id,
           headers,
-          COMMENT_TASK_MUTATION,
+          POST_TASK_COMMENT_MUTATION,
           { id: replayWrite.id, taskId, body: replayBody },
           replayWrite.mutationId,
         )
@@ -628,21 +628,19 @@ test("compiled Workspace outbox delivers pending writes without live subscriptio
     // Confirm server applied each comment exactly once and deduplicates replayWrite.mutationId.
     const finalView = z
       .object({
-        comments: z.array(z.object({ id: z.string(), body: z.string() })),
+        commentThreads: z.array(z.object({ comments: z.array(z.object({ body: z.string() })) })),
       })
       .parse(
         JSON.parse((await runSigoAsync(daemonlessEnv, ["task", "view", "PAY-1", "--json"])).stdout),
       );
-    expect(finalView.comments.map((comment) => comment.body)).toEqual([
-      noWsComment,
-      replayBody,
-      followBody,
-    ]);
+    expect(
+      finalView.commentThreads.flatMap(({ comments }) => comments.map(({ body }) => body)),
+    ).toEqual([noWsComment, replayBody, followBody]);
     const dedupCheck = await mutateTask(
       service,
       payments.id,
       headers,
-      COMMENT_TASK_MUTATION,
+      POST_TASK_COMMENT_MUTATION,
       { id: replayWrite.id, taskId, body: replayBody },
       replayWrite.mutationId,
     );

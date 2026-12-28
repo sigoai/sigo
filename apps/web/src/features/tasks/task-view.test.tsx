@@ -170,7 +170,7 @@ it("renames, shares, moves and deletes a View from its tab, with Undo", async ()
     views()
       .getAllByRole("button")
       .map(({ textContent }) => textContent),
-  ).toEqual(["All tasks", "My tasks", "Active", "Backlog", "Second", "Bugs", "", ""]);
+  ).toEqual(["All tasks", "My tasks", "Active", "Backlog", "Updates", "Second", "Bugs", "", ""]);
 
   await run("Delete View");
   expect(tab("All tasks")).toHaveAttribute("aria-current", "page");

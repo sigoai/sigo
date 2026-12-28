@@ -1,14 +1,18 @@
+use crate::comments::{
+    POST_TASK_COMMENT_MUTATION, TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION,
+    TaskComment, TaskCommentThread, validate_post_comment,
+};
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
     CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
     UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
 use crate::types::{
-    COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION,
-    MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_COMMENTS_COLLECTION,
-    TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskComment,
-    TaskLabel, TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
-    WorkspaceDocumentListItem, is_replica_collection, is_valid_iso_date,
+    CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MOVE_TASK_MUTATION,
+    PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_LABELS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskPriority, TaskRow,
+    TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection,
+    is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,6 +76,15 @@ pub struct ReplicaEntity {
 pub enum ReplicaChange {
     Upsert(ReplicaEntity),
     Delete { collection: String, id: String },
+}
+
+impl ReplicaChange {
+    pub(crate) fn collection(&self) -> &str {
+        match self {
+            Self::Upsert(entity) => &entity.collection,
+            Self::Delete { collection, .. } => collection,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +161,17 @@ fn require_contract_fields(collection: &str, value: &Value) -> Result<(), Replic
     match required.iter().find(|field| value.get(**field).is_none()) {
         Some(field) => Err(ReplicaValidationError::MissingRowField { field }),
         None => Ok(()),
+    }
+}
+
+/// Keeps the row as it was sent: a field that a later Service adds stays, so an updated client can
+/// read it without a new snapshot.
+fn comment_entity(collection: &str, id: TaskCommentId, row: &Value) -> ReplicaEntity {
+    ReplicaEntity {
+        collection: collection.to_owned(),
+        id: id.into_inner(),
+        number: None,
+        data_json: row.to_string(),
     }
 }
 
@@ -234,24 +258,22 @@ pub fn parse_replica_entity(
                 data_json,
             }))
         }
-        TASK_COMMENTS_COLLECTION => {
-            let comment: TaskComment =
-                serde_json::from_value(value).map_err(|source| ReplicaValidationError::Row {
-                    what: "task comment",
-                    source,
-                })?;
-            let data_json = serde_json::to_string(&comment).map_err(|source| {
-                ReplicaValidationError::Serialize {
-                    what: "comment",
+        TASK_COMMENT_THREADS_COLLECTION => {
+            let thread = TaskCommentThread::deserialize(&value).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task comment thread",
                     source,
                 }
             })?;
-            Ok(Some(ReplicaEntity {
-                collection: collection.to_owned(),
-                id: comment.id.into_inner(),
-                number: None,
-                data_json,
-            }))
+            Ok(Some(comment_entity(collection, thread.id, &value)))
+        }
+        TASK_COMMENTS_COLLECTION => {
+            let comment =
+                TaskComment::deserialize(&value).map_err(|source| ReplicaValidationError::Row {
+                    what: "task comment",
+                    source,
+                })?;
+            Ok(Some(comment_entity(collection, comment.id, &value)))
         }
         DOCUMENTS_COLLECTION => {
             let doc: WorkspaceDocumentListItem =
@@ -324,7 +346,7 @@ pub fn parse_replica_entity(
     }
 }
 
-/// Validates a Task mutation (`tasks.create`, `tasks.update`, `tasks.comment`) before enqueueing.
+/// Validates a Task mutation (`tasks.create`, `tasks.update`, `tasks.postComment`) before enqueueing.
 pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), ReplicaValidationError> {
     if uuid::Uuid::parse_str(mutation.mutation_id.as_str()).is_err() {
         return Err(ReplicaValidationError::Rule("mutationId must be a UUID"));
@@ -342,29 +364,7 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
             validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
         }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
-        COMMENT_TASK_MUTATION => {
-            for key in obj.keys() {
-                if !matches!(key.as_str(), "id" | "taskId" | "body") {
-                    return Err(ReplicaValidationError::UnexpectedField(key.clone()));
-                }
-            }
-            validate_id_field(obj, "id")?;
-            if TaskCommentId::deserialize(&obj["id"]).is_err() {
-                return Err(ReplicaValidationError::Invalid("id"));
-            }
-            validate_id_field(obj, "taskId")?;
-            let body = obj
-                .get("body")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .ok_or(ReplicaValidationError::Rule("comment body is required"))?;
-            if body.is_empty() || body.encode_utf16().count() > 4000 {
-                return Err(ReplicaValidationError::Rule(
-                    "comment body must be 1..=4000 characters",
-                ));
-            }
-            Ok(())
-        }
+        POST_TASK_COMMENT_MUTATION => validate_post_comment(obj),
         CREATE_DOCUMENT_MUTATION => {
             validate_uuid_field(obj, "id", true)?;
             let title = obj

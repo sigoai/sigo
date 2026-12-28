@@ -145,7 +145,6 @@ export function ProjectActivity({
               eventKind={line.kind}
               createdAt={line.createdAt}
               now={now}
-              stacked
               marker={
                 <span
                   aria-hidden="true"

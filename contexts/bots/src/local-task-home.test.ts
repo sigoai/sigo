@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { localTaskHome, type LocalTask, type TaskAttempt } from "./contract.ts";
+import { localTaskHome, localTaskPage, type LocalTask, type TaskAttempt } from "./contract.ts";
 
 const MINUTE = 60_000;
 const now = 100 * MINUTE;
@@ -45,11 +45,18 @@ const captured = {
   leftOut: [],
 } as const;
 
-test("every Task is listed by who acts next, with what it waits for", () => {
+const context = { agent: "claude-code", now } as const;
+
+test("what goes on comes first, what needs the owner before the rest, each with one sentence", () => {
   const home = localTaskHome(
     [
+      task("open", {}),
+      task("runs", { state: "working", attempts: [attempt] }),
+      task("queued", { state: "working", attempts: [{ ...attempt, state: "queued" }] }),
+      task("left", { attempts: [{ ...attempt, state: "canceled", endedAt: 95 * MINUTE }] }),
       task("review", {
         state: "needs_you",
+        attempts: [{ ...attempt, state: "delivered" }],
         revisions: [revision(1, "open", 82 * MINUTE)],
         openDecisions: [{ kind: "review", revision: 1 }],
       }),
@@ -58,62 +65,75 @@ test("every Task is listed by who acts next, with what it waits for", () => {
         attempts: [{ ...attempt, state: "lost", endedAt: 95 * MINUTE }],
         openDecisions: [{ kind: "failure", attemptId: "a1" }],
       }),
-      task("runs", { state: "working", attempts: [attempt] }),
-      task("queued", { state: "working", attempts: [{ ...attempt, state: "queued" }] }),
-      task("open", {}),
       task("gone", { state: "canceled" }),
     ],
-    now,
+    context,
   );
-  expect(home.needsYou).toEqual([
-    { id: "review", title: "Task review", note: "to review \u00b7 18m" },
-    { id: "failed", title: "Task failed", note: "failed \u00b7 5m" },
+  expect(home.now.map(({ id, line, sign }) => [id, line, sign])).toEqual([
+    ["review", "Ready for you to look at", "needs"],
+    ["failed", "Needs your answer", "needs"],
+    ["runs", "Claude Code is working on it", "working"],
+    ["queued", "Starts next", undefined],
+    ["left", "Nobody is working on it", undefined],
   ]);
-  expect(home.working.map(({ id, note }) => [id, note])).toEqual([
-    ["runs", "working \u00b7 10m"],
-    ["queued", "queued"],
-  ]);
-  expect(home.nobodyWorking).toEqual([{ id: "open", title: "Task open" }]);
+  expect(home.notStarted).toEqual([{ id: "open", title: "Task open" }]);
   expect(home.done).toEqual([]);
-  expect(home.results.map(({ taskId }) => taskId)).toEqual(["review"]);
 });
 
-test("done Tasks and results have the newest first, and a result says whether it can be opened", () => {
-  const done = (id: string, at: number, more: Partial<LocalTask> = {}) =>
+test("a computer that is away stops the work, and nothing claims to go on", () => {
+  const [row] = localTaskHome([task("runs", { state: "working", attempts: [attempt] })], {
+    ...context,
+    offline: "MacBook Pro",
+  }).now;
+  expect(row).toMatchObject({ line: "Goes on when MacBook Pro is back" });
+  expect(row?.sign).toBeUndefined();
+});
+
+test("done Tasks have the newest first, and a name is enough for them", () => {
+  const done = (id: string, at: number) =>
     task(id, {
       state: "done",
       acceptedRevision: 1,
       revisions: [revision(1, "accepted", at)],
-      ...more,
     });
-  const home = localTaskHome(
-    [
-      done("old", 10 * MINUTE),
-      done("new", 50 * MINUTE, {
-        attempts: [{ ...attempt, state: "delivered", evidence: { changes: captured, checks: [] } }],
-      }),
-    ],
-    now,
+  const home = localTaskHome([done("old", 10 * MINUTE), done("new", 50 * MINUTE)], context);
+  expect(home.done).toEqual([
+    { id: "new", title: "Task new" },
+    { id: "old", title: "Task old" },
+  ]);
+});
+
+test("the page of a Task tells what happened, the newest first, and counts what was checked", () => {
+  const page = localTaskPage(
+    task("t", {
+      state: "needs_you",
+      checklist: ["Works in Safari", "Works in Chrome"],
+      attempts: [
+        {
+          ...attempt,
+          state: "delivered",
+          evidence: {
+            changes: captured,
+            checks: [
+              {
+                item: "Works in Safari",
+                verdict: "met",
+                basis: { kind: "command", command: "pnpm test", ending: "0", output: "14 passed" },
+              },
+            ],
+          },
+        },
+      ],
+      revisions: [{ ...revision(1, "open", 82 * MINUTE), summary: "Fixed the click." }],
+      openDecisions: [{ kind: "review", revision: 1 }],
+    }),
+    { ...context, botName: "Iris" },
   );
-  expect(home.done.map(({ id, note }) => [id, note])).toEqual([
-    ["new", "accepted \u00b7 49m"],
-    ["old", "accepted \u00b7 1h"],
+  expect(page.moments.map(({ by, text, said, when }) => [by, text, said, when])).toEqual([
+    ["claude-code", "Ready for you to look at", undefined, undefined],
+    ["claude-code", "Claude Code brought a result", "Fixed the click.", "18m"],
+    ["bot", "Iris gave it to Claude Code", undefined, "1h"],
   ]);
-  expect(home.results).toEqual([
-    {
-      taskId: "new",
-      attemptId: "a1",
-      revision: 1,
-      title: "Task new",
-      presentedAt: 50 * MINUTE,
-      captured,
-    },
-    {
-      taskId: "old",
-      attemptId: "a1",
-      revision: 1,
-      title: "Task old",
-      presentedAt: 10 * MINUTE,
-    },
-  ]);
+  expect(page.result).toMatchObject({ revision: 1, attemptId: "a1", captured });
+  expect(page.checks).toHaveLength(2);
 });

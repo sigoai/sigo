@@ -145,16 +145,16 @@ export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string
   not_verified: "Not verified",
 };
 
-/**
- * What shows the verdict of an item, or what to do when nothing does. A card over a page has no way to
- * the preview, so it does not send anybody there.
- */
-export function verdictBasis(item: ChecklistItemView, canOpenPreview: boolean): string {
-  if (item.verdict !== "not_verified") return item.basis;
-  if (item.reason) return item.reason;
-  return item.inPreview && canOpenPreview
-    ? "No check covers this. Try it in the preview."
-    : "No check covers this. Try it yourself, or request changes.";
+/** What shows the verdict of an item, or that nothing does. */
+export function verdictBasis(item: ChecklistItemView): string {
+  switch (item.verdict) {
+    case "met":
+      return item.basis;
+    case "not_met":
+      return `Does not work yet: ${item.basis}`;
+    case "not_verified":
+      return item.reason ?? "Nobody checked this. Try it yourself.";
+  }
 }
 
 export const SHOW_COMMAND = "Show the whole command";
@@ -189,36 +189,14 @@ export function checklistView(items: readonly ChecklistItemView[]): ChecklistVie
   };
 }
 
-/** The capsule under the title; undefined when everything is met or nothing was asked for. */
-export function unprovenMark(items: readonly ChecklistItemView[]): string | undefined {
-  const { notMet, notVerified } = checklistView(items);
-  if (notMet > 0 && notVerified > 0) return `${notMet} not met, ${notVerified} not verified`;
-  if (notMet > 0) return `${notMet} of ${items.length} not met`;
-  if (notVerified > 0) return `${notVerified} of ${items.length} not verified`;
-  return undefined;
-}
-
-const itemCount = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
-
-/** What `Accept` does, with what is not proven named once more. */
-export function acceptEffect(items: readonly ChecklistItemView[]): string {
-  const { notMet, notVerified } = checklistView(items);
-  const including =
-    items.length === 0
-      ? " without a checklist"
-      : notMet > 0 && notVerified > 0
-        ? ` with ${itemCount(notMet)} not met and ${notVerified} not verified`
-        : notMet > 0
-          ? ` with ${itemCount(notMet)} not met`
-          : notVerified > 0
-            ? ` with ${itemCount(notVerified)} not verified`
-            : "";
-  return `Accept finishes the Task${including}. It does not merge anything.`;
+/** At the right of the title: how much of what was asked for is proven, counted once. */
+export function checkedCount(items: readonly ChecklistItemView[]): string | undefined {
+  if (items.length === 0) return undefined;
+  const met = items.filter(({ verdict }) => verdict === "met").length;
+  return met === items.length ? "All checked" : `${met} of ${items.length} checked`;
 }
 
 export const NO_CHECKLIST = "This Task has no checklist, so nothing was checked against one.";
-
-const NAMED_FILES = 3;
 
 export function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
@@ -231,19 +209,6 @@ export function folderName(path: string): string {
 
 export function fileCountLabel(count: number): string {
   return `${count} ${count === 1 ? "file" : "files"}`;
-}
-
-/** The names under the count of files, such as `a.ts, b.ts and 3 more`. */
-export function changedFileNames({
-  fileCount,
-  paths,
-}: Extract<ReviewChangesView, { kind: "files" }>): string {
-  const names = paths.slice(0, NAMED_FILES).map(fileName);
-  const more = fileCount - names.length;
-  if (names.length === 0) return "";
-  if (more > 0) return `${names.join(", ")} and ${more} more`;
-  const last = names.at(-1) ?? "";
-  return names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
 }
 
 const NO_DIFF: Readonly<Record<Exclude<ReviewChangesView["kind"], "files">, string>> = {
@@ -276,7 +241,10 @@ export function offlineNotice(
 /** The one line of something that is settled: what happened, and when or where (rule A13). */
 export interface SettledLine {
   readonly result: string;
-  readonly note: string;
+  /** Unset where nothing more helps: a result says no time and no revision in the conversation (decision 0225). */
+  readonly note?: string;
+  /** The owner took it, so it has a tick. */
+  readonly done?: boolean;
 }
 
 export function settledNote({ when, elsewhere }: SettledView): string {
@@ -284,21 +252,22 @@ export function settledNote({ when, elsewhere }: SettledView): string {
 }
 
 /** Undefined while the card itself is shown. */
-export function reviewLine({ review, revision }: ReviewView): SettledLine | undefined {
+export function reviewLine({ review }: ReviewView): SettledLine | undefined {
   switch (review.state) {
     case "open":
     case "offline":
       return undefined;
     case "superseded":
-      return review.onScreen
-        ? undefined
-        : { result: `Superseded by r${review.by}`, note: review.when };
+      return review.onScreen ? undefined : { result: "Replaced by a newer one" };
     case "accepted":
-      return { result: `Accepted r${revision}`, note: settledNote(review) };
+      return {
+        result: review.elsewhere ? "Accepted on another device" : "Accepted",
+        done: true,
+      };
     case "changes_requested":
-      return { result: "Changes requested", note: settledNote(review) };
+      return { result: "You asked for changes" };
     case "expired":
-      return { result: "No longer needed", note: "You canceled the Task" };
+      return { result: "You canceled the Task" };
   }
 }
 
@@ -415,7 +384,7 @@ export interface LeftoverFileView {
 
 export type LeftoverAnswer = { readonly kind: "follow_up" } | { readonly kind: "discard" };
 
-export function leftoverWords({ revision, fileCount }: LeftoverChangesView): {
+export function leftoverWords({ fileCount }: LeftoverChangesView): {
   readonly title: string;
   readonly text: string;
   readonly discardTitle: string;
@@ -424,12 +393,12 @@ export function leftoverWords({ revision, fileCount }: LeftoverChangesView): {
   const label = fileCountLabel(fileCount);
   const known = fileCount > 0;
   return {
-    title: known ? `${label} changed after r${revision}` : `The Worktree of r${revision} was kept`,
+    title: known ? `${label} changed after you accepted` : "The Worktree was kept",
     text: !known
-      ? `You accepted r${revision}. The Worktree stays until you decide.`
+      ? "What you accepted is safe. The Worktree stays until you decide."
       : fileCount !== 1
-        ? `You accepted r${revision}, and these are not in it. They stay in the Worktree until you decide.`
-        : `You accepted r${revision}, and this is not in it. It stays in the Worktree until you decide.`,
+        ? "They are not in what you accepted. They stay until you decide."
+        : "It is not in what you accepted. It stays until you decide.",
     discardTitle: known ? `Discard the changes in ${label}?` : "Discard this Worktree?",
     discardText: known
       ? "They cannot be brought back. What you accepted stays."

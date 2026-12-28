@@ -449,12 +449,7 @@ export class CollabRoomStorage {
   }
 }
 
-export {
-  CollabAttachmentRefStore,
-  type CollabAttachmentRefRecord,
-  type CollabAttachmentRefStoreOptions,
-  type CollabAttachmentSweepResult,
-} from "./attachment-ref-store.ts";
+export * from "./attachment-ref-store.ts";
 
 export {
   CollabRevisionStore,

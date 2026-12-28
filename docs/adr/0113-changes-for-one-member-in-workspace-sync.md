@@ -14,6 +14,7 @@ The change log is one sequence. The Rust replica treats a missing number as a ga
 
 - **A change has an optional audience.** `emitChange` takes `audienceAccountId`. Without it, a change is for every member, as before. `packages/sync-store` keeps it in the change log and in stored mutation receipts.
 - **Everyone else receives a deletion with the same `seq`.** `syncChangeFor(change, accountId)` is the only way from a stored change to one that is sent. For an account outside the audience it returns `op: "delete"` for the same entity, without the payload and without the actor. The sequence has no gap, and no client needs to know that audiences exist.
+- **A row that never was shared does not give its id either.** `neverShared` beside the audience replaces the collection and the id for everyone else with `withheld`. The id of an update is that of its Task, and even a random id would let others follow one row from the comment that caused it to the moment it was read. Without it, others get the id, because a row that was shared before has to leave their replicas.
 - **All three ways out use it**: replayed deltas, live broadcasts, and the changes returned to the author of a mutation. Without an account, changes with an audience are withheld.
 - **Snapshots are read for an account.** `readSnapshot` receives the account id, and a module returns only the rows that account may see.
 - **One account, not a list.** Nothing needs a list of people yet.
@@ -30,6 +31,6 @@ Making a shared row private is then a single change. Its creator receives the ro
 ## Consequences
 
 - The contract version stays at 2: the collection is new, and the shape of a change is the same.
-- Other members' clients can tell that some private row changed, and when, and they see its random id. They never receive its name, its contents or who changed it.
+- Other members' clients can tell that some private row changed, and when. Of a private View they see the random id. They never receive its name, its contents or who changed it.
 - `onBroadcastChanges` hands out stored changes. A caller that sends them without `syncChangeFor` leaks private rows, so the type says so and the tests check deltas, broadcasts and snapshots from another member's side.
 - A module that writes a row for one member must also filter it in `readSnapshot` and answer other members' mutations on it with `NOT_FOUND`.

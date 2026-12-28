@@ -383,9 +383,9 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       // Guest cannot update or delete the Task.
       await expect(
         updateTaskOptimistically(sessionViewer, { id: created.id, title: "Nope" }).confirmed,
-      ).rejects.toThrow(/read-only/i);
+      ).rejects.toThrow(/only view and comment/);
       await expect(deleteTaskOptimistically(sessionViewer, { id: created.id })).rejects.toThrow(
-        /read-only/i,
+        /only view and comment/,
       );
       await expect(
         sessionViewer.mutateOverHttp({
@@ -398,7 +398,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
             reason: "Guest write",
           },
         }),
-      ).rejects.toThrow(/read-only/i);
+      ).rejects.toThrow(/only view and comment/);
 
       let revokedReason: string | null = null;
       sessionLeen.subscribe(() => {

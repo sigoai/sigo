@@ -132,7 +132,7 @@ export function SkillDetailView({
   if (!detail) {
     return (
       <>
-        <BotHomeCardBar onBack={onBack}>
+        <BotHomeCardBar to="Skills" onBack={onBack}>
           <h2 className={BOT_HOME_BAR_TITLE_CLASS}>/{slug}</h2>
         </BotHomeCardBar>
         <BotHomeCardBody className="items-start gap-1 pr-2 pl-4">

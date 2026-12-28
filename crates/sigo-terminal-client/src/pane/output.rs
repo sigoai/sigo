@@ -1,7 +1,6 @@
 use super::{
-    Arc, CaptureScope, Duration, FileUploadStatus, Ordering, PaneCore, PasteResult,
-    SEARCH_REFRESH_MS, TerminalEvent, TerminalPane, UploadReceipt, VtEvent,
-    shell_escape_posix_path,
+    Arc, CaptureScope, FileUploadStatus, Ordering, PaneCore, PasteResult, SEARCH_REFRESH,
+    TerminalEvent, TerminalPane, UploadReceipt, VtEvent, shell_escape_posix_path,
 };
 
 impl TerminalPane {
@@ -97,17 +96,11 @@ impl TerminalPane {
             return;
         }
         let pane = Arc::downgrade(self);
-        let shutdown = self.shutdown.clone();
-        drop(self.tracker.spawn(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                () = tokio::time::sleep(Duration::from_millis(SEARCH_REFRESH_MS)) => {
-                    if let Some(pane) = pane.upgrade() {
-                        pane.refresh_search();
-                    }
-                }
+        self.tasks.spawn_after(SEARCH_REFRESH, move || {
+            if let Some(pane) = pane.upgrade() {
+                pane.refresh_search();
             }
-        }));
+        });
     }
 
     fn refresh_search(&self) {

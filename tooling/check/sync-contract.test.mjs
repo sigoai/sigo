@@ -178,6 +178,7 @@ describe("diffSyncContracts", () => {
       "an optional mutation input",
       (c) => (c.mutations["tasks.create"].input.properties.dueDate = string),
     ],
+    ["a mutation opened to Guests", (c) => (c.mutations["tasks.create"].minimumRole = "guest")],
     [
       "a looser mutation input",
       (c) => (c.mutations["tasks.create"].input.properties.title.maxLength = 200),
@@ -222,6 +223,19 @@ describe("diffSyncContracts", () => {
     ["an unknown keyword", (c) => (row(c).properties.title.contentEncoding = "base64")],
   ])("rejects %s", (_name, edit) => {
     expect(diff(edit).breaking.length).toBeGreaterThan(0);
+  });
+
+  test("names the mutations a Guest may send in Rust, and refuses to take one back", () => {
+    const root = repository();
+    const next = contract(3);
+    next.mutations["tasks.create"].minimumRole = "guest";
+    expect(check(root, next).status).toBe(0);
+    expect(readFileSync(path.join(root, RUST_CONSTANTS), "utf8")).toContain(
+      'WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.create"];',
+    );
+    expect(diffSyncContracts(next, contract(3)).breaking).toEqual([
+      "mutations.tasks.create: no longer open to Guests",
+    ]);
   });
 
   test("rejects a field added to a row whose readers refuse unknown fields", () => {

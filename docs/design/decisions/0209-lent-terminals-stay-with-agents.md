@@ -7,6 +7,8 @@ date: 2026-12-26
 
 # 0209 A lent terminal stays where it was
 
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): the terminals a Bot proposes stand in the one card at the bottom, and a whole row lends.
+>
 > **Revised 2026-12-28 by [ADR-0114](../../adr/0114-attempts-are-their-own-context.md) (proposed)**: `Take back` assigns the Task to the person and the work goes on, and a terminal is listed by who supervises it now.
 
 ## Background

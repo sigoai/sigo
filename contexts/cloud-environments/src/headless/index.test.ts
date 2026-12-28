@@ -7,6 +7,7 @@ import {
   formatCloudHours,
   formatQuotaResetTime,
   formatRemainingQuota,
+  newBotMeans,
   remainingQuotaPercent,
   resolveNewBotCreateDisabledReason,
   resolveNewBotRuntimeChoice,
@@ -385,5 +386,61 @@ describe("cloud-environments headless helpers", () => {
       cloudUsage: usagePro,
     });
     assert.equal(withoutAgent.local.note, "MacBook Pro online");
+  });
+
+  test("says what the answers in New Bot mean, in one sentence", () => {
+    const choice = resolveNewBotRuntimeChoice({
+      hasOnlineLocal: true,
+      cloudUsage: {
+        accountId: "acc_1",
+        day: "2026-12-11",
+        plan: "pro",
+        limitSeconds: 3600,
+        usedSeconds: 720,
+        remainingSeconds: 2880,
+        usageRatio: 0.2,
+        warning80: false,
+        exhausted: false,
+        resetsAt: "2026-12-12T00:00:00.000Z",
+        environments: [],
+      },
+    });
+    const free = resolveNewBotRuntimeChoice({ hasOnlineLocal: true, cloudUsage: undefined });
+    const computer = { name: "MacBook Pro", online: true };
+    const offline = { name: "MacBook Pro", online: false };
+    const local = { name: "Nova", runtime: "local" as const, computer, choice };
+    const cloud = { ...local, runtime: "cloud" as const };
+
+    assert.equal(newBotMeans(local), "Works while MacBook Pro is awake.");
+    assert.equal(
+      newBotMeans({ ...local, model: { means: "on your Codex plan" } }),
+      "Works while MacBook Pro is awake, on your Codex plan.",
+    );
+    assert.equal(
+      newBotMeans(cloud),
+      "Works even when your computer sleeps. Pro · 48 min left today.",
+    );
+
+    // What keeps it from working is said before what is chosen.
+    assert.equal(
+      newBotMeans({ ...local, model: { means: undefined } }),
+      "Nova cannot answer before it has one. You can choose it later.",
+    );
+    assert.equal(
+      newBotMeans({ ...local, name: "  ", computer: offline, model: { means: undefined } }),
+      "MacBook Pro is offline. It starts when it is back.",
+    );
+    assert.equal(
+      newBotMeans({ ...cloud, computer: offline }),
+      "MacBook Pro is offline, so Nova works on the Cloud computer. Pro · 48 min left today.",
+    );
+    assert.equal(
+      newBotMeans({ ...local, computer: undefined }),
+      "Nova needs a computer. Install Sigo on yours first.",
+    );
+    assert.equal(
+      newBotMeans({ ...cloud, choice: free }),
+      "Cloud computer is not included on Free.",
+    );
   });
 });

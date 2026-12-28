@@ -5,23 +5,32 @@ use sigo_types::id::WorkspaceId;
 use tokio_util::sync::CancellationToken;
 
 use super::helpers::{
-    apply_replica_change_tx, read_task_checkpoint, read_workspace_tx, update_workspace_metadata,
-    write_task_checkpoint,
+    apply_replica_change_tx, read_task_checkpoint, read_whole_checkpoint, read_workspace_tx,
+    update_workspace_metadata, write_task_checkpoint,
 };
-use super::outbox::is_receipt_revoked;
+use super::outbox::{clear_journal_if, forget_replaced_comments_tx, is_receipt_revoked};
+use crate::comments::TASK_COMMENTS_COLLECTION;
 use crate::model::SyncResult;
 use crate::mutations::{ReplicaChange, ReplicaEntity, WorkspaceSyncMetadata};
 use crate::store::WorkspaceReplicaStore;
-use crate::types::WorkspaceReplicaScope;
+use crate::types::{WorkspaceReplicaScope, is_valid_workspace_key};
 
 impl WorkspaceReplicaStore {
+    /// Applies what an HTTP pull returned, except the changes of a delta, which the caller applies.
+    ///
+    /// A pulled snapshot holds what a first view needs, so the replica stays incomplete until the live
+    /// stream has brought everything. Both can run at once: the pull writes in one transaction and
+    /// never touches the stream's staging rows, and it leaves the replica alone when that moved on
+    /// from `based_on`, the cursor at which the pull began.
+    ///
     /// The HTTP parser is synchronous. Decode rows in the writer transaction,
     /// checking cancellation as we go. A failed parse rolls back the entire batch.
-    pub(crate) async fn stage_pull(
+    pub(crate) async fn apply_pull(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
         response: sigo_service_client::StreamedPull,
+        based_on: Option<i64>,
         cancel: CancellationToken,
     ) -> Result<sigo_service_client::StreamedPullHeader, crate::sync::PullOutcome> {
         use crate::sync::{PullOutcome, parse_snapshot_item};
@@ -29,34 +38,46 @@ impl WorkspaceReplicaStore {
 
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let workspace = workspace_id.clone();
+        let workspace_id = workspace_id.clone();
+        let now_ms = self.now_ms();
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
-                    || read_workspace_tx(&tx, &scope_id, &workspace)?.is_none()
-                {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(PullOutcome::Unavailable));
                 }
-                tx.execute(
-                "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace.as_str()],
-            )?;
+                let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
+                    return Ok(Err(PullOutcome::Unavailable));
+                };
+                let superseded = read_whole_checkpoint(&tx, &scope_id, &workspace_id)? != based_on;
+                let clear = || {
+                    write_task_checkpoint(&tx, &scope_id, &workspace_id, 0, now_ms)?;
+                    tx.execute(
+                        "DELETE FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2",
+                        params![scope_id, workspace_id.as_str()],
+                    )
+                    .map_err(StoreError::from)
+                };
+                let mut cleared = false;
                 let mut failure = PullOutcome::Offline;
                 let parsed = response.parse(|collection, item| {
                     if cancel.is_cancelled() {
                         return Err("pull cancelled".into());
                     }
-                    if !crate::types::is_replica_collection(collection) {
+                    if superseded || !crate::types::is_replica_collection(collection) {
                         return Ok(());
                     }
                     let entity =
-                        parse_snapshot_item(&workspace, collection, item).map_err(|err| {
+                        parse_snapshot_item(&workspace_id, collection, item).map_err(|err| {
                             failure = PullOutcome::InvalidRow;
                             SnapshotItemError::from(err.to_string())
                         })?;
                     if let Some(entity) = entity {
-                        insert_staging(&tx, &scope_id, &workspace, vec![entity])
+                        if !cleared {
+                            clear().map_err(|err| SnapshotItemError::from(err.to_string()))?;
+                            cleared = true;
+                        }
+                        insert_rows(&tx, INSERT_ENTITY, &scope_id, &workspace_id, vec![entity])
                             .map_err(|err| SnapshotItemError::from(err.to_string()))?;
                     }
                     Ok(())
@@ -64,8 +85,32 @@ impl WorkspaceReplicaStore {
                 let Ok(header) = parsed else {
                     return Ok(Err(failure));
                 };
-                if matches!(header, StreamedPullHeader::Snapshot { .. }) && !cancel.is_cancelled() {
-                    tx.commit()?;
+                if let StreamedPullHeader::Snapshot {
+                    seq,
+                    workspace_key,
+                    role,
+                } = &header
+                {
+                    if cancel.is_cancelled() || !is_valid_workspace_key(workspace_key) {
+                        return Ok(Err(PullOutcome::Offline));
+                    }
+                    if !superseded {
+                        if !cleared {
+                            clear()?;
+                        }
+                        write_task_checkpoint(&tx, &scope_id, &workspace_id, *seq, now_ms)?;
+                        tx.execute(
+                            "UPDATE replica_sync SET needs_content_snapshot = 1
+                             WHERE scope_id = ?1 AND workspace_id = ?2",
+                            params![scope_id, workspace_id.as_str()],
+                        )?;
+                        let metadata = WorkspaceSyncMetadata {
+                            key: workspace_key.clone(),
+                            role: *role,
+                        };
+                        update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
+                        tx.commit()?;
+                    }
                 }
                 Ok(Ok(header))
             })
@@ -120,7 +165,7 @@ impl WorkspaceReplicaStore {
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
                     return Ok(SyncResult::Unavailable);
                 }
-                insert_staging(&tx, &scope_id, &workspace_id, entries)?;
+                insert_rows(&tx, INSERT_STAGED, &scope_id, &workspace_id, entries)?;
                 tx.commit()?;
                 Ok(SyncResult::Ok)
             })
@@ -168,7 +213,9 @@ impl WorkspaceReplicaStore {
                 params![scope_id, workspace_id.as_str()],
             )?;
                 update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
+                let forgotten = forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;
+                clear_journal_if(conn, forgotten);
                 let _ = conn.execute_batch("PRAGMA shrink_memory;");
                 Ok(SyncResult::Ok)
             })
@@ -251,11 +298,16 @@ impl WorkspaceReplicaStore {
                 if seq <= prev_seq {
                     return Ok(SyncResult::Ok);
                 }
-                if let Some(ch) = change {
-                    apply_replica_change_tx(&tx, &scope_id, &workspace_id, &ch)?;
+                if let Some(ch) = &change {
+                    apply_replica_change_tx(&tx, &scope_id, &workspace_id, ch)?;
                 }
                 write_task_checkpoint(&tx, &scope_id, &workspace_id, seq, now_ms)?;
+                let is_comment =
+                    change.is_some_and(|change| change.collection() == TASK_COMMENTS_COLLECTION);
+                let forgotten = is_comment
+                    && forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;
+                clear_journal_if(conn, forgotten);
                 Ok(SyncResult::Ok)
             })
             .await
@@ -281,8 +333,9 @@ impl WorkspaceReplicaStore {
                     return Ok(SyncResult::Unavailable);
                 };
                 if let Some(expected_seq) = seq {
-                    let current = read_task_checkpoint(&tx, &scope_id, &workspace_id)?;
-                    if current.map(|(s, _)| s) != Some(expected_seq) {
+                    // An incomplete replica cannot be confirmed: it still needs a snapshot.
+                    let current = read_whole_checkpoint(&tx, &scope_id, &workspace_id)?;
+                    if current != Some(expected_seq) {
                         return Ok(SyncResult::Gap);
                     }
                     write_task_checkpoint(&tx, &scope_id, &workspace_id, expected_seq, now_ms)?;
@@ -296,18 +349,25 @@ impl WorkspaceReplicaStore {
     }
 }
 
-fn insert_staging(
+const INSERT_STAGED: &str =
+    "INSERT INTO replica_snapshot_staging (scope_id, workspace_id, collection, id, number, data)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
+       SET number = excluded.number, data = excluded.data";
+const INSERT_ENTITY: &str =
+    "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
+       SET number = excluded.number, data = excluded.data";
+
+fn insert_rows(
     tx: &rusqlite::Transaction<'_>,
+    insert: &'static str,
     scope_id: &WorkspaceScopeKey,
     workspace_id: &WorkspaceId,
     entries: Vec<ReplicaEntity>,
 ) -> Result<(), StoreError> {
-    let mut stmt = tx.prepare_cached(
-                "INSERT INTO replica_snapshot_staging (scope_id, workspace_id, collection, id, number, data)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
-                   SET number = excluded.number, data = excluded.data",
-            )?;
+    let mut stmt = tx.prepare_cached(insert)?;
     for entry in entries {
         stmt.execute(params![
             scope_id,

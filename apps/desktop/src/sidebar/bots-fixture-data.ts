@@ -23,7 +23,7 @@ export function makeFixtureBotsSlice(
       pausedBots: [],
       hiddenBotIds: [],
       newBotRoute: "/?bot=new&env=env-local",
-      hasWorkspacesEntry: false,
+      mentionWaiting: false,
       workspaces: [],
       explainer: {
         explainerEntryVisible: false,
@@ -209,7 +209,7 @@ export function makeFixtureBotsSlice(
     pausedBots: botsMode === "empty" ? [] : [pausedBot],
     hiddenBotIds: [],
     newBotRoute: "/?bot=new&env=env-local",
-    hasWorkspacesEntry: workspaces.length > 0,
+    mentionWaiting: false,
     workspaces,
     explainer: {
       explainerEntryVisible: explainerVisible,

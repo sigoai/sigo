@@ -1,100 +1,116 @@
 // What a Bot shows in its conversation about terminals that it looks after (board BotLendCard, decision 0209).
-// None of it asks for something, so only `Save` is a filled button.
-import type { LendTaskView, LentTerminal, ProposalView } from "@sigo/bots/contract";
+import type { LendTaskView, LentTerminal, OpenProposalView } from "@sigo/bots/contract";
 import type { SaveTaskWords } from "@sigo/bots/headless";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { AgentMark } from "../../primitives/agent-mark/AgentMark.tsx";
 import { Button } from "../../primitives/button/Button.tsx";
 import { WorkingText } from "../../primitives/working-text/WorkingText.tsx";
+import {
+  CardActions,
+  CardButton,
+  CardEffect,
+  CardQuietButton,
+  CardSurface,
+  CardText,
+  CardTitle,
+} from "../review-card/cardParts.tsx";
 import { CardOffline } from "./CardOffline.tsx";
-import { Surface, TaskWords, Title } from "./lendCardParts.tsx";
+import { Surface, TaskWords } from "./lendCardParts.tsx";
 import { TaskFields } from "./TaskFields.tsx";
 
-/** Terminals that a Bot offers to look after. Nothing is lent until the person presses `Lend`. */
+export interface LendProposalCardProps {
+  readonly view: OpenProposalView;
+  readonly onLend: (terminal: LentTerminal) => void;
+  readonly onDismiss: () => void;
+  readonly onNewTerminal: () => void;
+}
+
+/**
+ * Terminals that a Bot offers to look after, in the card at the bottom of the conversation. Nothing is lent until the
+ * person presses a row.
+ */
 export function LendProposalCard({
   view,
   onLend,
   onDismiss,
   onNewTerminal,
-}: {
-  readonly view: ProposalView;
-  readonly onLend: (terminal: LentTerminal) => void;
-  readonly onDismiss: () => void;
-  readonly onNewTerminal: () => void;
-}) {
-  if (view.kind === "settled")
-    return (
-      <Text testID="bot-lend-settled" className="text-body text-fg-muted">
-        <Text className="font-medium">Lent</Text>
-        {` ${view.title} `}
-        <Text className="text-label">{view.note}</Text>
-      </Text>
-    );
+}: LendProposalCardProps) {
   return (
-    <Surface label={view.title} testID="bot-lend-proposal">
-      <Title>{view.title}</Title>
-      <Text className="mt-1.5 text-title text-fg-muted">{view.about}</Text>
+    <CardSurface label={view.title} place="bottom" testID="bot-lend-proposal">
+      <CardTitle>{view.title}</CardTitle>
+      <CardText>{view.about}</CardText>
       {view.kind === "none" ? (
-        <Button
-          full
-          variant="secondary"
-          className="mt-4"
-          testID="bot-lend-new-terminal"
-          onPress={onNewTerminal}
-        >
-          New terminal…
-        </Button>
+        <CardActions row>
+          <CardButton tone="primary" testID="bot-lend-new-terminal" onPress={onNewTerminal}>
+            {"New terminal\u2026"}
+          </CardButton>
+          <CardButton tone="secondary" testID="bot-lend-dismiss" onPress={onDismiss}>
+            Not now
+          </CardButton>
+        </CardActions>
       ) : (
         <>
-          <View className="mt-2.5">
+          <View className="-mx-[18px] mt-3">
             {view.rows.map((row) => (
-              <View
+              <Pressable
                 key={row.key}
-                className={`flex-row gap-3.5 py-[11px] ${row.note || row.problem ? "items-start" : "items-center"}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Lend ${row.title}`}
+                accessibilityHint={[row.place, row.note, row.problem].filter(Boolean).join(". ")}
+                accessibilityState={{ disabled: row.off }}
+                disabled={row.off}
+                testID={`bot-lend-row-${row.terminal.terminalId}`}
+                onPress={() => onLend(row.terminal)}
+                className="active:bg-fill-selected"
               >
-                <AgentMark agent={row.agent} />
-                <View className="min-w-0 flex-1">
-                  <Text className="text-title font-medium text-fg">{row.title}</Text>
-                  {row.place !== "" && <Text className="text-body text-fg-muted">{row.place}</Text>}
-                  {row.note !== undefined && <Text className="text-body text-fg">{row.note}</Text>}
-                  {row.problem !== undefined && (
-                    <Text accessibilityRole="alert" className="text-body text-danger">
-                      {row.problem}
+                <View className="mx-[18px] h-[0.5px] bg-line-hair" />
+                <View className="flex-row items-start gap-3 px-[18px] py-3">
+                  <AgentMark agent={row.agent} />
+                  <View className="min-w-0 flex-1">
+                    <Text className={`text-callout ${row.off ? "text-fg-disabled" : "text-fg"}`}>
+                      <Text className="font-medium">{row.title}</Text>
+                      <Text className="text-body text-fg-muted">{`  ${row.place}`}</Text>
                     </Text>
-                  )}
+                    {row.note !== undefined && (
+                      <Text className="text-body text-fg-muted">{row.note}</Text>
+                    )}
+                    {row.problem !== undefined && (
+                      <Text accessibilityRole="alert" className="text-body text-danger">
+                        {row.problem}
+                      </Text>
+                    )}
+                  </View>
                 </View>
-                <Button
-                  size="regular"
-                  variant="secondary"
-                  disabled={row.off}
-                  accessibilityLabel={`Lend ${row.title}`}
-                  testID={`bot-lend-row-${row.terminal.terminalId}`}
-                  onPress={() => onLend(row.terminal)}
-                >
-                  Lend
-                </Button>
-              </View>
+              </Pressable>
             ))}
           </View>
-          {view.others !== undefined && (
-            <Text className="mt-3.5 text-body text-fg-muted">{view.others}</Text>
-          )}
+          {view.others !== undefined && <CardEffect>{view.others}</CardEffect>}
           {view.offline !== undefined && <CardOffline text={view.offline} />}
-          <Button
-            full
-            variant="ghost"
-            className="mt-3"
-            disabled={view.offline !== undefined}
-            testID="bot-lend-dismiss"
-            onPress={onDismiss}
-          >
-            None of these
-          </Button>
+          <View className="-mb-2.5 mt-1">
+            <CardQuietButton
+              disabled={view.offline !== undefined}
+              testID="bot-lend-dismiss"
+              onPress={onDismiss}
+            >
+              None of these
+            </CardQuietButton>
+          </View>
         </>
       )}
-    </Surface>
+    </CardSurface>
+  );
+}
+
+/** The line in the text that is left of a proposal. */
+export function LentLine({ title, note }: { readonly title: string; readonly note: string }) {
+  return (
+    <Text testID="bot-lend-settled" className="text-body text-fg-muted">
+      <Text className="font-medium">Lent</Text>
+      {` ${title} `}
+      <Text className="text-label">{note}</Text>
+    </Text>
   );
 }
 

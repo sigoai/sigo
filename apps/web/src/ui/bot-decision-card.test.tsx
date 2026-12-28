@@ -2,7 +2,21 @@ import type { BotDecisionCardView } from "@sigo/bots/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import { BotDecisionCard } from "./bot-decision-card.tsx";
+import { BotDecisionCard, type BotDecisionCardProps } from "./bot-decision-card.tsx";
+
+function Card(props: Partial<BotDecisionCardProps> & Pick<BotDecisionCardProps, "card">) {
+  return (
+    <BotDecisionCard
+      currentDeviceLabel="MacBook Pro"
+      when="2m"
+      botName="Iris"
+      onAnswer={() => undefined}
+      {...props}
+    />
+  );
+}
+
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 
 const baseGuardrail: BotDecisionCardView = {
   id: "card_g_1",
@@ -69,10 +83,10 @@ describe("BotDecisionCard", () => {
         },
       },
     };
-    render(<BotDecisionCard card={card} onAnswer={onAnswer} onOpenOutside={onOpenOutside} />);
+    render(<Card card={card} onAnswer={onAnswer} onOpenOutside={onOpenOutside} />);
     fireEvent.click(screen.getByRole("button", { name: "Asked by Mei in #eng (Telegram)" }));
     expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group_1");
-    expect(screen.getByText("Proposed Task")).toBeVisible();
+    expect(screen.getByRole("region", { name: /^Proposed Task: Speed up/ })).toBeVisible();
     expect(screen.getByText("It is done when")).toBeVisible();
     expect(screen.getByText("Keep the same totals")).toBeVisible();
     const start = screen.getByRole("button", { name: "Start" });
@@ -91,7 +105,7 @@ describe("BotDecisionCard", () => {
     });
   });
 
-  test("a Guardrail caused by text from outside says so in plain words and leads to Bot settings", () => {
+  test("a Guardrail caused by text from outside says so in plain words and leads to Settings", () => {
     const onOpenBotSettings = vi.fn();
     const outside: BotDecisionCardView = {
       ...baseGuardrail,
@@ -102,101 +116,83 @@ describe("BotDecisionCard", () => {
         detail: "The Bot's context includes untrusted external content",
       },
     };
-    const { rerender } = render(
-      <BotDecisionCard card={outside} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
-    );
-    const text = screen.getByRole("region", { name: /Guardrail/i }).textContent;
+    const { rerender } = render(<Card card={outside} onOpenBotSettings={onOpenBotSettings} />);
+    const text = screen.getByRole("region", { name: /Needs your approval/ }).textContent;
     expect(text).toContain("Iris received text from outside");
-    expect(text).toContain("start fresh in Bot settings");
     expect(text).not.toMatch(/taint|untrusted/i);
-    fireEvent.click(screen.getByRole("button", { name: "Open Bot settings" }));
+    fireEvent.click(button("Open Settings"));
     expect(onOpenBotSettings).toHaveBeenCalledOnce();
 
     // Starting fresh would not end any other rule.
-    rerender(
-      <BotDecisionCard card={baseGuardrail} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
-    );
-    expect(screen.queryByRole("button", { name: "Open Bot settings" })).toBeNull();
+    rerender(<Card card={baseGuardrail} onOpenBotSettings={onOpenBotSettings} />);
+    expect(screen.getByText(/No unapproved merge to main branch/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
   });
 
-  test("Guardrail with a long action cannot be approved before the full text was shown", () => {
+  test("a Guardrail with a long action cannot be approved before the full text was shown", () => {
     const onAnswer = vi.fn();
-    const { rerender } = render(<BotDecisionCard card={longGuardrail} onAnswer={onAnswer} />);
-    const cardEl = screen.getByRole("region", { name: /Guardrail/i });
-    const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: /Approve/i });
+    const { rerender } = render(<Card card={longGuardrail} onAnswer={onAnswer} />);
+    const card = screen.getByRole("region", { name: /Needs your approval/ });
 
     expect(screen.queryByText(/rm -rf/)).toBeNull();
     expect(screen.getByText("Cut here. 220 more characters")).toBeTruthy();
-    expect(approve().disabled).toBe(true);
-    fireEvent.keyDown(cardEl, { key: "Enter", metaKey: true });
+    expect(button(/Approve/).disabled).toBe(true);
+    fireEvent.keyDown(card, { key: "Enter", metaKey: true });
     expect(onAnswer).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
+    fireEvent.click(button("Show full text"));
     expect(screen.getByText(longCommand)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Pending action" }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "What it will do" }));
 
     // Another version can hold other text.
-    rerender(<BotDecisionCard card={{ ...longGuardrail, version: 2 }} onAnswer={onAnswer} />);
-    expect(approve().disabled).toBe(true);
+    rerender(<Card card={{ ...longGuardrail, version: 2 }} onAnswer={onAnswer} />);
+    expect(button(/Approve/).disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
-    fireEvent.click(approve());
-    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
-      decision: "approve",
-      fullTextOpened: true,
-    });
+    fireEvent.click(button("Show full text"));
+    fireEvent.click(button(/Approve/));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "approve", fullTextOpened: true });
   });
 
   test("Cmd+Enter on the Approve button answers once", () => {
     const onAnswer = vi.fn();
-    render(<BotDecisionCard card={baseGuardrail} onAnswer={onAnswer} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: /Approve/i }), {
-      key: "Enter",
-      metaKey: true,
-    });
+    render(<Card card={baseGuardrail} onAnswer={onAnswer} />);
+    fireEvent.keyDown(button(/Approve/), { key: "Enter", metaKey: true });
     expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
-  test("Guardrail whose text an older computer may have cut can only be declined", () => {
+  test("a Guardrail whose text an older computer may have cut can only be declined", () => {
+    const onAnswer = vi.fn();
     const card = {
       ...baseGuardrail,
       payload: { ...baseGuardrail.payload, actionCommand: "a".repeat(400) },
     } as BotDecisionCardView;
-    render(<BotDecisionCard card={card} onAnswer={vi.fn()} />);
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/i }).disabled).toBe(true);
+    render(<Card card={card} onAnswer={onAnswer} />);
+    expect(button(/Approve/).disabled).toBe(true);
     expect(screen.getByText(/may be cut/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Decline/i }).disabled).toBe(
-      false,
-    );
+    fireEvent.click(button("Decline"));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "reject" });
   });
 
-  test("Guardrail approves on click or Cmd+Enter and never approves on bare Enter", () => {
+  test("a Guardrail approves on click or Cmd+Enter and never on bare Enter", () => {
     const onAnswer = vi.fn();
-    render(<BotDecisionCard card={baseGuardrail} onAnswer={onAnswer} />);
+    render(<Card card={baseGuardrail} onAnswer={onAnswer} />);
+    const card = screen.getByRole("region", { name: /Needs your approval/ });
 
-    const cardEl = screen.getByRole("region", { name: /Guardrail/i });
-    const approveBtn = screen.getByRole("button", { name: /Approve/i });
-
-    // Bare Enter on card or Approve button must NEVER approve.
-    fireEvent.keyDown(cardEl, { key: "Enter" });
-    fireEvent.keyDown(approveBtn, { key: "Enter" });
+    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.keyDown(button(/Approve/), { key: "Enter" });
     expect(onAnswer).not.toHaveBeenCalled();
 
-    // Cmd+Enter (Meta+Enter) approves explicitly.
-    fireEvent.keyDown(cardEl, { key: "Enter", metaKey: true });
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
+    fireEvent.keyDown(card, { key: "Enter", metaKey: true });
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "approve", fullTextOpened: true });
 
-    // Explicit click approves as well.
-    fireEvent.click(approveBtn);
+    fireEvent.click(button(/Approve/));
     expect(onAnswer).toHaveBeenCalledTimes(2);
   });
 
-  test("Question card selects quick option and supports inline quoted reply", () => {
+  test("a question takes an option by click or by its number, and no number while a message is written", () => {
     const onAnswer = vi.fn();
-    const onReply = vi.fn();
-    const questionCard: BotDecisionCardView = {
+    const card: BotDecisionCardView = {
       id: "card_q_1",
       botId: "bot_1",
       conversationId: "bot_1",
@@ -208,60 +204,88 @@ describe("BotDecisionCard", () => {
         title: "Safari pay button",
         prompt: "Fix Safari only or both?",
         options: [
-          { key: "1", label: "Safari only" },
-          { key: "2", label: "Both browsers" },
+          { key: "safari", label: "Safari only" },
+          { key: "both", label: "Both browsers" },
         ],
       },
       createdAt: 1_000,
       updatedAt: 1_000,
     };
-
-    render(<BotDecisionCard card={questionCard} onAnswer={onAnswer} onReply={onReply} />);
-    fireEvent.click(screen.getByRole("button", { name: /Safari only/i }));
-    expect(onAnswer).toHaveBeenCalledWith({
+    const { rerender } = render(<Card card={card} onAnswer={onAnswer} />);
+    fireEvent.click(button(/Safari only/));
+    expect(onAnswer).toHaveBeenLastCalledWith({
       kind: "option",
-      optionKey: "1",
+      optionKey: "safari",
       label: "Safari only",
     });
+    const region = screen.getByRole("region", { name: "Safari pay button" });
+    fireEvent.keyDown(region, { key: "2" });
+    expect(onAnswer).toHaveBeenLastCalledWith({
+      kind: "option",
+      optionKey: "both",
+      label: "Both browsers",
+    });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Reply$/i }));
-    const input = screen.getByRole("textbox", { name: /Reply to decision/i });
-    fireEvent.change(input, { target: { value: "Check Safari 17 first" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
-    expect(onReply).toHaveBeenCalledWith("Check Safari 17 first");
+    rerender(<Card card={card} keys={false} onAnswer={onAnswer} />);
+    fireEvent.keyDown(region, { key: "1" });
+    expect(onAnswer).toHaveBeenCalledTimes(2);
   });
 
-  test("Collapsed resolvedElsewhere and Expired states render accurately with disabled actions", () => {
-    const resolved: BotDecisionCardView = {
-      ...baseGuardrail,
-      status: "answered",
-      version: 2,
-      answer: { decision: "approve" },
-      answeredBy: "iPhone",
-      settledAt: 2_000,
-    };
+  test("nothing can be answered while an answer is on its way or the computer is away", () => {
+    const onAnswer = vi.fn();
+    const { rerender } = render(<Card card={baseGuardrail} pending onAnswer={onAnswer} />);
+    expect(button(/Approve/).disabled).toBe(true);
+    expect(button("Decline").disabled).toBe(true);
 
+    rerender(<Card card={baseGuardrail} offlineComputer="Studio" onAnswer={onAnswer} />);
+    expect(screen.getByText("Studio is offline")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("region"), { key: "Enter", metaKey: true });
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    rerender(<Card card={baseGuardrail} problem="Not sent. Try again." onAnswer={onAnswer} />);
+    expect(screen.getByText("Not sent. Try again.")).toBeTruthy();
+    expect(button(/Approve/).disabled).toBe(false);
+  });
+
+  test("a settled card is one line that says who answered, and opens without its buttons", () => {
     const { rerender } = render(
-      <BotDecisionCard card={resolved} currentDeviceLabel="MacBook Pro" timeLabel="2 min ago" />,
+      <Card
+        card={{
+          ...baseGuardrail,
+          status: "answered",
+          version: 2,
+          answer: { decision: "approve" },
+          answeredBy: "iPhone",
+          settledAt: 2_000,
+        }}
+      />,
     );
-    expect(screen.getByText(/Approved on iPhone/)).toBeDefined();
+    const line = screen.getByRole("button", { name: /Approved/ });
+    expect(line.textContent).toContain("Answered on iPhone \u00b7 2m");
+    fireEvent.click(line);
+    expect(screen.getByText("git merge origin/main && git push origin main")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 
-    const expired: BotDecisionCardView = {
-      ...baseGuardrail,
-      status: "expired",
-      version: 2,
-      staleReason: "Expired · the turn was stopped",
-      settledAt: 2_000,
-    };
-    rerender(<BotDecisionCard card={expired} />);
-    expect(screen.getByText(/Expired · the turn was stopped/)).toBeDefined();
-    expect(screen.getByRole("button", { name: /Approve/i })).toHaveProperty("disabled", true);
+    rerender(
+      <Card
+        card={{
+          ...baseGuardrail,
+          status: "expired",
+          version: 2,
+          staleReason: "The turn was stopped",
+          settledAt: 2_000,
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /No longer needed/ }).textContent).toContain(
+      "The turn was stopped",
+    );
+    expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
   });
 
-  test("an old card about a task is one line without actions", () => {
+  test("an old card about a task is history, whether or not somebody answered it", () => {
     const { rerender } = render(
-      <BotDecisionCard
-        onAnswer={vi.fn()}
+      <Card
         card={{
           id: "card_d_1",
           botId: "bot_1",
@@ -276,11 +300,11 @@ describe("BotDecisionCard", () => {
         }}
       />,
     );
-    expect(screen.getByText("Safari pay button · This is now a Task of the Bot.")).toBeVisible();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(button(/Safari pay button/).textContent).toContain("This is now a Task of the Bot.");
 
     rerender(
-      <BotDecisionCard
+      <Card
         card={{
           id: "card_e_1",
           botId: "bot_1",
@@ -296,12 +320,12 @@ describe("BotDecisionCard", () => {
         }}
       />,
     );
-    expect(screen.getByRole("region", { name: "Failed Coupon rules" })).toBeVisible();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(button(/Coupon rules/).textContent).toContain("Task canceled");
   });
 });
 
-describe("BotDecisionCard turn Error cards (decision 0122)", () => {
+describe("BotDecisionCard of a turn without an answer (decision 0122)", () => {
   const modelFailure: BotDecisionCardView = {
     id: "card_e_model",
     botId: "bot_1",
@@ -324,39 +348,29 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
     updatedAt: 1_000,
   };
 
-  test("a model failure shows the cause, the agent's last output, and Retry / Open model settings", () => {
+  test("a model failure shows the last output of the agent, Retry and another model", () => {
     const onAnswer = vi.fn();
-    const onOpenModelSettings = vi.fn();
-    render(
-      <BotDecisionCard
-        card={modelFailure}
-        botName="Iris"
-        onAnswer={onAnswer}
-        onOpenModelSettings={onOpenModelSettings}
-      />,
+    const onUseAnotherModel = vi.fn();
+    render(<Card card={modelFailure} onAnswer={onAnswer} onUseAnotherModel={onUseAnotherModel} />);
+
+    expect(screen.getByRole("region", { name: "Iris did not get an answer" })).toBeTruthy();
+    expect(screen.getByLabelText("What codex said").textContent).toBe(
+      "error: stream disconnected\nerror: Codex exited (code 1)",
     );
-
-    expect(
-      screen.getByRole("region", { name: "Failed Codex stopped before answering" }),
-    ).toBeTruthy();
-    expect(screen.getByText("Last output from codex")).toBeTruthy();
-    expect(screen.getByText(/error: stream disconnected/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
-    expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
+    fireEvent.click(button("Use another model"));
+    expect(onUseAnotherModel).toHaveBeenCalledOnce();
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(button("Retry"));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "retry" });
   });
 
-  test("an interrupted turn quotes the unanswered message and offers Dismiss / Retry", () => {
+  test("an interrupted turn quotes the unanswered message and offers Dismiss and Retry", () => {
     const onAnswer = vi.fn();
     render(
-      <BotDecisionCard
-        botName="Iris"
+      <Card
         onAnswer={onAnswer}
         card={{
           ...modelFailure,
-          id: "card_e_int",
           payload: {
             title: "Your message was interrupted",
             summary: "Sigo restarted on MacBook Pro while Iris was answering.",
@@ -369,10 +383,11 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
         }}
       />,
     );
-
-    expect(screen.getByText("Check the JPY rounding")).toBeTruthy();
-    expect(screen.getByText(/Iris does not rerun it on its own/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.getByRole("group", { name: "Your message" }).textContent).toBe(
+      "Check the JPY rounding",
+    );
+    expect(button("Retry").disabled).toBe(false);
+    fireEvent.click(button("Dismiss"));
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
   });
 
@@ -380,27 +395,23 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
     const onAnswer = vi.fn();
     const { retryItemId: _, ...payload } = modelFailure.payload;
     render(
-      <BotDecisionCard
-        botName="Iris"
+      <Card
         onAnswer={onAnswer}
         card={{ ...modelFailure, kind: "error", payload: { ...payload, retryTurnId: "turn_1" } }}
       />,
     );
-    expect(screen.queryByText(/your last message/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByText(/your message/)).toBeNull();
+    fireEvent.click(button("Retry"));
     expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
   });
 
-  test("a Routine turn failure has no Retry: Open model settings and Dismiss only", () => {
+  test("a Routine turn failure has no Retry, only another model and Dismiss", () => {
     const onAnswer = vi.fn();
     render(
-      <BotDecisionCard
-        botName="Iris"
+      <Card
         onAnswer={onAnswer}
-        onOpenModelSettings={() => undefined}
         card={{
           ...modelFailure,
-          id: "card_e_routine",
           payload: {
             title: "Codex stopped before answering",
             summary: "Codex exited with code 3.",
@@ -411,22 +422,18 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
         }}
       />,
     );
-
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open model settings" })).toBeTruthy();
-    expect(screen.queryByText(/Retry sends your last message again/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/Retry sends/)).toBeNull();
+    expect(button("Use another model").disabled).toBe(false);
+    fireEvent.click(button("Dismiss"));
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
   });
 
   test("an interrupted Routine turn offers Dismiss without Retry", () => {
     render(
-      <BotDecisionCard
-        botName="Iris"
-        onAnswer={() => undefined}
+      <Card
         card={{
           ...modelFailure,
-          id: "card_e_routine_int",
           payload: {
             title: "A Routine was interrupted",
             summary: "Sigo restarted on MacBook Pro while Iris was working on a Routine.",
@@ -437,15 +444,13 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
         }}
       />,
     );
-
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
-    expect(screen.queryByText(/Retry sends it again/)).toBeNull();
+    expect(button("Dismiss").disabled).toBe(false);
   });
 
-  test("a retried card collapses to 'You retried the message'", () => {
+  test("a retried card becomes the line that it was sent again", () => {
     render(
-      <BotDecisionCard
+      <Card
         card={{
           ...modelFailure,
           status: "answered",
@@ -454,6 +459,7 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
         }}
       />,
     );
-    expect(screen.getByText("You retried the message")).toBeTruthy();
+    expect(button(/Sent again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });

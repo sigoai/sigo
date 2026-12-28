@@ -7,12 +7,6 @@ import { uploadWorkspaceAttachment, validateAttachmentFile } from "../tasks/task
 import { extractImageFiles, textEncoder } from "../tasks/task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "../tasks/task-collab-image.tsx";
 import { presenceKeyForUser, type JoinOrderPresencePalette } from "./document-presence.ts";
-import {
-  filterDocumentSlashItems,
-  findDocumentSlashCommand,
-  type ActiveDocumentSlashCommand,
-  type DocumentSlashItem,
-} from "./document-slash-menu.tsx";
 
 // Caret/selection DOM renderers and attachment upload orchestration for Document collaborative editing (Decision 0077).
 
@@ -98,60 +92,6 @@ export function renderDocumentPresenceCaret(
     cursor.appendChild(label);
   }
   return cursor;
-}
-
-export interface DocumentSlashState {
-  readonly command: ActiveDocumentSlashCommand;
-  readonly items: readonly DocumentSlashItem[];
-  readonly selectedIndex: number;
-}
-
-export function resolveDocumentSlashState(
-  editor: Editor,
-  readOnly: boolean,
-  previous: DocumentSlashState | null,
-  dismissedFrom: number | null,
-): { readonly next: DocumentSlashState | null; readonly resetDismissed: boolean } {
-  const found = readOnly ? null : findDocumentSlashCommand(editor);
-  if (!found) return { next: null, resetDismissed: true };
-  if (dismissedFrom === found.from) return { next: null, resetDismissed: false };
-  const items = filterDocumentSlashItems(found.query);
-  if (items.length === 0) return { next: null, resetDismissed: false };
-  const selectedIndex =
-    previous?.command.from === found.from ? Math.min(previous.selectedIndex, items.length - 1) : 0;
-  return { next: { command: found, items, selectedIndex }, resetDismissed: false };
-}
-
-export function handleDocumentSlashKeyDown(
-  event: KeyboardEvent,
-  active: DocumentSlashState | null,
-  readOnly: boolean,
-  actions: {
-    readonly onMoveIndex: (next: number) => void;
-    readonly onSelect: (command: ActiveDocumentSlashCommand, item: DocumentSlashItem) => void;
-    readonly onDismiss: () => void;
-  },
-): boolean {
-  if (!active || readOnly) return false;
-  const { items, selectedIndex, command } = active;
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    const delta = event.key === "ArrowDown" ? 1 : -1;
-    actions.onMoveIndex((selectedIndex + delta + items.length) % items.length);
-    return true;
-  }
-  if (event.key === "Enter") {
-    event.preventDefault();
-    const chosen = items[selectedIndex];
-    if (chosen) actions.onSelect(command, chosen);
-    return true;
-  }
-  if (event.key === "Escape") {
-    event.preventDefault();
-    actions.onDismiss();
-    return true;
-  }
-  return false;
 }
 
 export function renderDocumentPresenceSelection(

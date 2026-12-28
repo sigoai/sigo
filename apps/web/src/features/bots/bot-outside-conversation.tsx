@@ -14,77 +14,68 @@ import {
 import { useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 
-import { BotAvatar, cn, Skeleton, StatusDot } from "../../ui/index.ts";
+import { BotAvatar, Skeleton, StatusDot } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import { thinScrollPointer } from "../../ui/lib/thin-scroll.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
-import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
-import type { BotMaterialsPage, BotHomeView } from "./bot-home-view.ts";
+import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomePage } from "./bot-home-card.tsx";
+import { BOT_HOME_TITLES, type BotHomeView } from "./bot-home-view.ts";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BotSettingsNote,
   BotSettingsRowText,
   BotSettingsSection,
-  ShowAllRow,
 } from "./bot-settings-section.tsx";
 
 const EMPTY: readonly OutsideConversation[] = [];
 
-export function OutsideMaterials({
+/** What people asked the Bot in a chat app, to read along (decisions 0219 and 0225): every conversation, or one. */
+export function OutsidePages({
   bot,
   target,
   initial,
   offline,
   saved,
-  page,
-  onViewChange,
+  id,
+  onOpen,
 }: {
   readonly bot: BotSummary;
   readonly target: BotActionTarget;
   readonly initial: readonly OutsideConversation[] | undefined;
   readonly offline: boolean;
   readonly saved: readonly OutsideWindow[] | undefined;
-  readonly page: BotMaterialsPage | undefined;
-  readonly onViewChange: (view: BotHomeView) => void;
+  /** The conversation that is open. One that is not known here leaves the list. */
+  readonly id: string | undefined;
+  readonly onOpen: (view: BotHomeView) => void;
 }) {
   const conversations = useOutsideList(target, bot.id, initial ?? EMPTY, offline);
-  const back = () => onViewChange({ tab: "materials" });
-  const openList = () => onViewChange({ tab: "materials", page: { kind: "outsideList" } });
-  const all = page?.kind === "outsideList";
-  const list = (
-    <OutsideList
-      botName={bot.name}
-      conversations={conversations}
-      offline={offline}
-      all={all}
-      onShowAll={openList}
-      onOpen={(id) =>
-        onViewChange({ tab: "materials", page: { kind: "outside", id, fromList: all } })
-      }
-    />
-  );
-  if (page?.kind === "outside") {
-    const outside = conversations.find(({ id }) => id === page.id);
-    if (outside)
-      return (
-        <OutsidePage
-          key={outside.id}
-          bot={bot}
-          target={target}
-          outside={outside}
-          offline={offline}
-          saved={saved?.find(({ id }) => id === outside.id)}
-          onBack={page.fromList ? openList : back}
-        />
-      );
-  } else if (!all) return list;
+  const outside = conversations.find((conversation) => conversation.id === id);
+  if (outside)
+    return (
+      <OutsidePage
+        key={outside.id}
+        bot={bot}
+        target={target}
+        outside={outside}
+        offline={offline}
+        saved={saved?.find((window) => window.id === outside.id)}
+        onBack={() => onOpen({ page: "outsideList" })}
+      />
+    );
   return (
-    <>
-      <BotHomeCardBar onBack={back}>
-        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Outside conversations</h2>
-      </BotHomeCardBar>
-      <BotHomeCardBody>{list}</BotHomeCardBody>
-    </>
+    <BotHomePage
+      title={BOT_HOME_TITLES.outsideList}
+      to={BOT_HOME_TITLES.knowledge}
+      onBack={() => onOpen({ page: "knowledge" })}
+    >
+      <OutsideList
+        botName={bot.name}
+        conversations={conversations}
+        offline={offline}
+        onOpen={(opened) => onOpen({ page: "outside", id: opened })}
+      />
+    </BotHomePage>
   );
 }
 
@@ -92,31 +83,27 @@ export function OutsideList({
   botName,
   conversations,
   offline,
-  all,
   onOpen,
-  onShowAll,
 }: {
   readonly botName: string;
   readonly conversations: readonly OutsideConversation[];
   readonly offline: boolean;
-  readonly all: boolean;
   readonly onOpen: (id: string) => void;
-  readonly onShowAll: () => void;
 }) {
   const now = useNow();
-  const sorted = [...conversations].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  const rows = (
-    <>
+  return (
+    <BotSettingsSection label={BOT_HOME_TITLES.outsideList} quiet>
       {offline && (
         <BotSettingsNote>
           Computer offline. These are the conversations this device has.
         </BotSettingsNote>
       )}
-      {!sorted.length && (
+      {!conversations.length && (
         <BotSettingsNote>What people ask {botName} in a chat app shows up here.</BotSettingsNote>
       )}
-      {(all ? sorted : sorted.slice(0, 2)).map(
-        ({ id, title, sourceLabel, ended, lastActivityAt, working }) => (
+      {conversations
+        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
+        .map(({ id, title, sourceLabel, ended, lastActivityAt, working }) => (
           <button
             key={id}
             type="button"
@@ -124,7 +111,8 @@ export function OutsideList({
             onClick={() => onOpen(id)}
           >
             <BotSettingsRowText
-              title={<bdi className={cn(offline && "text-fg-muted")}>{title}</bdi>}
+              title={<bdi>{title}</bdi>}
+              soft={offline}
               sub={
                 <span className="truncate text-fg-muted">
                   {ended && "Ended · "}
@@ -142,14 +130,9 @@ export function OutsideList({
               </span>
             )}
           </button>
-        ),
-      )}
-      {!all && sorted.length > 2 && (
-        <ShowAllRow count={sorted.length} slot="bot-outside-show-all" onShow={onShowAll} />
-      )}
-    </>
+        ))}
+    </BotSettingsSection>
   );
-  return all ? rows : <BotSettingsSection label="Outside conversations">{rows}</BotSettingsSection>;
 }
 
 export function OutsidePage({
@@ -172,7 +155,7 @@ export function OutsidePage({
   const [confirming, setConfirming] = useState(false);
   return (
     <>
-      <BotHomeCardBar onBack={onBack}>
+      <BotHomeCardBar to={BOT_HOME_TITLES.outsideList} onBack={onBack}>
         <h2 className={BOT_HOME_BAR_TITLE_CLASS}>
           <bdi className="truncate">{outside.title}</bdi>
         </h2>
@@ -322,7 +305,7 @@ function OutsideMessages({
   const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });
   const now = useNow(true, transcript.activeTurn ? "second" : "minute");
   return (
-    <div ref={scrollRef} className="min-h-0 overflow-y-auto">
+    <div ref={scrollRef} {...thinScrollPointer} className="thin-scroll min-h-0 overflow-y-auto">
       <div ref={contentRef}>
         <p className="m-0 pr-4 pl-11 text-label wrap-anywhere text-fg-subtle">
           <bdi>{sourceLabel}</bdi>

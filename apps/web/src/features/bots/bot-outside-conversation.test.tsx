@@ -1,57 +1,18 @@
-import { createTestQueryClient } from "@sigo/state/testing";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import type { ComponentProps } from "react";
 import { describe, expect, test, vi } from "vitest";
 
-import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
-import { createModalStackStore } from "../../ui/modal-stack-store.ts";
-import { BotHomePanel } from "./bot-home-panel.tsx";
-import type { BotHomeView } from "./bot-home-view.ts";
-import { homeTasks, idleLivePreview, sampleBot } from "./testing/home-tasks.ts";
+import { HomePanel } from "./testing/home-panel.tsx";
+import { homeTasks } from "./testing/home-tasks.ts";
+import { iris } from "./testing/iris.ts";
 
-function show(
+const show = (
   tasks: ReturnType<typeof homeTasks>,
-  extra: Partial<React.ComponentProps<typeof BotHomePanel>>,
-) {
-  function Panel() {
-    const [view, setView] = useState<BotHomeView>({ tab: "materials" });
-    return (
-      <BotHomePanel
-        environmentId={sampleBot.environmentId}
-        bot={sampleBot}
-        tasks={tasks}
-        view={view}
-        onViewChange={setView}
-        livePreview={idleLivePreview}
-        documents={[]}
-        savingDocument={false}
-        updatingBot={false}
-        updatingPolicy={false}
-        deletingBot={false}
-        onShowTask={() => undefined}
-        onWrite={() => undefined}
-        onSaveDocument={async () => undefined}
-        onTogglePause={() => undefined}
-        onUpdateAutonomy={() => undefined}
-        onDelete={() => undefined}
-        {...extra}
-      />
-    );
-  }
-  render(
-    <ModalStackProvider store={createModalStackStore()}>
-      <QueryClientProvider client={createTestQueryClient()}>
-        <Panel />
-      </QueryClientProvider>
-    </ModalStackProvider>,
-  );
-}
-
-vi.mock("../skills/bot-skills-section.tsx", () => ({ BotSkillsSection: () => null }));
+  extra: Partial<ComponentProps<typeof HomePanel>>,
+) => render(<HomePanel first={{ page: "outsideList" }} {...extra} tasks={tasks} />);
 
 describe("Outside conversations in Bot home", () => {
-  test("opens one Outside conversation over Materials and stops only its turn", async () => {
+  test("opens one Outside conversation and stops only its turn", async () => {
     const outside = {
       id: "group_1",
       title: "The payout export times out",
@@ -67,7 +28,7 @@ describe("Outside conversations in Bot home", () => {
           {
             kind: "user_message",
             id: "item_1",
-            botId: sampleBot.id,
+            botId: iris.id,
             conversationId: outside.id,
             seq: 1,
             createdAt: 5000,
@@ -88,7 +49,7 @@ describe("Outside conversations in Bot home", () => {
         compactedThroughSeq: 0,
       };
     });
-    show(homeTasks([], [], reply), { outsideConversations: [outside] });
+    show(homeTasks([], reply), { outsideConversations: [outside] });
     fireEvent.click(screen.getByRole("button", { name: /The payout export times out/ }));
     const transcript = await screen.findByRole("region", {
       name: "Conversation in #eng (Telegram)",
@@ -101,7 +62,7 @@ describe("Outside conversations in Bot home", () => {
       expect(reply).toHaveBeenCalledWith(
         expect.objectContaining({
           method: "StopBotTurn",
-          input: { botId: sampleBot.id, conversationId: outside.id, turnId: "turn_1" },
+          input: { botId: iris.id, conversationId: outside.id, turnId: "turn_1" },
         }),
       ),
     );
@@ -117,7 +78,7 @@ describe("Outside conversations in Bot home", () => {
       ended: false,
     };
     const reply = vi.fn();
-    const tasks = homeTasks([], [], reply);
+    const tasks = homeTasks([], reply);
     show(
       { ...tasks, place: { ...tasks.place, live: false } },
       {
@@ -131,7 +92,7 @@ describe("Outside conversations in Bot home", () => {
                 kind: "user_message",
                 id: "item_1",
                 speaker: "Mei",
-                botId: sampleBot.id,
+                botId: iris.id,
                 conversationId: outside.id,
                 seq: 3,
                 createdAt: 5000,
@@ -161,7 +122,7 @@ describe("Outside conversations in Bot home", () => {
       working: false,
       ended: false,
     };
-    const base = { botId: sampleBot.id, conversationId: outside.id, createdAt: 5000 };
+    const base = { botId: iris.id, conversationId: outside.id, createdAt: 5000 };
     let reset = false;
     const reply = vi.fn(({ method }: { method: string }) => {
       if (method === "StartCleanBotContext") {
@@ -201,7 +162,7 @@ describe("Outside conversations in Bot home", () => {
         compactedThroughSeq: reset ? 1 : 0,
       };
     });
-    show(homeTasks([], [], reply), { outsideConversations: [outside] });
+    show(homeTasks([], reply), { outsideConversations: [outside] });
     fireEvent.click(screen.getByRole("button", { name: /Export/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Start fresh in this conversation" }),
@@ -216,7 +177,7 @@ describe("Outside conversations in Bot home", () => {
     expect(reply).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "StartCleanBotContext",
-        input: { botId: sampleBot.id, conversationId: outside.id },
+        input: { botId: iris.id, conversationId: outside.id },
       }),
     );
     expect(screen.queryByRole("button", { name: "Start fresh in this conversation" })).toBeNull();

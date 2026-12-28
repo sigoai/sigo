@@ -29,6 +29,7 @@ const propertyButton =
 
 export function SubTaskRow({
   task,
+  hasNews = false,
   move,
   highlighted,
   statuses,
@@ -43,6 +44,8 @@ export function SubTaskRow({
   onUpdate,
 }: {
   readonly task: TaskRow;
+  /** This person has not read everything about it. */
+  readonly hasNews?: boolean;
   readonly move: SubTaskRowMove | undefined;
   readonly highlighted?: boolean | undefined;
   readonly statuses: readonly TaskStatusRow[];
@@ -179,6 +182,7 @@ export function SubTaskRow({
           status?.category === "completed" || status?.category === "canceled"
             ? "text-fg-muted"
             : "text-fg",
+          hasNews && "font-semibold",
         )}
         title={task.title}
       >
