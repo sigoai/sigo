@@ -239,7 +239,7 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
 ]);
 export type AccountNotification = z.infer<typeof accountNotificationSchema>;
 
-/** The comment that names the person and has waited longest in one Workspace (ADR-0112). */
+/** The comment of one Task that names the person and that they have not read (ADR-0112). */
 export const waitingMentionSchema: z.ZodObject<{
   taskNumber: z.ZodNumber;
   taskTitle: z.ZodString;
@@ -263,7 +263,23 @@ export const waitingMentionSchema: z.ZodObject<{
 });
 export type WaitingMention = z.infer<typeof waitingMentionSchema>;
 
-/** Who waits for the person in one Workspace, whether or not it is open. */
+/** How many Tasks one summary names. A person who has more is not helped by the exact number. */
+export const WAITING_MENTIONS_MAX = 100;
+
+/**
+ * What the store of a Workspace publishes about one person: the mention that has waited longest, and the other
+ * Tasks after it. A summary from before `later` names the first one only.
+ */
+export const waitingMentionSummarySchema: z.ZodObject<
+  (typeof waitingMentionSchema)["shape"] & {
+    later: z.ZodOptional<z.ZodArray<typeof waitingMentionSchema>>;
+  }
+> = waitingMentionSchema.extend({
+  later: z.array(waitingMentionSchema).optional(),
+});
+export type WaitingMentionSummary = z.infer<typeof waitingMentionSummarySchema>;
+
+/** Who waits for the person on one Task, whether or not its Workspace is open. */
 export const workspaceInboxMentionSchema: z.ZodObject<{
   workspace: typeof workspaceInboxWorkspaceSchema;
   taskKey: z.ZodString;
@@ -296,7 +312,7 @@ export const workspaceInboxOutputSchema: z.ZodObject<{
   items: z.array(workspaceInboxItemSchema),
   notifications: z.array(accountNotificationSchema),
   // A field of its own: installed clients refuse the whole Inbox for a `kind` that they do not know.
-  /** One for each Workspace where somebody waits, the longest wait first. Absent when nobody does. */
+  /** One for each Task where somebody waits, the longest wait first. Absent when nobody does. */
   mentions: z.array(workspaceInboxMentionSchema).optional(),
 });
 export type WorkspaceInboxOutput = z.infer<typeof workspaceInboxOutputSchema>;

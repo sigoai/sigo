@@ -59,6 +59,7 @@ function followCatalog(
     if (event.kind === "snapshot" || event.kind === "bots_updated") {
       // Any of them can have changed, and an answer on another device is one of the reasons.
       void client.invalidateQueries({ queryKey: botQueryKeys.localTasks(key) });
+      void client.invalidateQueries({ queryKey: botQueryKeys.cards(key) });
     }
     if (inbox) setBotInbox(client, target, event.revision, inbox);
   };

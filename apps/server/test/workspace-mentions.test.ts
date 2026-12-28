@@ -109,6 +109,18 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   for (const other of [bea, cem])
     expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
 
+  // Each Task counts, also the second one of the same Workspace.
+  await s.send(bea, payments.id, "create", { id: "refund", title: "Refund" });
+  await s.send(bea, payments.id, "postComment", {
+    id: "third",
+    taskId: "refund",
+    body: `[@You](sigo://member/${ada.accountId})`,
+  });
+  await expect
+    .poll(async () => (await s.inbox(phone)).mentions?.map(({ taskKey }) => taskKey))
+    .toEqual(["PAY-1", "CRIT-1", "PAY-2"]);
+  await s.send(ada, payments.id, "markUpdatesRead", { taskIds: ["refund"], through: 1_000 });
+
   // Reading on one device settles it on all.
   await s.send(ada, payments.id, "markUpdatesRead", { taskIds: ["task"], through: 1_000 });
   await expect

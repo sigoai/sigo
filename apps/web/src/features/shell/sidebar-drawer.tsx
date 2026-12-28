@@ -25,6 +25,8 @@ export interface SidebarDrawer {
   readonly layout: ShellLayout;
   readonly toggleRef: RefObject<HTMLButtonElement | null>;
   readonly toggle: () => void;
+  /** Shows the sidebar when it is folded. */
+  readonly show: () => void;
   /** Closes the sidebar that lies over the page. */
   readonly close: () => void;
   /** A row was chosen: the same, but the page goes on from here. */
@@ -57,6 +59,9 @@ export function useSidebarDrawer(
     } catch {
       // Without storage the choice lasts as long as the page.
     }
+  }
+  function show() {
+    if (layout.sidebar === "folded") toggle();
   }
   function close() {
     setDrawer({ href, open: false });
@@ -94,7 +99,7 @@ export function useSidebarDrawer(
     };
   }, [over]);
 
-  return { layout, toggleRef, sidebarRef, pageRef, toggle, close, choose };
+  return { layout, toggleRef, sidebarRef, pageRef, toggle, show, close, choose };
 }
 
 /** One button at a fixed place of each layout, so it keeps the focus when it is pressed. */
