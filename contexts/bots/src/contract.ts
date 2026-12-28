@@ -243,7 +243,6 @@ export {
   listBotsResponseSchema,
   markBotReadRequestSchema,
   markBotReadResponseSchema,
-  partitionSidebarBots,
   publishBotSnapshotsResponseSchema,
   replyDecisionCardRequestSchema,
   replyDecisionCardResponseSchema,

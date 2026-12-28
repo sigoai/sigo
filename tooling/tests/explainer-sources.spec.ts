@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { openMyExplainers } from "./web-shell-page.ts";
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
@@ -69,7 +70,7 @@ test("shows source statuses and keeps the last comparison when no Computer is on
     }
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await openMyExplainers(page);
     const cases = [
       { label: "2 source files changed", detail: "2 of 3 source files changed" },
       { label: "No source changes", detail: "No changes in the 3 listed files" },

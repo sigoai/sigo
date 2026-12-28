@@ -192,7 +192,10 @@ async function captureProjectDesignStates(browser: Browser, platform: ProjectPla
     await projectRow(page, "Payments v2").getByRole("link").click();
     await expect(page.getByRole("heading", { name: "Payments v2", exact: true })).toBeVisible();
     await bar(false, false);
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "Projects", exact: true })
+      .click();
     await fixture.demoteMember();
     await expect(page.getByRole("button", { name: "New Project", exact: true })).toHaveCount(0);
     await expect(projectRow(page, "Payments v2")).toBeVisible();

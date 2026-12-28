@@ -21,7 +21,7 @@ export type InboxRefusal = "approval" | "revoked" | "update";
 
 export type InboxListGroup = InboxGroup | "pinned" | "snoozed";
 
-const GROUP_ORDER = ["pinned", "attention", "done", "active", "snoozed", "idle"] as const;
+const GROUP_ORDER = ["pinned", "attention", "active", "done", "snoozed", "idle"] as const;
 
 /** A computer whose agents cannot be opened or answered now, with what it last reported. */
 interface AwayComputer {

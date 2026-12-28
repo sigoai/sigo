@@ -16,9 +16,9 @@ import {
   spaceWithTerminal,
   useComputerPlaces,
   type PlacedSpace,
-  type SpaceAddress,
 } from "../../environment/use-computer-places.ts";
 import { useWebAccessState } from "../../security/access-scopes.ts";
+import type { ComputerInFront } from "../navigation/page-in-front.ts";
 import { computerNote, machineNote, spaceRowText } from "./places.ts";
 import {
   computerRowClass,
@@ -28,14 +28,6 @@ import {
   ownPageOnly,
 } from "./sidebar-row.ts";
 import { SpaceMark } from "./space-mark.tsx";
-
-/** What the page shows of this computer; undefined while another computer or page is in front. */
-export interface PlaceInFront {
-  readonly space?: SpaceAddress | undefined;
-  readonly terminal?: { readonly coreId: string; readonly terminalId: string } | undefined;
-  /** The computer itself, not one of its Spaces, terminals or Bots. */
-  readonly computer: boolean;
-}
 
 const page = (current: boolean) => (current ? ("page" as const) : undefined);
 
@@ -58,7 +50,8 @@ interface BranchProps {
   readonly cloud: boolean;
   readonly followed: boolean;
   readonly open: boolean;
-  readonly inFront: PlaceInFront | undefined;
+  /** What the page shows of this computer; undefined while another computer or page is in front. */
+  readonly inFront: ComputerInFront | undefined;
   /** Undefined while this browser may not read the computer yet, so there is nothing to unfold. */
   readonly onToggle: (() => void) | undefined;
 }

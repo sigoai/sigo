@@ -11,7 +11,7 @@ import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./acc
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { sidebarOf } from "./web-shell-page.ts";
+import { openFirstPage } from "./web-shell-page.ts";
 import { focusedPane, openTerminal, screen } from "./web-terminal-page.ts";
 
 // Links to a computer, a Space and a terminal (ADR-0098, SIGO-1283), as the CLI opens them and as a
@@ -216,7 +216,7 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await expect.poll(() => screen(focusedPane(page))).toContain("THIS-IS-left");
   await page.reload();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await openFirstPage(page);
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
   await page.goBack();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");

@@ -11,7 +11,7 @@ import {
   userRecord,
   type WebChatAgent,
 } from "./web-chat-agent.ts";
-import { sidebarOf } from "./web-shell-page.ts";
+import { openFirstPage } from "./web-shell-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 import { openTerminal } from "./web-terminal-page.ts";
 
@@ -65,7 +65,7 @@ async function openPage(browser: Browser) {
 
 async function openHome(browser: Browser) {
   const page = await openPage(browser);
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await openFirstPage(page);
   await expect(page.locator('[data-slot="home-inbox"]')).toBeVisible();
   return page;
 }

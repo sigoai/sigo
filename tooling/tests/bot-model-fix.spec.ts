@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { openBots, openNewBot } from "./web-shell-page.ts";
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
 // A fix card stands above the message field with Send disabled for every readiness, `No model` included (Host daemon
@@ -56,8 +57,8 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       // 1. Host daemon looked and found no agent: New Bot has no model to offer and says what that means, and Create
       // still works.
       expect((await owner("/api/models/cli/detect")).status).toBe(200);
-      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openBots(page);
+      await openNewBot(page);
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       const modelRow = dialog.locator('[data-slot="new-bot-model"]');
       const means = dialog.locator('[data-slot="new-bot-means"]');
@@ -88,7 +89,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
 
       // 3. Codex gets installed outside Sigo: the next New Bot picks it automatically.
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
-      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      await openNewBot(page);
       await expect(modelRow).toHaveAccessibleName("Model: Codex", { timeout: 20_000 });
       await expect(means).toContainText("on your Codex plan");
       await newBotShot(page, "ready");

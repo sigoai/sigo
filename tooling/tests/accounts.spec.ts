@@ -4,7 +4,7 @@ import { createEnvironment, link, unlink } from "../../apps/server/test/environm
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { navigationOf, signOutFromSidebar } from "./web-shell-page.ts";
 
 // Web account sign-in: standalone hosted Web site + local Worker (Account Service), with a fake GitHub instead of real OAuth.
 
@@ -36,7 +36,9 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-  await expect(sidebarOf(page)).toContainText("Ada Lovelace");
+  await expect(
+    navigationOf(page).getByRole("button", { name: "Account: Ada Lovelace" }),
+  ).toBeVisible();
   await expect(page.getByRole("region", { name: "Computers" })).toHaveText(
     "No computers linked to this account yet.",
   );

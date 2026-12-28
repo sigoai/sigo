@@ -22,6 +22,7 @@ import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/deskt
 import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
 import { reopenListedComputers } from "../security/reopen-listed-computers.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
+import { clearPlacePages } from "../shell/navigation/place-pages.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { forgetDeviceKeys } from "./forget-device-keys.ts";
 import { pageOrigin } from "./page-location.ts";
@@ -210,6 +211,7 @@ export async function endAccountSession(service: URL, desktopHost?: DesktopHost)
   await api(service).signOut();
   saveToken(service, undefined);
   clearLastLocation(service.origin);
+  clearPlacePages(service.origin);
   clearChatViews(service.origin);
   await clearWebService(service.origin);
 }
@@ -295,6 +297,7 @@ export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Pr
   await withSession(service, (account) => account.deleteAccount());
   saveToken(service, undefined);
   clearLastLocation(service.origin);
+  clearPlacePages(service.origin);
   clearChatViews(service.origin);
   await clearWebService(service.origin);
   await forgetDeviceKeys(service.origin).catch(() => {

@@ -9,7 +9,7 @@ import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browse
 import { cleanUp } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
-import { sidebarOf } from "./web-shell-page.ts";
+import { openBots, openPlace, sidebarOf } from "./web-shell-page.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // A feature that fails is unavailable in its own place, and the rest goes on (SIGO-1161, ADR-0095):
@@ -60,6 +60,7 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     expect(created.status).toBe(200);
     await env.signIn(page);
     await page.goto(env.href, { waitUntil: "domcontentloaded" });
+    await openBots(page);
     await expect(sidebar.locator('[data-slot="bot-row"]')).toBeVisible({ timeout: 20_000 });
     await expect(notice).toHaveCount(0);
     let migration = "";
@@ -78,10 +79,12 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
       state: { platform: "web", bots: "needsFix" },
     });
     // The rest of the same computer goes on.
+    await openPlace(page, "Terminals");
     await spaceRow.click();
     await expect(spaceRow).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("tab")).toBeVisible({ timeout: 20_000 });
 
+    await openPlace(page, "Bots");
     migrationName("from_another_build", migration);
     await env.linked.restartHostDaemon();
     await expect(notice).toHaveCount(0, { timeout: 40_000 });

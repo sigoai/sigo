@@ -8,6 +8,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { openPlace, sidebarOf } from "./web-shell-page.ts";
 
 const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
 
@@ -38,8 +39,7 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
       waitUntil: "domcontentloaded",
     });
 
-    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-    await sidebar.getByRole("link", { name: "Workspaces", exact: true }).click();
+    await openPlace(page, "Workspaces");
     const switcher = page.getByRole("button", { name: "Payments, switch Workspace" });
     await expect(switcher).toBeVisible();
     await expect(page.getByText("Only you", { exact: true })).toBeVisible();
@@ -137,11 +137,13 @@ export async function explainsServiceWithoutWorkspacesScenario({ page }: { page:
     await signInAs(page, service, account.sessionToken);
     const workspacesHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
     await page.goto(workspacesHref, { waitUntil: "domcontentloaded" });
-    const card = page.getByRole("region", { name: "Workspaces" });
+    const card = page.getByRole("region", { name: "Workspaces" }).last();
     await expect(
       card.getByRole("heading", { name: "Workspaces are not available on this Service" }),
     ).toBeVisible();
     await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(sidebarOf(page).getByText("Not available on this Service")).toBeVisible();
+    await expect(sidebarOf(page).getByRole("button", { name: "New Workspace" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Workspaces", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Workspaces, switch Workspace" })).toHaveCount(0);
 

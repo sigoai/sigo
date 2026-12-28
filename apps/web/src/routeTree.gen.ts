@@ -16,6 +16,7 @@ import { Route as ShellIndexRouteImport } from "./routes/_shell.index";
 import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as JoinTokenRouteImport } from "./routes/join.$token";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
+import { Route as ShellComputersIndexRouteImport } from "./routes/_shell.computers.index";
 import { Route as ShellComputersEnvironmentIdRouteImport } from "./routes/_shell.computers.$environmentId";
 import { Route as ShellComputersEnvironmentIdIndexRouteImport } from "./routes/_shell.computers.$environmentId.index";
 import { Route as ShellComputersEnvironmentIdBotsIndexRouteImport } from "./routes/_shell.computers.$environmentId.bots.index";
@@ -56,6 +57,11 @@ const OauthCallbackRoute = OauthCallbackRouteImport.update({
   path: "/oauth/callback",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ShellComputersIndexRoute = ShellComputersIndexRouteImport.update({
+  id: "/computers/",
+  path: "/computers/",
+  getParentRoute: () => ShellRoute,
+} as any);
 const ShellComputersEnvironmentIdRoute =
   ShellComputersEnvironmentIdRouteImport.update({
     id: "/computers/$environmentId",
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
+  "/computers/": typeof ShellComputersIndexRoute;
   "/computers/$environmentId/": typeof ShellComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
   "/computers/$environmentId/bots/": typeof ShellComputersEnvironmentIdBotsIndexRoute;
@@ -107,6 +114,7 @@ export interface FileRoutesByTo {
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/": typeof ShellIndexRoute;
+  "/computers": typeof ShellComputersIndexRoute;
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
   "/computers/$environmentId/bots": typeof ShellComputersEnvironmentIdBotsIndexRoute;
@@ -122,6 +130,7 @@ export interface FileRoutesById {
   "/oauth/callback": typeof OauthCallbackRoute;
   "/_shell/": typeof ShellIndexRoute;
   "/_shell/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
+  "/_shell/computers/": typeof ShellComputersIndexRoute;
   "/_shell/computers/$environmentId/": typeof ShellComputersEnvironmentIdIndexRoute;
   "/_shell/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
   "/_shell/computers/$environmentId/bots/": typeof ShellComputersEnvironmentIdBotsIndexRoute;
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/oauth/callback"
     | "/computers/$environmentId"
+    | "/computers/"
     | "/computers/$environmentId/"
     | "/computers/$environmentId/bots/$botId"
     | "/computers/$environmentId/bots/"
@@ -149,6 +159,7 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/oauth/callback"
     | "/"
+    | "/computers"
     | "/computers/$environmentId"
     | "/computers/$environmentId/bots/$botId"
     | "/computers/$environmentId/bots"
@@ -163,6 +174,7 @@ export interface FileRouteTypes {
     | "/oauth/callback"
     | "/_shell/"
     | "/_shell/computers/$environmentId"
+    | "/_shell/computers/"
     | "/_shell/computers/$environmentId/"
     | "/_shell/computers/$environmentId/bots/$botId"
     | "/_shell/computers/$environmentId/bots/"
@@ -229,6 +241,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof OauthCallbackRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/_shell/computers/": {
+      id: "/_shell/computers/";
+      path: "/computers";
+      fullPath: "/computers/";
+      preLoaderRoute: typeof ShellComputersIndexRouteImport;
+      parentRoute: typeof ShellRoute;
+    };
     "/_shell/computers/$environmentId": {
       id: "/_shell/computers/$environmentId";
       path: "/computers/$environmentId";
@@ -294,12 +313,14 @@ const ShellComputersEnvironmentIdRouteWithChildren =
 interface ShellRouteChildren {
   ShellIndexRoute: typeof ShellIndexRoute;
   ShellComputersEnvironmentIdRoute: typeof ShellComputersEnvironmentIdRouteWithChildren;
+  ShellComputersIndexRoute: typeof ShellComputersIndexRoute;
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellIndexRoute: ShellIndexRoute,
   ShellComputersEnvironmentIdRoute:
     ShellComputersEnvironmentIdRouteWithChildren,
+  ShellComputersIndexRoute: ShellComputersIndexRoute,
 };
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren);

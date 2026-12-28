@@ -106,18 +106,13 @@ export function useSidebarDrawer(
 export function SidebarToggle({
   ref,
   open,
-  needsYou,
   onToggle,
 }: {
   ref: RefObject<HTMLButtonElement | null>;
   open: boolean;
-  /** Something in the sidebar waits for the person; said here while it is folded (rule M15). */
-  needsYou: boolean;
   onToggle: () => void;
 }) {
-  const waiting = needsYou && !open;
-  let label = open ? "Hide sidebar" : "Show sidebar";
-  if (waiting) label = "Show sidebar, something needs you";
+  const label = open ? "Hide sidebar" : "Show sidebar";
   return (
     <button
       ref={ref}
@@ -130,13 +125,6 @@ export function SidebarToggle({
       className={cn(iconButtonClass, "workbench-sidebar-toggle")}
     >
       <PanelLeft aria-hidden="true" className="size-4" />
-      {waiting && (
-        <span
-          aria-hidden="true"
-          data-slot="sidebar-needs-you"
-          className="absolute top-1 right-1 size-1.5 rounded-capsule bg-status-attention"
-        />
-      )}
     </button>
   );
 }

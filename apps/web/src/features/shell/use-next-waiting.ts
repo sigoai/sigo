@@ -1,11 +1,12 @@
 import { askDecision, type AccountOwnerAsk } from "@sigo/bots/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { botLink } from "../bots/bot-links.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
 import type { ComputerInboxes } from "../inbox/account-inbox.ts";
+import type { ApprovalThing } from "../inbox/approval-card.tsx";
 import { answerPlace, nextWaiting, type WaitingThing } from "../inbox/waiting.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { workspaceInboxItemElementId } from "../workspaces/workspace-inbox-items.tsx";
@@ -23,11 +24,6 @@ function conversationLink(ask: AccountOwnerAsk) {
   return { ...botLink(ask.environmentId, ask.botId), search: decision ? { decision } : {} };
 }
 
-/** The request of a Workspace that is shown in the sidebar. A new object each time it is asked for. */
-export interface RevealedRequest {
-  readonly id: string;
-}
-
 /**
  * `Next that needs you`: opens the things of the one list in turn, each where it is answered (decision 0227).
  */
@@ -38,7 +34,8 @@ export function useNextWaiting(
     terminal,
     mark,
     openCard,
-    showSidebar,
+    openApproval,
+    requests,
   }: {
     /** The address of the page. */
     readonly href: string;
@@ -46,17 +43,36 @@ export function useNextWaiting(
     readonly terminal: TerminalReference | undefined;
     readonly mark: ComputerInboxes["mark"];
     readonly openCard: ReturnType<typeof useShellLocalTasks>["openCard"];
-    readonly showSidebar: () => void;
+    readonly openApproval: (thing: ApprovalThing | undefined) => void;
+    /** The list that has the requests of Workspaces. */
+    readonly requests: {
+      /** It is in view, also beside the page. */
+      readonly shown: boolean;
+      readonly inFront: boolean;
+      /** The page of Workspaces, where that list is. */
+      readonly open: () => void;
+      /** Unfolds the list beside the page. */
+      readonly unfold: () => void;
+    };
   },
-): { readonly revealed: RevealedRequest | undefined } {
+): void {
   const navigate = useNavigate();
   /** What was opened last, and the page it was asked for on. */
   const last = useRef<{ readonly thing: WaitingThing; readonly href: string }>(undefined);
-  const [revealed, setRevealed] = useState<RevealedRequest>();
-
+  /** The request that has the focus once its row is in view. */
+  const [sought, setSought] = useState<string>();
+  const { shown, inFront: listInFront } = requests;
+  const unfold = useEffectEvent(requests.unfold);
   useEffect(() => {
-    if (revealed) document.getElementById(workspaceInboxItemElementId(revealed.id))?.focus();
-  }, [revealed]);
+    if (!sought || !listInFront) return;
+    if (!shown) {
+      unfold();
+      return;
+    }
+    document.getElementById(workspaceInboxItemElementId(sought))?.focus();
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- the focus was given, which only the page knows
+    setSought(undefined);
+  }, [sought, shown, listInFront]);
 
   /** A person who went to a waiting terminal by themselves goes on from there. */
   function inFront(): WaitingThing | undefined {
@@ -74,6 +90,7 @@ export function useNextWaiting(
     const place = answerPlace(thing);
     // A card that lies over the page would hide what comes next.
     openCard(place === "card" && "ask" in thing ? cardOf(thing.ask) : undefined);
+    openApproval(thing.kind === "device" || thing.kind === "operation" ? thing : undefined);
     switch (thing.kind) {
       case "agent":
         if (!thing.entry.mark.read) mark(thing.entry, "read");
@@ -81,7 +98,6 @@ export function useNextWaiting(
         return;
       case "device":
       case "operation":
-        void navigate({ to: "/", search: {} });
         return;
       case "mention": {
         const { workspace, taskKey, commentId } = thing.mention;
@@ -89,8 +105,8 @@ export function useNextWaiting(
         return;
       }
       case "workspace_request":
-        showSidebar();
-        setRevealed({ id: thing.item.id });
+        if (!listInFront) requests.open();
+        setSought(thing.item.id);
         return;
       case "bot_question":
       case "bot_review":
@@ -110,5 +126,4 @@ export function useNextWaiting(
     },
     { available: things.length > 0, unavailableReason: "Nothing needs you" },
   );
-  return { revealed };
 }

@@ -776,7 +776,46 @@
       "board": "DeskNavigation",
       "state": {
         "place": "bots|terminals|workspaces",
-        "state": "normal|narrow|empty|signedOut"
+        "state": "normal"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/navigation/navigation.tsx#Navigation"
+      },
+      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#Next that needs you goes through Bots, terminals and Workspaces, and the count follows other devices",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "place": "workspaces"
+          },
+          "what": "Workspaces lists requests above the Workspaces, and what ended below My Explainers",
+          "reason": "What an invitation or a request for access asks is answered in its row, and nothing else in the browser shows it.",
+          "ticket": "SIGO-1427"
+        },
+        {
+          "state": {
+            "place": "bots"
+          },
+          "what": "An offline Bot names its computer",
+          "reason": "The list has the Bots of every computer, so Offline alone does not say what to wake.",
+          "ticket": "SIGO-1427"
+        },
+        {
+          "state": {
+            "place": "bots|terminals|workspaces"
+          },
+          "what": "The account menu has no Add phone",
+          "reason": "The browser has no page that pairs a phone.",
+          "ticket": "SIGO-1427"
+        }
+      ]
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "bots|terminals|workspaces",
+        "state": "narrow|empty|signedOut"
       },
       "platform": "web",
       "target": {},
@@ -786,7 +825,20 @@
       "board": "DeskNavigation",
       "state": {
         "place": "terminals",
-        "state": "folded|tooltip|narrowList"
+        "state": "folded|tooltip"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/navigation/navigation.tsx#Navigation"
+      },
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the keyboard reaches each place, and an old link marks its own",
+      "status": "partial"
+    },
+    {
+      "board": "DeskNavigation",
+      "state": {
+        "place": "terminals",
+        "state": "narrowList"
       },
       "platform": "web",
       "target": {},
@@ -1037,7 +1089,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
+        "component": "apps/web/src/features/shell/sidebar/bots-list.tsx#BotsList"
       },
       "fixture": "e2e:tooling/tests/web-bots-unavailable.spec.ts#a Bots database that does not fit says Bots unavailable in the browser while the Space stays open",
       "status": "partial"
@@ -1133,7 +1185,7 @@
       "target": {
         "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
       },
-      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the sidebar switches computers, Spaces and terminals without a new page",
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the lists switch computers, Spaces and terminals without a new page",
       "status": "partial",
       "exceptions": [
         {
@@ -1164,25 +1216,25 @@
           "state": {
             "platform": "web"
           },
-          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
-          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
-          "ticket": "SIGO-1281"
+          "what": "A computer that is away keeps its last agents under its own name, below the groups, and agents without a tab have no group",
+          "reason": "Those agents cannot be opened or answered until their computer is back. The computer does not say which agents have no tab.",
+          "ticket": "SIGO-1427"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "Spaces have no create button in the sidebar and no context menu",
-          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
-          "ticket": "SIGO-1280"
+          "what": "Spaces, computers and Agents have no buttons in their heads, and Spaces have no context menu",
+          "reason": "The page of a computer has New Space. Agents are grouped by state only. Renaming, moving and closing Spaces are not part of SIGO-1280.",
+          "ticket": "SIGO-1427"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
-          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
-          "ticket": "SIGO-1276"
+          "what": "The address / and Terminals without a computer to return to open a page with the computers and what waits",
+          "reason": "SIGO-1429 makes / the page of Bots. Terminals never opens a computer by itself that would ask for approval.",
+          "ticket": "SIGO-1427"
         },
         {
           "state": {
@@ -1196,9 +1248,9 @@
           "state": {
             "platform": "web"
           },
-          "what": "A folded computer or section has no tail of dots (rule M18)",
-          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
-          "ticket": "SIGO-1281"
+          "what": "A folded computer has no tail of dots (rule M18)",
+          "reason": "Its agents are in the groups below it, and the count is on the icon of Terminals.",
+          "ticket": "SIGO-1427"
         },
         {
           "state": {
@@ -1212,24 +1264,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
-          "reason": "SIGO-1281 adds the agents.",
-          "ticket": "SIGO-1281"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The top row of the sidebar is 44px high",
-          "reason": "It is on one line with the 44px title rows of the pages beside it.",
-          "ticket": "SIGO-1276"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
-          "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
+          "what": "The list of Bots shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
+          "reason": "The board draws known Bots only. An empty list must mean that there are no Bots, not that they did not load."
         }
       ]
     },
@@ -4977,7 +5013,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+        "component": "apps/web/src/features/shell/sidebar/agents.tsx#Agents"
       },
       "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
       "status": "partial"
@@ -6665,7 +6701,7 @@
       "target": {
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
-      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered from Needs you and settle in the conversation",
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered over the page and settle in the conversation",
       "status": "partial",
       "exceptions": [
         {

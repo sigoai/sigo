@@ -99,7 +99,7 @@ export const GALLERY_ENTRIES = [
   { id: "slider", title: "Slider" },
   { id: "initial-tile", title: "InitialTile" },
   { id: "spinner", title: "Spinner" },
-  { id: "split-sidebar", title: "SplitSidebar" },
+  { id: "nest-guide", title: "NestGuide" },
   { id: "status-badge", title: "StatusDot / StatusLabel" },
   { id: "status-picker", title: "StatusPicker" },
   { id: "switch", title: "Switch" },

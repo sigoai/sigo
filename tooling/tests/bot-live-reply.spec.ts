@@ -27,6 +27,7 @@ import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { isProtoTestBackend } from "./proto-backend/index.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
+import { openBots, openNewBot } from "./web-shell-page.ts";
 
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
@@ -92,8 +93,8 @@ const test = base.extend<{
     }
   },
   bot: async ({ page, browser, runtime: { environment, model } }, use) => {
-    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-    await sidebar.locator('[data-slot="bots-add-button"]').click();
+    await openBots(page);
+    await openNewBot(page);
     const dialog = page.locator('[data-slot="new-bot-dialog"]');
     await dialog.getByLabel("Name").fill(botName);
     await dialog.getByRole("button", { name: /^Create/ }).click();

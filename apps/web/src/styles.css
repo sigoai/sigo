@@ -557,11 +557,12 @@
   }
 }
 
-/* DeskShell has a 264px sidebar, a 44px title bar (38px tabs row + 6px pane margin), and a resizable contextual Right rail.
+/* DeskShell has a 72px navigation, a 232px list beside it, a 44px title bar (38px tabs row + 6px pane margin), and a resizable contextual Right rail.
    The shell sits directly on the ground; only panes are cards (decisions 0021, 0055, 0058, 0081, 0084, 0133).
    ShellMotionController updates wide-screen track widths and rail visuals in lockstep with CanvasStage. */
 .workbench-shell {
-  --sidebar-width: 264px;
+  --navigation-width: 72px;
+  --sidebar-width: 232px;
   --shell-left: var(--sidebar-width);
   --shell-right: 0px;
   --shell-right-width: 288px;
@@ -575,13 +576,13 @@
   --shell-right-shift: 0px;
   position: relative;
   display: grid;
-  grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
+  grid-template-columns: var(--navigation-width) var(--shell-left) minmax(0, 1fr) var(--shell-right);
   grid-template-rows: auto 38px auto minmax(0, 1fr);
   grid-template-areas:
-    "sidebar strip right-rail"
-    "sidebar tabs right-rail"
-    "sidebar banner right-rail"
-    "sidebar panes right-rail";
+    "navigation sidebar strip right-rail"
+    "navigation sidebar tabs right-rail"
+    "navigation sidebar banner right-rail"
+    "navigation sidebar panes right-rail";
   height: 100dvh;
   background: var(--surface-ground);
 }
@@ -695,6 +696,24 @@
   z-index: 0;
   pointer-events: none;
 }
+/* Three places at the left edge, always in view (decision 0227). The mark stands where Desktop has the window controls. */
+.workbench-navigation {
+  position: relative;
+  z-index: 6;
+  grid-area: navigation;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 56px 14px 12px;
+}
+.workbench-mark {
+  position: absolute;
+  top: 8px;
+  left: 14px;
+}
 .workbench-sidebar {
   grid-area: sidebar;
   width: var(--sidebar-width);
@@ -712,32 +731,37 @@
 .workbench-sidebar[hidden] {
   display: none;
 }
-/* One line with the 44px title rows of the pages, which are `h-11` and grow with the text; the end is kept free for the
-   sidebar button. */
+/* Level with the title rows of the pages; the end is kept free for the sidebar button. */
 .workbench-sidebar-head {
   flex: none;
-  height: 2.75rem;
+  box-sizing: border-box;
+  height: 52px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 40px 0 10px;
+  justify-content: flex-end;
+  padding: 8px 42px 0 10px;
 }
-/* Below 820px the sidebar lies over the page, and the page under it is veiled (rule M15). */
+/* Below 820px the list lies over the page beside the navigation, and the page under it is veiled (rule M15). */
 .workbench-shell[data-sidebar="over"] .workbench-sidebar {
   position: absolute;
   z-index: 6;
   top: 8px;
   bottom: 8px;
-  left: 8px;
+  /* From its grid area, which starts beside the navigation. */
+  left: 0;
   border-radius: var(--radius-card);
   box-shadow:
     var(--elevation-overlay),
     0 0 0 1px var(--line-overlay);
 }
+.workbench-shell[data-sidebar="over"] .workbench-sidebar-head {
+  height: 44px;
+  padding-top: 0;
+}
 .workbench-sidebar-veil {
   position: absolute;
   z-index: 5;
-  inset: 8px;
+  inset: 8px 8px 8px var(--navigation-width);
   border-radius: var(--radius-card);
   background: color-mix(in oklab, transparent, var(--surface-pane) 62%);
 }
@@ -745,16 +769,12 @@
 .workbench-sidebar-toggle {
   position: absolute;
   z-index: 7;
-  top: 1.375rem;
-  left: 226px;
+  top: 30px;
+  left: 266px;
   translate: 0 -50%;
 }
-.workbench-shell[data-sidebar="over"] .workbench-sidebar-toggle {
-  top: calc(8px + 1.375rem);
-  left: 232px;
-}
 .workbench-shell[data-sidebar="folded"] .workbench-sidebar-toggle {
-  left: 8px;
+  left: 86px;
 }
 /* Row above the page while the sidebar is not beside it. */
 .workbench-strip {
@@ -762,7 +782,7 @@
   display: flex;
   height: 2.75rem;
   align-items: center;
-  padding-inline-start: 38px;
+  padding-inline-start: 46px;
 }
 /* The tabs of a Space are that row themselves, with room at both ends. */
 .workbench-shell:has([data-slot="tab-strip"]) > .workbench-strip {

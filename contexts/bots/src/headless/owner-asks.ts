@@ -13,6 +13,8 @@ export interface OwnerAsk {
   /** Empty when the computer owner supervises the Task. */
   readonly botId: string;
   readonly since: number;
+  /** What it asks, in one line. An agent may have written it, so it is only ever shown as text. */
+  readonly text: string;
   /** The card, or its name within the Task. Unset while the computer has not said which one of the Task it is. */
   readonly id?: string | undefined;
   /** Unset for what the Bot itself asks in its conversation. */
@@ -26,7 +28,7 @@ export function cardAsks(
 ): readonly OwnerAsk[] {
   return waitingAsks(cards, [], { answering }).flatMap((ask) =>
     ask.from === "bot" && ask.card.kind !== "setting"
-      ? [{ botId: ask.card.botId, since: ask.since, id: ask.key }]
+      ? [{ botId: ask.card.botId, since: ask.since, text: ask.card.payload.title, id: ask.key }]
       : [],
   );
 }
@@ -44,7 +46,7 @@ export function taskAsks(
   entry: LocalTaskInboxEntry,
   task: LocalTask | undefined,
 ): readonly OwnerAsk[] {
-  const { taskId, botId, waitsFor, since } = entry;
+  const { taskId, botId, title, waitsFor, since } = entry;
   const asks = (task?.openDecisions ?? []).flatMap((decision): OwnerAsk[] => {
     const asked = task && askedWhere(task, decision);
     // What an agent asks in a Lent terminal is on the row of that terminal.
@@ -53,6 +55,7 @@ export function taskAsks(
       {
         botId,
         since: asked.since,
+        text: asked.text || taskLine(decision.kind, title),
         id: asked.id,
         task: { id: taskId, waitsFor: decision.kind },
       },
@@ -63,16 +66,30 @@ export function taskAsks(
     {
       botId,
       since,
+      text: taskLine(waitsFor, title),
       ...(waitsFor === "kept_worktree" && { id: "worktree" }),
       task: { id: taskId, waitsFor },
     },
   ];
 }
 
+function taskLine(waitsFor: LocalTaskWait, title: string): string {
+  if (waitsFor === "review") return `Review: ${title}`;
+  return waitsFor === "failure" ? `Failed: ${title}` : title;
+}
+
 function askedWhere(
   { attempts, revisions, agentRequests }: LocalTask,
   decision: OpenTaskDecision,
-): { readonly id: string; readonly since: number; readonly lent: boolean } | undefined {
+):
+  | {
+      readonly id: string;
+      readonly since: number;
+      readonly lent: boolean;
+      /** The words of an agent, when it is one that asks. */
+      readonly text?: string | undefined;
+    }
+  | undefined {
   if (decision.kind === "review") {
     const revision = revisions.find(({ number }) => number === decision.revision);
     return revision && { id: `r${revision.number}`, since: revision.presentedAt, lent: false };
@@ -90,6 +107,7 @@ function askedWhere(
   return {
     id: `request:${request.id}`,
     since: request.askedAt,
+    text: request.questions[0]?.text || request.about,
     lent: attempt?.lentTerminal !== undefined,
   };
 }

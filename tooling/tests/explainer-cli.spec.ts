@@ -14,6 +14,7 @@ import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { runHostDaemon, startSigoCapture } from "./host-daemon-fixture.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
+import { openMyExplainers } from "./web-shell-page.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 
@@ -58,7 +59,7 @@ test("publishes from the CLI into the open private list and follows the returned
     expect(login.code, login.output).toBe(0);
     await signInAs(page, site.service, owner.sessionToken);
     await page.goto(site.entry);
-    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await openMyExplainers(page);
     await expect(
       page.getByRole("heading", { name: "Ask an agent to explain something" }),
     ).toBeVisible();

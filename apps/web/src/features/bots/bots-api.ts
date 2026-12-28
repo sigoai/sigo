@@ -14,10 +14,7 @@ import {
   type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
-import { createPersistedStore } from "@sigo/state";
-import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
 
 import { useNow } from "../../ui/lib/clock.tsx";
 import {
@@ -32,34 +29,10 @@ import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import {
   useEnvironmentContext,
+  useOptionalEnvironmentContext,
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
-
-const sidebarHidden = createPersistedStore({
-  key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
-  schema: z.boolean(),
-  defaultValue: false,
-  register: true,
-  storage: localPreferenceStorage,
-});
-
-function setBotSidebarHidden(hidden: boolean) {
-  try {
-    sidebarHidden.setState(hidden);
-  } catch {
-    // Keep the current sidebar visibility when storage rejects the update.
-  }
-}
-
-export function useBotsSidebarHidden() {
-  return {
-    hidden: useStore(sidebarHidden, (value) => value),
-    hide: () => setBotSidebarHidden(true),
-    show: () => setBotSidebarHidden(false),
-  };
-}
 
 const newOperationId = () => `web_${crypto.randomUUID()}`;
 
@@ -115,14 +88,21 @@ export interface AccountBotEnvironmentInput {
   readonly quotaExhausted?: boolean | undefined;
 }
 
+/** Bots of these computers. Without an open computer, as in Settings over the first page, there are none. */
 export function useAccountBots(
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[] = [],
   /** False reads cached catalogs only: no catalog stream or request starts (Command palette, ADR-0065). */
   live = true,
 ) {
-  const workbench = useEnvironmentContext();
-  return useAccountBotsFrom(workbench, [workbench.environmentId], environmentIds, envMeta, live);
+  const workbench = useOptionalEnvironmentContext();
+  return useAccountBotsFrom(
+    workbench,
+    workbench ? [workbench.environmentId] : [],
+    environmentIds,
+    envMeta,
+    live,
+  );
 }
 
 /**

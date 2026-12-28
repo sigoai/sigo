@@ -10,7 +10,7 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
-import { sidebarOf } from "./web-shell-page.ts";
+import { openBots, sidebarOf } from "./web-shell-page.ts";
 
 // SIGO-1424, ADR-0118: a computer without a Bot shows the one that the first message makes. Opening its page makes no Bot
 // and starts no Bot work; the first message makes it, arrives, and is answered.
@@ -51,6 +51,7 @@ test.describe("The first Bot", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await environment.signIn(page);
     await page.goto(environment.href, { waitUntil: "domcontentloaded" });
+    await openBots(page);
     await row(page).click({ timeout: 20_000 });
     await expect(page.getByRole("heading", { name: "What should Nova do?" })).toBeVisible();
   }
@@ -101,6 +102,7 @@ test.describe("The first Bot", () => {
     const owner = await env.owner();
     expect((await owner(BOT_API_PATHS.delete, { botId: bot?.id })).status).toBe(200);
     await page.goto(env.href, { waitUntil: "domcontentloaded" });
+    await openBots(page);
     await row(page).click({ timeout: 20_000 });
     await expect(page.getByRole("heading", { name: "What should Nova do?" })).toBeVisible();
     await expect(field(page)).toHaveValue("");
