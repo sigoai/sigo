@@ -114,7 +114,7 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                     continue;
                 }
                 // A transfer retains history, but the destination does not reconstruct settled turn rows.
-                let Some(text)=conn.query_row("SELECT CASE WHEN t.reply IN ('undecided','silent') THEN ''
+                let Some(text)=conn.query_row("SELECT CASE WHEN t.reply IN ('undecided','silent') OR t.status='aborted' THEN ''
                         ELSE COALESCE(json_extract(i.payload_json,'$.parts[0].text'),'') END
                     FROM bot_turns t LEFT JOIN bot_conversation_items i ON i.turn_id=t.id AND i.kind='assistant_message'
                     WHERE t.id=?1 AND t.conversation_id=?2 AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",

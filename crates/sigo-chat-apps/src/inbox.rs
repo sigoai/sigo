@@ -133,6 +133,8 @@ pub(crate) enum Work {
     Group {
         group: String,
         message: GroupMessage,
+        /// Who may stop the answer. A message that was stored before this was kept has nobody.
+        from: Option<PersonId>,
         /// Whether it was surely for the Bot. If not, the Bot may stay silent.
         mentioned: bool,
     },

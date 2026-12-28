@@ -7,9 +7,10 @@ use tokio::time::Instant;
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, Delivered, Error, Result,
+    Connection, Context, DecisionNotice, Delivered, DirectReply, Error, NoticeKind, NoticeSource,
+    Result,
     ids::{ChatId, EventId, MessageId},
-    platform::{Outbound, Part, SendKey},
+    platform::{Outbound, Part, Platform, SendKey},
     store::Owner,
 };
 
@@ -64,7 +65,7 @@ impl Context {
         loop {
             tokio::time::sleep_until(*send_after).await;
             self.store.current(connection).await?;
-            match connection.platform.update(message, part).await {
+            match connection.platform.change(message, part).await {
                 Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
                 result => return result,
             }
@@ -202,21 +203,25 @@ impl Context {
             let parts = if let Some(parts) = pending.parts {
                 parts
             } else {
-                let text = if let Some(text) = pending.reply {
-                    text
-                } else {
-                    let Some(reply) = self
-                        .host
-                        .settled_reply(&connection.bot, &turn)
-                        .await
-                        .map_err(|_| Error::Storage)?
-                    else {
+                let reply = match pending.reply {
+                    Some(text) => Some(DirectReply::Replied(text)),
+                    None => self.host.direct_reply(&connection.bot, &turn).await?,
+                };
+                let parts = match reply {
+                    None | Some(DirectReply::Working { .. }) => {
                         waiting = true;
                         continue;
-                    };
-                    reply
+                    }
+                    Some(DirectReply::Replied(text)) => connection.platform.render(&text),
+                    Some(DirectReply::Stopped) => Vec::new(),
+                    Some(DirectReply::Failed(failure)) => {
+                        let link = match &failure.card {
+                            Some(card) => self.host.decision_link(&connection.bot, card).await,
+                            None => self.host.bot_link(&connection.bot).await,
+                        };
+                        connection.platform.failure(&failure.cause, link.as_deref())
+                    }
                 };
-                let parts = connection.platform.render(&text);
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::BeforeEnqueue).await;
                 self.store
@@ -257,6 +262,26 @@ impl Context {
             }
         }
         Ok(waiting || group_work?)
+    }
+
+    /// Whether the reply of a turn tells about the failure that this notice is about.
+    pub(crate) async fn is_told_by_a_reply(
+        &self,
+        connection: &Connection,
+        notice: &DecisionNotice,
+    ) -> Result<bool> {
+        match connection.platform {
+            Platform::Telegram(_) => return Ok(false),
+            Platform::Lark(_) => {}
+        }
+        if notice.kind != NoticeKind::Error || notice.source != NoticeSource::Decision {
+            return Ok(false);
+        }
+        let turn = self.host.failed_turn(&connection.bot, &notice.card).await?;
+        match turn {
+            Some(turn) => self.store.replies_to(&connection.id, &turn).await,
+            None => Ok(false),
+        }
     }
 
     async fn paired_owner(&self, connection: &Connection) -> Result<ChatId> {

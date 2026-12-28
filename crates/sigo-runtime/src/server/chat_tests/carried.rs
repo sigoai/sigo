@@ -65,6 +65,8 @@ fn with_earlier_tables(dir: &std::path::Path) -> Connection {
     let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
     for table in [
         "pairing_guesses",
+        "working_cards",
+        "turn_askers",
         "group_inflight",
         "group_replies",
         "group_turns",
@@ -335,7 +337,8 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         "notices": [{"source":"decision","card":"card-a","version":1,"message":"om_9","waits":true}],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,
-            "pausedAt":null, "limitedAt":null, "threads":[], "people":[]}]
+            "pausedAt":null, "limitedAt":null, "threads":[], "people":[]}],
+        "cards": []
     });
     bundle["extensions"]["accounts"]
         .as_array_mut()

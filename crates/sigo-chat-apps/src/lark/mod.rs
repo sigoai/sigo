@@ -10,6 +10,7 @@ mod frame;
 mod inbound;
 mod markdown;
 mod message;
+mod names;
 mod notice;
 mod press;
 mod read_back;
@@ -33,17 +34,18 @@ use std::{
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde_json::json;
-use sigo_types::secret::SecretString;
+use sigo_types::{id::TurnId, secret::SecretString};
 use tokio::{sync::Mutex, time::Instant};
 
 use api::Failure;
 
 use crate::{
-    Error, Result,
+    Error, FailureCause, Result,
     account::{Identity, Profile, Region},
     ids::AppAccountId,
     notices::{DecisionNotice, Question},
     platform::{PairingCode, PairingOffer, Part},
+    working::Face,
 };
 
 /// What keeps an app from working, other than its credential.
@@ -97,6 +99,27 @@ pub(crate) fn notice(notice: &DecisionNotice, link: Option<&str>) -> Part {
 /// A Question, with its choices for as long as it is open.
 pub(crate) fn question(question: &Question, link: Option<&str>) -> Part {
     Part::new(json!(card::Message::Card(notice::question(question, link))))
+}
+
+/// The card of a turn that is at work, or was.
+pub(crate) fn working(face: &Face, turn: &TurnId) -> Part {
+    Part::new(json!(card::Message::working(face, turn)))
+}
+
+/// Why a turn has no answer, and what to do about it.
+pub(crate) fn failure(cause: &FailureCause, link: Option<&str>) -> Part {
+    let words = match cause {
+        FailureCause::NoAnswer => {
+            "I could not finish this, because the model did not answer. Send your message again, or choose another model in Sigo."
+        }
+        FailureCause::ModelUnavailable => {
+            "I could not finish this, because my model cannot be used now. Check Models in Sigo, then send your message again."
+        }
+        FailureCause::Interrupted => {
+            "I could not finish this, because Sigo restarted while I worked. See in Sigo what was done, then send your message again."
+        }
+    };
+    Part::new(json!(card::Message::with_link(words, link)))
 }
 
 /// Each of the million codes is as likely as any other.

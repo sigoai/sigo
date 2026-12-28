@@ -65,6 +65,8 @@ pub enum GroupReply {
     Replied(String),
     /// The turn is over and has nothing to say.
     Silent,
+    /// Somebody stopped the turn. Nothing follows.
+    Stopped,
     /// The turn is over without the reply that it owed.
     Unfinished,
 }
@@ -165,6 +167,15 @@ impl Group {
     fn said_within_the_hour(at: Option<i64>, now: i64) -> bool {
         at.is_some_and(|at| at > now.saturating_sub(HOUR))
     }
+}
+
+/// A stored message that the Bot is to answer.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub message: &'a GroupMessage,
+    pub from: Option<&'a PersonId>,
+    /// Whether it was surely for the Bot.
+    pub mentioned: bool,
 }
 
 /// Where a message was written, and the message itself.
@@ -270,6 +281,7 @@ impl Context {
             Verdict::work(Work::Group {
                 group: group.id,
                 message,
+                from: Some(from.clone()),
                 mentioned: true,
             })
         } else if group.warned {
@@ -308,6 +320,7 @@ impl Context {
             return Ok(Verdict::work(Work::Group {
                 group: joined.group,
                 message,
+                from: Some(from.clone()),
                 mentioned: false,
             }));
         }
@@ -380,9 +393,14 @@ impl Context {
         connection: &Connection,
         event: &EventId,
         group: &str,
-        (message, mentioned): (&GroupMessage, bool),
+        asked: Asked<'_>,
         now: i64,
     ) -> Result<()> {
+        let Asked {
+            message,
+            from,
+            mentioned,
+        } = asked;
         let _guard = self.groups.lock().await;
         // A turn that began before a crash is found again, however old its message is by now.
         let mut opened = None;
@@ -395,7 +413,7 @@ impl Context {
             {
                 return self
                     .store
-                    .accept_group(&connection.id, event, &turn, pending)
+                    .accept_group(&connection.id, event, &turn, from, pending)
                     .await;
             }
             self.store.abandon(&connection.id, event).await?;
@@ -414,7 +432,7 @@ impl Context {
             (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
         } else {
             match self
-                .start_group_turn(connection, &group, opened, (message, mentioned), event, now)
+                .start_group_turn(connection, &group, opened, asked, event, now)
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -493,7 +511,11 @@ impl Context {
         connection: &Connection,
         group: &Group,
         opened: Option<ConversationId>,
-        (message, mentioned): (&GroupMessage, bool),
+        Asked {
+            message,
+            from,
+            mentioned,
+        }: Asked<'_>,
         event: &EventId,
         now: i64,
     ) -> Result<()> {
@@ -557,7 +579,7 @@ impl Context {
             .pause(crate::test_support::Boundary::BotCommitted)
             .await;
         self.store
-            .accept_group(&connection.id, event, &turn, pending)
+            .accept_group(&connection.id, event, &turn, from, pending)
             .await?;
         if group.model_blocked {
             self.host.changed();

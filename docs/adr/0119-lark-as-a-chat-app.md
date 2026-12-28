@@ -4,7 +4,7 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413), the pairing and the direct chat (SIGO-1414), [Decisions](#decisions-p4) there (SIGO-1417), and [what happens after an interruption](#interruptions-and-account-states-in-practice-sigo-1418) (SIGO-1418). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1), on Telegram so far (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413), the pairing and the direct chat (SIGO-1414), [Decisions](#decisions-p4) there (SIGO-1417), the working card with `Stop` (SIGO-1416), and [what happens after an interruption](#interruptions-and-account-states-in-practice-sigo-1418) (SIGO-1418). The rest of Lark is not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
@@ -158,6 +158,18 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 - **A Question that ends without an answer loses its buttons too,** and says `This question is no longer open.`
 - **The chat used last is saved with the account:** the time of the owner's last message or press there. An account that needs somebody to act, such as an app that was turned off, is passed over while another one works. A decision is told once, unless the chat that has it was removed.
 - **Only a Question is changed when it is over.** A `Guardrail`, a `Review` or an error keeps its link, which then shows how it ended. So does what an agent asks about a Task, which has no decision card.
+
+### The working card in practice (SIGO-1416)
+
+- **The card and the answer do not know each other.** Both follow the saved turn, each on its own. A card that Lark refuses, limits or never answers for holds up nothing, and an answer never waits for its card.
+- **The card is saved before it is sent and forgotten once it is settled.** After a restart every saved card is brought up to the state of its turn. One whose message id was lost is sent again with the same key, which gives the id back within the hour.
+- **A step is the last tool that the turn called,** in fixed words. No argument, file or connection is named. Steps on one card are at least three seconds apart, and one in between is dropped. The last change waits for nothing but a limit that Lark names.
+- **The group form is a value without room for a step,** and the core learns no step of a turn in a group. A turn that may still stay silent shows nothing.
+- **`Stop` is decided by who pressed it,** as Lark names them, against the owner and the people whose messages the turn answers. The button says only which turn. The press is saved, answered with a toast, and carried out beside that, also after a crash.
+- **What a stopped turn had written is no answer,** on Telegram too. Until now the unfinished text was sent.
+- **The name of who stopped comes from the members of the chat,** because no event has it. Without it the line says `you`, `my owner` or `the person who asked`, and `Stopped in Sigo` when nobody pressed the button. Quitting Sigo during a turn that cannot be repeated counts as that.
+- **In the direct chat a failure is one message,** with a reason in Sigo's words. On Lark the notice of the same failure is left out.
+- **A card that Lark does not change any more,** after 14 days or because it is gone, is not tried again.
 
 ## What this gives up
 

@@ -315,7 +315,9 @@ impl Context {
         owner: &Owner,
         notice: &DecisionNotice,
     ) -> Result<()> {
-        if !self.claim_notice(connection, owner, notice).await? {
+        if self.is_told_by_a_reply(connection, notice).await?
+            || !self.claim_notice(connection, owner, notice).await?
+        {
             return Ok(());
         }
         let question = match (notice.source, notice.kind) {

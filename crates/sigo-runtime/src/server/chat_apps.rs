@@ -7,8 +7,9 @@ use sigo_bots::{
     OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
 };
 use sigo_chat_apps::{
-    Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupReply, GroupRequest,
-    GroupTurn, Host, Lark, Proposal, Question, QuestionKind, QuestionState, Telegram,
+    Admission, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess, GroupHost,
+    GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
+    QuestionState, Telegram, TurnFailure,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -275,6 +276,7 @@ impl GroupHost for Ports {
                 OutsideReply::Replying => GroupReply::Replying,
                 OutsideReply::Replied(text) => GroupReply::Replied(text),
                 OutsideReply::Silent => GroupReply::Silent,
+                OutsideReply::Stopped => GroupReply::Stopped,
                 OutsideReply::Unfinished => GroupReply::Unfinished,
             })
         })
@@ -359,20 +361,57 @@ impl Host for Ports {
         })
     }
 
-    fn settled_reply<'a>(
+    fn direct_reply<'a>(
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Option<DirectReply>, Error>> {
         Box::pin(async move {
-            let messages = self
-                .bots
-                .as_ref()
-                .ok_or_else(missing_bots)?
-                .turns
-                .owner_messages();
-            messages.settled_reply(bot, turn).await
+            let reply = self
+                .messages()?
+                .direct_reply(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))?;
+            Ok(reply.map(|reply| match reply {
+                sigo_bots::DirectReply::Working { step } => DirectReply::Working { step },
+                sigo_bots::DirectReply::Replied(text) => DirectReply::Replied(text),
+                sigo_bots::DirectReply::Stopped => DirectReply::Stopped,
+                sigo_bots::DirectReply::Failed(failure) => DirectReply::Failed(TurnFailure {
+                    cause: match failure.cause {
+                        sigo_bots::FailureCause::NoAnswer => FailureCause::NoAnswer,
+                        sigo_bots::FailureCause::ModelUnavailable => FailureCause::ModelUnavailable,
+                        sigo_bots::FailureCause::Interrupted => FailureCause::Interrupted,
+                    },
+                    card: failure.card,
+                }),
+            }))
         })
+    }
+
+    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .stop(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn failed_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .failed_turn(bot, card)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>> {
+        Box::pin(sigo_service_client::bot_link(self.relay.as_ref(), bot))
     }
 
     fn answer<'a>(

@@ -6,12 +6,11 @@
 use serde_json::{Value, json};
 
 use super::{
-    card::{Action, Element, titled},
+    card::{Behavior, Element, titled},
     press::ANSWER,
 };
 use crate::notices::{DecisionNotice, NoticeKind, Question, QuestionKind, QuestionState};
 
-const OPEN: &str = "Open in Sigo";
 const ONLY_IN_SIGO: &str = "You can answer this only in Sigo.";
 /// How much of a typed answer the card repeats.
 const ANSWER_CHARACTERS: usize = 500;
@@ -47,7 +46,7 @@ pub(super) fn question(question: &Question, link: Option<&str>) -> Value {
             let mut elements = vec![Element::markdown(&question.line)];
             elements.extend(choices.iter().enumerate().map(|(choice, label)| {
                 let value = json!({"action": ANSWER, "choice": choice});
-                Element::button(label, Action::Report { value })
+                Element::button(label, "medium", Behavior::Callback { value })
             }));
             elements.push(Element::note(if choices.is_empty() {
                 "Type your answer."
@@ -64,14 +63,7 @@ pub(super) fn question(question: &Question, link: Option<&str>) -> Value {
 
 fn in_sigo(title: &str, line: &str, link: Option<&str>) -> Value {
     let mut elements = vec![Element::markdown(line)];
-    elements.extend(link.map(|link| {
-        Element::button(
-            OPEN,
-            Action::Open {
-                default_url: link.to_owned(),
-            },
-        )
-    }));
+    elements.extend(link.map(Element::open_in_sigo));
     elements.push(Element::note(ONLY_IN_SIGO));
     titled(title, title, elements)
 }

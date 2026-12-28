@@ -9,7 +9,7 @@ use sigo_types::{
 };
 
 use crate::{
-    Connection, Context, Error, Result,
+    Connection, Context, Error, FailureCause, Result,
     account::{App, Identity, Profile},
     ids::{AppAccountId, ChatId, EventId, MessageId, ThreadId},
     lark::{self, AppCredential, Lark},
@@ -114,6 +114,11 @@ impl SendKey {
 
     pub(crate) fn notice(source: &str, card: &DecisionCardId, version: u32) -> Self {
         Self(format!("notice/{source}/{card}/{version}"))
+    }
+
+    /// The card that shows that a turn is at work.
+    pub(crate) fn working(turn: &TurnId) -> Self {
+        Self(format!("working/{turn}"))
     }
 
     pub(crate) fn proposal(line: &str) -> Self {
@@ -233,6 +238,15 @@ impl Platform {
         }
     }
 
+    /// Tells the owner why a turn has no answer, and what to do. It is empty where the notice about
+    /// the decision does that.
+    pub(crate) fn failure(&self, cause: &FailureCause, link: Option<&str>) -> Vec<Part> {
+        match self {
+            Self::Telegram(_) => Vec::new(),
+            Self::Lark(_) => vec![lark::failure(cause, link)],
+        }
+    }
+
     /// [`Error::Refused`] when the chat app will never take this message.
     pub(crate) async fn send(
         &self,
@@ -248,11 +262,11 @@ impl Platform {
 
     /// Puts `part` in the place of a message that the Bot sent. [`Error::Refused`] when that message
     /// cannot be changed any more.
-    pub(crate) async fn update(&self, message: &MessageId, part: &Part) -> Result<()> {
+    pub(crate) async fn change(&self, message: &MessageId, part: &Part) -> Result<()> {
         match self {
             // Nothing that is sent there changes later.
             Self::Telegram(_) => Ok(()),
-            Self::Lark(session) => session.update(message, part).await,
+            Self::Lark(session) => session.change(message, part).await,
         }
     }
 

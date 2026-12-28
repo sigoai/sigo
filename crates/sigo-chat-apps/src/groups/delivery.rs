@@ -160,7 +160,7 @@ impl Context {
             let parts = match reply {
                 GroupReply::Undecided | GroupReply::Replying => return Ok(false),
                 GroupReply::Replied(text) if !text.is_empty() => connection.platform.render(&text),
-                GroupReply::Replied(_) | GroupReply::Silent => Vec::new(),
+                GroupReply::Replied(_) | GroupReply::Silent | GroupReply::Stopped => Vec::new(),
                 GroupReply::Unfinished => vec![connection.platform.plain(UNFINISHED)],
             };
             let encoded = serde_json::to_string(&parts).map_err(|_| Error::Storage)?;

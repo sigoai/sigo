@@ -3,10 +3,12 @@
 //!
 //! Lark waits three seconds for the answer. What takes longer goes on beside it.
 
+use serde::Deserialize;
 use serde_json::{Value, json};
+use sigo_types::id::TurnId;
 
 use super::{inbound::Press, notice};
-use crate::{Connection, Context, notices::Chosen};
+use crate::{Connection, Context, notices::Chosen, working::Stop};
 
 /// The button that answers a Question with one of its choices.
 pub(super) const ANSWER: &str = "answer";
@@ -20,11 +22,11 @@ pub(super) async fn answer(
     connection: &Connection,
     press: &Press,
 ) -> Option<Value> {
-    let action = press.value.get("action")?.as_str()?;
     // The value says which button it was. Whether this person may press it is asked of what is
     // saved, by `press.operator` and `press.message`.
-    Some(match action {
+    Some(match press.value.get("action")?.as_str()? {
         ANSWER => choose(context, connection, press).await,
+        "stop" => toast(stop(context, connection, press).await),
         _ => toast(GONE),
     })
 }
@@ -46,4 +48,25 @@ async fn choose(context: &Context, connection: &Connection, press: &Press) -> Va
 
 pub(super) fn toast(content: &str) -> Value {
     json!({"toast": {"type": "info", "content": content}})
+}
+
+async fn stop(context: &Context, connection: &Connection, press: &Press) -> &'static str {
+    #[derive(Deserialize)]
+    struct Button {
+        turn: TurnId,
+    }
+    let Ok(Button { turn }) = Button::deserialize(&press.value) else {
+        return GONE;
+    };
+    match context
+        .ask_to_stop(connection, &turn, &press.message, &press.operator)
+        .await
+    {
+        Ok(Stop::Asked) => "Stopping.",
+        Ok(Stop::NotAllowed) => {
+            "Only the person who asked and the owner of this Bot can stop this."
+        }
+        Ok(Stop::Over) => "This has already ended.",
+        Err(_) => "Sigo could not stop this. Try again.",
+    }
 }

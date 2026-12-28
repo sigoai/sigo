@@ -2,11 +2,15 @@
 //!
 //! Cards are JSON 2.0, where a property that Lark does not know is an error, so each is a type.
 
+use std::{borrow::Cow, time::Duration};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_types::id::TurnId;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::markdown::{self, Block, Shape};
+use crate::working::{Face, StoppedBy};
 
 /// Lark takes 30 KB for the whole request, in which the card is JSON inside of JSON.
 #[cfg(test)]
@@ -42,6 +46,8 @@ struct Card<'a> {
 struct Config<'a> {
     /// Lark wants it in every card that is changed later.
     update_multi: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width_mode: Option<&'static str>,
     summary: Summary<'a>,
 }
 
@@ -67,6 +73,17 @@ struct Header {
 #[serde(tag = "tag", rename = "plain_text")]
 pub(super) struct PlainText {
     content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<u8>,
+}
+
+impl PlainText {
+    fn new(content: String) -> Self {
+        Self {
+            content,
+            lines: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -77,29 +94,59 @@ pub(super) enum Element {
         #[serde(skip_serializing_if = "Option::is_none")]
         text_size: Option<&'static str>,
     },
-    Button {
+    Div {
+        icon: Icon,
         text: PlainText,
-        behaviors: [Action; 1],
+    },
+    Button {
+        #[serde(rename = "type")]
+        look: &'static str,
+        size: &'static str,
+        text: PlainText,
+        behaviors: [Behavior; 1],
+    },
+    ColumnSet {
+        flex_mode: &'static str,
+        horizontal_spacing: &'static str,
+        columns: Vec<Column>,
     },
 }
 
-/// What a press does.
 #[derive(Serialize)]
-#[serde(tag = "type")]
-pub(super) enum Action {
-    /// Lark tells Sigo, with this value.
-    #[serde(rename = "callback")]
-    Report { value: Value },
-    /// Lark opens the link, and Sigo hears nothing.
-    #[serde(rename = "open_url")]
-    Open { default_url: String },
+#[serde(tag = "tag", rename = "standard_icon")]
+pub(super) struct Icon {
+    token: &'static str,
+    color: &'static str,
+}
+
+/// What a press does. Lark does not report a button that opens a link.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum Behavior {
+    Callback { value: Value },
+    OpenUrl { default_url: String },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "tag", rename = "column")]
+pub(super) struct Column {
+    width: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight: Option<u8>,
+    vertical_align: &'static str,
+    elements: Vec<Element>,
 }
 
 impl Element {
     /// Markdown of a model.
     pub(super) fn markdown(source: &str) -> Self {
+        Self::written(joined(&markdown::blocks(source)))
+    }
+
+    /// Markdown that is safe already.
+    fn written(content: String) -> Self {
         Self::Markdown {
-            content: joined(&markdown::blocks(source)),
+            content,
             text_size: None,
         }
     }
@@ -112,7 +159,17 @@ impl Element {
         }
     }
 
-    pub(super) fn button(label: &str, action: Action) -> Self {
+    fn status(icon: Icon, line: &str) -> Self {
+        Self::Div {
+            icon,
+            text: PlainText {
+                content: line.to_owned(),
+                lines: Some(1),
+            },
+        }
+    }
+
+    pub(super) fn button(label: &str, size: &'static str, behavior: Behavior) -> Self {
         let content = if label.chars().nth(LARGEST_LABEL).is_some() {
             let start: String = label.chars().take(LARGEST_LABEL - 3).collect();
             format!("{start}...")
@@ -120,25 +177,36 @@ impl Element {
             label.to_owned()
         };
         Self::Button {
-            text: PlainText { content },
-            behaviors: [action],
+            look: "default",
+            size,
+            text: PlainText::new(content),
+            behaviors: [behavior],
         }
+    }
+
+    pub(super) fn open_in_sigo(link: &str) -> Self {
+        let default_url = link.to_owned();
+        Self::button("Open in Sigo", "medium", Behavior::OpenUrl { default_url })
     }
 }
 
 /// A card with a title. `preview` is what a notification shows of it.
 pub(super) fn titled(title: &str, preview: &str, elements: Vec<Element>) -> Value {
-    let title = PlainText {
-        content: title.to_owned(),
-    };
-    card(Some(Header { title }), preview, elements)
+    let title = PlainText::new(title.to_owned());
+    card(Some(Header { title }), preview, None, elements)
 }
 
-fn card(header: Option<Header>, preview: &str, elements: Vec<Element>) -> Value {
+fn card(
+    header: Option<Header>,
+    preview: &str,
+    width_mode: Option<&'static str>,
+    elements: Vec<Element>,
+) -> Value {
     json!(Card {
         schema: "2.0",
         config: Config {
             update_multi: true,
+            width_mode,
             summary: Summary {
                 content: &one_line(preview),
             },
@@ -146,6 +214,35 @@ fn card(header: Option<Header>, preview: &str, elements: Vec<Element>) -> Value 
         header,
         body: Body { elements },
     })
+}
+
+/// How long something took, in the words of a card.
+fn duration(took: Duration) -> String {
+    let count = |number: u64, unit: &str| {
+        let end = if number == 1 { "" } else { "s" };
+        format!("{number} {unit}{end}")
+    };
+    let seconds = took.as_secs();
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => count(seconds.max(1), "second"),
+        (0, minutes) => count(minutes, "minute"),
+        (hours, 0) => count(hours, "hour"),
+        (hours, minutes) => format!("{} {}", count(hours, "hour"), count(minutes, "minute")),
+    }
+}
+
+fn line(face: &Face) -> Cow<'static, str> {
+    match face {
+        Face::Step(step) => Cow::Borrowed(step),
+        Face::Group => "Working".into(),
+        Face::Done(took) => format!("Done in {}", duration(*took)).into(),
+        Face::Stopped(StoppedBy::Name(name)) => format!("Stopped by {name}").into(),
+        Face::Stopped(StoppedBy::You) => "Stopped by you".into(),
+        Face::Stopped(StoppedBy::Owner) => "Stopped by my owner".into(),
+        Face::Stopped(StoppedBy::Asker) => "Stopped by the person who asked".into(),
+        Face::Stopped(StoppedBy::Sigo) => "Stopped in Sigo".into(),
+        Face::Unfinished => "Not finished".into(),
+    }
 }
 
 /// Words that Lark shows as they are. In a text message it knows a mention in any place, and has no
@@ -166,11 +263,52 @@ impl Message {
     fn markdown(part: &[Block]) -> Self {
         let first = part.iter().map(|block| block.plain.trim());
         let first = first.into_iter().find(|words| !words.is_empty());
-        let elements = vec![Element::Markdown {
-            content: joined(part),
-            text_size: None,
-        }];
-        Self::Card(card(None, first.unwrap_or_default(), elements))
+        let elements = vec![Element::written(joined(part))];
+        Self::Card(card(None, first.unwrap_or_default(), None, elements))
+    }
+
+    /// The one line of a turn, with `Stop` as long as it works.
+    pub(super) fn working(face: &Face, turn: &TurnId) -> Self {
+        let line = line(face);
+        let (token, color, works) = match face {
+            Face::Step(_) | Face::Group => ("time_outlined", "grey", true),
+            Face::Done(_) => ("yes_outlined", "green", false),
+            Face::Stopped(_) => ("stop_outlined", "grey", false),
+            Face::Unfinished => ("warning_outlined", "red", false),
+        };
+        let status = Element::status(Icon { token, color }, &line);
+        let element = if works {
+            let value = json!({"action": "stop", "turn": turn});
+            let stop = Element::button("Stop", "tiny", Behavior::Callback { value });
+            Element::ColumnSet {
+                flex_mode: "none",
+                horizontal_spacing: "8px",
+                columns: vec![
+                    Column {
+                        width: "weighted",
+                        weight: Some(1),
+                        vertical_align: "center",
+                        elements: vec![status],
+                    },
+                    Column {
+                        width: "auto",
+                        weight: None,
+                        vertical_align: "center",
+                        elements: vec![stop],
+                    },
+                ],
+            }
+        } else {
+            status
+        };
+        Self::Card(card(None, &line, Some("compact"), vec![element]))
+    }
+
+    /// Words of Sigo, and the way there.
+    pub(super) fn with_link(words: &str, link: Option<&str>) -> Self {
+        let mut elements = vec![Element::written(words.to_owned())];
+        elements.extend(link.map(Element::open_in_sigo));
+        Self::Card(card(None, words, None, elements))
     }
 
     /// The type and the content, which is JSON in a string.
@@ -484,6 +622,28 @@ mod tests {
             let outside: String = card.split('`').step_by(2).collect();
             assert!(!outside.contains("<at"));
         }
+    }
+
+    #[test]
+    fn the_line_of_a_card_says_what_people_would() {
+        for (seconds, words) in [
+            (0, "Done in 1 second"),
+            (42, "Done in 42 seconds"),
+            (60, "Done in 1 minute"),
+            (299, "Done in 4 minutes"),
+            (3_600, "Done in 1 hour"),
+            (7_260, "Done in 2 hours 1 minute"),
+        ] {
+            assert_eq!(line(&Face::Done(Duration::from_secs(seconds))), words);
+        }
+        // A name is no way to mention anybody, and the preview reads tags.
+        let name = Face::Stopped(StoppedBy::Name("<at id=all></at>".to_owned()));
+        let Message::Card(card) = Message::working(&name, &"turn-1".parse().unwrap()) else {
+            panic!("no card")
+        };
+        assert_eq!(card["body"]["elements"][0]["text"]["tag"], "plain_text");
+        let preview = card["config"]["summary"]["content"].as_str().unwrap();
+        assert!(!preview.contains("<at"));
     }
 
     #[test]

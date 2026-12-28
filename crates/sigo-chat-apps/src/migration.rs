@@ -10,7 +10,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::StoreError;
-use sigo_types::id::{BotId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 use crate::{
     account::Identity,
@@ -38,6 +38,19 @@ struct Account {
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
     groups: Vec<groups::SavedGroup>,
+    cards: Vec<WorkingCard>,
+}
+
+/// A card that still says that a turn works. The turn does not move, so the destination says on the
+/// card that it was not finished.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkingCard {
+    turn: TurnId,
+    thread: Option<ConversationId>,
+    chat: ChatId,
+    message: MessageId,
+    begun_ms: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -114,6 +127,7 @@ pub fn export(conn: &Connection, bot: &BotId) -> Result<Option<ChatAccounts>, St
                 replies: Vec::new(),
                 notices: Vec::new(),
                 groups: Vec::new(),
+                cards: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -169,6 +183,21 @@ fn read_records(conn: &Connection, account: &mut Account) -> Result<(), StoreErr
         })?
         .collect::<rusqlite::Result<_>>()?;
     account.groups = groups::export(conn, &account.id)?;
+    account.cards = conn
+        .prepare(
+            "SELECT turn, thread, chat, message, begun_ms FROM chatapp_working_cards
+             WHERE account_id = ?1 AND message IS NOT NULL ORDER BY rowid",
+        )?
+        .query_map([&account.id], |row| {
+            Ok(WorkingCard {
+                turn: sigo_store::row_id(row, 0)?,
+                thread: sigo_store::row_optional_id(row, 1)?,
+                chat: row.get(2)?,
+                message: row.get(3)?,
+                begun_ms: row.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(())
 }
 
@@ -215,6 +244,20 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
         ],
     )?;
     groups::import(conn, &account.id, &account.groups)?;
+    for card in &account.cards {
+        conn.execute(
+            "INSERT INTO chatapp_working_cards (account_id, turn, thread, chat, message, begun_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                account.id,
+                card.turn.as_str(),
+                card.thread.as_ref().map(ConversationId::as_str),
+                card.chat,
+                card.message,
+                card.begun_ms
+            ],
+        )?;
+    }
     for notice in &account.notices {
         conn.execute(
             "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version, message, waits)

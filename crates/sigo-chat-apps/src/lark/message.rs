@@ -100,14 +100,25 @@ impl Session {
         }
     }
 
+    /// Sends the card of a turn. Unlike an answer it is not worth another form, and a card that
+    /// Lark does not take now it never will: [`Error::Refused`].
+    pub(crate) async fn show(&self, message: Outbound<'_>) -> Result<MessageId> {
+        let content: Message = message.part.decode()?;
+        self.post(&message, &content, Form::Whole)
+            .await
+            .map_err(|failure| match failure {
+                Failure::Refused(_) | Failure::WordsRefused => Error::Refused,
+                failure => failure.into(),
+            })
+    }
+
     /// Puts another card in the place of one. [`Error::Refused`] when that will never work again,
     /// because the message is gone or too old.
-    pub(crate) async fn update(&self, message: &MessageId, part: &Part) -> Result<()> {
+    pub(crate) async fn change(&self, message: &MessageId, part: &Part) -> Result<()> {
         // Also the answer while somebody presses a button of the card.
         const CARD_REFUSED: i64 = 230_099;
-        let content: Message = part.decode()?;
-        let (_, content) = content.wire();
         let path = format!("{MESSAGES}/{}", message.as_ref());
+        let (_, content) = part.decode::<Message>()?.wire();
         let body = json!({"content": content});
         match self.call(Call::new(Method::PATCH, &path).body(&body)).await {
             Ok(_) => Ok(()),

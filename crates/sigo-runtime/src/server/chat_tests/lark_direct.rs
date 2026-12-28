@@ -8,20 +8,20 @@ pub(super) const OWNER: &str = "ou_owner";
 pub(super) const MESSAGE: &str = "im.message.receive_v1";
 
 pub(super) struct Setup {
-    pub lark: FakeLark,
-    pub dir: PathBuf,
-    pub clock: Arc<FakeClock>,
-    pub model: Arc<dyn ModelAccessPort>,
-    brain: tokio::task::JoinHandle<()>,
+    pub(super) lark: FakeLark,
+    pub(super) dir: PathBuf,
+    pub(super) clock: Arc<FakeClock>,
+    pub(super) model: Arc<dyn ModelAccessPort>,
+    pub(super) brain: tokio::task::JoinHandle<()>,
 }
 
 pub(super) struct Paired {
-    pub setup: Setup,
-    pub runtime: Runtime,
-    pub bot: String,
+    pub(super) setup: Setup,
+    pub(super) runtime: Runtime,
+    pub(super) bot: String,
 }
 
-fn answer(text: &str) -> Value {
+pub(super) fn answer(text: &str) -> Value {
     json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
 }
 
@@ -42,16 +42,25 @@ impl Setup {
     }
 
     pub(super) fn start(&self) -> Runtime {
-        lark::start_with(
+        self.start_on("env-chat")
+    }
+
+    pub(super) fn start_on(&self, environment: &str) -> Runtime {
+        lark::start_on(
             self.dir.clone(),
             &self.lark,
             Arc::clone(&self.clock),
             Some(Arc::clone(&self.model)),
+            environment,
         )
     }
 
     pub(super) async fn paired(first_answer: Option<Value>) -> Paired {
-        let setup = Self::new(first_answer).await;
+        Self::new(first_answer).await.pair().await
+    }
+
+    pub(super) async fn pair(self) -> Paired {
+        let setup = self;
         let runtime = setup.start();
         let bot = runtime.create_bot().await;
         let account = lark::connect(&runtime, &bot, APP_ID, APP_SECRET).await;

@@ -36,7 +36,7 @@ pub enum QuestionAccess {
 }
 
 #[derive(Clone)]
-pub struct OwnerMessages(TurnEngine);
+pub struct OwnerMessages(pub(super) TurnEngine);
 
 #[derive(Debug, Clone)]
 pub struct FinishedTurn {
@@ -78,8 +78,10 @@ pub enum OutsideReply {
     /// At work, and known to reply.
     Replying,
     Replied(String),
-    /// Over, with nothing to say: the model chose so, somebody stopped it, or a notice said it all.
+    /// Over, with nothing to say: the model chose so, or a notice said it all.
     Silent,
+    /// Somebody stopped it, so what the model had written by then is no answer.
+    Stopped,
     /// Over without the reply that it owed.
     Unfinished,
 }
@@ -366,45 +368,6 @@ impl OwnerMessages {
         self.0
             .turn_store()
             .outside_reply(bot, conversation, turn)
-            .await
-            .map_err(TurnCommandError::from)
-            .map_err(IntoDomainError::into_domain_error)
-    }
-
-    /// A settled turn with no assistant message has an empty reply. Only pending turns
-    /// return None, so the caller can retire a delivery without sending an empty message.
-    pub async fn settled_reply(
-        &self,
-        bot: &BotId,
-        turn: &TurnId,
-    ) -> Result<Option<String>, DomainError> {
-        self.reply_in(bot, &ConversationId::owner(bot), turn).await
-    }
-
-    async fn reply_in(
-        &self,
-        bot: &BotId,
-        conversation: &ConversationId,
-        turn: &TurnId,
-    ) -> Result<Option<String>, DomainError> {
-        let (bot, turn, conversation) = (bot.clone(), turn.clone(), conversation.clone());
-        self.0
-            .turn_store()
-            .sqlite()
-            .read_async(move |db| {
-                use rusqlite::OptionalExtension;
-                Ok(db
-                    .query_row(
-                        "SELECT COALESCE(json_extract(i.payload_json, '$.parts[0].text'), '')
-                   FROM bot_turns t LEFT JOIN bot_conversation_items i
-                     ON i.turn_id = t.id AND i.kind = 'assistant_message'
-                  WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = ?3
-                    AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
-                        rusqlite::params![turn.as_str(), bot.as_str(), conversation.as_str()],
-                        |row| row.get(0),
-                    )
-                    .optional()?)
-            })
             .await
             .map_err(TurnCommandError::from)
             .map_err(IntoDomainError::into_domain_error)

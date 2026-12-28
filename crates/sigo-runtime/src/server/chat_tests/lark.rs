@@ -45,11 +45,21 @@ pub(super) fn start_with(
     clock: Arc<FakeClock>,
     model: Option<Arc<dyn ModelAccessPort>>,
 ) -> Runtime {
+    start_on(dir, lark, clock, model, "env-chat")
+}
+
+pub(super) fn start_on(
+    dir: PathBuf,
+    lark: &FakeLark,
+    clock: Arc<FakeClock>,
+    model: Option<Arc<dyn ModelAccessPort>>,
+    environment: &str,
+) -> Runtime {
     let mut lifecycle = RuntimeLifecycle::new();
     lifecycle.lark = Some(lark.client());
     lifecycle.clock = Some(clock);
     lifecycle.model = model;
-    Runtime::start_with_lifecycle(dir, lifecycle)
+    Runtime::start_with_environment(dir, lifecycle, environment)
 }
 
 impl Setup {
@@ -457,10 +467,7 @@ async fn an_unpaired_account_keeps_the_runtime_until_it_is_removed() {
 
     let runtime = start(dir.clone(), &lark);
     lark.wait_connected(true).await;
-    assert_eq!(
-        runtime.account(&bot).await.status(),
-        ChatAccountStatus::SetupUnfinished
-    );
+    wait_status(&runtime, &bot, ChatAccountStatus::SetupUnfinished).await;
     runtime
         .chats()
         .remove_chat_account(
