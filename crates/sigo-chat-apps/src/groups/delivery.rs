@@ -1,74 +1,64 @@
 use crate::{
-    Context, Error, Result,
-    format::{self, Part},
-    messages::Outbound,
-    store::Connection,
+    Connection, Context, Error, Result,
+    ids::{ChatId, EventId, MessageId, ThreadId},
+    platform::{Outbound, Part},
 };
 use rusqlite::params;
 use sigo_types::id::{ConversationId, TurnId};
+use tokio::time::Instant;
 
 struct Destination {
-    chat: i64,
-    topic: Option<i64>,
-    reply: Option<i64>,
+    chat: ChatId,
+    chat_thread: Option<ThreadId>,
+    /// The message to answer, while its chat still has it.
+    answers: Option<MessageId>,
     thread: ConversationId,
     turn: TurnId,
-    update: i64,
+    event: EventId,
+    reply: Option<String>,
     parts: Option<String>,
     next: u32,
     sent: bool,
 }
 
+impl Destination {
+    fn message<'a>(&'a self, part: &'a Part) -> Outbound<'a> {
+        Outbound {
+            chat: &self.chat,
+            thread: self.chat_thread.as_ref(),
+            reply: self.answers.as_ref(),
+            part,
+        }
+    }
+}
+
 impl Context {
+    /// `None` when the group will never take this message, which must not hold up the others.
     pub(super) async fn group_send(
         &self,
         connection: &Connection,
-        chat: i64,
-        topic: Option<i64>,
-        reply: Option<i64>,
-        text: &str,
-        entities: &[format::Entity],
-    ) -> Result<Option<i64>> {
-        let mut message = Outbound {
-            recipient: chat,
-            topic,
-            reply,
-            text,
-            entities,
-        };
-        // The group lock protects authorization. Never wait for a Telegram backoff while holding it.
+        message: Outbound<'_>,
+    ) -> Result<Option<MessageId>> {
+        // The group lock protects authorization. Never wait for a chat app's backoff while holding it.
         let mut send_after = connection
             .send_after
             .try_lock()
             .map_err(|_| Error::Unavailable)?;
-        if *send_after > tokio::time::Instant::now() {
+        if *send_after > Instant::now() {
             return Err(Error::Unavailable);
         }
         self.store.current(connection).await?;
-        loop {
-            match self.telegram.send(&connection.token, message).await {
-                Err(Error::Migrated(new)) if message.recipient != new => {
-                    self.store
-                        .migrate(&connection.id, message.recipient, new)
-                        .await?;
-                    message = Outbound {
-                        recipient: new,
-                        reply: None,
-                        topic: None,
-                        ..message
-                    };
-                }
-                Err(Error::MissingReply) if message.topic.is_some() && message.reply.is_some() => {
-                    // Only a known forum topic is a safe destination without its original reply anchor.
-                    message.reply = None;
-                }
-                Err(Error::MissingReply | Error::Http(400 | 403)) => return Ok(None),
-                Err(Error::RateLimited(delay)) => {
-                    *send_after = tokio::time::Instant::now() + delay;
-                    return Err(Error::RateLimited(delay));
-                }
-                result => return result.map(Some),
+        match connection
+            .platform
+            .send(&self.store, &connection.id, message)
+            .await
+        {
+            Err(Error::Refused) => Ok(None),
+            Err(Error::RateLimited(delay)) => {
+                *send_after = Instant::now() + delay;
+                Err(Error::RateLimited(delay))
             }
+            result => result.map(Some),
         }
     }
 
@@ -80,24 +70,25 @@ impl Context {
             .sqlite
             .read_async(move |db| {
                 let mut query = db.prepare(
-                    "SELECT g.chat,s.topic,CASE WHEN t.original_chat=g.chat THEN t.message END,
-                s.id,t.turn,t.update_id,t.parts,t.next_part,t.sent
+                    "SELECT g.chat,s.chat_thread,CASE WHEN t.original_chat=g.chat THEN t.message END,
+                s.id,t.turn,t.event,t.parts,t.next_part,t.sent,t.reply
                 FROM chatapp_groups g JOIN chatapp_threads s ON s.group_id=g.id
                 JOIN chatapp_group_turns t ON t.thread=s.id
-                WHERE g.account_id=?1 AND g.state='allowed' ORDER BY t.update_id",
+                WHERE g.account_id=?1 AND g.state='allowed' ORDER BY t.rowid",
                 )?;
                 Ok(query
                     .query_map([account], |r| {
                         Ok(Destination {
                             chat: r.get(0)?,
-                            topic: r.get(1)?,
-                            reply: r.get(2)?,
+                            chat_thread: r.get(1)?,
+                            answers: r.get(2)?,
                             thread: sigo_store::row_id(r, 3)?,
                             turn: sigo_store::row_id(r, 4)?,
-                            update: r.get(5)?,
+                            event: r.get(5)?,
                             parts: r.get(6)?,
                             next: r.get(7)?,
                             sent: r.get(8)?,
+                            reply: r.get(9)?,
                         })
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?)
@@ -115,11 +106,7 @@ impl Context {
                         let sent = self
                             .group_send(
                                 connection,
-                                origin.chat,
-                                origin.topic,
-                                origin.reply,
-                                &line.text,
-                                &[],
+                                origin.message(&connection.platform.plain(&line.text)),
                             )
                             .await?;
                         let key = target.thread.clone();
@@ -144,41 +131,36 @@ impl Context {
 
     async fn deliver_group(&self, connection: &Connection, target: &Destination) -> Result<bool> {
         let thread = target.thread.clone();
-        let update = target.update;
+        let event = target.event.clone();
         let parts: Vec<Part> = if let Some(parts) = &target.parts {
             serde_json::from_str(parts).map_err(|_| Error::Storage)?
         } else {
-            let Some(text) = self
-                .host
-                .group_reply(&connection.bot, &thread, &target.turn)
-                .await?
-            else {
+            let text = match &target.reply {
+                Some(text) => Some(text.clone()),
+                None => {
+                    self.host
+                        .group_reply(&connection.bot, &thread, &target.turn)
+                        .await?
+                }
+            };
+            let Some(text) = text else {
                 return Ok(false);
             };
             let parts = if text.is_empty() {
                 Vec::new()
             } else {
-                format::render(&text)
+                connection.platform.render(&text)
             };
             let encoded = serde_json::to_string(&parts).map_err(|_| Error::Storage)?;
             let empty = parts.is_empty();
-            let key = thread.clone();
-            self.store.sqlite.write_async(move|db|Ok(db.execute("UPDATE chatapp_group_turns SET parts=?3,sent=?4 WHERE thread=?1 AND update_id=?2",
-                params![key.as_str(),update,encoded,empty])?)).await?;
+            let (key, event) = (thread.clone(), event.clone());
+            self.store.sqlite.write_async(move|db|Ok(db.execute("UPDATE chatapp_group_turns SET reply=NULL,parts=?3,sent=?4 WHERE thread=?1 AND event=?2",
+                params![key.as_str(),event,encoded,empty])?)).await?;
             parts
         };
         for (index, part) in parts.iter().enumerate().skip(target.next as usize) {
-            let sent = self
-                .group_send(
-                    connection,
-                    target.chat,
-                    target.topic,
-                    target.reply,
-                    &part.text,
-                    &part.entities,
-                )
-                .await?;
-            let key = thread.clone();
+            let sent = self.group_send(connection, target.message(part)).await?;
+            let (key, event) = (thread.clone(), event.clone());
             let last = sent.is_none() || index + 1 == parts.len();
             self.store.sqlite.write_async(move|db|{
                 let tx=db.transaction()?;
@@ -187,8 +169,8 @@ impl Context {
                     SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
                     params![key.as_str(),sent])?;
                 }
-                tx.execute("UPDATE chatapp_group_turns SET next_part=?3,sent=?4 WHERE thread=?1 AND update_id=?2",
-                    params![key.as_str(),update,i64::try_from(index+1).map_err(|_|rusqlite::Error::InvalidQuery)?,last])?;
+                tx.execute("UPDATE chatapp_group_turns SET next_part=?3,sent=?4 WHERE thread=?1 AND event=?2",
+                    params![key.as_str(),event,i64::try_from(index+1).map_err(|_|rusqlite::Error::InvalidQuery)?,last])?;
                 tx.commit()?;
                 Ok(())
             }).await?;

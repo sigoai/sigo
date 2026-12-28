@@ -3,42 +3,45 @@ use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::ids::{ChatId, EventId, MessageId, ThreadId};
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct SavedGroup {
-    id: String,
-    chat: i64,
-    name: String,
-    state: String,
-    access: String,
-    question: Option<DecisionCardId>,
-    warned: bool,
-    model_blocked: bool,
-    paused_at: Option<i64>,
-    limited_at: Option<i64>,
-    threads: Vec<Thread>,
+    pub id: String,
+    pub chat: ChatId,
+    pub name: String,
+    pub state: String,
+    pub access: String,
+    pub question: Option<DecisionCardId>,
+    pub warned: bool,
+    pub model_blocked: bool,
+    pub paused_at: Option<i64>,
+    pub limited_at: Option<i64>,
+    pub threads: Vec<SavedThread>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Thread {
-    id: ConversationId,
-    topic: Option<i64>,
-    turns: Vec<Turn>,
-    replies: Vec<(i64, i64)>,
+pub(super) struct SavedThread {
+    pub id: ConversationId,
+    pub chat_thread: Option<ThreadId>,
+    pub turns: Vec<Turn>,
+    pub replies: Vec<(ChatId, MessageId)>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Turn {
-    id: TurnId,
-    update: i64,
-    original_chat: i64,
-    message: i64,
-    created: i64,
-    parts: Option<String>,
-    next: u32,
-    sent: bool,
+pub(super) struct Turn {
+    pub id: TurnId,
+    pub event: EventId,
+    pub original_chat: ChatId,
+    pub message: MessageId,
+    pub created: i64,
+    pub reply: Option<String>,
+    pub parts: Option<String>,
+    pub next: u32,
+    pub sent: bool,
 }
 
 pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>, StoreError> {
@@ -64,13 +67,13 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for group in &mut groups {
-        let mut query =
-            conn.prepare("SELECT id,topic FROM chatapp_threads WHERE group_id=?1 ORDER BY id")?;
+        let mut query = conn
+            .prepare("SELECT id,chat_thread FROM chatapp_threads WHERE group_id=?1 ORDER BY id")?;
         group.threads = query
             .query_map([&group.id], |r| {
-                Ok(Thread {
+                Ok(SavedThread {
                     id: sigo_store::row_id(r, 0)?,
-                    topic: r.get(1)?,
+                    chat_thread: r.get(1)?,
                     turns: Vec::new(),
                     replies: Vec::new(),
                 })
@@ -78,25 +81,26 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
             .collect::<rusqlite::Result<_>>()?;
         for thread in &mut group.threads {
             let mut turns = conn.prepare(
-                "SELECT turn,update_id,original_chat,message,created,parts,next_part,sent
-                FROM chatapp_group_turns WHERE thread=?1 ORDER BY update_id",
+                "SELECT turn,event,original_chat,message,created,reply,parts,next_part,sent
+                FROM chatapp_group_turns WHERE thread=?1 ORDER BY rowid",
             )?;
             thread.turns = turns
                 .query_map([thread.id.as_str()], |r| {
                     Ok(Turn {
                         id: sigo_store::row_id(r, 0)?,
-                        update: r.get(1)?,
+                        event: r.get(1)?,
                         original_chat: r.get(2)?,
                         message: r.get(3)?,
                         created: r.get(4)?,
-                        parts: r.get(5)?,
-                        next: r.get(6)?,
-                        sent: r.get(7)?,
+                        reply: r.get(5)?,
+                        parts: r.get(6)?,
+                        next: r.get(7)?,
+                        sent: r.get(8)?,
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()?;
             for turn in &mut thread.turns {
-                if turn.sent || turn.parts.is_some() {
+                if turn.sent || turn.parts.is_some() || turn.reply.is_some() {
                     continue;
                 }
                 // A transfer retains history, but the destination does not reconstruct settled turn rows.
@@ -105,10 +109,7 @@ pub(super) fn export(conn: &Connection, account: &str) -> Result<Vec<SavedGroup>
                     WHERE t.id=?1 AND t.conversation_id=?2 AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
                     params![turn.id.as_str(),thread.id.as_str()],|row|row.get::<_,String>(0)).optional()? else {continue;};
                 turn.sent = text.is_empty();
-                turn.parts = Some(
-                    serde_json::to_string(&crate::format::render(&text))
-                        .map_err(std::io::Error::other)?,
-                );
+                turn.reply = Some(text);
             }
             let mut replies=conn.prepare("SELECT chat,message FROM chatapp_group_replies WHERE thread=?1 ORDER BY chat,message")?;
             thread.replies = replies
@@ -139,13 +140,13 @@ pub(super) fn import(
             group.model_blocked,group.paused_at,group.limited_at])?;
         for thread in &group.threads {
             conn.execute(
-                "INSERT INTO chatapp_threads(id,group_id,topic) VALUES(?1,?2,?3)",
-                params![thread.id.as_str(), group.id, thread.topic],
+                "INSERT INTO chatapp_threads(id,group_id,chat_thread) VALUES(?1,?2,?3)",
+                params![thread.id.as_str(), group.id, thread.chat_thread],
             )?;
             for turn in &thread.turns {
-                conn.execute("INSERT INTO chatapp_group_turns(thread,update_id,turn,original_chat,message,created,parts,next_part,sent)
-                    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![thread.id.as_str(),turn.update,turn.id.as_str(),turn.original_chat,
-                    turn.message,turn.created,turn.parts,turn.next,turn.sent])?;
+                conn.execute("INSERT INTO chatapp_group_turns(thread,event,turn,original_chat,message,created,reply,parts,next_part,sent)
+                    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![thread.id.as_str(),turn.event,turn.id.as_str(),turn.original_chat,
+                    turn.message,turn.created,turn.reply,turn.parts,turn.next,turn.sent])?;
             }
             for (chat, message) in &thread.replies {
                 conn.execute(

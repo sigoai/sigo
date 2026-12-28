@@ -1,3 +1,4 @@
+mod carried;
 mod groups;
 mod notices;
 
@@ -13,8 +14,9 @@ use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, SendBotMessageRequest,
 };
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsServiceClient, GetPairingLinkRequest,
-    ListChatAccountsRequest, RemoveChatAccountRequest, SubmitTelegramTokenRequest,
+    ChatAccount, ChatAccountStatus, ChatAppsServiceClient, ConnectChatAccountRequest,
+    GetPairingLinkRequest, ListChatAccountsRequest, RemoveChatAccountRequest, TelegramCredential,
+    connect_chat_account_request::Credential,
 };
 use sigo_protocol::runtime::v1::{IdleCheckRequest, RuntimeInternalServiceClient};
 use sigo_rpc::{RpcCallOptions, RpcClient};
@@ -145,8 +147,6 @@ impl Runtime {
     }
 
     async fn check_migration(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
-        use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
-        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
         use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, ExportMigrationRequest};
 
         let bundle = BotSnapshotsServiceClient::new(self.rpc.clone())
@@ -162,29 +162,7 @@ impl Runtime {
             .await
             .unwrap();
         assert_eq!(bundle.status, "ready");
-        let key = URL_SAFE_NO_PAD.decode(&bundle.key_base64_url).unwrap();
-        let packed = URL_SAFE_NO_PAD.decode(&bundle.ciphertext).unwrap();
-        let aad = format!(
-            "Sigo bot-migration-bundle v1\0{}\0env-chat\0env-destination\0{bot}",
-            bundle.migration_id
-        );
-        let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).unwrap());
-        let nonce = Nonce::try_assume_unique_for_key(&packed[1..13]).unwrap();
-        let mut ciphertext = packed[13..].to_vec();
-        let bytes = key
-            .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut ciphertext)
-            .unwrap();
-        let plaintext = std::str::from_utf8(bytes).unwrap();
-        assert!(!plaintext.contains(TOKEN));
-        assert!(!plaintext.contains("token_envelope"));
-        let decoded = serde_json::from_str::<Value>(plaintext).unwrap();
-        let version = if self.account(bot).await.groups.is_empty() {
-            8
-        } else {
-            9
-        };
-        assert_eq!(decoded["version"], version);
-        sigo_protocol::bots::v1::ImportMigrationRequest {
+        let request = sigo_protocol::bots::v1::ImportMigrationRequest {
             migration_id: bundle.migration_id,
             bot_id: bot.into(),
             source_environment_id: bundle.source_environment_id,
@@ -192,16 +170,19 @@ impl Runtime {
             ciphertext: bundle.ciphertext,
             content_hash: bundle.content_hash,
             key_base64_url: bundle.key_base64_url,
-        }
+        };
+        let bundle = carried::open_bundle(&request);
+        let plaintext = bundle.to_string();
+        assert!(!plaintext.contains(TOKEN));
+        assert!(!plaintext.contains("credential_envelope"));
+        assert_eq!(bundle["version"], 10);
+        request
     }
 
     async fn submit(&self, bot: &str, token: &str) -> Result<ChatAccount, sigo_rpc::RpcError> {
         self.chats()
-            .submit_telegram_token(
-                &SubmitTelegramTokenRequest {
-                    bot_id: bot.into(),
-                    token: token.into(),
-                },
+            .connect_chat_account(
+                &telegram_token(bot.into(), token),
                 RpcCallOptions::default(),
             )
             .await
@@ -228,6 +209,15 @@ impl Runtime {
             self.lifecycle.clock.as_ref().unwrap().now().0 + 600_000
         );
         format!("/start {code}")
+    }
+}
+
+fn telegram_token(bot_id: String, token: &str) -> ConnectChatAccountRequest {
+    ConnectChatAccountRequest {
+        bot_id,
+        credential: Some(Credential::Telegram(TelegramCredential {
+            token: token.into(),
+        })),
     }
 }
 
@@ -375,20 +365,19 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let bot = runtime.create_bot().await;
     let chats = runtime.chats();
-    let submit = |bot_id: String, token: &str| SubmitTelegramTokenRequest {
-        bot_id,
-        token: token.into(),
-    };
     let error = chats
-        .submit_telegram_token(
-            &submit(bot.clone(), "123456789:bad_token"),
+        .connect_chat_account(
+            &telegram_token(bot.clone(), "123456789:bad_token"),
             RpcCallOptions::default(),
         )
         .await
         .unwrap_err();
     assert!(!error.to_string().contains("bad_token"));
     let account = chats
-        .submit_telegram_token(&submit(bot.clone(), TOKEN), RpcCallOptions::default())
+        .connect_chat_account(
+            &telegram_token(bot.clone(), TOKEN),
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap()
         .account
@@ -398,8 +387,8 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     assert!(!format!("{account:?}").contains(TOKEN));
     assert!(
         chats
-            .submit_telegram_token(
-                &submit(runtime.create_bot().await, TOKEN),
+            .connect_chat_account(
+                &telegram_token(runtime.create_bot().await, TOKEN),
                 RpcCallOptions::default()
             )
             .await
@@ -1399,7 +1388,7 @@ async fn replacing_a_connected_account_with_an_import_revokes_its_token() {
         .unwrap();
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenNeeded
+        ChatAccountStatus::CredentialNeeded
     );
     telegram.push(message(701, 8, "Private")).await;
     wait_idle(&runtime).await;
@@ -1457,7 +1446,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     let moved = runtime.account(&bot).await;
     assert_eq!(moved.id, account.id);
     assert_eq!(moved.groups[0].name, "Payments");
-    assert_eq!(moved.status(), ChatAccountStatus::TokenNeeded);
+    assert_eq!(moved.status(), ChatAccountStatus::CredentialNeeded);
     assert!(
         runtime
             .bot(&bot)
@@ -1469,7 +1458,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     assert!(runtime.submit(&bot, "123456789:bad_token").await.is_err());
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenNeeded
+        ChatAccountStatus::CredentialNeeded
     );
     runtime.submit(&bot, TOKEN).await.unwrap();
     telegram.push(message(701, 9, "Before the move")).await;
@@ -1526,7 +1515,7 @@ async fn rejected_credentials_release_the_lease_until_the_owner_replaces_them() 
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let (bot, account, _) = pair(&runtime, &telegram).await;
     telegram.rotate_token().await;
-    wait_status(&runtime, &bot, ChatAccountStatus::TokenRejected).await;
+    wait_status(&runtime, &bot, ChatAccountStatus::CredentialRejected).await;
     wait_idle(&runtime).await;
     runtime.stop().await;
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(&dir)
@@ -1536,7 +1525,7 @@ async fn rejected_credentials_release_the_lease_until_the_owner_replaces_them() 
     let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
     assert_eq!(
         runtime.account(&bot).await.status(),
-        ChatAccountStatus::TokenRejected
+        ChatAccountStatus::CredentialRejected
     );
     assert!(runtime.submit(&bot, TOKEN).await.is_err());
     assert_eq!(

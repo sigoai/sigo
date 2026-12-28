@@ -42,7 +42,8 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
     let mut config = prost_build::Config::new();
     config.skip_debug([
         ".sigo.runtime.v1.AuthorizeRelayRequestResponse",
-        ".sigo.chat_apps.v1.SubmitTelegramTokenRequest",
+        ".sigo.chat_apps.v1.ConnectChatAccountRequest",
+        ".sigo.chat_apps.v1.TelegramCredential",
         ".sigo.chat_apps.v1.GetPairingLinkResponse",
     ]);
     // The native Desktop hands the Chat state to its views as JSON in the shape protobuf-es gives

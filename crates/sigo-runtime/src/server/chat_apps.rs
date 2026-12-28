@@ -4,8 +4,8 @@ use super::{
 };
 use sigo_bots::{OutsideAccess, OutsideError, OwnerMessages};
 use sigo_chat_apps::{
-    Admission, ChatApps, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn, Host, Proposal,
-    Telegram,
+    Admission, App, ChatApps, Clients, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn,
+    Host, Proposal, Telegram,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -32,6 +32,15 @@ impl Ports {
             .turns
             .owner_messages())
     }
+}
+
+/// Where an Outside conversation is, within the length that Bots takes for a source.
+fn source_label(title: &str, app: App) -> String {
+    format!(
+        "{} ({})",
+        title.chars().take(74).collect::<String>(),
+        app.label()
+    )
 }
 
 fn access(level: GroupAccess) -> OutsideAccess {
@@ -74,7 +83,7 @@ impl GroupHost for Ports {
                 .ok_or(Error::Missing)?
                 .name;
             let payload = serde_json::json!({
-                "title":"Telegram group", "prompt":format!("Allow {name} in {}?",request.name),
+                "title":format!("{} group", request.app.label()), "prompt":format!("Allow {name} in {}?",request.name),
                 "answerableOn":"trusted_device","allowFreeText":false,
                 "options":[{"key":"allow","label":"Allow"},{"key":"decline","label":"Decline"}]
             });
@@ -184,17 +193,13 @@ impl GroupHost for Ports {
     fn open_thread<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         title: &'a str,
         level: GroupAccess,
     ) -> BoxFuture<'a, Result<ConversationId, Error>> {
         Box::pin(async move {
             self.messages()?
-                .open_outside(
-                    bot,
-                    title,
-                    &format!("{} (Telegram)", title.chars().take(74).collect::<String>()),
-                    access(level),
-                )
+                .open_outside(bot, title, &source_label(title, app), access(level))
                 .await
                 .map_err(outside_error)
         })
@@ -308,6 +313,7 @@ impl Host for Ports {
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         operation: OperationId,
         text: &'a str,
         forwarded: bool,
@@ -325,7 +331,7 @@ impl Host for Ports {
                 (text, None)
             };
             messages
-                .send(bot.clone(), operation, "Telegram", body, quote)
+                .send(bot.clone(), operation, app.label(), body, quote)
                 .await
         })
     }
@@ -349,6 +355,7 @@ impl Host for Ports {
     fn answer<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         card: &'a DecisionCardId,
         version: u32,
         text: &'a str,
@@ -358,7 +365,7 @@ impl Host for Ports {
             let result = bots
                 .turns
                 .owner_messages()
-                .answer(bot.clone(), card.clone(), version, "Telegram", text)
+                .answer(bot.clone(), card.clone(), version, app.label(), text)
                 .await;
             match result {
                 Ok(()) => Ok(true),
@@ -442,7 +449,7 @@ pub(super) async fn open(
         sqlite,
         &config.state_dir,
         config.environment_id.to_string(),
-        telegram,
+        Clients { telegram },
         clock,
         Arc::new(ports),
         sigo_chat_apps::Lifecycle {
@@ -458,8 +465,8 @@ pub(super) async fn open(
 pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
-    fn bundle_version(&self, data: &serde_json::Value) -> u32 {
-        if data.get("groups").is_some() { 9 } else { 8 }
+    fn bundle_version(&self) -> u32 {
+        sigo_chat_apps::migration::BUNDLE_VERSION
     }
 
     fn export(
@@ -468,8 +475,8 @@ impl sigo_bots::MigrationPort for Migration {
         bot: &BotId,
     ) -> Result<Option<serde_json::Value>, sigo_store::StoreError> {
         sigo_chat_apps::migration::export(conn, bot)?
-            .map(|account| {
-                serde_json::to_value(account).map_err(|_| rusqlite::Error::InvalidQuery.into())
+            .map(|accounts| {
+                serde_json::to_value(accounts).map_err(|_| rusqlite::Error::InvalidQuery.into())
             })
             .transpose()
     }
@@ -478,13 +485,14 @@ impl sigo_bots::MigrationPort for Migration {
         &self,
         conn: &rusqlite::Connection,
         bot: &BotId,
+        version: u32,
         data: Option<serde_json::Value>,
     ) -> Result<(), sigo_store::StoreError> {
-        let account = data
-            .map(serde_json::from_value)
+        let accounts = data
+            .map(|data| sigo_chat_apps::migration::ChatAccounts::read(version, data))
             .transpose()
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
-        sigo_chat_apps::migration::import(conn, bot, account.as_ref())
+        sigo_chat_apps::migration::import(conn, bot, accounts.as_ref())
     }
 
     fn remove(

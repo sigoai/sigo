@@ -4,19 +4,20 @@ import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-q
 
 import {
   listChatAccounts,
-  submitTelegramToken,
+  connectChatAccount,
   getPairingLink,
   removeChatAccount,
   activateHere,
   updateAllowedGroup,
 } from "../client.ts";
-import type { AllowedGroup, ChatAccount, PairingLink } from "../contract.ts";
+import type { AllowedGroup, ChatAccount, ChatCredential, PairingLink } from "../contract.ts";
 
-export { useTelegramSetup, type TelegramSetup } from "./telegram-setup.ts";
+export { chatAppsSummary, CHAT_APP_GLYPHS } from "./apps.ts";
+export { useChatAppsPage, type AccountBlock, type ChatAppsPageState } from "./chat-apps-page.ts";
 
 export interface BotChatAccounts {
   accounts: UseQueryResult<ChatAccount[] | null>;
-  submitToken(token: string): Promise<ChatAccount>;
+  connect(credential: ChatCredential): Promise<ChatAccount>;
   pairingLink(accountId: string): Promise<PairingLink>;
   updateGroup(
     accountId: string,
@@ -46,17 +47,17 @@ export function useBotChatAccounts(
         ? 2_000
         : 10_000,
   });
-  async function update(saved: ChatAccount[]) {
+  async function update(change: (saved: ChatAccount[]) => ChatAccount[]) {
     await cache.cancelQueries({ queryKey });
-    cache.setQueryData(queryKey, saved);
+    cache.setQueryData<ChatAccount[] | null>(queryKey, (saved) => change(saved ?? []));
     void cache.invalidateQueries({ queryKey });
   }
   return {
     accounts,
     // Keep credentials and one-time links out of Query's caches.
-    submitToken: async (token) => {
-      const account = await submitTelegramToken(rpc, botId, token);
-      await update([account]);
+    connect: async (credential) => {
+      const account = await connectChatAccount(rpc, botId, credential);
+      await update((saved) => [...saved.filter((other) => other.app !== account.app), account]);
       return account;
     },
     pairingLink: (accountId) => getPairingLink(rpc, accountId),
@@ -91,7 +92,7 @@ export function useBotChatAccounts(
     },
     remove: async (accountId) => {
       await removeChatAccount(rpc, accountId);
-      await update([]);
+      await update((saved) => saved.filter((account) => account.id !== accountId));
     },
   };
 }

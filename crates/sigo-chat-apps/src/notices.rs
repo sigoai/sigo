@@ -1,4 +1,9 @@
-use crate::{Context, Result, messages::Outbound, store::Connection};
+use crate::{
+    Connection, Context, Result,
+    ids::{EventId, MessageId},
+    inbox::DirectMessage,
+    store::Owner,
+};
 use rusqlite::{OptionalExtension, params};
 use sigo_types::id::{BotId, DecisionCardId};
 
@@ -31,15 +36,16 @@ impl Context {
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
-        update: i64,
-        message: &crate::messages::Inbound,
+        event: &EventId,
+        message: &DirectMessage,
+        owner: &Owner,
     ) -> Result<bool> {
-        let Some(quote) = &message.reply_to else {
+        let Some(quote) = &message.quote else {
             return Ok(false);
         };
-        let quoted = quote.message_id;
+        let quoted = quote.message.clone();
         let account = connection.id.clone();
-        let owner = message.sender;
+        let person = owner.person.clone();
         let target = self
             .store
             .sqlite
@@ -47,8 +53,8 @@ impl Context {
                 Ok(db
                     .query_row(
                         "SELECT source, card_id, version FROM chatapp_decision_notices
-                WHERE account_id = ?1 AND owner_id = ?2 AND message_id = ?3",
-                        params![account, owner, quoted],
+                WHERE account_id = ?1 AND owner = ?2 AND message = ?3",
+                        params![account, person, quoted],
                         |row| {
                             Ok((
                                 row.get::<_, String>(0)?,
@@ -60,8 +66,8 @@ impl Context {
                     .optional()?)
             })
             .await?;
-        let verified = quote.authored_by(connection.telegram_id);
-        // Telegram can deliver a notice before its message ID is committed. An older copy
+        let verified = quote.by_bot;
+        // A chat app can deliver a notice before its message ID is committed. An older copy
         // must never become a command, and its text alone cannot authorize an answer.
         if target.is_none() {
             let possible_notice = quote.text.as_deref().is_none_or(|text| {
@@ -79,7 +85,13 @@ impl Context {
                 && !message.forwarded
                 && self
                     .host
-                    .answer(&connection.bot, card, *version, &message.text)
+                    .answer(
+                        &connection.bot,
+                        connection.app,
+                        card,
+                        *version,
+                        &message.text,
+                    )
                     .await?
         } else {
             false
@@ -90,19 +102,12 @@ impl Context {
                 None => None,
             };
             let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
-            self.send(
-                connection,
-                Outbound {
-                    reply: None,
-                    topic: None,
-                    recipient: owner,
-                    text: &text,
-                    entities: &[],
-                },
-            )
-            .await?;
+            let part = connection.platform.plain(&text);
+            self.send_direct(connection, &owner.chat, &part).await?;
         }
-        self.store.handled(connection.id.clone(), update).await?;
+        self.store
+            .handled(connection.id.clone(), event.clone())
+            .await?;
         Ok(true)
     }
 
@@ -119,14 +124,15 @@ impl Context {
         };
         for notice in notices {
             let account = connection.id.clone();
+            let person = owner.person.clone();
             let key = (notice.source.key(), notice.card.to_string(), notice.version);
             let pending = self.store.sqlite.write_async(move |db| {
                 Ok(db.execute(
-                    "INSERT INTO chatapp_decision_notices (account_id, owner_id, source, card_id, version)
+                    "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version)
                      VALUES (?1, ?2, ?3, ?4, ?5)
-                     ON CONFLICT (account_id, owner_id, source, card_id, version)
-                     DO UPDATE SET message_id = NULL WHERE message_id IS NULL",
-                    params![account, owner, key.0, key.1, key.2],
+                     ON CONFLICT (account_id, owner, source, card_id, version)
+                     DO UPDATE SET message = NULL WHERE message IS NULL",
+                    params![account, person, key.0, key.1, key.2],
                 )? == 1)
             }).await?;
             if !pending {
@@ -140,29 +146,19 @@ impl Context {
             if !self.notices.borrow().contains(&notice) {
                 continue;
             }
-            let message_id = self
-                .send(
-                    connection,
-                    Outbound {
-                        reply: None,
-                        topic: None,
-                        recipient: owner,
-                        text: &text,
-                        entities: &[],
-                    },
-                )
-                .await?;
+            let part = connection.platform.plain(&text);
+            let message: MessageId = self.send_direct(connection, &owner.chat, &part).await?;
             #[cfg(feature = "test-support")]
-            self.telegram
-                .checkpoints
-                .pause(crate::Boundary::NoticeSent)
+            connection
+                .pause(crate::test_support::Boundary::NoticeSent)
                 .await;
             let account = connection.id.clone();
+            let person = owner.person.clone();
             self.store.sqlite.write_async(move |db| {
                 Ok(db.execute(
-                    "UPDATE chatapp_decision_notices SET message_id = ?6
-                     WHERE account_id = ?1 AND owner_id = ?2 AND source = ?3 AND card_id = ?4 AND version = ?5",
-                    params![account, owner, notice.source.key(), notice.card.as_str(), notice.version, message_id],
+                    "UPDATE chatapp_decision_notices SET message = ?6
+                     WHERE account_id = ?1 AND owner = ?2 AND source = ?3 AND card_id = ?4 AND version = ?5",
+                    params![account, person, notice.source.key(), notice.card.as_str(), notice.version, message],
                 )?)
             }).await?;
         }

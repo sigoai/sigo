@@ -47,8 +47,10 @@ use sigo_routines::{
 /// Version 7 carries Task proposals, origin and pending lines.
 /// Version 8 carries the Telegram account, pairing and delivery records without credentials.
 /// Version 9 includes group admissions, routing, and queued group replies.
-const BUNDLE_VERSION: u32 = 9;
+/// Version 10 carries an account on each chat app (ADR-0119).
+const BUNDLE_VERSION: u32 = 10;
 const WITH_LOCAL_TASKS: u32 = 3;
+const WITH_CHAT_ACCOUNTS: u32 = 8;
 
 #[derive(Debug, Error)]
 pub(super) enum MigrationError {
@@ -419,8 +421,8 @@ pub(super) async fn build_migration_bundle(
         .to_owned();
 
     let version = match (&bots.migration, &extensions) {
-        (Some(port), Some(data)) => port.bundle_version(data),
-        _ => 8,
+        (Some(port), Some(_)) => port.bundle_version(),
+        _ => WITH_CHAT_ACCOUNTS,
     };
     Ok(Some(BotMigrationBundle {
         version,
@@ -651,11 +653,8 @@ pub(super) async fn import_bot_migration(
         serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
     let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
     if !(1..=BUNDLE_VERSION).contains(&bundle.version)
-        || bundle.extensions.as_ref().is_some_and(|data| {
-            bots.migration
-                .as_ref()
-                .is_none_or(|port| bundle.version < port.bundle_version(data))
-        })
+        || (bundle.extensions.is_some()
+            && (bots.migration.is_none() || bundle.version < WITH_CHAT_ACCOUNTS))
         || bundle_bot_id != Some(bot_id.as_str())
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
         || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()
@@ -792,7 +791,7 @@ pub(super) async fn import_bot_migration(
                 UnixMs(timestamp),
             )?;
             if let Some(port) = migration {
-                port.import(&tx, &target_bot_id, bundle.extensions)?;
+                port.import(&tx, &target_bot_id, bundle.version, bundle.extensions)?;
             }
             let repoint_targets = match routines_for_import.as_ref() {
                 Some(routines) => routines.import_migration_routines_tx(

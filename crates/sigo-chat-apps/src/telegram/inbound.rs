@@ -1,0 +1,309 @@
+//! Reads an update of the Bot API. What is not text for the Bot, in a private chat or addressed
+//! to it in a group, ends here.
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::api;
+use crate::{
+    ids::{ChatId, MessageId, PersonId, ThreadId},
+    inbox::{DirectMessage, GroupMessage, Incoming, Quote},
+};
+
+pub(super) enum Update {
+    Incoming(Incoming),
+    /// The group became a supergroup and has another id from now on.
+    Upgrade {
+        from: ChatId,
+        to: ChatId,
+    },
+}
+
+fn chat(id: i64) -> ChatId {
+    ChatId::new(id.to_string())
+}
+
+fn message(id: i64) -> MessageId {
+    MessageId::new(id.to_string())
+}
+
+fn person(id: i64) -> PersonId {
+    PersonId::new(id.to_string())
+}
+
+#[derive(Deserialize)]
+struct User {
+    id: i64,
+    is_bot: bool,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Chat {
+    id: i64,
+    #[serde(rename = "type")]
+    kind: String,
+    title: Option<String>,
+    #[serde(default)]
+    is_forum: bool,
+}
+
+impl Chat {
+    fn is_group(&self) -> bool {
+        self.id < 0 && matches!(self.kind.as_str(), "group" | "supergroup")
+    }
+}
+
+#[derive(Deserialize)]
+struct Participant {
+    user: User,
+    status: String,
+    #[serde(default)]
+    is_member: bool,
+}
+
+impl Participant {
+    fn present(&self) -> bool {
+        matches!(self.status.as_str(), "member" | "administrator" | "creator")
+            || self.status == "restricted" && self.is_member
+    }
+}
+
+#[derive(Deserialize)]
+struct Membership {
+    chat: Chat,
+    from: User,
+    old_chat_member: Participant,
+    new_chat_member: Participant,
+}
+
+#[derive(Deserialize)]
+struct Entity {
+    #[serde(rename = "type")]
+    kind: String,
+    offset: usize,
+    length: usize,
+}
+
+#[derive(Deserialize)]
+struct Quoted {
+    chat: Chat,
+    message_id: i64,
+    from: Option<User>,
+    text: Option<String>,
+}
+
+impl Quoted {
+    fn by(&self, bot: i64) -> bool {
+        self.from.as_ref().is_some_and(|u| u.is_bot && u.id == bot)
+    }
+}
+
+#[derive(Deserialize)]
+struct TextMessage {
+    chat: Chat,
+    from: User,
+    message_id: i64,
+    message_thread_id: Option<i64>,
+    date: i64,
+    text: String,
+    #[serde(default)]
+    entities: Vec<Entity>,
+    #[serde(rename = "reply_to_message")]
+    quoted: Option<Quoted>,
+}
+
+pub(super) fn read(update: api::Update, bot: i64, username: &str) -> Option<Update> {
+    if let Some(raw) = update.my_chat_member {
+        return membership(raw, bot).map(Update::Incoming);
+    }
+    let raw = update.message?;
+    if let Some(upgrade) = upgrade(&raw) {
+        return Some(upgrade);
+    }
+    let forwarded = [
+        "forward_origin",
+        "forward_from",
+        "forward_from_chat",
+        "forward_sender_name",
+        "forward_date",
+        "is_automatic_forward",
+    ]
+    .iter()
+    .any(|key| raw.get(key).is_some());
+    let m: TextMessage = serde_json::from_value(raw).ok()?;
+    if m.from.is_bot || m.from.id <= 0 || m.text.trim().is_empty() {
+        return None;
+    }
+    if m.chat.is_group() {
+        group(m, forwarded, bot, username).map(Update::Incoming)
+    } else {
+        direct(m, forwarded, bot).map(Update::Incoming)
+    }
+}
+
+fn membership(raw: Value, bot: i64) -> Option<Incoming> {
+    let m: Membership = serde_json::from_value(raw).ok()?;
+    if !m.chat.is_group() || m.new_chat_member.user.id != bot || !m.new_chat_member.user.is_bot {
+        return None;
+    }
+    match (m.old_chat_member.present(), m.new_chat_member.present()) {
+        (false, true) => Some(Incoming::Joined {
+            chat: chat(m.chat.id),
+            name: m.chat.title,
+            by: (!m.from.is_bot).then(|| person(m.from.id)),
+        }),
+        (true, false) => Some(Incoming::Left(chat(m.chat.id))),
+        _ => None,
+    }
+}
+
+fn upgrade(raw: &Value) -> Option<Update> {
+    let group: Chat = serde_json::from_value(raw.get("chat")?.clone()).ok()?;
+    if !group.is_group() {
+        return None;
+    }
+    let (from, to) = if let Some(to) = raw["migrate_to_chat_id"].as_i64() {
+        (group.id, to)
+    } else {
+        (raw["migrate_from_chat_id"].as_i64()?, group.id)
+    };
+    (from < 0 && to < 0 && from != to).then(|| Update::Upgrade {
+        from: chat(from),
+        to: chat(to),
+    })
+}
+
+fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
+    // A private chat has the id of the person in it.
+    if m.chat.kind != "private" || m.chat.id != m.from.id {
+        return None;
+    }
+    if m.quoted
+        .as_ref()
+        .is_some_and(|q| q.chat.id != m.chat.id || q.chat.kind != "private" || q.message_id <= 0)
+    {
+        return None;
+    }
+    let pairing_code = m
+        .text
+        .strip_prefix("/start ")
+        .filter(|code| {
+            !forwarded
+                && m.quoted.is_none()
+                && code.len() == 43
+                && URL_SAFE_NO_PAD
+                    .decode(code)
+                    .is_ok_and(|bytes| bytes.len() == 32)
+        })
+        .map(str::to_owned);
+    Some(Incoming::Direct(DirectMessage {
+        sender: person(m.from.id),
+        chat: chat(m.chat.id),
+        sent_at_ms: m.date.saturating_mul(1000),
+        quote: m.quoted.map(|q| Quote {
+            message: message(q.message_id),
+            by_bot: q.by(bot),
+            text: q.text,
+        }),
+        text: m.text,
+        forwarded,
+        pairing_code,
+    }))
+}
+
+fn names(entity: &Entity, text: &str, username: &str) -> bool {
+    let units = text.encode_utf16().collect::<Vec<_>>();
+    let Some(end) = entity.offset.checked_add(entity.length) else {
+        return false;
+    };
+    let Some(slice) = units.get(entity.offset..end) else {
+        return false;
+    };
+    let Ok(value) = String::from_utf16(slice) else {
+        return false;
+    };
+    let handle = match entity.kind.as_str() {
+        "mention" => value.strip_prefix('@'),
+        "bot_command" => value
+            .strip_prefix('/')
+            .and_then(|s| s.split_once('@'))
+            .map(|(_, handle)| handle),
+        _ => None,
+    };
+    handle.is_some_and(|s| s.eq_ignore_ascii_case(username))
+}
+
+fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<Incoming> {
+    if m.message_id <= 0 {
+        return None;
+    }
+    let quoted = m
+        .quoted
+        .filter(|q| q.chat.id == m.chat.id && q.message_id > 0);
+    let reply = quoted
+        .as_ref()
+        .filter(|q| q.by(bot))
+        .map(|q| message(q.message_id));
+    if reply.is_none() && !m.entities.iter().any(|e| names(e, &m.text, username)) {
+        return None;
+    }
+    Some(Incoming::Group(GroupMessage {
+        chat: chat(m.chat.id),
+        name: m.chat.title,
+        // Messages of the General topic do not say so.
+        thread: m
+            .chat
+            .is_forum
+            .then(|| ThreadId::new(m.message_thread_id.unwrap_or(1).to_string())),
+        reply,
+        message: message(m.message_id),
+        speaker: format!(
+            "{} {}",
+            m.from.first_name.unwrap_or_default(),
+            m.from.last_name.unwrap_or_default()
+        ),
+        text: m.text,
+        forwarded,
+        quoted: quoted.and_then(|q| q.text),
+        sent_at_ms: m.date.saturating_mul(1000),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_person_who_addresses_the_bot_in_a_group_is_read() {
+        for (kind, sender_bot, forwarded, text, entity, expected) in [
+            ("group", false, false, "@ada_bot", "mention", true),
+            ("supergroup", false, true, "@ADA_BOT", "mention", true),
+            ("group", false, false, "/go@ada_bot", "bot_command", true),
+            ("private", false, false, "@ada_bot", "mention", false),
+            ("group", true, false, "@ada_bot", "mention", false),
+            ("group", false, false, "@ada_bot", "code", false),
+            ("group", false, false, "@ada_bot2", "mention", false),
+            ("group", false, false, "/go", "bot_command", false),
+        ] {
+            let mut raw = json!({"chat":{"id":-8,"type":kind},"from":{"id":1,"is_bot":sender_bot},"message_id":3,
+                "text":format!("\u{1f600}{text}"), "date": 2000, "entities":[{"type":entity,"offset":2,"length":text.len()}]});
+            if forwarded {
+                raw["forward_origin"] = json!({});
+            }
+            let update = api::Update {
+                id: 1,
+                message: Some(raw),
+                my_chat_member: None,
+            };
+            assert_eq!(
+                read(update, 9, "ada_bot").is_some(),
+                expected,
+                "{text} {kind} {entity}"
+            );
+        }
+    }
+}

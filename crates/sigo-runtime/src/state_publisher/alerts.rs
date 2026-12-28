@@ -187,7 +187,10 @@ pub(super) fn pairing(
         card_version: 1,
         task_id: None,
         task_number: None,
-        message: "Telegram paired. Remove the account in Sigo if this was not you.".to_owned(),
+        message: format!(
+            "{} paired. Remove the account in Sigo if this was not you.",
+            account.app.label()
+        ),
         tail: Vec::new(),
         options: Vec::new(),
         created_at,

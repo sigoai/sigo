@@ -11,7 +11,8 @@ service ChatAppsService {
   rpc ListChatAccounts(ListChatAccountsRequest) returns (ListChatAccountsResponse) {
     option (sigo.rpc.v1.person_only) = true;
   }
-  rpc SubmitTelegramToken(SubmitTelegramTokenRequest) returns (SubmitTelegramTokenResponse) {
+  // Adds the account, or replaces the credential of the same account.
+  rpc ConnectChatAccount(ConnectChatAccountRequest) returns (ConnectChatAccountResponse) {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -19,7 +20,8 @@ service ChatAppsService {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  // Remove a configured webhook only on explicit confirmation.
+  // Ends another receiver of the account's messages, after the owner confirmed it: a Telegram
+  // webhook.
   rpc UseHere(UseHereRequest) returns (UseHereResponse) {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -34,13 +36,14 @@ service ChatAppsService {
   }
 }
 
+// One vocabulary for every chat app. The last two occur on Telegram only.
 enum ChatAccountStatus {
   CHAT_ACCOUNT_STATUS_UNSPECIFIED = 0;
   CHAT_ACCOUNT_STATUS_NOT_PAIRED = 1;
   CHAT_ACCOUNT_STATUS_CONNECTED = 2;
   CHAT_ACCOUNT_STATUS_CONNECTING = 3;
-  CHAT_ACCOUNT_STATUS_TOKEN_NEEDED = 4;
-  CHAT_ACCOUNT_STATUS_TOKEN_REJECTED = 5;
+  CHAT_ACCOUNT_STATUS_CREDENTIAL_NEEDED = 4;
+  CHAT_ACCOUNT_STATUS_CREDENTIAL_REJECTED = 5;
   CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_WEBHOOK = 6;
   CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_POLLING = 7;
 }
@@ -48,11 +51,29 @@ enum ChatAccountStatus {
 message ChatAccount {
   string id = 1;
   string bot_id = 2;
-  string app = 3;
-  string name = 4;
-  string username = 5;
-  ChatAccountStatus status = 6;
-  repeated AllowedGroup groups = 7;
+  string name = 3;
+  ChatAccountStatus status = 4;
+  repeated AllowedGroup groups = 5;
+  // The chat app, with what an account has on that one only.
+  oneof app {
+    TelegramAccount telegram = 6;
+    LarkAccount lark = 7;
+  }
+}
+
+message TelegramAccount {
+  string username = 1;
+}
+
+message LarkAccount {
+  LarkRegion region = 1;
+}
+
+// Lark and Feishu are one chat app at two addresses.
+enum LarkRegion {
+  LARK_REGION_UNSPECIFIED = 0;
+  LARK_REGION_LARK = 1;
+  LARK_REGION_FEISHU = 2;
 }
 
 enum GroupAccess {
@@ -88,12 +109,18 @@ message ListChatAccountsResponse {
   repeated ChatAccount accounts = 1;
 }
 
-message SubmitTelegramTokenRequest {
+message ConnectChatAccountRequest {
   string bot_id = 1;
-  string token = 2;
+  oneof credential {
+    TelegramCredential telegram = 2;
+  }
 }
 
-message SubmitTelegramTokenResponse {
+message TelegramCredential {
+  string token = 1;
+}
+
+message ConnectChatAccountResponse {
   ChatAccount account = 1;
 }
 
