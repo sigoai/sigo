@@ -44,7 +44,7 @@ async fn request(
     (found, request)
 }
 
-async fn owner_picks(
+pub(crate) async fn owner_picks(
     local: &CliDaemonClient,
     task: LocalTask,
     request: AttemptRequest,

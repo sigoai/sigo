@@ -10,8 +10,9 @@ use sigo_protocol::bots::v1::{
     CheckLendableRequest, CheckLendableResponse, CreateBotRequest, CreateBotResponse,
     DeleteBotRequest, DeleteBotResponse, LendTerminalRequest, LendTerminalResponse,
     LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse, TakeBackTerminalRequest,
-    TakeBackTerminalResponse, TaskAttemptState, bots_service::methods as bots_methods,
+    OpenTaskDecision, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
+    TakeBackTerminalRequest, TakeBackTerminalResponse, TaskAttemptState,
+    bots_service::methods as bots_methods, open_task_decision::Decision,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -36,6 +37,7 @@ use sigo_protocol::terminals::v1::{
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 
 use crate::bot_durable_turns_sigkill::use_codex_brain;
+use crate::foreman_requests::owner_picks;
 use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
 
 pub(crate) const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
@@ -157,6 +159,12 @@ fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
                         .any(|request| request.state() == AgentRequestState::WithBot)
             })
             .await;
+            let [original] = working.agent_requests.as_slice() else {
+                panic!(
+                    "Expected one question for the Bot: {:?}",
+                    working.agent_requests
+                );
+            };
             let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
             let deleted: DeleteBotResponse = local
                 .rpc()
@@ -173,22 +181,43 @@ fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
 
             let daemon = bench.start_daemon(Path::new(SIGO));
             let local = connect(&state_dir).await;
-            let personal = task(&local, "", "work without a Bot", |task| {
+            let mut personal = task(&local, "", "work without a Bot", |task| {
                 task.attempts[0].state() == TaskAttemptState::Running
             })
             .await;
             assert_eq!(personal.id, working.id);
             assert_eq!(personal.attempts[0].id, working.attempts[0].id);
             assert_eq!(personal.bot_id, "");
-            assert_eq!(personal.open_decisions, []);
-            assert_eq!(personal.agent_requests, []);
+            assert_eq!(personal.state(), LocalTaskState::NeedsYou);
+            assert_eq!(personal.agent_requests.len(), 1);
+            let question = personal.agent_requests.pop().unwrap();
+            assert_eq!(question.state(), AgentRequestState::WaitsForOwner);
+            assert_eq!(question.id, original.id);
+            assert_eq!(question.attempt_id, working.attempts[0].id);
+            assert_eq!(question.questions, original.questions);
+            assert_eq!(question.questions.len(), 1);
+            assert_eq!(question.questions[0].text, "Which browser?");
+            assert_eq!(question.questions[0].options[1].label, "Safari");
+            assert_eq!(
+                personal.open_decisions,
+                [OpenTaskDecision {
+                    decision: Some(Decision::QuestionRequestId(question.id.clone())),
+                }]
+            );
             assert_eq!(bench.terminal(&address)["state"], "live");
-            bench.hc(&["keys", &address, "2"]);
+            owner_picks(&local, personal, question, 1).await;
             assert_eq!(agent.event("answered").await["label"], "Safari");
             let shown = task(&local, "", "the owner's Review", |task| {
-                task.state() == LocalTaskState::NeedsYou
+                task.state() == LocalTaskState::NeedsYou && !task.revisions.is_empty()
             })
             .await;
+            assert_eq!(shown.agent_requests, []);
+            assert_eq!(
+                shown.open_decisions,
+                [OpenTaskDecision {
+                    decision: Some(Decision::ReviewRevision(1)),
+                }]
+            );
             assert_eq!(shown.revisions.len(), 1);
             assert_eq!(shown.revisions[0].summary, "Tested Safari");
             let accepted: AcceptDeliveryResponse = local
