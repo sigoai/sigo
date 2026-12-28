@@ -113,10 +113,10 @@ function seedBulkComments(
 /** Something new on `count` Tasks for one person: the first comment of the first thread of each. */
 function seedBulkUpdates(sql: DurableObjectStorage["sql"], accountId: string, count: number): void {
   sql.exec(
-    `INSERT INTO task_update_items (account_id, task_id, kind, comment_id, follows, is_mention, at)
-     SELECT ?, task_id, 'comment', min(id), 1, 0, (
-       SELECT created_at FROM task_comments WHERE id = min(task_comment_threads.id)
-     ) FROM task_comment_threads GROUP BY task_id LIMIT ?`,
+    `INSERT INTO task_update_items (account_id, task_id, kind, comment_id, follows, at)
+     SELECT ?, first.task_id, 'comment', c.id, 1, c.created_at
+     FROM (SELECT task_id, min(id) AS id FROM task_comment_threads GROUP BY task_id LIMIT ?) first
+     JOIN task_comments c ON c.id = first.id`,
     accountId,
     count,
   );
