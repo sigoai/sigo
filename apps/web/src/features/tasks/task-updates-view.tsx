@@ -136,7 +136,7 @@ export function TaskUpdatesView({
         </EmptyPage>
       ) : (
         <TaskListVirtualRows
-          canvas={{ handle: canvasHandle, layout: items, items, groupByLabel: false }}
+          canvas={{ handle: canvasHandle, layout: items, items, spareRows: 3 }}
           rowState={rowState}
           selection={selection}
           display={{

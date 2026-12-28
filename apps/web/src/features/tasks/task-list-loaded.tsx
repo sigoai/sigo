@@ -299,7 +299,12 @@ export function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={{ handle: canvasHandle, layout: flatItems, items: preview.items, groupByLabel }}
+          canvas={{
+            handle: canvasHandle,
+            layout: flatItems,
+            items: preview.items,
+            spareRows: groupByLabel ? 3 : 12,
+          }}
           rowState={rowState}
           move={{
             columns: menuColumns,

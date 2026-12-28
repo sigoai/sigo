@@ -21,7 +21,8 @@ export interface TaskListCanvasSource {
   /** Items that set the row heights. Kept apart from `items`, so that a label preview measures nothing again. */
   readonly layout: readonly VirtualListItem[];
   readonly items: readonly VirtualListItem[];
-  readonly groupByLabel: boolean;
+  /** How many rows are drawn beyond each edge of the window. Fewer open the list sooner. */
+  readonly spareRows: number;
 }
 
 /**
@@ -30,7 +31,7 @@ export interface TaskListCanvasSource {
  * each row values that keep their identity until the list itself changes.
  */
 export function TaskListCanvas({
-  source: { handle, layout, items, groupByLabel },
+  source: { handle, layout, items, spareRows },
   scrollRef,
   gap,
   view,
@@ -48,7 +49,7 @@ export function TaskListCanvas({
   const rem = useRem();
   const { virtualRows, totalHeight, scrollToTask } = useTaskListVirtualizer(
     layout,
-    groupByLabel,
+    spareRows,
     scrollRef,
   );
   useImperativeHandle(handle, () => ({ scrollToTask }));

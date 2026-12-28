@@ -47,6 +47,7 @@ import {
 } from "../contract/task-label-groups.ts";
 import {
   TASK_UPDATES_COLLECTION,
+  isTaskUpdate,
   taskUpdateSchema,
   type TaskUpdate,
 } from "../contract/task-updates.ts";
@@ -219,6 +220,7 @@ export const taskUpdatesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<
     name: TASK_UPDATES_COLLECTION,
     schema: taskUpdateSchema,
     getKey: (update) => update.id,
+    fastParse: (raw) => (isTaskUpdate(raw) ? raw : undefined),
   });
 
 // What was said about a Task is a partition of its own (ADR-0112): a session holds it only while the

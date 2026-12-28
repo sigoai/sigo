@@ -66,6 +66,35 @@ export const taskUpdateSchema: z.ZodType<TaskUpdate> = z.object({
   through: z.number().int().positive(),
 });
 
+const isId = (value: unknown, longest = 64) =>
+  typeof value === "string" && value.length > 0 && value.length <= longest;
+const isNullableText = (value: unknown) => value === null || typeof value === "string";
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+function isTaskNews(raw: unknown): boolean {
+  if (!isRecord(raw) || !isId(raw["actorId"], 128)) return false;
+  if (!isNullableText(raw["actorName"]) || !isNullableText(raw["via"])) return false;
+  if (raw["kind"] !== "comment") return raw["kind"] === "status" || raw["kind"] === "owner";
+  return isId(raw["commentId"]) && typeof raw["excerpt"] === "string";
+}
+
+/** Says yes to what `taskUpdateSchema` accepts. The first view reads every row, so it does not pay for Zod. */
+export function isTaskUpdate(raw: unknown): raw is TaskUpdate {
+  return (
+    isRecord(raw) &&
+    isId(raw["id"]) &&
+    typeof raw["mentionsYou"] === "boolean" &&
+    isCount(raw["at"]) &&
+    isCount(raw["through"]) &&
+    raw["through"] > 0 &&
+    (raw["firstCommentId"] === null || isId(raw["firstCommentId"])) &&
+    isTaskNews(raw["news"])
+  );
+}
+
 export interface MarkTaskUpdatesReadInput {
   readonly taskIds: readonly string[];
   /** The highest `through` that the person was shown. */

@@ -2,7 +2,7 @@ import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { syncChangeFor, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
-import type { TaskUpdate } from "./contract/task-updates.ts";
+import { isTaskUpdate, taskUpdateSchema, type TaskUpdate } from "./contract/task-updates.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
 const PEOPLE = [
@@ -398,4 +398,31 @@ it("answers a repeated mutation without the rows of others", async () => {
   expect(again.deduplicated).toBe(true);
   expect(again.changes.map(({ collection }) => collection)).toContain("withheld");
   expect(again.changes.map(({ collection }) => collection)).not.toContain("task_updates");
+});
+
+it("reads a row without Zod as the contract does", () => {
+  const by = { actorId: "bea", actorName: null, via: "Codex" };
+  const comment = { kind: "comment", ...by, commentId: "why", excerpt: "" };
+  const row = { id: "task", mentionsYou: false, at: 0, firstCommentId: null, through: 1 };
+  const rows: unknown[] = [
+    { ...row, news: comment },
+    { ...row, firstCommentId: "why", news: { kind: "status", ...by, actorName: "Bea", via: null } },
+    { ...row, news: { kind: "owner", ...by } },
+    null,
+    { ...row },
+    { ...row, id: "", news: comment },
+    { ...row, id: "x".repeat(65), news: comment },
+    { ...row, news: { ...comment, actorId: "x".repeat(129) } },
+    { ...row, through: 0, news: comment },
+    { ...row, at: 1.5, news: comment },
+    { ...row, firstCommentId: 1, news: comment },
+    { ...row, mentionsYou: 1, news: comment },
+    { ...row, news: { ...comment, excerpt: null } },
+    { ...row, news: { ...comment, via: undefined } },
+    { ...row, news: { kind: "status", actorName: null, via: null } },
+    { ...row, news: { kind: "later", ...by } },
+  ];
+  const read = rows.map((raw) => isTaskUpdate(raw));
+  expect(read).toEqual(rows.map((raw) => taskUpdateSchema.safeParse(raw).success));
+  expect(read.filter(Boolean)).toHaveLength(3);
 });
