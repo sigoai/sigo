@@ -19,6 +19,7 @@ import {
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
+import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export function TaskKanbanCard({
@@ -192,6 +193,7 @@ export function TaskKanbanCard({
       >
         {task.title}
       </a>
+      {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {labels && (
           <TaskLabelControls

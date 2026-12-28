@@ -88,9 +88,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 0 |
 | state=view-more, platform=web, width=narrow | web | partial | 0 |
 | state=assignee-filter / assignee-picker / bulk-assign, platform=desktop | desktop | partial | 1 |
-| state=bulk-confirm, platform=desktop | desktop | not-started | 0 |
+| state=bulk-confirm, platform=desktop | desktop | partial | 1 |
 | state=assignee-filter / assignee-picker / bulk-assign, platform=web | web | partial | 1 |
-| state=bulk-confirm, platform=web | web | not-started | 0 |
+| state=bulk-confirm, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 

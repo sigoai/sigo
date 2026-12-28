@@ -36,6 +36,7 @@ import {
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 // Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
@@ -293,6 +294,7 @@ export function TaskListRow({
         <span className="min-w-0 truncate">{task.title}</span>
       </a>
 
+      {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <SubTaskProgressChip
         progress={hierarchy?.progress}
         statuses={statuses}
@@ -374,6 +376,7 @@ export function TaskListRow({
       {/* Assignee avatar */}
       {canMutate ? (
         <TaskAssigneePicker
+          tasks={[task]}
           value={assigneeAccountId(task.assignee)}
           members={members}
           align="end"

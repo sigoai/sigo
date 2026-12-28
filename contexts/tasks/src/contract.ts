@@ -38,6 +38,7 @@ export {
   collapseTaskTimeline,
   formatUnassignedNote,
   formatTaskEventSummary,
+  formatTaskWorkEvent,
   taskEventKindSchema,
   taskEventSchema,
   taskParentEventPayloadSchema,

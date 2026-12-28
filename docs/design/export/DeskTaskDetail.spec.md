@@ -62,9 +62,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=web, width=wide | web | not-started | 0 |
 | state=unassigned / former-member / assignee-picker, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | not-started | 0 |
+| state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | not-started | 0 |
+| state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 

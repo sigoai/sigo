@@ -11,7 +11,7 @@ import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.
 export function moveWorkspaceBoardTasks(
   session: WorkspaceSyncSession,
   positions: readonly TaskBoardPosition[],
-  recordUndo: WorkspaceTasksContextValue["recordWorkspaceUndo"],
+  recordUndo: WorkspaceTasksContextValue["recordWorkspaceUndo"] | undefined,
   message?: string,
 ) {
   if (!positions.length) return;
@@ -22,7 +22,7 @@ export function moveWorkspaceBoardTasks(
     moveBoardTasks: () => {
       const move = moveTaskBoardOptimistically(session, { positions: [...positions] });
       let acknowledged: TaskBoardMoveResult | undefined;
-      recordUndo(
+      recordUndo?.(
         move.mutationId,
         message ?? (positions.length === 1 ? "Task moved" : `${positions.length} Tasks moved`),
         () => {

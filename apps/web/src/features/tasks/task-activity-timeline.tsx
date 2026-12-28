@@ -80,9 +80,15 @@ export function TaskActivityTimeline({
   const hasRoster = members.length > 0;
   const currentAccountId = members.find((member) => member.you)?.accountId;
 
-  const collapsed = collapseTaskTimeline(mergeTaskLabelActivity(events), {
+  const timeline = mergeTaskLabelActivity(events);
+  const nextEvent = new Map(timeline.map((event, index) => [event.id, timeline[index + 1]]));
+  const collapsed = collapseTaskTimeline(timeline, {
     isCollapsible: (event) =>
-      event.via === undefined && event.kind !== "labels_changed" && event.kind !== "unknown",
+      event.via === undefined &&
+      event.kind !== "labels_changed" &&
+      event.kind !== "unknown" &&
+      event.kind !== "work_started" &&
+      event.kind !== "work_ended",
   });
 
   function expandFold(foldKey: string) {
@@ -124,6 +130,7 @@ export function TaskActivityTimeline({
                 <ActivityEventRow
                   key={item.event.id}
                   event={item.event}
+                  next={nextEvent.get(item.event.id)}
                   statusNames={statusNames}
                   memberNames={memberNames}
                   activeMemberIds={activeMemberIds}
@@ -139,6 +146,7 @@ export function TaskActivityTimeline({
                 <ActivityEventRow
                   key={ev.id}
                   event={ev}
+                  next={nextEvent.get(ev.id)}
                   statusNames={statusNames}
                   memberNames={memberNames}
                   activeMemberIds={activeMemberIds}

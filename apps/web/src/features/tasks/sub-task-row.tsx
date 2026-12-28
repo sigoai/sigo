@@ -224,6 +224,7 @@ export function SubTaskRow({
             }
           />
           <TaskAssigneePicker
+            tasks={[task]}
             value={assigneeAccountId(task.assignee)}
             align="end"
             members={members}

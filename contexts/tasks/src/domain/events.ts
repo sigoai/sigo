@@ -168,6 +168,40 @@ export function formatUnassignedNote(memberName: string, demoted = false): strin
   return `${memberName} ${demoted ? "became a Guest" : "left the Workspace"}, so the Task is unassigned`;
 }
 
+export function formatTaskWorkEvent(
+  event: TaskActivityEntry,
+  next?: TaskActivityEntry,
+): { readonly agentName: string; readonly action: string } | undefined {
+  if (event.kind !== "work_started" && event.kind !== "work_ended") return;
+  const payload = event.payload;
+  if (!payload || !("work" in payload)) return;
+  const { agentName, environmentName } = payload.work;
+  if (event.kind === "work_started") return { agentName, action: `started on ${environmentName}` };
+  if (!payload.outcome) return;
+  // The Service records cancellation immediately before the assignment in the same write.
+  if (
+    payload.outcome === "canceled" &&
+    next &&
+    next.createdAt === event.createdAt &&
+    next.actorAccountId === event.actorAccountId
+  ) {
+    const reason =
+      next.kind === "unassigned"
+        ? "the Task was unassigned"
+        : next.kind === "assigned" && next.nextAssigneeName
+          ? `the Task went to ${next.nextAssigneeName}`
+          : null;
+    if (reason) return { agentName, action: `ended on ${environmentName} because ${reason}` };
+  }
+  const action = {
+    completed: `finished on ${environmentName}`,
+    abandoned: `could not finish on ${environmentName}`,
+    lost: `ended on ${environmentName} when its terminal was closed`,
+    canceled: `ended on ${environmentName} because the work was canceled`,
+  }[payload.outcome];
+  return { agentName, action };
+}
+
 /** Human-readable single-line summary for an Activity system event. */
 export function formatTaskEventSummary(
   event: TaskActivityEntry,
@@ -198,18 +232,8 @@ export function formatTaskEventSummary(
       return `${actor} set priority to ${event.toValue ?? "none"}`;
     case "work_started":
     case "work_ended": {
-      const payload = event.payload;
-      if (!payload || !("work" in payload)) return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
-      const { agentName, environmentName } = payload.work;
-      if (event.kind === "work_started") return `${agentName} started on ${environmentName}`;
-      if (!payload.outcome) return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
-      const action = {
-        completed: "finished",
-        abandoned: "could not finish",
-        lost: "ended when its terminal was closed",
-        canceled: "stopped",
-      }[payload.outcome];
-      return `${agentName} ${action} on ${environmentName}`;
+      const work = formatTaskWorkEvent(event);
+      return work ? `${work.agentName} ${work.action}` : `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
     }
     case "assigned":
       return `${actor} assigned it to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
