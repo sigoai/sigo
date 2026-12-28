@@ -14,7 +14,7 @@ vi.mock("./account-api.ts", () => ({ readAccountEnvironments, endAccountSession 
 vi.mock("../environment/environment-api.ts", () => ({ endRemoteDeviceTrust }));
 vi.mock("../environment/remote-connection.ts", () => ({ browserRelayAccount: () => ({}) }));
 
-const { signOut } = await import("./sign-out.ts");
+const { signOut, pendingSignOut, signOutKey } = await import("./sign-out.ts");
 
 const SERVICE = new URL("https://api.sigo.sh");
 const OTHER = "https://api.sigo.sh:8443";
@@ -29,6 +29,7 @@ function refuseDatabase(error: DOMException) {
 afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
+  localStorage.clear();
   vi.clearAllMocks();
   for (const id of ["studio", "laptop"])
     await getOrCreateDeviceKey(`device:${SERVICE.origin}:${id}`);
@@ -62,14 +63,27 @@ describe("signing out of a Service", () => {
     endAccountSession.mockRejectedValueOnce(new Error("Network request failed"));
     await expect(signOut(SERVICE)).rejects.toThrow("Network request failed");
     expect((await deviceKeyEnvironments(SERVICE.origin)).toSorted()).toEqual(["laptop", "studio"]);
+    expect(pendingSignOut(SERVICE)).toBe(true);
+    expect(pendingSignOut(new URL(OTHER))).toBe(false);
+    expect(await signOut(SERVICE)).toEqual(["Laptop"]);
+    expect(endRemoteDeviceTrust).toHaveBeenCalledOnce();
+    expect(pendingSignOut(SERVICE)).toBe(false);
   });
 
   test("keys that cannot be read stop the sign-out before anything ends, so it can be retried", async () => {
     refuseDatabase(new DOMException("Internal error", "UnknownError"));
     await expect(signOut(SERVICE)).rejects.toThrow("Internal error");
     expect(endAccountSession).not.toHaveBeenCalled();
+    expect(pendingSignOut(SERVICE)).toBe(true);
     expect(await signOut(SERVICE)).toEqual(["Laptop"]);
     expect(await deviceKeyEnvironments(SERVICE.origin)).toEqual([]);
+  });
+
+  test("an invalid checkpoint cannot skip notifying computers", async () => {
+    localStorage.setItem(signOutKey(SERVICE), '{"environmentIds":[]}');
+    expect(await signOut(SERVICE)).toEqual(["Laptop"]);
+    expect(endRemoteDeviceTrust).toHaveBeenCalledOnce();
+    expect(pendingSignOut(SERVICE)).toBe(false);
   });
 
   test("keys known at the start are deleted even when they cannot be listed again", async () => {

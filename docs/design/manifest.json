@@ -2351,6 +2351,15 @@
           "what": "After a sign-out that could not reach every Computer, a notice above the providers names those Computers",
           "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
           "ticket": "SIGO-1272"
+        },
+        {
+          "state": {
+            "mode": "web",
+            "lastUsed": "none"
+          },
+          "what": "Before sign-in, a full-page signing-out status replaces Account content, with Retry on failure",
+          "reason": "Keep private content hidden during explicit sign-out and recovery after a reload",
+          "ticket": "SIGO-1315"
         }
       ]
     },
