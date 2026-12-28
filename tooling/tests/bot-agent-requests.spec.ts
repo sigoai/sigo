@@ -77,6 +77,7 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     ]);
     const sent = await owner(BOT_API_PATHS.message, {
       botId: bot.id,
+      conversationId: bot.id,
       operationId: "fix-the-login-page",
       text: "Fix the login page",
     });

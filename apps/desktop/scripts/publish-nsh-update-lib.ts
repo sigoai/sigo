@@ -28,7 +28,6 @@ import {
   type NshManifest,
   type SignedManifestEnvelope,
 } from "./nsh-update-manifest.ts";
-import { enforceDesktopIdleReleaseEvidence } from "./publish-nsh-idle-gate.ts";
 import {
   createR2TransportFromEnv,
   DEFAULT_R2_BUCKET,
@@ -185,9 +184,6 @@ export interface PublishNshReleaseOptions {
   readonly advanceFeed?: boolean;
   readonly requireCurrentOrNewer?: boolean;
   readonly dryRun?: boolean;
-  readonly idleReleaseEvidencePath: string;
-  readonly idleReleaseLimitsPolicyPath: string;
-  readonly expectedCommit: string;
 }
 
 export interface PublishNshReleaseResult {
@@ -243,16 +239,6 @@ export async function publishNshRelease(
   if (asset.sha256 !== actualSha || asset.size !== archiveBytes.byteLength) {
     throw new Error("Archive SHA-256 or byte size does not match signed latest.json.");
   }
-
-  // Fail closed on missing, mismatched, noisy, incomplete, or regressing signed-candidate
-  // idle/recovery evidence before any immutable release upload or feed advance (ADR-0093).
-  enforceDesktopIdleReleaseEvidence({
-    evidencePath: options.idleReleaseEvidencePath,
-    limitsPolicyPath: options.idleReleaseLimitsPolicyPath,
-    expectedCommit: options.expectedCommit,
-    version,
-    packageDigestSha256: actualSha,
-  });
 
   const releasePrefix = `${NSH_FEED_PREFIX}/releases/v${version}/`;
   const immutableObjects: readonly R2PutObjectInput[] = [

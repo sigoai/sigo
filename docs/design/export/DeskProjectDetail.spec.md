@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:61597d3b5be1f598`
+- Source hash: `sha256:9611a3591e4de52d`
 - Page title: Desktop · Project detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -98,9 +98,7 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
-- **StateMark** (theme={{theme}}, state=working)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 
@@ -158,14 +156,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{r.key}}”
               - “{{r.name}}”
               - “{{r.due}}”
-              - if `{{r.bot}}`
+              - if `{{r.assignee}}`
                 - component **MarkIcon**
-              - if `{{r.owner}}`
-                - component **MarkIcon**
+              - if `{{r.nobody}}`
+                - svg role=“img” aria-label=“Unassigned”
               - if `{{r.asks}}`
                 - span role=“img” aria-label=“Needs you” title=“Needs you”
-              - if `{{r.runs}}`
-                - component **StateMark**
         - button aria-expanded=“false” type=“button”
           - “{{tasks.rest}}”
           - svg
@@ -230,6 +226,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open in Tasks”
 - “New Task in {{name}}”
 - “New Task”
+- “Unassigned”
 - “Needs you”
 - “Documents”
 - “Add a Document”
@@ -295,7 +292,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris finished it 18 minutes ago.”
 - “Review PAY-41”
 - “Add the first Task”
-- “Say what has to be done first. You can hand it off at once.”
+- “Say what has to be done first. You can assign it at once.”
 - “New Task”
 - “All 14 Tasks are done”
 - “Finishing takes the Project off the open list. You can open it again.”

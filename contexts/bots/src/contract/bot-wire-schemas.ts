@@ -15,6 +15,7 @@ import {
   botAvatarSchema,
   botDocumentKindSchema,
   botIdSchema,
+  conversationIdSchema,
   botPresetIdSchema,
   botRuntimeTargetSchema,
   requestedBotConversationVersion,
@@ -110,7 +111,45 @@ export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
   protocolVersion: requestedBotConversationVersion,
 });
 
+export interface OutsideConversation {
+  readonly id: string;
+  readonly title: string;
+  readonly sourceLabel: string;
+  readonly lastActivityAt: number;
+  readonly working: boolean;
+  readonly ended: boolean;
+}
+
+export const outsideConversationFields: {
+  id: z.ZodString;
+  title: z.ZodString;
+  sourceLabel: z.ZodString;
+  lastActivityAt: z.ZodNumber;
+  working: z.ZodBoolean;
+  ended: z.ZodBoolean;
+} = {
+  id: conversationIdSchema,
+  title: z.string().min(1),
+  sourceLabel: z.string().min(1),
+  lastActivityAt: z.number().int(),
+  working: z.boolean(),
+  ended: z.boolean(),
+};
+
+export interface OutsideTranscript {
+  readonly items: readonly BotConversationItem[];
+  readonly activeTurn: ActiveBotTurn | null;
+  readonly compactedThroughSeq: number;
+}
+
+export const outsideTranscriptSchema: z.ZodType<OutsideTranscript> = z.object({
+  items: z.array(botConversationItemSchema),
+  activeTurn: activeBotTurnSchema.nullable(),
+  compactedThroughSeq: z.number().int().nonnegative(),
+});
+
 export interface GetBotResponse {
+  readonly outsideConversations: readonly OutsideConversation[];
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
@@ -120,23 +159,41 @@ export interface GetBotResponse {
   readonly modelReadiness?: BotModelReadiness | undefined;
 }
 
-export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z.object({
-  bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
-  documents: z.array(botDocumentSchema),
-  modelReadiness: botModelReadinessSchema.optional(),
-});
+export function hasOwnerItems(value: Pick<CreateBotResponse, "bot" | "items">): boolean {
+  return value.items.every(
+    (item) => item.botId === value.bot.id && item.conversationId === value.bot.ownerConversationId,
+  );
+}
 
-export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
-  bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
-  documents: z.array(botDocumentSchema),
-  decisionCards: z.array(botDecisionCardViewSchema),
-  activeTurn: activeBotTurnSchema.nullable(),
-  modelReadiness: botModelReadinessSchema.optional(),
-});
+export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z
+  .object({
+    bot: botSummarySchema,
+    items: z.array(botConversationItemSchema),
+    documents: z.array(botDocumentSchema),
+    modelReadiness: botModelReadinessSchema.optional(),
+  })
+  .refine(hasOwnerItems);
+
+export const getBotResponseSchema: z.ZodType<GetBotResponse> = z
+  .object({
+    outsideConversations: z.array(z.object(outsideConversationFields)),
+    bot: botSummarySchema,
+    items: z.array(botConversationItemSchema),
+    documents: z.array(botDocumentSchema),
+    decisionCards: z.array(botDecisionCardViewSchema),
+    activeTurn: activeBotTurnSchema.nullable(),
+    modelReadiness: botModelReadinessSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      hasOwnerItems(value) &&
+      (!value.activeTurn || value.activeTurn.conversationId === value.bot.ownerConversationId) &&
+      value.decisionCards.every((card) => card.botId === value.bot.id) &&
+      value.outsideConversations.every((outside) => outside.id !== value.bot.ownerConversationId),
+  );
 
 export interface SendBotMessageRequest {
+  readonly conversationId: string;
   readonly botId: string;
   readonly text: string;
   readonly operationId: string;
@@ -145,6 +202,7 @@ export interface SendBotMessageRequest {
 }
 
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z.object({
+  conversationId: conversationIdSchema,
   botId: botIdSchema,
   text: z.string().trim().min(1).max(32_000),
   operationId: z.string().min(1).max(128),
@@ -152,25 +210,36 @@ export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z.o
 });
 
 export interface SendBotMessageResponse {
+  readonly conversationId: string;
   readonly bot: BotSummary;
   readonly turnId: string;
   readonly userItem: BotConversationItem;
   readonly steered: boolean;
 }
 
-export const sendBotMessageResponseSchema: z.ZodType<SendBotMessageResponse> = z.object({
-  bot: botSummarySchema,
-  turnId: z.string().min(1).max(128),
-  userItem: botConversationItemSchema,
-  steered: z.boolean(),
-});
+export const sendBotMessageResponseSchema: z.ZodType<SendBotMessageResponse> = z
+  .object({
+    conversationId: conversationIdSchema,
+    bot: botSummarySchema,
+    turnId: z.string().min(1).max(128),
+    userItem: botConversationItemSchema,
+    steered: z.boolean(),
+  })
+  .refine(
+    ({ bot, userItem, conversationId }) =>
+      userItem.botId === bot.id &&
+      userItem.conversationId === conversationId &&
+      conversationId === bot.ownerConversationId,
+  );
 
 export interface StopBotTurnRequest {
+  readonly conversationId: string;
   readonly botId: string;
   readonly turnId: string;
 }
 
 export const stopBotTurnRequestSchema: z.ZodType<StopBotTurnRequest> = z.object({
+  conversationId: conversationIdSchema,
   botId: botIdSchema,
   turnId: z.string().min(1).max(128),
 });
@@ -196,11 +265,13 @@ export const stopBotTurnResponseSchema: z.ZodType<StopBotTurnResponse> = z.discr
 );
 
 export interface MarkBotReadRequest {
+  readonly conversationId: string;
   readonly botId: string;
   readonly readSeq: number;
 }
 
 export const markBotReadRequestSchema: z.ZodType<MarkBotReadRequest> = z.object({
+  conversationId: conversationIdSchema,
   botId: botIdSchema,
   readSeq: z.number().int().nonnegative(),
 });

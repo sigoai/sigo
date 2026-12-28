@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:ec11417870d91ad5`
+- Source hash: `sha256:dc4677c377a36862`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -37,7 +37,7 @@ State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -107,6 +107,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“status”
           - “{{c.notice}}”
           - button type=“button” “Undo”
+          - button aria-label=“Close message” type=“button”
+            - svg
       - if `{{c.ask}}`
         - div role=“alertdialog” aria-label=“{{c.ask}}”
           - h3 “{{c.ask}}”
@@ -133,6 +135,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘⌫”
 - “Clear selection”
 - “Undo”
+- “Close message”
 - “Don't ask again”
 - “Cancel”
 - “⌘⏎”

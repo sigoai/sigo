@@ -13,7 +13,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
-import { BotModelSettingsSection } from "./bot-model-settings.tsx";
+import { BotModelRow } from "./bot-model-row.tsx";
+import { BotModelDialog, BotModelPage } from "./bot-model-settings.tsx";
+import { useBotModel } from "./use-bot-model.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -148,16 +150,34 @@ function openMenu(name: RegExp) {
   fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
 }
 
-function renderSection(botName?: string) {
-  return render(
-    <BotModelSettingsSection
-      environmentId="env_local"
-      botId="bot_1"
-      {...(botName && { botName })}
-      computerLabel="this computer"
-    />,
+const onOpenModels = vi.fn();
+
+/** The page of the model, or its row in Settings. */
+function Model({ as }: { readonly as: "page" | "row" }) {
+  const model = useBotModel({
+    environmentId: "env_local",
+    botId: "bot_1",
+    modelReadiness: undefined,
+  });
+  return (
+    <>
+      {as === "page" ? (
+        <BotModelPage model={model} computerLabel="this computer" onBack={vi.fn()} />
+      ) : (
+        <BotModelRow model={model} computerLabel="this computer" onOpenModels={onOpenModels} />
+      )}
+      <BotModelDialog
+        environmentId="env_local"
+        botId="bot_1"
+        botName="Iris"
+        computerLabel="this computer"
+        model={model}
+      />
+    </>
   );
 }
+
+const renderSection = () => render(<Model as="page" />);
 
 function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAccessOverviewResponse {
   return {
@@ -178,16 +198,17 @@ beforeEach(() => {
   openTerminal.mockReset();
   overviewRefetch.mockReset();
   overviewError = false;
+  onOpenModels.mockReset();
 });
 
 const READY: ModelReadiness = { state: "ready", fix: null, checkedAt: 1 };
 
-describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
-  test("shows Answers with, Model and Thinking rows; with no model the value menus wait for a ready provider", () => {
+describe("The Model page (ADR-0070, decision 0137)", () => {
+  test("shows Provider, Model and Thinking rows; with no model the value menus wait for a ready provider", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
-    const { container } = renderSection("Iris");
+    const { container } = renderSection();
 
     expect(screen.getByRole("heading", { name: "Model" })).toBeTruthy();
     expect(
@@ -197,7 +218,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("radiogroup")).toBeNull();
 
-    expect(screen.getByRole("button", { name: "Answers with: Choose…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Provider: Choose…" })).toBeTruthy();
     expect(screen.getByText("No model")).toBeTruthy();
     const model = screen.getByRole("button", { name: "Model: —" });
     expect(model.hasAttribute("disabled")).toBe(true);
@@ -215,7 +236,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overview = overviewWith({ credentials: [sampleCredential()] });
     renderSection();
 
-    openMenu(/^Answers with/);
+    openMenu(/^Provider/);
     const options = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
     expect(options).toEqual([
       "Claude CodeSign in required",
@@ -242,9 +263,9 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
 
   test("Add provider… at the end of the Provider menu opens the Add provider dialog", () => {
     overview = overviewWith({});
-    renderSection("Iris");
+    renderSection();
 
-    openMenu(/^Answers with/);
+    openMenu(/^Provider/);
     fireEvent.click(screen.getByRole("menuitem", { name: "Add provider…" }));
     expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
   });
@@ -261,7 +282,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Answers with: Claude Code" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Provider: Claude Code" })).toBeTruthy();
     expect(screen.getByText("Sign in required")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: —" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -438,7 +459,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overview = overviewWith({ credentials: [sampleCredential()] });
     renderSection();
 
-    openMenu(/^Answers with/);
+    openMenu(/^Provider/);
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Anthropic/ }));
     expect(updateSlots).toHaveBeenCalledWith(
       { botId: "bot_1", brain: ANTHROPIC_KEY },
@@ -454,7 +475,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Answers with: Anthropic" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Provider: Anthropic" })).toBeTruthy();
     expect(screen.getByText("API key ••••4f2a · Ready")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: Claude Sonnet 4.6" })).toBeTruthy();
     expect(screen.getByText("Recommended")).toBeTruthy();
@@ -480,7 +501,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
         checkedAt: 1,
       },
     });
-    renderSection("Iris");
+    renderSection();
 
     expect(screen.getByText("Key rejected · ••••4f2a")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: —" }).hasAttribute("disabled")).toBe(true);
@@ -523,7 +544,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Answers with: llm.example.com:8443" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Provider: llm.example.com:8443" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Model: qwen2.5-coder" }).hasAttribute("disabled"),
     ).toBe(true);
@@ -534,7 +555,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overviewError = true;
     const { rerender } = renderSection();
 
-    expect(screen.getByText("Could not load the Bot model.")).toBeTruthy();
+    expect(screen.getByText("Could not load the models.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(overviewRefetch).toHaveBeenCalledTimes(1);
 
@@ -557,14 +578,78 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
         credentialId: "cred-custom-bad",
       }),
     });
-    rerender(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+    rerender(<Model as="page" />);
     fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     expect(screen.getByRole("heading", { name: "Replace llm.example.com key" })).toBeTruthy();
+  });
+});
+
+describe("Model in Settings (decision 0225)", () => {
+  const codexPlan = botModel({
+    mode: "subscription_cli",
+    provider: "codex-app-server",
+    modelId: "default",
+    cliKind: "codex",
+  });
+
+  test("offers what can answer now, and a choice counts at once", () => {
+    overview = overviewWith({
+      codingPlans: [signIn, ready("codex", "Codex")],
+      credentials: [
+        sampleCredential(),
+        sampleCredential({ id: "cred-bad", provider: "openai", status: "invalid_key" }),
+      ],
+      botModel: codexPlan,
+      readiness: READY,
+    });
+    render(<Model as="row" />);
+    openMenu(/^Model: Codex$/);
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "CodexYour plan",
+      "Claude Sonnet 4.6API key",
+    ]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Claude Sonnet/ }));
+    expect(updateSlots).toHaveBeenCalledExactlyOnceWith(
+      { botId: "bot_1", brain: ANTHROPIC_KEY },
+      expect.anything(),
+    );
+    openMenu(/^Model/);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Another model\u2026" }));
+    expect(onOpenModels).toHaveBeenCalledOnce();
+  });
+
+  test("a plan that cannot answer says why, with the way to fix it", () => {
+    overview = overviewWith({
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "claude-agent-sdk",
+        modelId: "default",
+        cliKind: "claude-code",
+      }),
+      readiness: signIn.readiness,
+    });
+    render(<Model as="row" />);
+    expect(screen.getByRole("button", { name: "Model: Sign in required" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(signInMutate.mock.calls[0]?.[0]).toBe("claude-code");
+  });
+
+  test("a rejected key can be replaced from its row", () => {
+    overview = overviewWith({
+      credentials: [sampleCredential({ status: "invalid_key", checkedAt: null })],
+      botModel: botModel(ANTHROPIC_KEY),
+    });
+    render(<Model as="row" />);
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(screen.getByRole("heading", { name: "Replace Anthropic key" })).toBeTruthy();
+  });
+
+  test("models that could not be read can be read again", () => {
+    overview = undefined;
+    overviewError = true;
+    render(<Model as="row" />);
+    openMenu(/^Model: Could not load this$/);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Try again" }));
+    expect(overviewRefetch).toHaveBeenCalledOnce();
   });
 });

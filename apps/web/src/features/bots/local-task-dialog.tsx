@@ -41,7 +41,7 @@ export function LocalTaskDialog({
   readonly computerName?: string | undefined;
   /** `false` in a tab of the Desktop window, where the route of the page says which tab is in front. */
   readonly closeOnRouteChange?: boolean | undefined;
-  readonly onOpenChat: () => void;
+  readonly onOpenChat: (outside?: string) => void;
   readonly onClose: () => void;
 }) {
   const { cloudEnv, avoidWake } = useBotComputer(environmentId);
@@ -127,6 +127,7 @@ export function LocalTaskDialog({
         botName={place.bot.name}
         place={place}
         onAnswer={(value) => answer(card, value)}
+        onOpenOutside={onOpenChat}
         onOpenChanges={setChanges}
         onShowNewer={showNewer}
       />
@@ -158,7 +159,7 @@ export function LocalTaskDialog({
       <CardDialog
         open={changes !== undefined}
         closeOnRouteChange={closeOnRouteChange}
-        label={`Changes in r${changes?.revision ?? 1}`}
+        label="Changes"
         onClose={() => setChanges(undefined)}
       >
         {changes && (

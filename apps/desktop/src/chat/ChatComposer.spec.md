@@ -23,7 +23,7 @@ None.
 ## States
 
 - `agent`: claude / codex / agy
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
 `command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0204](../../../../docs/design/decisions/0204-chat-commands-and-skills-from-the-agent.md):
 

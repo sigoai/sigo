@@ -12,6 +12,8 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   useListedBot,
+  type BotActionTarget,
+  type OutsideWindow,
   type BotConversationFailure,
   type BotConversationViewState,
   type FreshStart,
@@ -25,6 +27,8 @@ import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  readonly outsideTarget?: BotActionTarget | undefined;
+  readonly savedOutside?: readonly OutsideWindow[] | undefined;
   /** The Bot as the list shows it, for the page before the conversation is there. */
   readonly listedBot?: BotSummary | undefined;
   readonly liveConversation: BotConversationStore;
@@ -113,6 +117,8 @@ export function useBotConversation({
 
   return {
     state: conversation.view,
+    outsideTarget: target,
+    savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
     liveConversation: conversation.conversation,
     loading: conversation.isLoading,

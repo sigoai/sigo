@@ -11,7 +11,7 @@ import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/tes
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createChatClient } from "../client.ts";
-import type { ChatTerminal } from "./chat-terminal.ts";
+import { type ChatTerminal, startsWork } from "./chat-terminal.ts";
 
 const REF = { environmentId: "e1", coreId: "c1", terminalId: "t1" };
 
@@ -225,6 +225,15 @@ test("a sent message shows at once, and leaves when the conversation has it", as
   );
   await settle();
   expect(chat.store.getState().sent).toEqual([]);
+});
+
+test("work belongs to a message sent before it began, on the computer's clock", () => {
+  const sent = { id: "m1", text: "Go", images: [], at: 1_000 };
+  expect(startsWork(sent, undefined, 0)).toBe(true);
+  expect(startsWork(sent, 1_200, 0)).toBe(true);
+  expect(startsWork(sent, 900, 0)).toBe(false);
+  // The computer is behind this device.
+  expect(startsWork(sent, 900, -200)).toBe(true);
 });
 
 test("a command leaves no message behind", async () => {

@@ -1,6 +1,6 @@
 # Preserve leading spaces on blank context lines in unified diffs.
 patches/*.patch -whitespace
-packages/terminal-vt/patches/*.patch -whitespace text eol=lf
-packages/terminal-vt/zig/sigo_vt.zig text eol=lf
+tooling/ghostty/patches/*.patch -whitespace text eol=lf
+tooling/ghostty/zig/sigo_vt.zig text eol=lf
 # NSH emits a trailing blank line in its generated declaration.
 apps/desktop/types/sigo-native.d.ts text eol=lf whitespace=-blank-at-eof

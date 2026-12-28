@@ -13,6 +13,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../../contexts/bots/src/contract.ts";
+import { openBotHome, openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -28,11 +29,11 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 // `Sign in` opens a terminal running the agent's own login command, and readiness turns `Ready` on
 // its own when that terminal exits.
 
-/** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
-const designShot = (page: Page, model: string) =>
+/** Records a page of Settings for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
+const designShot = (page: Page, view: "settings" | "settingsFix" | "model") =>
   recordDesignShot(page.locator('[data-slot="bot-home-panel"]'), {
-    board: "DeskBotChat",
-    state: { platform: "desktop", panel: "settings", env: "online", model },
+    board: "DeskBotMaterials",
+    state: { view },
     theme: "dark",
   });
 
@@ -56,10 +57,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     const root = mkdtempSync("/tmp/sigo-model-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Host daemon's HOME is `root`; each login shell puts `fakeBin` on PATH. Codex is installed
-    // into it later, while the Bot settings are open, to stand in for an external install.
+    // Host daemon's HOME is `root`; each login shell finds `fakeBin` and no real agent of this machine. Codex is
+    // installed into it later, while the Bot settings are open, to stand in for an external install.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
-      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:/usr/bin:/bin"\n`);
     }
 
     const validAnthropicKey = "sk-ant-playwright-secret-99887766";
@@ -88,20 +89,18 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       const owner = await localEnv.owner();
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the Bot model line shows No model ready, then create a Bot and open Bot settings.
+      // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the model has no answer yet, then create a Bot and open its Model page from Settings.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
-      await expect(dialog.locator('[data-slot="new-bot-model"]')).toContainText("No model ready");
+      await expect(dialog.locator('[data-slot="new-bot-model"]')).toContainText("Choose…");
       await dialog.getByLabel("Name").fill("Nova");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      const homePanel = await openBotSettings(page, "model");
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
@@ -115,13 +114,12 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(section).toContainText(
         "Nothing on this computer can answer yet. Choose a provider: sign in to a coding plan or add an API key.",
       );
-      await expect(providerMenu).toHaveAccessibleName("Answers with: Choose…");
+      await expect(providerMenu).toHaveAccessibleName("Provider: Choose…");
       await expect(section.getByRole("button", { name: "Model: —" })).toBeDisabled();
       await expect(section.getByRole("button", { name: "Thinking: —" })).toBeDisabled();
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
       }
-      await designShot(page, "noModel");
       await providerMenu.click();
       const codexOption = page.locator(
         '[data-slot="bot-model-provider-option"][data-coding-plan="codex"]',
@@ -132,7 +130,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
 
       // 3. Codex can be chosen before it is installed: the Provider row then offers its install guide.
       await codexOption.click();
-      await expect(providerMenu).toHaveAccessibleName("Answers with: Codex");
+      await expect(providerMenu).toHaveAccessibleName("Provider: Codex");
       await expect(providerLine).toHaveText("Not found on this computer");
       await expect(section.getByRole("link", { name: "Install guide" })).toBeVisible();
 
@@ -147,7 +145,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(section).not.toContainText("Nothing on this computer can answer yet");
       await expect(section.getByRole("button", { name: "Model: Default" })).toBeVisible();
       await expect(section.getByRole("button", { name: /^Thinking: / })).toBeVisible();
-      await designShot(page, "ready");
 
       // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
       const reportRes = await owner("/api/models/quota/report", {
@@ -157,7 +154,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       });
       expect(reportRes.status).toBe(200);
       await expect(providerLine).toContainText(/^Limit reached · resets \d{1,2}:\d{2}/);
-      await designShot(page, "limitReached");
       expect(
         (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
       ).toBe(200);
@@ -200,7 +196,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await addDialog.locator('[data-slot="add-provider-done"]').click();
       await expect(addDialog).toBeHidden();
 
-      await expect(providerMenu).toHaveAccessibleName("Answers with: Anthropic");
+      await expect(providerMenu).toHaveAccessibleName("Provider: Anthropic");
       await expect(providerLine).toHaveText("API key ••••7766 · Ready");
       await expect(section).not.toContainText(validAnthropicKey);
       const modelPicker = section.locator('[data-slot="bot-model-picker"]');
@@ -208,7 +204,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(modelPicker).toContainText("Claude Sonnet 4.6");
       // API keys run without a thinking level on the Bot brain path.
       await expect(section.getByRole("button", { name: "Thinking: —" })).toBeDisabled();
-      await designShot(page, "keyReady");
+      await designShot(page, "model");
 
       const overviewText = await (await owner("/api/models/overview", {})).text();
       expect(overviewText).toContain('"provider":"anthropic"');
@@ -222,8 +218,14 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       expect(parsedOverview.credentials[0]).not.toHaveProperty("verifiedAt");
       expect(parsedOverview.credentials[0]).not.toHaveProperty("keyHint");
 
-      // 6c. Send a real message to Nova and verify it answers via the recommended Anthropic model.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
+      // 6c. Settings says it in one row. Send a real message to Nova and verify it answers via the recommended
+      // Anthropic model.
+      await homePanel.getByRole("button", { name: "Back to Settings" }).click();
+      await expect(homePanel.locator('[data-slot="bot-model-menu"]')).toHaveAccessibleName(
+        "Model: Claude Sonnet 4.6",
+      );
+      await designShot(page, "settings");
+      await homePanel.getByRole("button", { name: "Close" }).click();
       const composer = page.getByLabel("Message Nova");
       await expect(composer).toBeVisible();
       await composer.fill("Ping Anthropic");
@@ -236,8 +238,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       ).toBe(true);
 
       // 6d. Switch models via the Model menu and verify Nova's very next reply uses the new model.
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      await openBotSettings(page, "model");
       await expect(modelPicker).toBeVisible();
       await modelPicker.click();
       await expect(
@@ -248,7 +249,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         .click();
       await expect(modelPicker).toContainText("Claude Opus 4.6");
 
-      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await homePanel.getByRole("button", { name: "Close" }).click();
       await composer.fill("Ping Opus");
       await composer.press("Enter");
       await expect(page.getByText("Anthropic verified reply from claude-opus-4-6")).toBeVisible({
@@ -258,16 +259,18 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-opus-4-6"),
       ).toBe(true);
 
-      // 6e. Runtime key revocation -> 401 marks Key rejected -> repair card Replace key -> recovers & answers.
+      // 6e. Runtime key revocation -> 401 rejects the key -> Settings and the fix card say so -> Replace key -> recovers
+      // & answers.
       fakeAnthropic.setValidApiKeys([replacementAnthropicKey]);
       await composer.fill("Ping after revocation");
       await composer.press("Enter");
 
-      const headerStatus = page.locator('[data-slot="bot-header-readiness"]');
-      await expect(headerStatus).toHaveText("Key rejected", { timeout: 20_000 });
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
-      await expect(fixCard).toBeVisible();
-      await expect(fixCard).toContainText("Anthropic rejected Nova's API key");
+      await expect(fixCard).toContainText("Anthropic rejected the key", { timeout: 20_000 });
+      await openBotHome(page, "settings");
+      await expect(homePanel.getByRole("button", { name: "Replace key" })).toBeVisible();
+      await designShot(page, "settingsFix");
+      await homePanel.getByRole("button", { name: "Close" }).click();
 
       await fixCard.getByRole("button", { name: "Replace key" }).click();
       await expect(addDialog).toBeVisible();
@@ -280,7 +283,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(addDialog).toContainText("••••3322");
       await addDialog.getByRole("button", { name: "Close" }).click();
       await expect(addDialog).toBeHidden();
-      await expect(headerStatus).toHaveCount(0);
       await expect(fixCard).toHaveCount(0);
 
       fakeAnthropic.setReplyText(({ model }) => `Anthropic recovered reply from ${model}`);
@@ -370,7 +372,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
-      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:/usr/bin:/bin"\n`);
     }
     // Codex is installed but signed out. `codex login` signs in at once, then stays open (like a login
     // waiting on the browser) until the test releases it.
@@ -414,9 +416,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      await page.locator('[data-slot="bot-home-toggle"]').click();
-      const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
+      const homePanel = await openBotSettings(page, "model");
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       const providerLine = section.locator(
         '[data-slot="bot-model-provider-row"] [data-slot="model-readiness"]',
@@ -431,7 +431,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       );
       await codexOption.click();
       await expect(providerLine).toHaveText("Sign in required");
-      await designShot(page, "signIn");
 
       // Sign in starts the login terminal on this computer: the discovered Codex runs `login`.
       // The browser shows that terminal. Back returns to the Bot.
@@ -440,31 +439,28 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await expect(page).toHaveURL(/\/computers\/[^/]+\/terminals\//, { timeout: 20_000 });
       await page.goBack();
       await expect(page).toHaveURL(botHref);
-      await homePanel.getByRole("tab", { name: "Settings" }).click();
-      await expect(providerLine).toHaveText("Sign in required");
       await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
       expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);
-      // The login finishes and its terminal exits: readiness turns Ready without any rescan.
+      // The login finishes and its terminal exits: readiness turns Ready without any rescan. Settings stays closed until
+      // then, because it looks again when it opens.
       const botId = z
         .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
         .parse(await (await owner("/api/bots", {})).json()).bots[0]?.id;
+      const readiness = async () => {
+        const view = z.object({ modelReadiness: z.object({ state: z.string() }) }).parse(
+          await (
+            await owner(BOT_API_PATHS.get, {
+              botId,
+              protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+            })
+          ).json(),
+        );
+        return view.modelReadiness.state;
+      };
+      expect(await readiness()).not.toBe("ready");
       writeFileSync(release, "");
-      await expect
-        .poll(
-          async () => {
-            const view = z.object({ modelReadiness: z.object({ state: z.string() }) }).parse(
-              await (
-                await owner(BOT_API_PATHS.get, {
-                  botId,
-                  protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-                })
-              ).json(),
-            );
-            return view.modelReadiness.state;
-          },
-          { timeout: 20_000 },
-        )
-        .toBe("ready");
+      await expect.poll(readiness, { timeout: 20_000 }).toBe("ready");
+      await openBotSettings(page, "model");
       await expect(providerLine).toHaveAttribute("data-state", "ready");
     } finally {
       await localEnv?.dispose();

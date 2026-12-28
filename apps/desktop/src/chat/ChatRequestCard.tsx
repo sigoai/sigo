@@ -14,7 +14,7 @@ const QUESTION = "px-[18px] text-(--text-body-xl) leading-[22px]";
 
 export interface ChatRequestCardProps {
   readonly answers: ChatAnswers;
-  /** Whether number and arrow keys answer now. Keys are shown only while they work (rule A6). */
+  /** Whether number and arrow keys answer now. The numbers are fainter while they do not (rule A6). */
   readonly keysWork: Accessor<boolean>;
   readonly onOpenFile: OpenChatFile;
 }
@@ -180,14 +180,16 @@ function OptionRow(props: OptionRowProps) {
           : props.option().label
       }
       ref={props.onRef}
-      class="min-h-[34px] flex-row items-start gap-2 rounded-(--radius-row) py-[7px] pr-2.5 hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
+      class={`min-h-[34px] flex-row items-start gap-2 rounded-(--radius-row) py-[7px] pr-2.5 hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus cursor-default`}
       onPress={props.onPress}
     >
       <If
         when={ticks()}
         else={
-          <Text class="w-[30px] shrink-0 text-center text-(--text-body) leading-[20px] text-fg-subtle tabular-nums select-none">
-            {props.keysWork() ? props.number() : ""}
+          <Text
+            class={`w-[30px] shrink-0 text-center text-(--text-body) leading-[20px] text-fg-subtle tabular-nums select-none ${props.keysWork() ? "" : "opacity-55"}`}
+          >
+            {props.number()}
           </Text>
         }
       >

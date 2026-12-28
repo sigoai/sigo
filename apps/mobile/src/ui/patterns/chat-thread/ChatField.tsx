@@ -3,7 +3,7 @@
 // controls stay on a row below it, the card easing to each new height. The text grows to four lines and scrolls past
 // them. Stop takes Send's place while the agent works with nothing to send (decision 0108). Presentation only: the
 // thread owns the draft and decides what Send and Stop do.
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
   type LayoutChangeEvent,
+  type TextInputInstance,
   type TextInputProps,
 } from "react-native";
 import Animated, {
@@ -48,6 +49,7 @@ const RESIZE = {
 };
 
 export interface ChatFieldProps {
+  readonly inputRef?: Ref<TextInputInstance> | undefined;
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly selection?: TextInputProps["selection"];
@@ -75,6 +77,7 @@ export interface ChatFieldProps {
 }
 
 export function ChatField({
+  inputRef,
   value,
   onChangeText,
   selection,
@@ -124,6 +127,7 @@ export function ChatField({
           <TextInput
             // The system draws dots on a single line only, which is another native input.
             key={secret ? "secret" : "text"}
+            ref={inputRef}
             testID="chat-field-input"
             accessibilityLabel={placeholder}
             placeholder={example || placeholder}

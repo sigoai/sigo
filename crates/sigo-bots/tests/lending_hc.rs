@@ -491,6 +491,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
             operation_id: format!("op-{text}"),

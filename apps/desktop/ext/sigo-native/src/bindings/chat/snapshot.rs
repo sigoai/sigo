@@ -439,6 +439,7 @@ pub struct ChatSentVm {
     pub id: String,
     pub text: String,
     pub images: Vec<String>,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]

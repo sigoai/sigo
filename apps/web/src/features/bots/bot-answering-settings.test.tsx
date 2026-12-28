@@ -1,40 +1,53 @@
+import type { BotGuardrailRule } from "@sigo/bots/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { BotAnsweringSettings, BotGuarantees } from "./bot-answering-settings.tsx";
+import { BotAsksPage, BotLimitsPage } from "./bot-answering-settings.tsx";
 
-test("offers two levels, and says on the page what Sigo does not do", async () => {
+const rule = (id: string, label: string, enabled: boolean) =>
+  ({ id, label, enabled }) as BotGuardrailRule;
+
+test("offers two levels, and says on the page what Sigo does not do", () => {
   const onChange = vi.fn();
-  const onOpenGuarantees = vi.fn();
+  const onOpenLimits = vi.fn();
   render(
-    <BotAnsweringSettings
+    <BotAsksPage
       botName="Iris"
       level="answer_for_me"
+      guardrails={[
+        rule("merge_main", "Merge to main", true),
+        rule("send_mail", "Send mail to customers", false),
+      ]}
       onChange={onChange}
-      onOpenGuarantees={onOpenGuarantees}
+      onOpenLimits={onOpenLimits}
+      onBack={vi.fn()}
     />,
   );
+  // The sentence of ADR-0104 stands where the choice is made.
   expect(
     screen.getByText(
       "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
     ),
   ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "What Sigo guarantees" }));
-  expect(onOpenGuarantees).toHaveBeenCalledOnce();
+  // Only what is asked in any case is named.
+  expect(screen.getByRole("region", { name: "Always asks you about" })).toHaveTextContent(
+    /Merge to main/,
+  );
+  expect(screen.queryByText(/Send mail/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /What Sigo/ }));
+  expect(onOpenLimits).toHaveBeenCalledOnce();
 
-  fireEvent.keyDown(screen.getByRole("button", { name: "When an agent asks: Answer for me" }), {
-    key: "Enter",
-  });
-  const levels = await screen.findAllByRole("menuitemradio");
+  const levels = screen.getAllByRole("radio");
   expect(levels).toHaveLength(2);
-  fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask me everything/ }));
-  expect(onChange).toHaveBeenCalledWith("ask_everything");
+  expect(levels[0]).toBeChecked();
+  fireEvent.click(levels[1]!);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("ask_everything");
 });
 
-test("the guarantees name what Sigo cannot make sure", () => {
-  render(<BotGuarantees botName="Iris" />);
-  expect(screen.getByRole("region", { name: "Sigo cannot make sure" }).textContent).toContain(
-    "What an agent does with access it already has.",
-  );
+test("the limits name what Sigo cannot make sure", () => {
+  render(<BotLimitsPage botName="Iris" onBack={vi.fn()} />);
+  expect(
+    screen.getByRole("region", { name: "What Sigo cannot make sure of" }).textContent,
+  ).toContain("What an agent does with access it already has.");
   expect(screen.getByText("Only you answer a guardrail, at either level.")).toBeTruthy();
 });

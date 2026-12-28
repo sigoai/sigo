@@ -2,10 +2,9 @@ import { editTaskLabelGroupsOptimistically } from "@sigo/tasks/client";
 import type { EditTaskLabelGroupsInput, EditTaskLabelGroupsResult } from "@sigo/tasks/contract";
 import { type WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { WorkspaceSyncMutationRejectedError } from "@sigo/workspaces/headless";
-import { X } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn } from "../../ui/index.ts";
+import { NoticeButton, NoticeCard } from "../../ui/index.ts";
 
 export interface LabelGroupNotice {
   readonly title: string;
@@ -63,37 +62,17 @@ export function WorkspaceLabelGroupNotice({
   readonly onUndo: (id: string) => void;
   readonly onDismiss: () => void;
 }) {
+  const { operationId } = notice;
   return (
-    <div className="absolute bottom-6 left-1/2 z-(--z-overlay) flex -translate-x-1/2 items-center gap-3 rounded-card bg-surface-popover px-4 py-3 text-body shadow-overlay ring-1 ring-line-overlay">
-      <div role={notice.operationId ? "status" : "alert"}>
-        <p className={cn("m-0 text-body font-medium", !notice.operationId && "text-danger")}>
-          {notice.title}
-        </p>
-        {notice.detail && <p className="m-0 text-label text-fg-muted">{notice.detail}</p>}
-      </div>
-      {notice.operationId && (
-        <Button
-          type="button"
-          variant="secondary"
-          size="small"
-          onClick={() => {
-            if (notice.operationId) onUndo(notice.operationId);
-          }}
-        >
-          Undo
-        </Button>
-      )}
-      <Button
-        type="button"
-        variant="ghost"
-        size="small"
-        iconOnly
-        aria-label="Dismiss notice"
-        onClick={onDismiss}
-      >
-        <X aria-hidden="true" className="size-3" />
-      </Button>
-    </div>
+    <NoticeCard
+      role={operationId ? "status" : "alert"}
+      text={notice.title}
+      detail={notice.detail}
+      onClose={onDismiss}
+      className="absolute bottom-6 left-1/2 z-(--z-overlay) -translate-x-1/2"
+    >
+      {operationId && <NoticeButton onClick={() => onUndo(operationId)}>Undo</NoticeButton>}
+    </NoticeCard>
   );
 }
 

@@ -25,7 +25,8 @@ export async function writeReplica(
   db: IDBPDatabase,
   task: (tx: SyncReplicaTransaction) => Promise<void>,
 ): Promise<void> {
-  const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
+  // Without DOM types, as in the Service, the mode would be inferred as any string.
+  const tx = db.transaction<string[], "readwrite">([META_STORE, ROWS_STORE], "readwrite");
   // It can end while the task still waits for something else.
   tx.done.catch(() => undefined);
   try {

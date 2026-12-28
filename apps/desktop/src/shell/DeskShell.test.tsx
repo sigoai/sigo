@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 import {
+  FILES_MIN_WIDTH,
+  FILES_WIDTH,
   resolveNarrowWindowLayout,
   resolveWorkArea,
   RIGHT_RAIL_WIDTH,
@@ -76,6 +78,26 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
     rightRailOpen: false,
   });
   expect(staysCollapsed.sidebarMode).toBe("collapsed");
+});
+
+test("Files keeps the width a person gave it, as far as the page can spare it", () => {
+  const files = (windowWidth: number, filesWidth: number) =>
+    resolveNarrowWindowLayout({
+      windowWidth,
+      sidebarUserCollapsed: false,
+      sidebarManualOverlayOpen: false,
+      rightRailOpen: true,
+      filesWidth,
+    });
+  expect(files(1440, 400).filesWidth).toBe(400);
+  expect(files(1440, 9000).filesWidth).toBe(480);
+  expect(files(1440, 10).filesWidth).toBe(FILES_MIN_WIDTH);
+  // A smaller window takes from the card first and keeps 480px of page.
+  expect(files(1100, 480)).toMatchObject({
+    rightRailMode: "inline",
+    filesWidth: 348,
+    stageWidth: 480,
+  });
 });
 
 test("the panes start below the tabs, 8px from the other edges, and next to the open sidebar", () => {
@@ -205,6 +227,29 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   expect(app.shows("id:desk-right-rail-inline")).toBe(false);
   await app.press("id:btn-stage-workbench");
   await app.waitFor("id:desk-right-rail-inline");
+});
+
+test("the left edge of Files can be dragged, and the panes follow when it is let go", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  await app.press("id:btn-width-1440");
+  await app.press("id:btn-toggle-files");
+  await app.waitFor("id:desk-right-rail-inline");
+  const card = () => app.layout("id:desk-right-rail-card")?.width ?? 0;
+  const panes = () => app.layout("id:desktop-workbench-stage-host")?.width ?? 0;
+  const [cardBefore, panesBefore] = [card(), panes()];
+  expect(cardBefore).toBe(FILES_WIDTH);
+
+  await app.drag("label:Resize Files", { x: -60, y: 0 });
+  await app.waitUntil(() => card() === cardBefore + 60);
+  await app.waitUntil(() => panes() === panesBefore - 60);
+  // It stays this wide when it is opened again, and stops before the page gets too small.
+  await app.press("id:btn-toggle-files");
+  await app.waitUntil(() => !app.shows("id:desk-right-rail-inline"));
+  await app.press("id:btn-toggle-files");
+  await app.waitFor("id:desk-right-rail-inline");
+  expect(card()).toBe(cardBefore + 60);
+  await app.drag("label:Resize Files", { x: 400, y: 0 });
+  await app.waitUntil(() => card() === FILES_MIN_WIDTH);
 });
 
 test("Files and Changes above the cards open the card, change its view and close it", async () => {

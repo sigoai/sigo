@@ -1,0 +1,433 @@
+//! In-process port for owner messages and Outside conversations. The caller owns routing and
+//! authentication. A display label is never a device credential.
+
+use serde::{Deserialize, Serialize};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
+use tokio::sync::broadcast;
+
+use super::TurnCommandError;
+use super::TurnEngine;
+use crate::OutsideAccess;
+
+#[derive(Debug, thiserror::Error)]
+pub enum OutsideError {
+    #[error(
+        "Choose an API model for this Bot. The current model is not verified for Outside conversations."
+    )]
+    ModelNotIsolated,
+    #[error("{0}")]
+    Rejected(#[from] DomainError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MessageSource {
+    TrustedDevice,
+    ChatAccount { label: String },
+    Untrusted { label: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionAccess {
+    Typing,
+    TrustedDevice,
+}
+
+#[derive(Clone)]
+pub struct OwnerMessages(TurnEngine);
+
+#[derive(Debug, Clone)]
+pub struct FinishedTurn {
+    pub conversation_id: ConversationId,
+    pub bot_id: BotId,
+    pub turn_id: TurnId,
+    pub reply: String,
+}
+
+/// A new decision for the owner. Only its identity and scope cross the port.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionOpened {
+    pub bot_id: BotId,
+    pub conversation_id: ConversationId,
+    pub turn_id: Option<TurnId>,
+    #[serde(rename = "id")]
+    pub card_id: DecisionCardId,
+    pub kind: String,
+}
+
+pub struct DecisionEvents(broadcast::Receiver<super::StreamEventEnvelope>);
+
+impl DecisionEvents {
+    /// Read only newly opened cards. Lag and closure propagate to the subscriber.
+    pub async fn recv(&mut self) -> Result<DecisionOpened, broadcast::error::RecvError> {
+        loop {
+            let event = self.0.recv().await?;
+            if event.kind != "decision_card_updated" {
+                continue;
+            }
+            let Ok(mut payload) = serde_json::from_str::<serde_json::Value>(&event.event_json)
+            else {
+                continue;
+            };
+            let Some(card) = payload.get_mut("card") else {
+                continue;
+            };
+            if card.get("status").and_then(serde_json::Value::as_str) == Some("pending")
+                && card.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+                && let Ok(opened) = serde_json::from_value(card.take())
+            {
+                return Ok(opened);
+            }
+        }
+    }
+}
+
+/// One pending line for the opener of an Outside conversation. Its ID survives restarts and moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalLine {
+    pub turn_id: TurnId,
+    pub id: String,
+    pub conversation_id: ConversationId,
+    pub text: String,
+}
+
+impl TurnEngine {
+    pub fn owner_messages(&self) -> OwnerMessages {
+        OwnerMessages(self.clone())
+    }
+}
+
+impl OwnerMessages {
+    /// Subscribe before sending. Only completed replies are delivered, never streaming parts.
+    pub fn subscribe(&self) -> broadcast::Receiver<FinishedTurn> {
+        self.0.finished.subscribe()
+    }
+
+    /// Subscribe before sending. These notifications are for the owner only.
+    pub fn subscribe_decisions(&self) -> DecisionEvents {
+        DecisionEvents(self.0.subscribe())
+    }
+
+    /// Subscribe before reading pending lines. A notification means to read again, also after
+    /// coalesced changes. Only the opener of the conversation sends or acknowledges the lines.
+    pub fn subscribe_proposals(&self) -> Result<tokio::sync::watch::Receiver<()>, OutsideError> {
+        let work = self.0.ports.local_tasks.as_ref().map_err(Clone::clone)?;
+        Ok(work.attempts.watch_stored())
+    }
+
+    pub async fn proposal_lines(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<Vec<ProposalLine>, OutsideError> {
+        self.0
+            .core
+            .turn_store
+            .proposal_lines(bot, conversation)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+            .map_err(Into::into)
+    }
+
+    pub async fn acknowledge_proposal_line(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &str,
+    ) -> Result<bool, OutsideError> {
+        self.0
+            .core
+            .turn_store
+            .acknowledge_proposal_line(bot, conversation, id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+            .map_err(Into::into)
+    }
+
+    pub async fn isolated_for_outside(&self, bot: &BotId) -> bool {
+        self.0
+            .resolve_brain_target(bot)
+            .await
+            .is_ok_and(|target| target.isolated_for_outside())
+    }
+
+    pub async fn open_outside(
+        &self,
+        bot_id: &BotId,
+        title: &str,
+        source_label: &str,
+        access: OutsideAccess,
+    ) -> Result<ConversationId, OutsideError> {
+        let title = display_label(title)?.to_owned();
+        let source = display_label(source_label)?.to_owned();
+        let id: ConversationId = format!("group_{}", uuid::Uuid::new_v4())
+            .parse()
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        let created = self
+            .0
+            .core
+            .turn_store
+            .open_outside(bot_id, &id, title, source, access, self.0.core.now_ms())
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        if !created {
+            return Err(TurnCommandError::BotNotFound.into_domain_error().into());
+        }
+        self.0.emit_bots_updated().await;
+        Ok(id)
+    }
+
+    pub fn set_outside_access(
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        conversation: &ConversationId,
+        access: OutsideAccess,
+    ) -> Result<(), sigo_store::StoreError> {
+        let level = match access {
+            OutsideAccess::AnswerOnly => "answer_only",
+            OutsideAccess::Read => "read",
+        };
+        let changed=tx.execute("UPDATE bot_conversations SET access_level=?1 WHERE bot_id=?2 AND id=?3 AND kind='outside' AND ended=0",
+            rusqlite::params![level,bot.as_str(),conversation.as_str()])?;
+        if changed != 1 {
+            return Err(rusqlite::Error::InvalidQuery.into());
+        }
+        Ok(())
+    }
+
+    /// Close admission and keep the transcript available. An active reply is stopped.
+    pub async fn end_outside(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+    ) -> Result<(), OutsideError> {
+        let active = self
+            .0
+            .core
+            .turn_store
+            .end_outside(bot_id, conversation_id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+            .ok_or_else(outside_missing)?;
+        if let Some(turn) = active {
+            self.0
+                .stop_bot_turn(bot_id.clone(), turn)
+                .await
+                .map_err(IntoDomainError::into_domain_error)?;
+        }
+        self.0.emit_bots_updated().await;
+        Ok(())
+    }
+
+    pub async fn recover_outside(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        operation: &OperationId,
+    ) -> Result<Option<TurnId>, DomainError> {
+        let Some(summary) = self
+            .0
+            .core
+            .bot_store
+            .get_bot(bot)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+        else {
+            return Ok(None);
+        };
+        self.0
+            .turn_store()
+            .replay_message(summary, conversation, operation)
+            .await
+            .map(|outcome| outcome.map(|o| o.turn.id))
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
+    pub async fn send_outside(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+        operation_id: OperationId,
+        speaker: &str,
+        text: &str,
+    ) -> Result<TurnId, OutsideError> {
+        let speaker = display_label(speaker)?;
+        let text = text.trim();
+        validate_message(text, None, 32_000)?;
+        let label = self
+            .0
+            .core
+            .turn_store
+            .outside_source(bot_id, conversation_id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+            .ok_or_else(outside_missing)?;
+        self.0
+            .submit_message(
+                bot_id.clone(),
+                operation_id,
+                text,
+                MessageSource::Untrusted { label },
+                None,
+                Some((conversation_id, speaker)),
+            )
+            .await
+            .map(|sent| sent.turn_id)
+            .map_err(|error| match error {
+                TurnCommandError::ModelNotIsolated => OutsideError::ModelNotIsolated,
+                other => OutsideError::Rejected(other.into_domain_error()),
+            })
+    }
+
+    pub async fn answer(
+        &self,
+        bot_id: BotId,
+        card_id: DecisionCardId,
+        expected_version: u32,
+        label: &str,
+        text: &str,
+    ) -> Result<(), DomainError> {
+        let label = label.trim();
+        let text = text.trim();
+        let source = chat_source(label, text, None, 4_000)?;
+        let answer = serde_json::json!({"kind": "text", "text": sigo_routines::scrub_webhook_tokens(text).0});
+        match self
+            .0
+            .settle_decision(bot_id, card_id, expected_version, answer, label, source)
+            .await
+            .map_err(IntoDomainError::into_domain_error)?
+        {
+            super::decisions::CardAnswer::Answered { .. } => Ok(()),
+            super::decisions::CardAnswer::Rejected { reason, .. } => Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
+                reason,
+                "Read the current question in Sigo.",
+            )),
+        }
+    }
+
+    pub async fn outside_reply(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<Option<String>, DomainError> {
+        self.reply_in(bot, conversation, turn).await
+    }
+
+    /// A settled turn with no assistant message has an empty reply. Only pending turns
+    /// return None, so the caller can retire a delivery without sending an empty message.
+    pub async fn settled_reply(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+    ) -> Result<Option<String>, DomainError> {
+        self.reply_in(bot, &ConversationId::owner(bot), turn).await
+    }
+
+    async fn reply_in(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<Option<String>, DomainError> {
+        let (bot, turn, conversation) = (bot.clone(), turn.clone(), conversation.clone());
+        self.0
+            .turn_store()
+            .sqlite()
+            .read_async(move |db| {
+                use rusqlite::OptionalExtension;
+                Ok(db
+                    .query_row(
+                        "SELECT COALESCE(json_extract(i.payload_json, '$.parts[0].text'), '')
+                   FROM bot_turns t LEFT JOIN bot_conversation_items i
+                     ON i.turn_id = t.id AND i.kind = 'assistant_message'
+                  WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = ?3
+                    AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
+                        rusqlite::params![turn.as_str(), bot.as_str(), conversation.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
+    pub async fn send(
+        &self,
+        bot_id: BotId,
+        operation_id: OperationId,
+        label: &str,
+        text: &str,
+        quote: Option<&str>,
+    ) -> Result<TurnId, DomainError> {
+        let text = text.trim();
+        let source = chat_source(label.trim(), text, quote, 32_000)?;
+        self.0
+            .submit_message(bot_id, operation_id, text, source, quote, None)
+            .await
+            .map(|sent| sent.turn_id)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+}
+
+fn outside_missing() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
+        codes::INVALID_REQUEST,
+        "Open an Outside conversation first.",
+    )
+}
+
+fn chat_source(
+    label: &str,
+    text: &str,
+    quote: Option<&str>,
+    limit: usize,
+) -> Result<MessageSource, DomainError> {
+    display_label(label)?;
+    validate_message(text, quote, limit)?;
+    Ok(MessageSource::ChatAccount {
+        label: label.to_owned(),
+    })
+}
+
+fn display_label(label: &str) -> Result<&str, DomainError> {
+    let label = label.trim();
+    if label.is_empty()
+        || label.encode_utf16().count() > 160
+        || label.contains(['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'])
+    {
+        return Err(DomainError::new(
+            ErrorKind::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Give a display label of up to 160 characters.",
+        ));
+    }
+    Ok(label)
+}
+
+fn validate_message(text: &str, quote: Option<&str>, limit: usize) -> Result<(), DomainError> {
+    if text.is_empty()
+        || text.encode_utf16().count() + quote.map_or(0, |q| q.encode_utf16().count()) > limit
+    {
+        return Err(DomainError::new(
+            ErrorKind::InvalidArgument,
+            codes::INVALID_REQUEST,
+            format!("Give a message of up to {limit} characters."),
+        ));
+    }
+    Ok(())
+}

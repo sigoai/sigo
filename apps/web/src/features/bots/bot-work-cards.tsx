@@ -1,35 +1,33 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import type { LocalTaskRow } from "@sigo/bots/contract";
 import type { ComponentProps } from "react";
 
-import { BotLendCards } from "./bot-lend-cards.tsx";
+import { BotLendCards, type BotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
+import type { BotLocalTasks } from "./bots-api.ts";
 
 /** Everything a Bot shows about its Local Tasks: the terminals it was lent, then what they led to. */
 export function BotWorkCards({
-  bot,
+  botName,
+  rows,
   tasks,
-  onOpenTerminal,
-  onOpenPreview,
-}: {
-  readonly bot: BotSummary;
-  readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] & {
-    /** Where the Bot runs. */
-    readonly place: Pick<
-      ComponentProps<typeof BotLendCards>,
-      "environmentId" | "computer" | "live"
-    >;
-  };
-  readonly onOpenTerminal: ComponentProps<typeof BotLocalTaskCards>["onOpenTerminal"];
-  readonly onOpenPreview: ComponentProps<typeof BotLocalTaskCards>["onOpenPreview"];
+  lend,
+  ...ways
+}: Omit<ComponentProps<typeof BotLocalTaskCards>, "tasks"> & {
+  readonly rows: readonly LocalTaskRow[];
+  readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] &
+    Pick<BotLocalTasks, "tasks" | "place">;
+  readonly lend: BotLend;
 }) {
+  // A lent terminal has a card of its own above, with the words of its Task.
+  const lent = new Set(tasks.tasks?.flatMap((task) => (task.lent ? [task.id] : [])));
   return (
     <>
-      <BotLendCards {...tasks.place} target={tasks.target} bot={bot} />
+      <BotLendCards target={tasks.target} place={tasks.place} lend={lend} botName={botName} />
       <BotLocalTaskCards
-        botName={bot.name}
+        {...ways}
+        botName={botName}
+        rows={rows.filter(({ id }) => !lent.has(id))}
         tasks={tasks}
-        onOpenTerminal={onOpenTerminal}
-        onOpenPreview={onOpenPreview}
       />
     </>
   );

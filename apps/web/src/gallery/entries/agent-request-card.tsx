@@ -11,12 +11,12 @@ import {
   REQUEST_STATES,
   REQUESTS,
 } from "./agent-request-fixtures.ts";
+import { BotDock } from "./bot-dock.tsx";
 import { Pressed } from "./pressed.tsx";
 
 // BotDecisionCard board, `kind` agent*. The code of each state names the axes of its board.
 
 const noop = () => undefined;
-const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
 const NEEDS_YOU: DecisionCardPlace = {
   kind: "needsYou",
   bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
@@ -27,14 +27,31 @@ const NEEDS_YOU: DecisionCardPlace = {
 const code = (kind: string, state: string) =>
   `platform=desk kind=${kind} state=${state} cause=none`;
 
+/** It waits in the card at the bottom of the conversation; what was answered is a line in its text. */
 function Request({
   request,
-  place = CHAT,
+  step = 0,
+  place,
 }: {
   readonly request: AgentRequestView;
+  /** The question that is shown. */
+  readonly step?: number;
   readonly place?: DecisionCardPlace;
 }) {
-  return <AgentRequestCard request={request} place={place} onAnswer={noop} />;
+  const { state } = request.state;
+  if (place || (state !== "open" && state !== "offline"))
+    return <AgentRequestCard request={request} place={place ?? { kind: "chat" }} onAnswer={noop} />;
+  // The last question of several takes no words, so the field stays with the Bot.
+  const words = request.ask.kind === "questions" && request.ask.questions.at(step)?.ownWords;
+  return (
+    <BotDock placeholder={words ? "Or answer in your own words" : undefined}>
+      <AgentRequestCard
+        request={request}
+        place={{ kind: "bottom", agent: "claude-code", onOpenTerminal: noop }}
+        onAnswer={noop}
+      />
+    </BotDock>
+  );
 }
 
 function AgentRequestGallery() {
@@ -52,7 +69,7 @@ function AgentRequestGallery() {
       </GalleryState>
       <GalleryState title="Several questions, the last" code={code("agentSeveral", "open")}>
         <Pressed button="1Only Safari">
-          <Request request={REQUESTS.agentSeveral} />
+          <Request request={REQUESTS.agentSeveral} step={1} />
         </Pressed>
       </GalleryState>
       <GalleryState title="A long action" code={code("agentGuardrail", "longText")}>
@@ -97,7 +114,7 @@ function AgentRequestAnswersGallery() {
       {(["agentQuestion", "agentPermission"] as const).map((kind) => (
         <GalleryState key={kind} title="In your own words" code={code(kind, "note")}>
           <Pressed button={WORDS[kind][0]} text={WORDS[kind][1]}>
-            <Request request={REQUESTS[kind]} />
+            <Request request={REQUESTS[kind]} place={NEEDS_YOU} />
           </Pressed>
         </GalleryState>
       ))}

@@ -167,7 +167,8 @@ pub struct KittyPlacement {
     pub source_width: u32,
     pub source_height: u32,
     pub z: i32,
-    pub grid_rows: u32,
+    /// Placed by Unicode placeholder cells: the pixel fields stretch with the painted cell.
+    pub cell_scaled: bool,
     pub image_width: u32,
     pub image_height: u32,
 }
@@ -188,7 +189,7 @@ impl KittyPlacement {
             source_width: words[10],
             source_height: words[11],
             z: words[12].cast_signed(),
-            grid_rows: words[13],
+            cell_scaled: words[13] != 0,
             image_width: words[14],
             image_height: words[15],
         }

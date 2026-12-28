@@ -78,6 +78,7 @@ async fn detect_brain(local: &CliDaemonClient) {
 
 pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
     let message = SendBotMessageRequest {
+        conversation_id: bot.to_owned(),
         bot_id: bot.to_owned(),
         text: text.to_owned(),
         operation_id: format!("op-{text}"),

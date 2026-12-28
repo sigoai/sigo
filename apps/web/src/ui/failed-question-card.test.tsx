@@ -2,6 +2,7 @@ import type { FailedQuestionView, FailureCauseView } from "@sigo/bots/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
+import type { DecisionCardPlace } from "./decision-card-parts.tsx";
 import { FailedQuestionCard } from "./failed-question-card.tsx";
 import { LeftoverChangesCard } from "./leftover-changes-card.tsx";
 import { ReviewChanges } from "./review-changes.tsx";
@@ -9,7 +10,11 @@ import { ReviewChanges } from "./review-changes.tsx";
 const LOST: FailureCauseView = { kind: "lost", taskTitle: "Remove the old payment code", tries: 2 };
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 
-function show(cause: FailureCauseView, state?: FailedQuestionView["state"]) {
+function show(
+  cause: FailureCauseView,
+  state?: FailedQuestionView["state"],
+  place: DecisionCardPlace = { kind: "chat" },
+) {
   const onAnswer = vi.fn();
   render(
     <FailedQuestionCard
@@ -19,7 +24,7 @@ function show(cause: FailureCauseView, state?: FailedQuestionView["state"]) {
         state: state ?? { state: "open", delivery: { state: "idle" } },
       }}
       botName="Iris"
-      place={{ kind: "chat" }}
+      place={place}
       onAnswer={onAnswer}
     />,
   );
@@ -27,18 +32,48 @@ function show(cause: FailureCauseView, state?: FailedQuestionView["state"]) {
 }
 
 describe("FailedQuestionCard", () => {
-  test("says Failed, what was said word for word, and answers with a next step", () => {
+  test("says what was said word for word, and answers with a next step", () => {
     const said = "fatal: **No space** left on device";
     const onAnswer = show({ kind: "worktree", taskTitle: "Fix Safari pay click", tries: 2, said });
     expect(
       screen.getByRole("region", {
-        name: "Question, failed: The Worktree could not be made. How should Iris go on?",
+        name: "Question, failed: The work could not start",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("Failed")).toBeTruthy();
     expect(screen.getByLabelText("What Git said").textContent).toBe(said);
     fireEvent.click(button("Try again"));
     expect(onAnswer).toHaveBeenCalledWith({ kind: "restart" });
+  });
+
+  test("away from the chat it says Failed, who asks and how long it waits", () => {
+    const onClose = vi.fn();
+    show(LOST, undefined, {
+      kind: "needsYou",
+      bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
+      computer: { kind: "cloud" },
+      onOpenChat: vi.fn(),
+      onClose,
+    });
+    const card = screen.getByRole("region").textContent;
+    for (const word of [
+      "Iris",
+      "Failed",
+      "Remove the old payment code \u00b7 Cloud computer",
+      "4m",
+    ])
+      expect(card).toContain(word);
+    fireEvent.click(button("Close"));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  test("at the bottom of the conversation the message field takes the words", () => {
+    const onAnswer = show(LOST, undefined, { kind: "bottom" });
+    expect(screen.queryByRole("button", { name: /Tell Iris/ })).toBeNull();
+    fireEvent.click(button("Start again"));
+    expect(onAnswer).toHaveBeenCalledWith({ kind: "restart" });
+    fireEvent.click(button("Cancel Task\u2026"));
+    fireEvent.click(button("Cancel Task"));
+    expect(onAnswer).toHaveBeenLastCalledWith({ kind: "cancel_task" });
   });
 
   test("Cancel Task asks once, and Keep it changes nothing", () => {
@@ -109,7 +144,6 @@ describe("ReviewChanges", () => {
     const onClose = vi.fn();
     render(
       <ReviewChanges
-        revision={1}
         diff={{ state: "failed", reason: "The Cloud computer did not reply." }}
         onClose={onClose}
         onShowFile={vi.fn()}
@@ -126,7 +160,6 @@ describe("ReviewChanges", () => {
     const onShowFile = vi.fn();
     render(
       <ReviewChanges
-        revision={1}
         diff={{
           state: "ready",
           added: 6,

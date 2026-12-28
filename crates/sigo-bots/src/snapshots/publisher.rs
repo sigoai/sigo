@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sigo_service_client::{
@@ -14,6 +15,7 @@ use sigo_service_client::{
     BotReadSnapshotUpload,
 };
 use sigo_service_client::{RuntimeRelay, RuntimeRelayClient};
+use sigo_store::StoreError;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
@@ -21,12 +23,14 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::bots_service::BotsServiceState;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
+use crate::records::OutsideConversation;
 use crate::snapshots::crypto::{
-    SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey, bot_archive_page_aad,
-    bot_migration_snapshot_aad, bot_presence_snapshot_aad, bot_read_snapshot_aad, encrypt_e2e_json,
-    load_or_create_snapshot_key, sha256_hex_str, snapshot_read_token, write_snapshot_key,
+    MAX_READ_SNAPSHOT_JSON_BYTES, SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey,
+    bot_archive_page_aad, bot_migration_snapshot_aad, bot_presence_snapshot_aad,
+    bot_read_snapshot_aad, encrypt_e2e_json, load_or_create_snapshot_key, sha256_hex_str,
+    snapshot_read_token, write_snapshot_key,
 };
 use crate::snapshots::migration::build_migration_bundle;
 use crate::turns::{bot_document_to_json, bot_item_to_json, bot_summary_to_json};
@@ -87,6 +91,94 @@ struct BotReadArchivePageRef {
     to_seq: u32,
     item_count: usize,
     content_hash: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OutsideWindow {
+    #[serde(flatten)]
+    summary: OutsideConversation,
+    compacted_through_seq: u32,
+    items: Vec<Value>,
+    #[serde(skip)]
+    before_seq: i64,
+}
+
+/// Reserve the owner transcript and every summary first. Read one newest remaining item
+/// per conversation per pass so a long transcript cannot crowd out other conversations.
+fn add_outside_windows(
+    conn: &Connection,
+    bot_id: &BotId,
+    limit: usize,
+    snapshot: &mut Value,
+) -> Result<(), StoreError> {
+    let mut windows = Vec::new();
+    for mut summary in crate::store::query_outside_conversations(conn, bot_id)? {
+        summary.working = false;
+        let compacted_through_seq =
+            crate::turns::store::query_compaction_mirror(conn, &summary.id)?
+                .map_or(0, |mirror| mirror.compacted_through_seq);
+        windows.push(OutsideWindow {
+            summary,
+            compacted_through_seq,
+            items: Vec::new(),
+            before_seq: i64::MAX,
+        });
+    }
+    if windows.is_empty() {
+        return Ok(());
+    }
+    snapshot["outsideConversations"] = json!(windows);
+    let base = serde_json::to_vec(snapshot).map_err(std::io::Error::other)?;
+    let mut remaining = MAX_READ_SNAPSHOT_JSON_BYTES.saturating_sub(base.len());
+    let mut stmt = conn.prepare(
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
+         FROM bot_conversation_items WHERE conversation_id = ?1 AND seq < ?2
+         ORDER BY seq DESC LIMIT ?3",
+    )?;
+    for _ in 0..limit {
+        let mut added = false;
+        for window in &mut windows {
+            if window.before_seq == 0 {
+                continue;
+            }
+            let mut rows = stmt.query(rusqlite::params![
+                window.summary.id.as_str(),
+                window.before_seq,
+                u32::try_from(limit).unwrap_or(u32::MAX),
+            ])?;
+            window.before_seq = 0;
+            while let Some(row) = rows.next()? {
+                let item = crate::store::map_item_row(row)?;
+                let value = bot_item_to_json(&item);
+                let bytes = serde_json::to_vec(&value)
+                    .map_err(std::io::Error::other)?
+                    .len()
+                    + usize::from(!window.items.is_empty());
+                if bytes > remaining {
+                    // Try an older item before giving up on an empty window. Once a
+                    // window starts, keep its items contiguous.
+                    if window.items.is_empty() {
+                        continue;
+                    }
+                    break;
+                }
+                remaining -= bytes;
+                window.before_seq = i64::from(item.seq);
+                window.items.push(value);
+                added = true;
+                break;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    for window in &mut windows {
+        window.items.reverse();
+    }
+    snapshot["outsideConversations"] = json!(windows);
+    Ok(())
 }
 
 /// Splits ordered conversation item JSON objects into immutable generational cold-archive pages
@@ -498,7 +590,7 @@ impl BotSnapshotPublisher {
         bot_id: &BotId,
     ) -> BotPublished {
         let mut published = BotPublished::default();
-        if self.inner.bots.turns.is_bot_busy(bot_id) {
+        if !self.inner.bots.turns.active_turn_json(bot_id).is_empty() {
             return published;
         }
         let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {
@@ -510,15 +602,16 @@ impl BotSnapshotPublisher {
         let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
             return published;
         };
-        let cards = self
+        let Ok(cards) = self
             .inner
             .bots
             .core
             .turn_store
             .list_decision_cards(bot_id)
             .await
-            .unwrap_or_default();
-
+        else {
+            return published;
+        };
         let env_id = client.environment_id().clone();
         let env_name = self
             .inner
@@ -612,7 +705,7 @@ impl BotSnapshotPublisher {
         };
 
         let docs_json: Vec<Value> = docs.iter().map(bot_document_to_json).collect();
-        let snapshot_payload = json!({
+        let mut snapshot_payload = json!({
             "version": BOT_CONVERSATION_PROTOCOL_VERSION,
             "environmentId": env_id,
             "environmentName": env_name,
@@ -621,8 +714,25 @@ impl BotSnapshotPublisher {
             "items": split.hot_items,
             "archivePages": archive_pages,
             "documents": docs_json,
+            "outsideConversations": [],
             "decisionCards": cards,
         });
+        let id = bot_id.clone();
+        let limit = self.inner.config.hot_window_size.max(1);
+        let Ok(snapshot_payload) = self
+            .inner
+            .bots
+            .core
+            .store
+            .sqlite()
+            .read_async(move |conn| {
+                add_outside_windows(conn, &id, limit, &mut snapshot_payload)?;
+                Ok(snapshot_payload)
+            })
+            .await
+        else {
+            return published;
+        };
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
         let Ok(ciphertext) =
             encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &snapshot_payload)
@@ -682,10 +792,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v3-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v5-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v3-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v3-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v5-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v5-page-5-5");
     }
 }

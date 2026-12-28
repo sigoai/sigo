@@ -199,7 +199,9 @@ test.each([
   ["--reset-state", "toString"],
 ])("%s %s lists the namespaces to choose from", (...argv) => {
   expect(() => parseDevArguments(argv)).toThrow(DevUsageError);
-  expect(() => parseDevArguments(argv)).toThrow(/access, bots, connectors, .*workspace_replica/);
+  expect(() => parseDevArguments(argv)).toThrow(
+    /access, bots, chat-apps, connectors, .*workspace_replica/,
+  );
 });
 
 test.each(["--isolated", "--no-login"])("--reset-state cannot be combined with %s", (flag) => {

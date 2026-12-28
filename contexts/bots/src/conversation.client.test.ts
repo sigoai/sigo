@@ -14,8 +14,10 @@ const item = (seq: number) => ({
   id: `item_${seq}`,
   seq,
   botId,
+  conversationId: botId,
   turnId: "turn_1",
   kind: "user_message" as const,
+  source: { kind: "trusted_device" as const },
   text: `Message ${seq}`,
   createdAt: seq,
 });
@@ -23,16 +25,39 @@ const item = (seq: number) => ({
 test("merges repeated conversation sequence numbers and projects the active turn", () => {
   const conversation = createBotConversationStore(botId);
   for (const seq of [3, 1, 3]) {
-    conversation.apply({ kind: "conversation_item", botId, revision: seq, item: item(seq) });
+    conversation.apply({
+      kind: "conversation_item",
+      botId,
+      conversationId: botId,
+      revision: seq,
+      item: item(seq),
+    });
   }
   conversation.apply({
     kind: "part_started",
     botId,
+    conversationId: botId,
     revision: 4,
     turnId: "turn_1",
     startedAt: 4,
     part: { kind: "text", id: "reply", text: "Working" },
   });
+  const outside = { botId, conversationId: "group_1" };
+  conversation.apply({
+    kind: "conversation_item",
+    ...outside,
+    revision: 5,
+    item: { ...item(1), ...outside, text: "Outside" },
+  });
+  conversation.apply({
+    kind: "part_started",
+    ...outside,
+    revision: 6,
+    turnId: "turn_2",
+    startedAt: 6,
+    part: { kind: "text", id: "reply", text: "Outside" },
+  });
+  expect(conversation.getState().view.items[0]?.text).toBe("Message 1");
   expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 3]);
   expect(conversation.getState().view.activeTurn?.parts).toEqual([
     { kind: "text", id: "reply", text: "Working" },
@@ -126,6 +151,7 @@ const startReply = (conversation: ReturnType<typeof createBotConversationStore>,
   conversation.apply({
     kind: "part_started",
     botId,
+    conversationId: botId,
     revision: 1,
     turnId: "turn_1",
     startedAt: 1,
@@ -134,7 +160,7 @@ const startReply = (conversation: ReturnType<typeof createBotConversationStore>,
 
 test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a gap", () => {
   const conversation = createBotConversationStore(botId);
-  const reply = { botId, turnId: "turn_1", partId: "reply" };
+  const reply = { botId, conversationId: botId, turnId: "turn_1", partId: "reply" };
   const parts = () => conversation.getState().view.activeTurn?.parts;
   startReply(conversation, "");
   conversation.apply({ kind: "part_delta", revision: 2, ...reply, offset: 0, delta: "A\u{1F600}" });
@@ -152,6 +178,7 @@ test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a 
 test("announces only an observed reply finished during a disconnect, once", () => {
   const bot: BotSummary = {
     id: botId,
+    ownerConversationId: botId,
     environmentId: "env",
     name: "Nova",
     preset: "blank",
@@ -185,11 +212,13 @@ test("announces only an observed reply finished during a disconnect, once", () =
     bots: [bot],
     conversation: {
       bot,
+      outsideConversations: [],
       items: [
         {
           kind: "assistant_message",
           id: "answer",
           botId,
+          conversationId: botId,
           seq: 1,
           turnId: "turn_1",
           parts: [{ kind: "text", id: "reply", text: "Finished offline" }],

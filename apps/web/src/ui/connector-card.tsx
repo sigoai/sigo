@@ -8,7 +8,6 @@ import {
   CardFooter,
   CardHeader,
   CardProblem,
-  CardQuietButton,
   CardText,
   CardTitle,
   CardWaits,
@@ -69,15 +68,18 @@ export function ConnectorCard({
   const act = state.state === "open" ? state.action : undefined;
   const again = state.state === "waiting" ? state.again : undefined;
 
+  // It waits at the bottom of the conversation; its line opens in the text.
+  const place = settled ? "chat" : "bottom";
   const card = (
     <DecisionCardSurface
+      place={place}
       aria-label={title}
       data-slot="connector-card"
       data-state={state.state}
       tabIndex={-1}
     >
       <CardHeader
-        place={{ kind: "chat" }}
+        place={{ kind: place }}
         mark={<ConnectorMark mark={mark} className="size-3.5" />}
         what={service}
         waiting={when}
@@ -91,6 +93,9 @@ export function ConnectorCard({
       {!settled && (
         <CardFooter>
           <CardActions>
+            <CardButton tone="second" disabled={pending} onClick={onQuiet}>
+              {state.state === "waiting" ? state.quiet : "Not now"}
+            </CardButton>
             {act !== undefined && (
               <CardButton tone="main" disabled={pending} onClick={onAct}>
                 {act}
@@ -102,9 +107,6 @@ export function ConnectorCard({
               </CardButton>
             )}
           </CardActions>
-          <CardQuietButton disabled={pending} onClick={onQuiet}>
-            {state.state === "waiting" ? state.quiet : "Not now"}
-          </CardQuietButton>
         </CardFooter>
       )}
     </DecisionCardSurface>

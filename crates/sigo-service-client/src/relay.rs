@@ -38,6 +38,8 @@ pub const RELAY_V2_POOL_SIZE: usize = 2;
 pub const RELAY_V2_DIAL_LIMIT: usize = 4;
 pub const RELAY_V2_DIAL_TIMEOUT_MS: u64 = 5_000;
 pub const RELAY_V2_MAX_FRAME: usize = 64 * 1024;
+/// Longest wait for the peer to receive the last frames before a local close.
+const CLOSE_RECEIPT_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const RELAY_V2_WINDOW_FRAMES: usize = 16;
 pub(crate) const RELAY_V2_WINDOW_BYTES: usize = 256 * 1024;
 
@@ -624,12 +626,34 @@ async fn run_data_pump(
         }
     };
 
+    if close_rx.borrow().is_some() {
+        let received = await_received(&mut stream, inflight.len());
+        let _ = tokio::time::timeout(CLOSE_RECEIPT_TIMEOUT, received).await;
+    }
     let _ = stream.close(None).await;
     if !paired {
         let _ = paired_tx.send(Some(Err(fail_reason.clone())));
     }
     if let Some(pending) = pending_out {
         let _ = pending.done.send(Err(fail_reason));
+    }
+}
+
+/// Waits until the peer has received the last `inflight` frames, or the socket ends.
+///
+/// Closing a socket that still holds unread input resets the connection, and a reset discards
+/// frames that Relay has not forwarded yet, such as the answer to a sign-out. Input is dropped: the
+/// session that would read it has ended.
+async fn await_received(
+    stream: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
+    mut inflight: usize,
+) {
+    while inflight > 0 {
+        match stream.next().await {
+            Some(Ok(Message::Text(text))) if text.as_str() == RELAY_DATA_RECEIVED => inflight -= 1,
+            Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+            Some(Ok(_)) => {}
+        }
     }
 }
 

@@ -225,6 +225,7 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       const botId = created.bot.id;
 
       await sendBotMessage(comp.rpc, {
+        conversationId: created.bot.ownerConversationId,
         botId,
         text: "SECRET_PROMPT_CHECK_BILLING",
         operationId: "op-fail-card-1",

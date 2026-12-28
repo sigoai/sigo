@@ -152,6 +152,7 @@ export type ParsedDesktopWebRoute =
       readonly environmentId: string | undefined;
       /** Set while the page has not opened the Connectors of the Bot yet. */
       readonly connectors?: BotConnectorsRequest;
+      readonly outside?: string;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
   /** Signs in to a connection again or reviews it, for the native Settings window. */
@@ -188,8 +189,8 @@ export type ParsedDesktopWebRoute =
 const NEW_BOT = "new";
 
 /** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
-export function desktopBotRoute(botId: string, environmentId: string): string {
-  return `/?${new URLSearchParams({ bot: botId, env: environmentId }).toString()}`;
+export function desktopBotRoute(botId: string, environmentId: string, outside?: string): string {
+  return `/?${new URLSearchParams({ bot: botId, env: environmentId, ...(outside && { outside }) }).toString()}`;
 }
 
 /** Parses a relative Web surface route string into a strongly typed view target. */
@@ -211,8 +212,14 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   const taskId = params.get("task");
   if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
   if (botId) {
-    const { connectors } = botSearchSchema.parse(Object.fromEntries(params));
-    return { kind: "bot", botId, environmentId, ...(connectors && { connectors }) };
+    const { connectors, outside } = botSearchSchema.parse(Object.fromEntries(params));
+    return {
+      kind: "bot",
+      botId,
+      environmentId,
+      ...(connectors && { connectors }),
+      ...(outside && { outside }),
+    };
   }
 
   const connectionId = params.get("connector");

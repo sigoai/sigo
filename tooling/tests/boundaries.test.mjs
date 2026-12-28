@@ -21,11 +21,10 @@ test("包边界拦截私有路径、反向依赖和领域层 React", () => {
   assert.equal(checkBoundary(root, web, "@sigo/access/contract"), null);
 });
 
-test("ADR-0093 release scripts may import the Desktop benchmark evidence contract", () => {
-  const script = resolve(root, "apps/desktop/scripts/publish-nsh-idle-gate.ts");
-  assert.equal(
+test("package scripts may not import repository tooling", () => {
+  const script = resolve(root, "apps/desktop/scripts/publish-nsh-update-lib.ts");
+  assert.ok(
     checkBoundary(root, script, "../../../tooling/bench/desktop-nsh/lib/release-evidence.ts"),
-    null,
   );
   assert.ok(checkBoundary(root, script, "../../../tooling/check/check.mjs"));
 });
@@ -334,8 +333,8 @@ test("sigo/english-comments forbids CJK characters and full-width punctuation in
   );
 });
 
-test("ADR-0031 forbids horizontal sibling imports among the five Environment Bot contexts", () => {
-  const siblings = ["bots", "skills", "routines", "connectors", "model-access"];
+test("ADR-0031 forbids horizontal sibling imports among the six Environment Bot contexts", () => {
+  const siblings = ["bots", "skills", "routines", "connectors", "model-access", "chat-apps"];
   for (const from of siblings) {
     const contractFile = resolve(root, `contexts/${from}/src/contract.ts`);
     for (const to of siblings) {

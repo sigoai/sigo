@@ -12,7 +12,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{self, NonNull};
 
 /// Raw C ABI declarations, constants, and `#[repr(C)]` types matching the pinned Ghostty commit
-/// and `tooling/ghostty/patches/macos-sigo-vt.patch`.
+/// and `tooling/ghostty/zig/sigo_vt.zig`.
 pub mod ffi {
     use std::ffi::{c_char, c_void};
 

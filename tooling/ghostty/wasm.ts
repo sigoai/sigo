@@ -1,4 +1,4 @@
-// Browser build of libghostty-vt: the pinned Ghostty source, the `wasm` patches, and zig/sigo_vt.zig.
+// Browser build of libghostty-vt: the pinned Ghostty source, the `wasm` patches, and the Sigo extension.
 import {
   cpSync,
   existsSync,
@@ -7,33 +7,26 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
-  ghosttyBuildKey,
   ghosttyCacheRoot,
   ghosttyToolchainRoot,
-  prepareGhosttySource,
   prepareGhosttyZig,
+  prepareVtSource,
   readGhosttyPin,
   runZigBuild,
   sha256,
+  vtBuildKey,
 } from "./toolchain.ts";
-
-/** Hook in lib_vt.zig right after the last wasm allocator export: imports the Sigo extension. */
-const HOOK_AFTER =
-  '            @export(&alloc.takeOpaque, .{ .name = "ghostty_wasm_take_opaque" });\n';
-const HOOK = '            _ = @import("sigo_vt.zig");\n';
 
 /** Build `ghostty-vt.wasm`, or reuse the cached build of the same inputs, and return its path. */
 export async function buildWasmLibVt(): Promise<string> {
   const pin = readGhosttyPin();
-  const extension = readFileSync(join(ghosttyToolchainRoot, "zig", "sigo_vt.zig"));
   const recipe = readFileSync(join(ghosttyToolchainRoot, "wasm.ts"));
-  const inputs = [ghosttyBuildKey(pin, "wasm"), sha256(extension), sha256(recipe)];
+  const inputs = [vtBuildKey(pin, "wasm"), sha256(recipe)];
   const key = sha256(Buffer.from(JSON.stringify(inputs)));
   const output = join(ghosttyCacheRoot(), "ghostty-wasm", key, "ghostty-vt.wasm");
   if (existsSync(output)) return output;
@@ -42,13 +35,7 @@ export async function buildWasmLibVt(): Promise<string> {
   const workspace = mkdtempSync(join(tmpdir(), "sigo-ghostty-wasm-"));
   try {
     const source = join(workspace, "ghostty");
-    await prepareGhosttySource(source, pin, "wasm");
-    writeFileSync(join(source, "src", "sigo_vt.zig"), extension);
-    const libVt = join(source, "src", "lib_vt.zig");
-    const text = readFileSync(libVt, "utf8");
-    if (text.split(HOOK_AFTER).length !== 2)
-      throw new Error("Could not find the wasm allocator export in lib_vt.zig.");
-    writeFileSync(libVt, text.replace(HOOK_AFTER, `${HOOK_AFTER}${HOOK}`));
+    await prepareVtSource(source, pin, "wasm");
 
     console.error("Building libghostty-vt for the browser...");
     const prefix = join(workspace, "zig-out");

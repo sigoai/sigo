@@ -1,11 +1,14 @@
 import { type Accessor, computed, Image, View } from "nsh";
 
 import { Icon } from "../ui/index.ts";
-import type { ChatAttachment } from "./chat-attachments.ts";
+import { type ChatAttachment, imagePath } from "./chat-attachments.ts";
+import type { OpenChatFile } from "./ChatLines.tsx";
 
 export interface ChatComposerAttachmentsProps {
   readonly attachments: Accessor<readonly ChatAttachment[]>;
   readonly onRemove: (id: string) => void;
+  /** Shows an uploaded image large. */
+  readonly onOpenFile: OpenChatFile;
 }
 
 /** 56px thumbnails above the draft; one still uploading dims under a working mark (decision 0090). */
@@ -33,13 +36,17 @@ export function ChatComposerAttachments(props: ChatComposerAttachmentsProps) {
                     <View
                       testID={`chat-attachment-${index() + 1}`}
                       accessible={true}
-                      role="image"
+                      role={uploading() ? "image" : "button"}
                       accessibilityLabel={uploading() ? `${name()}, uploading` : name()}
                       class={
                         uploading()
                           ? "w-[56px] h-[56px] items-center justify-center overflow-hidden rounded-(--radius-row) bg-surface-ground opacity-40"
-                          : "w-[56px] h-[56px] items-center justify-center overflow-hidden rounded-(--radius-row) bg-surface-ground"
+                          : "w-[56px] h-[56px] items-center justify-center overflow-hidden rounded-(--radius-row) bg-surface-ground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
                       }
+                      onPress={() => {
+                        const { path } = image();
+                        if (path !== null) props.onOpenFile({ path: imagePath(path) });
+                      }}
                     >
                       {() => {
                         const preview = image().preview;

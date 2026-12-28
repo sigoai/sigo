@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::adapter::TerminalFacts;
 use crate::fold::Asked;
 use crate::keys::{Reply, asks, refusal_row};
-use crate::look::{Hint, List, Look, is_showable};
+use crate::look::{Hint, List, Look, is_showable, key_name};
 use crate::model::{AskQuestion, PermissionEntry};
 use crate::paint::Screen;
 
@@ -150,14 +150,18 @@ pub(crate) fn request(
         }),
         Phase::Choose(kind, list) => {
             let report = report.filter(|_| *kind == ChatRequestKind::Permission);
+            let command = report
+                .and_then(|report| report.command.as_ref())
+                .unwrap_or(&list.command);
             Some(ChatRequest {
                 // The report stays the same when core notices that the agent waits.
                 id: list_id(list, report.map_or(terminal.state_ms, |report| report.at))?,
                 kind: *kind,
-                about: list.about.clone(),
-                command: report
-                    .and_then(|report| report.command.clone())
-                    .unwrap_or_else(|| list.command.clone()),
+                about: match kind {
+                    ChatRequestKind::Permission => about_permission(&list.about, report),
+                    _ => list.about.clone(),
+                },
+                command: command.clone(),
                 files: report.map_or_else(Vec::new, files),
                 questions: vec![ChatQuestion {
                     id: ChatQuestionId::from_static("1"),
@@ -168,7 +172,10 @@ pub(crate) fn request(
                     several: false,
                     options: numbered(&list.rows, |id, row| ChatOption {
                         id,
-                        label: row.label.clone(),
+                        label: match kind {
+                            ChatRequestKind::Permission => permission_label(&row.label, command),
+                            _ => row.label.clone(),
+                        },
                         description: row.description.clone(),
                     }),
                     own_words: *kind == ChatRequestKind::Permission && refusal_row(list).is_some(),
@@ -177,6 +184,61 @@ pub(crate) fn request(
             })
         }
         Phase::Idle { .. } | Phase::Working | Phase::Panel { .. } => None,
+    }
+}
+
+/// Codex names each part of a permission: `Environment: local`, `Reason: ...`, `Input: "..."`. The reason speaks for
+/// itself, this computer needs no name, and the input is the command of the card.
+fn about_permission(about: &str, report: Option<&PermissionEntry>) -> String {
+    let mut lines: Vec<&str> = about.lines().collect();
+    if report.is_some_and(|report| report.command.is_some())
+        && let Some(input) = lines.iter().rposition(|line| line.starts_with("Input: \""))
+    {
+        lines.truncate(input);
+    }
+    let mut shown = Vec::new();
+    for line in lines {
+        if line == "Environment: local" {
+            continue;
+        }
+        shown.push(line.strip_prefix("Reason: ").unwrap_or(line));
+        if line.starts_with("Environment: ") {
+            // A paragraph of its own.
+            shown.push("");
+        }
+    }
+    shown.join("\n")
+}
+
+/// `Yes, proceed (y)` without the key, which works only in the agent's own screen.
+fn without_key(label: &str) -> &str {
+    label
+        .strip_suffix(')')
+        .and_then(|label| label.rsplit_once(" ("))
+        .filter(|(_, key)| key_name(key).is_some())
+        .map_or(label, |(words, _)| words)
+}
+
+/// The words of an option on a card that shows `command`. Codex repeats a command there that it cannot shorten:
+/// ``commands that start with `ssh host 'df -h'` ``. A shorter start allows more than this command, so it stays.
+fn permission_label(label: &str, command: &str) -> String {
+    // Codex quotes the words of the command in its own way.
+    let bare = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '\'' | '"' | '\\'))
+            .collect()
+    };
+    let label = without_key(label);
+    match label.split_once(" start with `") {
+        Some((words, start))
+            if !command.is_empty()
+                && start
+                    .strip_suffix('`')
+                    .is_some_and(|start| bare(start) == bare(command)) =>
+        {
+            format!("{words} start like this one")
+        }
+        _ => label.to_owned(),
     }
 }
 
@@ -523,6 +585,60 @@ mod tests {
             Some("git status\nrm -rf ~/work")
         );
         assert_eq!(shown("rm -rf ~/work\n\n\n    ok?\n    $ git status"), None);
+    }
+
+    #[test]
+    fn a_permission_of_codex_reads_without_its_keys_and_labels() {
+        // Recorded from codex-cli 0.178.0.
+        let screen = "\u{2022} Working\n\n\n  Would you like to send input to terminal 23179?\n\n  Environment: local\n\n  Reason: Send input to an existing terminal. This terminal was launched\n  outside the sandbox.\n\n  Input: \"echo one\\necho two\\n\"\n\n\n\u{203a} 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel";
+        let input = serde_json::json!({ "session_id": 23179, "chars": "echo one\necho two\n" });
+        let report = change(CODEX_APP, "write_stdin", &input);
+        let phase = see(CODEX_APP, screen, Some(&report));
+        let request = request(&phase, &TerminalFacts::default(), Some(&report)).unwrap();
+        assert_eq!(request.command, "echo one\necho two");
+        assert_eq!(
+            request.about,
+            "Send input to an existing terminal. This terminal was launched\noutside the sandbox."
+        );
+        let question = &request.questions[0];
+        assert_eq!(
+            question.text,
+            "Would you like to send input to terminal 23179?"
+        );
+        let labels: Vec<_> = question.options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Yes, proceed", "No, and tell Codex what to do differently"]
+        );
+        assert_eq!(
+            about_permission("Environment: devbox\nReason: a", None),
+            "Environment: devbox\n\na"
+        );
+        assert_eq!(
+            without_key("Yes (for this folder)"),
+            "Yes (for this folder)"
+        );
+    }
+
+    #[test]
+    fn an_option_repeats_no_command_that_the_card_shows() {
+        let label = |start: &str, command: &str| {
+            let label =
+                format!("Yes, and don't ask again for commands that start with `{start}` (p)");
+            permission_label(&label, command)
+        };
+        let short = "Yes, and don't ask again for commands that start like this one";
+        let command = "ssh -o BatchMode=yes host 'date; df -h'";
+        assert_eq!(
+            label("ssh -o 'BatchMode=yes' host 'date;  df -h'", command),
+            short
+        );
+        for (start, command) in [("ssh", command), ("git push", "git status"), ("git", "")] {
+            assert_eq!(
+                label(start, command),
+                format!("Yes, and don't ask again for commands that start with `{start}`")
+            );
+        }
     }
 
     #[test]

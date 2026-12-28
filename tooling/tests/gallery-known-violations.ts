@@ -107,13 +107,6 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
     reason: "Same as select-open",
   },
   {
-    entry: "bot-answering-menu",
-    rule: "aria-hidden-focus",
-    themes: both,
-    nodes: 1,
-    reason: "Same as select-open: Radix DropdownMenu, which is modal like every menu here",
-  },
-  {
     entry: "chat-composer-plus",
     rule: "aria-hidden-focus",
     themes: both,

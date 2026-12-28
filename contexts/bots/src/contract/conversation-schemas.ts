@@ -6,17 +6,27 @@ import {
   type BotActivityEntry,
   type BotReplyPart,
 } from "./bot-summary-schemas.ts";
-import { botDocumentKindSchema, botIdSchema, type BotDocumentKind } from "./core-schemas.ts";
+import {
+  botDocumentKindSchema,
+  botIdSchema,
+  conversationIdSchema,
+  type BotDocumentKind,
+} from "./core-schemas.ts";
+import { messageSourceSchema, type MessageSource } from "./message-source.ts";
 
-/** Normalized item in a Bot's single continuous BotConversation (persisted in `bot_conversation_items`). */
+/** Normalized item in a Bot conversation or Outside conversation (persisted in `bot_conversation_items`). */
 export type BotConversationItem =
   | {
       readonly kind: "user_message";
       readonly id: string;
       readonly botId: string;
+      readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
       readonly text: string;
+      readonly source: MessageSource;
+      readonly speaker?: string | undefined;
+      readonly quote?: string | undefined;
       readonly steered?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
@@ -26,6 +36,7 @@ export type BotConversationItem =
       readonly kind: "assistant_message";
       readonly id: string;
       readonly botId: string;
+      readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
       readonly parts: readonly BotReplyPart[];
@@ -36,6 +47,7 @@ export type BotConversationItem =
       readonly kind: "activity_summary";
       readonly id: string;
       readonly botId: string;
+      readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
       readonly label: string;
@@ -47,8 +59,9 @@ export type BotConversationItem =
       readonly kind: "system_notice";
       readonly id: string;
       readonly botId: string;
+      readonly conversationId: string;
       readonly seq: number;
-      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped";
+      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped" | "context_reset";
       readonly text: string;
       readonly createdAt: number;
     }
@@ -56,6 +69,7 @@ export type BotConversationItem =
       readonly kind: "decision_card";
       readonly id: string;
       readonly botId: string;
+      readonly conversationId: string;
       readonly seq: number;
       readonly cardId: string;
       readonly createdAt: number;
@@ -68,9 +82,13 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       kind: z.literal("user_message"),
       id: z.string().min(1).max(128),
       botId: botIdSchema,
+      conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
       text: z.string(),
+      source: messageSourceSchema,
+      speaker: z.string().min(1).optional(),
+      quote: z.string().optional(),
       steered: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),
@@ -80,6 +98,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       kind: z.literal("assistant_message"),
       id: z.string().min(1).max(128),
       botId: botIdSchema,
+      conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
       parts: z.array(botReplyPartSchema),
@@ -90,6 +109,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       kind: z.literal("activity_summary"),
       id: z.string().min(1).max(128),
       botId: botIdSchema,
+      conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
       label: z.string().min(1).max(120),
@@ -101,8 +121,9 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       kind: z.literal("system_notice"),
       id: z.string().min(1).max(128),
       botId: botIdSchema,
+      conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
-      code: z.enum(["created", "paused", "resumed", "migrated", "stopped"]),
+      code: z.enum(["created", "paused", "resumed", "migrated", "stopped", "context_reset"]),
       text: z.string().min(1).max(400),
       createdAt: z.number().int(),
     }),
@@ -110,6 +131,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       kind: z.literal("decision_card"),
       id: z.string().min(1).max(128),
       botId: botIdSchema,
+      conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       cardId: z.string().min(1).max(128),
       createdAt: z.number().int(),
@@ -153,12 +175,14 @@ export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
 
 /** Snapshot of an in-flight BotTurn while streaming. */
 export interface ActiveBotTurn {
+  readonly conversationId: string;
   readonly turnId: string;
   readonly startedAt: number;
   readonly parts: readonly BotReplyPart[];
 }
 
 export const activeBotTurnSchema: z.ZodType<ActiveBotTurn> = z.object({
+  conversationId: conversationIdSchema,
   turnId: z.string().min(1).max(128),
   startedAt: z.number().int(),
   parts: z.array(botReplyPartSchema),

@@ -135,6 +135,7 @@ function Conversation({ payload, live }: { payload: ConnectorDecisionPayload; li
   const card = {
     id: "card",
     botId: "bot_iris",
+    conversationId: "bot_iris",
     kind: "connector",
     status: "pending",
     version: 1,
@@ -144,7 +145,7 @@ function Conversation({ payload, live }: { payload: ConnectorDecisionPayload; li
   } satisfies BotDecisionCardView;
   return (
     <>
-      {cards.render(card, { timeLabel: "2m", answering: false, onNotNow })}
+      {cards.render(card, { answering: false, onNotNow })}
       {cards.sheet}
     </>
   );

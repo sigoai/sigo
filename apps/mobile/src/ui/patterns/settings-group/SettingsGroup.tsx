@@ -12,6 +12,8 @@ interface SettingsGroupProps {
   footer?: string;
   children: ReactNode;
   fill?: boolean;
+  /** The group stands on a sheet. */
+  onSheet?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -25,6 +27,7 @@ export function SettingsGroup({
   footer,
   children,
   fill = false,
+  onSheet = false,
   style,
 }: SettingsGroupProps) {
   const childArray = Children.toArray(children);
@@ -44,7 +47,8 @@ export function SettingsGroup({
       )}
       <Card
         pad="none"
-        radius="grouped"
+        radius={onSheet ? "list" : "grouped"}
+        onSheet={onSheet}
         className={fill ? "flex-1 overflow-hidden" : "overflow-hidden"}
       >
         {rows}

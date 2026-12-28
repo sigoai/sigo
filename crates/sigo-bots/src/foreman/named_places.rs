@@ -4,27 +4,29 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
+use serde::Deserialize;
 use serde_json::Value;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, ConversationId};
 
+use crate::MessageSource;
 use crate::attempts::{Attempts, AttemptsError};
-use crate::turns::taint::UNTRUSTED_NOTICE;
 
-/// Whether the owner wrote the full path of `directory` to `bot`, or in the answer to a Question.
-pub(super) async fn is_named_by_owner(
+/// Only the owner's own words from a Trusted device authorize work in a checkout.
+pub(super) enum Naming {
+    Trusted,
+    NeedsDevice,
+    Missing,
+}
+
+pub(super) async fn naming(
     attempts: &Attempts,
     bot: &BotId,
     directory: &Path,
-) -> Result<bool, AttemptsError> {
+) -> Result<Naming, AttemptsError> {
     let forms = written_forms(directory).await;
     let bot = bot.clone();
     attempts
-        .snapshot(move |_, conn| {
-            let words = owners_words(conn, &bot)?;
-            Ok(words
-                .iter()
-                .any(|words| forms.iter().any(|path| names(words, path))))
-        })
+        .snapshot(move |_, conn| naming_in(conn, &bot, &forms))
         .await
 }
 
@@ -45,33 +47,49 @@ async fn written_forms(directory: &Path) -> Vec<String> {
     forms
 }
 
-/// What the owner wrote in the conversation with `bot` and answered to its Questions. A message
-/// that came in from outside is not the owner's.
-fn owners_words(conn: &Connection, bot: &BotId) -> Result<Vec<String>, AttemptsError> {
-    let messages: Vec<String> = conn
-        .prepare_cached(
-            "SELECT item.payload_json FROM bot_conversation_items item
-             WHERE item.bot_id = ?1 AND item.kind = 'user_message' AND NOT EXISTS (
-                SELECT 1 FROM bot_turn_messages message
-                WHERE message.bot_id = item.bot_id AND message.turn_id = item.turn_id
-                    AND message.role = 'user' AND instr(message.content, ?2) = 1)",
-        )?
-        .query_map([bot.as_str(), UNTRUSTED_NOTICE], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    let answers: Vec<String> = conn
-        .prepare_cached(
-            "SELECT answer_json FROM bot_decision_cards
-             WHERE scope_id = ?1 AND kind = 'question' AND status = 'answered'
-                AND answer_json IS NOT NULL",
-        )?
-        .query_map([bot.as_str()], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    let text = |json: &String| {
-        let value: Value = serde_json::from_str(json).ok()?;
-        let text = value.get("text").or_else(|| value.get("label"))?;
-        text.as_str().map(str::to_owned)
-    };
-    Ok(messages.iter().chain(&answers).filter_map(text).collect())
+/// Read the recorded source, never the prompt. Quoted words are stored separately and cannot
+/// name a directory, even when the message carrying the quote comes from a Trusted device.
+fn naming_in(conn: &Connection, bot: &BotId, forms: &[String]) -> Result<Naming, AttemptsError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT payload_json FROM bot_conversation_items
+         WHERE conversation_id = ?1 AND kind = 'user_message'
+         UNION ALL
+         SELECT answer_json FROM bot_decision_cards
+         WHERE conversation_id = ?1 AND kind = 'question' AND status = 'answered'
+            AND answer_json IS NOT NULL",
+    )?;
+    let rows = statement.query_map([ConversationId::owner(bot).as_str()], |row| {
+        row.get::<_, String>(0)
+    })?;
+    let mut result = Naming::Missing;
+    for row in rows {
+        let Ok(value) = serde_json::from_str::<Value>(&row?) else {
+            continue;
+        };
+        let source = value
+            .get("source")
+            .and_then(|source| MessageSource::deserialize(source).ok());
+        let words = value
+            .get("text")
+            .or_else(|| value.get("label"))
+            .and_then(Value::as_str);
+        let mentions = |text: &str| forms.iter().any(|path| names(text, path));
+        if words.is_some_and(mentions) {
+            match source {
+                Some(MessageSource::TrustedDevice) => return Ok(Naming::Trusted),
+                Some(MessageSource::ChatAccount { .. }) => result = Naming::NeedsDevice,
+                _ => {}
+            }
+        }
+        if value
+            .get("quote")
+            .and_then(Value::as_str)
+            .is_some_and(mentions)
+        {
+            result = Naming::NeedsDevice;
+        }
+    }
+    Ok(result)
 }
 
 /// Whether `words` hold exactly `path`, and not only as a part of a longer one.

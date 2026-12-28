@@ -25,8 +25,8 @@ use super::{
 use crate::error::FilesError;
 use crate::local_source::resolve_local_root;
 use crate::paths::{
-    canonical_local_file_path, is_inside_root, is_valid_absolute_path, remote_posix_relative,
-    split_parent_dir, to_posix_relative, validate_relative_path,
+    canonical_local_file_path, is_inside_root, is_sent_file, is_valid_absolute_path,
+    remote_posix_relative, split_parent_dir, to_posix_relative, validate_relative_path,
 };
 use crate::remote_machine::{
     ConnectedRemoteMachine, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, RemotePlatform, resolve_remote_root,
@@ -226,7 +226,10 @@ impl FilesManager {
                     })?;
 
                 let mut reg = self.registry.lock_unpoisoned();
-                let root = if resolved.kind == RootKind::Directory && auth == FilePaneAuth::Layout {
+                // A sent file opens alone, even where the home folder is a repository.
+                let alone = auth == FilePaneAuth::Sent
+                    || (resolved.kind == RootKind::Directory && auth == FilePaneAuth::Layout);
+                let root = if alone {
                     reg.register_scoped_file_root(
                         resolved,
                         false,
@@ -318,7 +321,12 @@ impl FilesManager {
             }
         }
 
-        // 2. Check whether the path lies inside any live terminal's Files root on this core.
+        // 2. Check whether the core saved it for one of its terminals.
+        if canonical_target.is_some_and(|target| is_sent_file(session.path(), target)) {
+            return Ok(Some(FilePaneAuth::Sent));
+        }
+
+        // 3. Check whether the path lies inside any live terminal's Files root on this core.
         let Ok(list) = session
             .terminal_list(TerminalListParams {
                 all: Some(true),

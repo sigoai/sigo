@@ -3,7 +3,7 @@
 # Desktop · New Workspace (DeskNewWorkspace)
 
 - Source: [DeskNewWorkspace.dc.html](../DeskNewWorkspace.dc.html)
-- Source hash: `sha256:1c738e58fa9fcb63`
+- Source hash: `sha256:b9332e174578fec1`
 - Page title: Desktop · New Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,7 +59,7 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

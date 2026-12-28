@@ -9,6 +9,7 @@ import {
   executeConnectorToolResponseSchema,
   listConnectorsResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
+import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import {
   connectorServerEnv,
@@ -71,11 +72,9 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
     await page.setViewportSize({ width: 1280, height: 1440 });
     await environment.signIn(page);
     await page.goto(environment.botHref(botId), { waitUntil: "domcontentloaded" });
-    await page.locator('[data-slot="bot-home-toggle"]').click();
-    const panel = page.locator('[data-slot="bot-home-panel"]');
+    const panel = await openBotSettings(page, "connectors");
     const row = panel.locator('[data-slot="connector-row"][data-connector-id="linear"]');
     const dialog = page.getByRole("dialog");
-    await panel.getByRole("tab", { name: "Settings" }).click();
     await panel.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
     await expect(dialog.getByLabel("Search services")).toBeFocused();
 
@@ -154,7 +153,7 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
 
     // Another Bot of the computer uses the same sign-in: one press, and no page of the service.
     await page.goto(environment.botHref(novaId), { waitUntil: "domcontentloaded" });
-    await panel.getByRole("tab", { name: "Settings" }).click();
+    await openBotSettings(page, "connectors");
     await panel.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
     const known = dialog.getByRole("region", { name: /^Already on / });
     await expect(known).toContainText("used by Iris");
@@ -176,7 +175,7 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
       );
     await expect.poll(levels).toEqual({ [botId]: "write", [novaId]: "read" });
     await page.reload({ waitUntil: "domcontentloaded" });
-    await panel.getByRole("tab", { name: "Settings" }).click();
+    await openBotSettings(page, "connectors");
     await expect(level).toHaveText("Read only", { timeout: 15_000 });
 
     // Turn off is for this Bot only and can be taken back.
@@ -247,10 +246,8 @@ test("the owner signs in to GitHub from a Bot with a code (SIGO-1367)", async ({
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await environment.signIn(page);
     await page.goto(environment.botHref(botId), { waitUntil: "domcontentloaded" });
-    await page.locator('[data-slot="bot-home-toggle"]').click();
-    const panel = page.locator('[data-slot="bot-home-panel"]');
+    const panel = await openBotSettings(page, "connectors");
     const row = panel.locator('[data-slot="connector-row"][data-connector-id="github"]');
-    await panel.getByRole("tab", { name: "Settings" }).click();
     await panel.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
     await page.getByRole("dialog").getByRole("button", { name: "Connect GitHub" }).click();
 

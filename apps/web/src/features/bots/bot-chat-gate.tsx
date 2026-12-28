@@ -10,7 +10,7 @@ export interface BotChatFailure {
 }
 
 export function botFailureTitle(failure: BotChatFailure | undefined): string {
-  return failure?.title ?? "Could not load the Bot conversation";
+  return failure?.title ?? "This conversation did not load";
 }
 
 /** The shape of a conversation while it loads (DeskBotChat `state=loading`). */
@@ -46,22 +46,22 @@ export function BotChatFailed({
       data-slot={failure?.kind === "not_found" ? "bot-not-found" : "bot-conversation-error"}
       className="flex flex-1 flex-col items-center justify-center px-8 pb-11 text-center"
     >
-      <h2 className="m-0 text-title font-semibold text-fg">{botFailureTitle(failure)}</h2>
+      <h2 className="m-0 text-title-lg font-semibold text-fg">{botFailureTitle(failure)}</h2>
       {failure?.description && (
-        <p className="m-0 mt-1 max-w-prose text-body-lg text-fg-muted">{failure.description}</p>
+        <p className="m-0 mt-1 max-w-[52ch] text-body-lg text-pretty text-fg-muted">
+          {failure.description}
+        </p>
       )}
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {failure?.retryable && (
+      <div className="mt-4">
+        {failure?.retryable ? (
           <Button type="button" variant="primary" onClick={onRetry}>
             Try again
           </Button>
+        ) : (
+          <Link to="/" className={cn(buttonVariants({ variant: "primary" }), "no-underline")}>
+            Back to My computers
+          </Link>
         )}
-        <Link
-          to="/"
-          className={cn(buttonVariants({ variant: "secondary" }), "text-fg! no-underline")}
-        >
-          Back to My computers
-        </Link>
       </div>
     </div>
   );

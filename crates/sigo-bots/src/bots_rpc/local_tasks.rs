@@ -2,7 +2,7 @@
 //!
 //! The Host daemon lets only a person reach the calls that change something.
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
     CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
@@ -233,6 +233,25 @@ impl LocalTaskWork {
         });
         Ok(LocalTask {
             id: id.to_string(),
+            outside_origin: conn
+                .query_row(
+                    "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_work w
+                 JOIN bot_decision_cards c ON c.id = w.proposal_id WHERE w.task_id = ?1",
+                    [id.as_str()],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|raw| {
+                    let origin: crate::turns::store::DecisionOrigin = serde_json::from_str(&raw)
+                        .map_err(|e| sigo_store::StoreError::Io(std::io::Error::other(e)))?;
+                    Ok::<_, AttemptsError>(sigo_protocol::bots::v1::OutsideOrigin {
+                        conversation_id: origin.conversation_id.to_string(),
+                        speaker: origin.speaker,
+                        title: origin.title,
+                        source_label: origin.source_label,
+                    })
+                })
+                .transpose()?,
             bot_id: Attempts::bot_of(conn, id)?.to_string(),
             title: requirements.title.as_str().to_owned(),
             checklist: requirements

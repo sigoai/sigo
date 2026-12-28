@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:a3e9da244207dbb0`
+- Source hash: `sha256:0048db47609b5b14`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / taskDetails / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
+| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / settings / settingsFix / asks / knowledge / limits / rules / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / outside / outsideEmpty / outsideOffline | "guardrail" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -28,16 +28,28 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
-| platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / menu | ios | not-started | 0 |
+| platform=ios, state=question / notSent / working / typing / modelError / interrupted / first | ios | partial | 0 |
 | platform=ios, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | ios | partial | 1 |
 | platform=ios, state=freshDone | ios | partial | 0 |
 | platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | partial | 0 |
 | platform=android, state=reconnect / turnOn / connect | android | partial | 0 |
-| platform=android, state=guardrail / question | android | not-started | 0 |
-| platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | ios | not-started | 0 |
+| platform=android, state=guardrail / question | android | partial | 0 |
+| platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | ios | partial | 0 |
+| platform=ios, state=asks | ios | partial | 0 |
 | platform=ios, state=waits | ios | partial | 0 |
 | platform=android, state=waits | android | partial | 0 |
-| platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | android | not-started | 0 |
+| platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | android | partial | 0 |
+| platform=android, state=asks | android | partial | 0 |
+| platform=ios, state=proposal / outside / outsideEmpty / outsideOffline | ios | partial | 0 |
+| platform=ios, state=viaTelegram | ios | partial | 0 |
+| platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | partial | 0 |
+| platform=android, state=viaTelegram | android | partial | 0 |
+| platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
+| platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
+| platform=ios, state=task | ios | partial | 0 |
+| platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention | ios | not-started | 0 |
+| platform=android, state=task | android | partial | 0 |
+| platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -81,8 +93,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=modelProblem | light | `IOSBotChat/platform-ios__state-modelProblem.light.png` |
 | platform=ios, state=question | dark | `IOSBotChat/platform-ios__state-question.dark.png` |
 | platform=ios, state=question | light | `IOSBotChat/platform-ios__state-question.light.png` |
-| platform=ios, state=note | dark | `IOSBotChat/platform-ios__state-note.dark.png` |
-| platform=ios, state=note | light | `IOSBotChat/platform-ios__state-note.light.png` |
 | platform=ios, state=notSent | dark | `IOSBotChat/platform-ios__state-notSent.dark.png` |
 | platform=ios, state=notSent | light | `IOSBotChat/platform-ios__state-notSent.light.png` |
 | platform=ios, state=working | dark | `IOSBotChat/platform-ios__state-working.dark.png` |
@@ -95,8 +105,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=interrupted | light | `IOSBotChat/platform-ios__state-interrupted.light.png` |
 | platform=ios, state=first | dark | `IOSBotChat/platform-ios__state-first.dark.png` |
 | platform=ios, state=first | light | `IOSBotChat/platform-ios__state-first.light.png` |
-| platform=ios, state=menu | dark | `IOSBotChat/platform-ios__state-menu.dark.png` |
-| platform=ios, state=menu | light | `IOSBotChat/platform-ios__state-menu.light.png` |
 | platform=ios, state=fresh | dark | `IOSBotChat/platform-ios__state-fresh.dark.png` |
 | platform=ios, state=fresh | light | `IOSBotChat/platform-ios__state-fresh.light.png` |
 | platform=ios, state=freshStarting | dark | `IOSBotChat/platform-ios__state-freshStarting.dark.png` |
@@ -151,8 +159,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=leftover | light | `IOSBotChat/platform-ios__state-leftover.light.png` |
 | platform=ios, state=failure | dark | `IOSBotChat/platform-ios__state-failure.dark.png` |
 | platform=ios, state=failure | light | `IOSBotChat/platform-ios__state-failure.light.png` |
-| platform=ios, state=answers | dark | `IOSBotChat/platform-ios__state-answers.dark.png` |
-| platform=ios, state=answers | light | `IOSBotChat/platform-ios__state-answers.light.png` |
+| platform=ios, state=asks | dark | `IOSBotChat/platform-ios__state-asks.dark.png` |
+| platform=ios, state=asks | light | `IOSBotChat/platform-ios__state-asks.light.png` |
 | platform=ios, state=waits | dark | `IOSBotChat/platform-ios__state-waits.dark.png` |
 | platform=ios, state=waits | light | `IOSBotChat/platform-ios__state-waits.light.png` |
 | platform=android, state=waits | dark | `IOSBotChat/platform-android__state-waits.dark.png` |
@@ -171,20 +179,139 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=leftover | light | `IOSBotChat/platform-android__state-leftover.light.png` |
 | platform=android, state=failure | dark | `IOSBotChat/platform-android__state-failure.dark.png` |
 | platform=android, state=failure | light | `IOSBotChat/platform-android__state-failure.light.png` |
-| platform=android, state=answers | dark | `IOSBotChat/platform-android__state-answers.dark.png` |
-| platform=android, state=answers | light | `IOSBotChat/platform-android__state-answers.light.png` |
+| platform=android, state=asks | dark | `IOSBotChat/platform-android__state-asks.dark.png` |
+| platform=android, state=asks | light | `IOSBotChat/platform-android__state-asks.light.png` |
+| platform=ios, state=proposal | dark | `IOSBotChat/platform-ios__state-proposal.dark.png` |
+| platform=ios, state=proposal | light | `IOSBotChat/platform-ios__state-proposal.light.png` |
+| platform=ios, state=outside | dark | `IOSBotChat/platform-ios__state-outside.dark.png` |
+| platform=ios, state=outside | light | `IOSBotChat/platform-ios__state-outside.light.png` |
+| platform=ios, state=outsideEmpty | dark | `IOSBotChat/platform-ios__state-outsideEmpty.dark.png` |
+| platform=ios, state=outsideEmpty | light | `IOSBotChat/platform-ios__state-outsideEmpty.light.png` |
+| platform=ios, state=outsideOffline | dark | `IOSBotChat/platform-ios__state-outsideOffline.dark.png` |
+| platform=ios, state=outsideOffline | light | `IOSBotChat/platform-ios__state-outsideOffline.light.png` |
+| platform=ios, state=viaTelegram | dark | `IOSBotChat/platform-ios__state-viaTelegram.dark.png` |
+| platform=ios, state=viaTelegram | light | `IOSBotChat/platform-ios__state-viaTelegram.light.png` |
+| platform=android, state=proposal | dark | `IOSBotChat/platform-android__state-proposal.dark.png` |
+| platform=android, state=proposal | light | `IOSBotChat/platform-android__state-proposal.light.png` |
+| platform=android, state=outside | dark | `IOSBotChat/platform-android__state-outside.dark.png` |
+| platform=android, state=outside | light | `IOSBotChat/platform-android__state-outside.light.png` |
+| platform=android, state=outsideEmpty | dark | `IOSBotChat/platform-android__state-outsideEmpty.dark.png` |
+| platform=android, state=outsideEmpty | light | `IOSBotChat/platform-android__state-outsideEmpty.light.png` |
+| platform=android, state=outsideOffline | dark | `IOSBotChat/platform-android__state-outsideOffline.dark.png` |
+| platform=android, state=outsideOffline | light | `IOSBotChat/platform-android__state-outsideOffline.light.png` |
+| platform=android, state=viaTelegram | dark | `IOSBotChat/platform-android__state-viaTelegram.dark.png` |
+| platform=android, state=viaTelegram | light | `IOSBotChat/platform-android__state-viaTelegram.light.png` |
+| platform=ios, state=longText | dark | `IOSBotChat/platform-ios__state-longText.dark.png` |
+| platform=ios, state=longText | light | `IOSBotChat/platform-ios__state-longText.light.png` |
+| platform=ios, state=outsideText | dark | `IOSBotChat/platform-ios__state-outsideText.dark.png` |
+| platform=ios, state=outsideText | light | `IOSBotChat/platform-ios__state-outsideText.light.png` |
+| platform=ios, state=agentAsks | dark | `IOSBotChat/platform-ios__state-agentAsks.dark.png` |
+| platform=ios, state=agentAsks | light | `IOSBotChat/platform-ios__state-agentAsks.light.png` |
+| platform=ios, state=agentGuardrail | dark | `IOSBotChat/platform-ios__state-agentGuardrail.dark.png` |
+| platform=ios, state=agentGuardrail | light | `IOSBotChat/platform-ios__state-agentGuardrail.light.png` |
+| platform=ios, state=agentTerminal | dark | `IOSBotChat/platform-ios__state-agentTerminal.dark.png` |
+| platform=ios, state=agentTerminal | light | `IOSBotChat/platform-ios__state-agentTerminal.light.png` |
+| platform=ios, state=paused | dark | `IOSBotChat/platform-ios__state-paused.dark.png` |
+| platform=ios, state=paused | light | `IOSBotChat/platform-ios__state-paused.light.png` |
+| platform=ios, state=asleep | dark | `IOSBotChat/platform-ios__state-asleep.dark.png` |
+| platform=ios, state=asleep | light | `IOSBotChat/platform-ios__state-asleep.light.png` |
+| platform=ios, state=outOfTime | dark | `IOSBotChat/platform-ios__state-outOfTime.dark.png` |
+| platform=ios, state=outOfTime | light | `IOSBotChat/platform-ios__state-outOfTime.light.png` |
+| platform=ios, state=tasksEmpty | dark | `IOSBotChat/platform-ios__state-tasksEmpty.dark.png` |
+| platform=ios, state=tasksEmpty | light | `IOSBotChat/platform-ios__state-tasksEmpty.light.png` |
+| platform=ios, state=settings | dark | `IOSBotChat/platform-ios__state-settings.dark.png` |
+| platform=ios, state=settings | light | `IOSBotChat/platform-ios__state-settings.light.png` |
+| platform=ios, state=settingsFix | dark | `IOSBotChat/platform-ios__state-settingsFix.dark.png` |
+| platform=ios, state=settingsFix | light | `IOSBotChat/platform-ios__state-settingsFix.light.png` |
+| platform=ios, state=knowledge | dark | `IOSBotChat/platform-ios__state-knowledge.dark.png` |
+| platform=ios, state=knowledge | light | `IOSBotChat/platform-ios__state-knowledge.light.png` |
+| platform=ios, state=limits | dark | `IOSBotChat/platform-ios__state-limits.dark.png` |
+| platform=ios, state=limits | light | `IOSBotChat/platform-ios__state-limits.light.png` |
+| platform=ios, state=rules | dark | `IOSBotChat/platform-ios__state-rules.dark.png` |
+| platform=ios, state=rules | light | `IOSBotChat/platform-ios__state-rules.light.png` |
+| platform=android, state=longText | dark | `IOSBotChat/platform-android__state-longText.dark.png` |
+| platform=android, state=longText | light | `IOSBotChat/platform-android__state-longText.light.png` |
+| platform=android, state=outsideText | dark | `IOSBotChat/platform-android__state-outsideText.dark.png` |
+| platform=android, state=outsideText | light | `IOSBotChat/platform-android__state-outsideText.light.png` |
+| platform=android, state=agentAsks | dark | `IOSBotChat/platform-android__state-agentAsks.dark.png` |
+| platform=android, state=agentAsks | light | `IOSBotChat/platform-android__state-agentAsks.light.png` |
+| platform=android, state=agentGuardrail | dark | `IOSBotChat/platform-android__state-agentGuardrail.dark.png` |
+| platform=android, state=agentGuardrail | light | `IOSBotChat/platform-android__state-agentGuardrail.light.png` |
+| platform=android, state=agentTerminal | dark | `IOSBotChat/platform-android__state-agentTerminal.dark.png` |
+| platform=android, state=agentTerminal | light | `IOSBotChat/platform-android__state-agentTerminal.light.png` |
+| platform=android, state=paused | dark | `IOSBotChat/platform-android__state-paused.dark.png` |
+| platform=android, state=paused | light | `IOSBotChat/platform-android__state-paused.light.png` |
+| platform=android, state=asleep | dark | `IOSBotChat/platform-android__state-asleep.dark.png` |
+| platform=android, state=asleep | light | `IOSBotChat/platform-android__state-asleep.light.png` |
+| platform=android, state=outOfTime | dark | `IOSBotChat/platform-android__state-outOfTime.dark.png` |
+| platform=android, state=outOfTime | light | `IOSBotChat/platform-android__state-outOfTime.light.png` |
+| platform=android, state=tasksEmpty | dark | `IOSBotChat/platform-android__state-tasksEmpty.dark.png` |
+| platform=android, state=tasksEmpty | light | `IOSBotChat/platform-android__state-tasksEmpty.light.png` |
+| platform=android, state=settings | dark | `IOSBotChat/platform-android__state-settings.dark.png` |
+| platform=android, state=settings | light | `IOSBotChat/platform-android__state-settings.light.png` |
+| platform=android, state=settingsFix | dark | `IOSBotChat/platform-android__state-settingsFix.dark.png` |
+| platform=android, state=settingsFix | light | `IOSBotChat/platform-android__state-settingsFix.light.png` |
+| platform=android, state=knowledge | dark | `IOSBotChat/platform-android__state-knowledge.dark.png` |
+| platform=android, state=knowledge | light | `IOSBotChat/platform-android__state-knowledge.light.png` |
+| platform=android, state=limits | dark | `IOSBotChat/platform-android__state-limits.dark.png` |
+| platform=android, state=limits | light | `IOSBotChat/platform-android__state-limits.light.png` |
+| platform=android, state=rules | dark | `IOSBotChat/platform-android__state-rules.dark.png` |
+| platform=android, state=rules | light | `IOSBotChat/platform-android__state-rules.light.png` |
+| platform=ios, state=task | dark | `IOSBotChat/platform-ios__state-task.dark.png` |
+| platform=ios, state=task | light | `IOSBotChat/platform-ios__state-task.light.png` |
+| platform=ios, state=tasksMixed | dark | `IOSBotChat/platform-ios__state-tasksMixed.dark.png` |
+| platform=ios, state=tasksMixed | light | `IOSBotChat/platform-ios__state-tasksMixed.light.png` |
+| platform=ios, state=tasksAway | dark | `IOSBotChat/platform-ios__state-tasksAway.dark.png` |
+| platform=ios, state=tasksAway | light | `IOSBotChat/platform-ios__state-tasksAway.light.png` |
+| platform=ios, state=botAsked | dark | `IOSBotChat/platform-ios__state-botAsked.dark.png` |
+| platform=ios, state=botAsked | light | `IOSBotChat/platform-ios__state-botAsked.light.png` |
+| platform=ios, state=botAnswered | dark | `IOSBotChat/platform-ios__state-botAnswered.dark.png` |
+| platform=ios, state=botAnswered | light | `IOSBotChat/platform-ios__state-botAnswered.light.png` |
+| platform=ios, state=botOffline | dark | `IOSBotChat/platform-ios__state-botOffline.dark.png` |
+| platform=ios, state=botOffline | light | `IOSBotChat/platform-ios__state-botOffline.light.png` |
+| platform=ios, state=fromBot | dark | `IOSBotChat/platform-ios__state-fromBot.dark.png` |
+| platform=ios, state=fromBot | light | `IOSBotChat/platform-ios__state-fromBot.light.png` |
+| platform=ios, state=routine | dark | `IOSBotChat/platform-ios__state-routine.dark.png` |
+| platform=ios, state=routine | light | `IOSBotChat/platform-ios__state-routine.light.png` |
+| platform=ios, state=mention | dark | `IOSBotChat/platform-ios__state-mention.dark.png` |
+| platform=ios, state=mention | light | `IOSBotChat/platform-ios__state-mention.light.png` |
+| platform=android, state=task | dark | `IOSBotChat/platform-android__state-task.dark.png` |
+| platform=android, state=task | light | `IOSBotChat/platform-android__state-task.light.png` |
+| platform=android, state=tasksMixed | dark | `IOSBotChat/platform-android__state-tasksMixed.dark.png` |
+| platform=android, state=tasksMixed | light | `IOSBotChat/platform-android__state-tasksMixed.light.png` |
+| platform=android, state=tasksAway | dark | `IOSBotChat/platform-android__state-tasksAway.dark.png` |
+| platform=android, state=tasksAway | light | `IOSBotChat/platform-android__state-tasksAway.light.png` |
+| platform=android, state=botAsked | dark | `IOSBotChat/platform-android__state-botAsked.dark.png` |
+| platform=android, state=botAsked | light | `IOSBotChat/platform-android__state-botAsked.light.png` |
+| platform=android, state=botAnswered | dark | `IOSBotChat/platform-android__state-botAnswered.dark.png` |
+| platform=android, state=botAnswered | light | `IOSBotChat/platform-android__state-botAnswered.light.png` |
+| platform=android, state=botOffline | dark | `IOSBotChat/platform-android__state-botOffline.dark.png` |
+| platform=android, state=botOffline | light | `IOSBotChat/platform-android__state-botOffline.light.png` |
+| platform=android, state=fromBot | dark | `IOSBotChat/platform-android__state-fromBot.dark.png` |
+| platform=android, state=fromBot | light | `IOSBotChat/platform-android__state-fromBot.light.png` |
+| platform=android, state=routine | dark | `IOSBotChat/platform-android__state-routine.dark.png` |
+| platform=android, state=routine | light | `IOSBotChat/platform-android__state-routine.light.png` |
+| platform=android, state=mention | dark | `IOSBotChat/platform-android__state-mention.dark.png` |
+| platform=android, state=mention | light | `IOSBotChat/platform-android__state-mention.light.png` |
 
 ## Shared components
 
+- **BotBlocks** (theme={{theme}}, platform={{platform}}, bare={{ true }}, block={{m.block}})
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
-- **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, when={{m.when}}, revision={{m.revision}})
+- **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, pictures={{m.pictures}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{n.who}}, size=24, quiet={{n.quiet}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{k}}, size=20)
+- **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, kind={{asked.card}}, state={{asked.state}}, cause={{asked.cause}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, state=working, size=18)
+- **ConnectorMark** (theme={{theme}}, of={{k}}, size=19)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line-control`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -195,20 +322,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{thread}}` as `m`
       - if `{{m.mine}}`
         - p “{{m.mine}}”
+      - if `{{m.via}}`
+        - p “{{m.via}}”
       - if `{{m.iris}}`
         - p “{{m.iris}}”
+      - if `{{m.block}}`
+        - component **BotBlocks**
       - if `{{m.card}}`
         - component **BotDecisionCard**
       - if `{{m.review}}`
         - component **ReviewCard**
-      - if `{{m.waits}}`
-        - ul aria-label=“Waiting to go on”
-          - each `{{m.waits}}` as `w`
-            - li
-              - “{{w.title}}”
-              - “{{w.text}}”
-              - if `{{w.button}}`
-                - button type=“button” “{{w.button}}”
       - if `{{m.working}}`
         - p role=“status” “{{m.working}}”
     - if `{{said}}`
@@ -219,17 +342,41 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{composer}}`
     - if `{{connecting}}`
       - p role=“status” “{{connecting}}”
+    - if `{{mention}}`
+      - div role=“listbox” aria-label=“Bots and Tasks”
+        - each `{{mention}}` as `n`
+          - div role=“option” aria-selected=“false”
+            - component **MarkIcon**
+            - “{{n.name}}”
+            - “{{n.line}}”
+    - if `{{crew}}`
+      - button type=“button”
+        - each `{{crew.marks}}` as `k`
+          - component **MarkIcon**
+        - “{{crew.text}}”
+        - svg
     - if `{{fix}}`
       - section role=“status” aria-label=“{{fix.title}}”
         - h2 “{{fix.title}}”
         - p “{{fix.text}}”
         - each `{{fix.buttons}}` as `b`
           - button type=“button” “{{b.text}}”
+    - if `{{asked}}`
+      - component **BotDecisionCard**
+    - if `{{about}}`
+      - “{{about}}”
+      - button aria-label=“Do not request changes” type=“button”
+        - svg
+    - if `{{line}}`
     - button aria-label=“Add a picture” type=“button”
       - svg
     - span role=“textbox” aria-label=“Message {{who.name}}” “{{draft}}”
-    - button aria-label=“Send” type=“button”
-      - svg
+    - if `{{stops}}`
+      - button aria-label=“Stop” type=“button”
+        - svg
+    - if `{{sends}}`
+      - button aria-label=“Send” type=“button”
+        - svg
   - header aria-label=“Navigation bar”
     - a aria-label=“Back” → IOSInbox
       - if `{{ios}}`
@@ -239,27 +386,34 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **MarkIcon**
     - h1 “{{who.name}}”
     - span role=“status” “{{place}}”
-    - button aria-label=“More” aria-expanded=“{{menu}}” type=“button”
+    - button aria-label=“Tasks and Settings” type=“button”
       - if `{{ios}}`
         - svg
       - if `{{android}}`
         - svg
   - if `{{message}}`
+    - if `{{message.ideas}}`
+      - component **MarkIcon**
     - h2 “{{message.title}}”
     - p “{{message.text}}”
+    - if `{{message.ideas}}`
+      - div role=“group” aria-label=“Ideas”
+        - each `{{message.ideas}}` as `i`
+          - button type=“button” “{{i}}”
     - if `{{message.action}}`
       - button type=“button” “{{message.action}}”
-  - if `{{menu}}`
-    - div role=“menu” aria-label=“More”
-      - each `{{menuItems}}` as `i`
-        - button role=“menuitem” type=“button”
-          - svg
-          - “{{i.name}}”
-          - “{{i.value}}”
   - if `{{sheet}}`
     - section role=“dialog” aria-label=“{{sheet.title}}” aria-modal=“true”
       - header
-        - h2 “{{sheet.title}}”
+        - if `{{sheet.back}}`
+          - button aria-label=“Back” type=“button”
+            - svg
+        - if `{{sheet.tabs}}`
+          - div role=“tablist” aria-label=“Tasks and Settings”
+            - each `{{sheet.tabs}}` as `b`
+              - button role=“tab” aria-selected=“{{b.on}}” type=“button” “{{b.name}}”
+        - if `{{sheet.head}}`
+          - h2 “{{sheet.title}}”
         - button aria-label=“Close” type=“button”
           - svg
       - if `{{sheet.text}}`
@@ -279,17 +433,42 @@ Only semantic elements, control flow (if / each) and component references are ke
               - component **MarkIcon**
             - if `{{r.d}}`
               - svg
+            - if `{{r.next}}`
+            - if `{{r.tick}}`
+              - svg
             - “{{r.name}}”
             - if `{{r.line}}` “{{r.line}}”
             - if `{{r.needs}}`
               - span role=“img” aria-label=“Needs you”
-              - span role=“button” aria-label=“Details of {{r.name}}”
-                - svg
-            - if `{{r.runs}}`
+            - if `{{r.works}}`
+              - component **StateMark**
+            - if `{{r.value}}` “{{r.value}}”
+            - if `{{r.marks}}`
+              - span role=“img” aria-label=“{{r.marksLabel}}”
+                - each `{{r.marks}}` as `k`
+                  - component **ConnectorMark**
+            - if `{{r.menu}}`
+              - svg
+            - if `{{r.opens}}`
               - svg
             - if `{{r.time}}` “{{r.time}}”
             - if `{{r.on}}`
               - svg
+      - if `{{sheet.doc}}`
+        - div role=“textbox” aria-label=“{{sheet.title}}”
+          - each `{{sheet.doc}}` as `d`
+            - h3 “{{d.name}}”
+            - ul
+              - each `{{d.lines}}` as `l`
+                - li “{{l}}”
+      - each `{{sheet.facts}}` as `f`
+        - if `{{f.name}}`
+          - h3 “{{f.name}}”
+        - ul
+          - each `{{f.lines}}` as `l`
+            - li “{{l}}”
+      - if `{{sheet.foot}}`
+        - p “{{sheet.foot}}”
       - if `{{sheet.action}}`
         - button type=“button” “{{sheet.action}}”
 
@@ -298,17 +477,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Chat with {{who.name}}”
-- “Waiting to go on”
 - “Loading”
+- “Bots and Tasks”
+- “Do not request changes”
 - “Add a picture”
 - “Message {{who.name}}”
+- “Stop”
 - “Send”
 - “Navigation bar”
 - “Back”
-- “More”
+- “Tasks and Settings”
+- “Ideas”
 - “Close”
 - “Needs you”
-- “Details of {{r.name}}”
 
 ### Script (default data and state-switched copy)
 
@@ -316,6 +497,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mac mini”
 - “Nova”
 - “MacBook Pro”
+- “PR acceptance”
 - “Iris”
 - “Cloud computer”
 - “M62.4575 3.89441C61.7888 3.56726 61.501 4.1908 61.1101 4.50769C60.9763 4.60999 60.863 4.7428 60.75 4.86548C59.7727 5.9082 58.6311 6.59302 57.1394 6.51123C54.9587 6.38855 53.0969 7.07349 51.4512 8.73975C51.1013 6.68506 49.939 5.45837 48.1699 4.67126C47.2441 4.26233 46.3081 3.85352 45.6599 2.96411C45.2073 2.33032 45.084 1.625 44.8577 0.929932C44.7136 0.510864 44.5696 0.081543 44.0862 0.0098877C43.5615 -0.0718994 43.3557 0.367676 43.1501 0.735718C42.3271 2.2384 42.0083 3.89441 42.0391 5.5708C42.1111 9.34277 43.7056 12.3481 46.8738 14.4846C47.2336 14.73 47.3264 14.9753 47.2131 15.333C46.9971 16.0691 46.74 16.7847 46.5137 17.5206C46.3696 17.9908 46.1538 18.093 45.6497 17.8887C43.9114 17.1628 42.4094 16.0895 41.0825 14.7913C38.8298 12.6139 36.7932 10.2117 34.2524 8.33081C33.6558 7.89124 33.0593 7.48242 32.4421 7.09399C29.8499 4.57922 32.7815 2.5144 33.4604 2.26904C34.1702 2.01343 33.7073 1.1344 31.4133 1.14465C29.1196 1.15479 27.0212 1.92151 24.3467 2.94373C23.9558 3.09705 23.5444 3.20947 23.1226 3.30151C20.6951 2.84143 18.1748 2.73926 15.5415 3.03577C10.5835 3.58777 6.62329 5.92859 3.7124 9.92554C0.215088 14.73 -0.60791 20.1886 0.400146 25.8824C1.45972 31.8828 4.5249 36.8508 9.23608 40.7354C14.1221 44.7629 19.7488 46.7357 26.1675 46.3575C30.0659 46.1327 34.4067 45.6113 39.303 41.4713C40.5374 42.0847 41.8335 42.33 43.9834 42.514C45.6394 42.6674 47.2336 42.4323 48.468 42.1766C50.4019 41.7678 50.2683 39.9789 49.5688 39.6517C43.9009 37.0144 45.1455 38.0878 44.0142 37.2189C46.8943 33.8148 51.2351 30.278 52.9324 18.8188C53.0662 17.9091 52.9529 17.3367 52.9324 16.6006C52.9221 16.1509 53.0249 15.9771 53.5393 15.9259C54.9587 15.7625 56.3372 15.3739 57.6023 14.6788C61.2747 12.6753 62.7559 9.38367 63.1055 5.43799C63.157 4.83484 63.0952 4.2113 62.4575 3.89441ZM30.4568 39.4065C24.9639 35.0927 22.2998 33.6718 21.199 33.7332C20.1704 33.7944 20.3557 34.97 20.5818 35.7367C20.8186 36.493 21.1272 37.0144 21.5591 37.6788C21.8574 38.1184 22.0632 38.7727 21.2607 39.2633C19.4915 40.3571 16.416 38.8953 16.272 38.8237C12.6924 36.718 9.69897 33.9375 7.59033 30.1349C5.55347 26.4753 4.37061 22.5499 4.17529 18.3589C4.12378 17.3468 4.42212 16.989 5.43018 16.8051C6.75708 16.5597 8.12524 16.5087 9.45215 16.7029C15.0581 17.5206 19.8311 20.025 23.8323 23.9913C26.116 26.2504 27.844 28.9491 29.6235 31.5864C31.5164 34.3873 33.553 37.0553 36.145 39.2429C37.0605 40.0095 37.791 40.5922 38.4905 41.0215C36.3816 41.2567 32.8638 41.3077 30.4568 39.4065ZM33.0901 22.4886C33.0901 22.0388 33.4502 21.681 33.9026 21.681C34.0056 21.681 34.0981 21.7015 34.1804 21.7322C34.2935 21.7731 34.3965 21.8344 34.4788 21.9264C34.6228 22.0695 34.7051 22.2739 34.7051 22.4886C34.7051 22.9384 34.345 23.2961 33.8923 23.2961C33.4397 23.2961 33.0901 22.9384 33.0901 22.4886ZM41.2676 26.6798C40.7432 26.8944 40.2185 27.0784 39.7144 27.0989C38.9326 27.1398 38.0789 26.8229 37.616 26.4344C36.896 25.8313 36.3816 25.494 36.1658 24.441C36.073 23.9913 36.1245 23.2961 36.2068 22.8975C36.3921 22.0388 36.1863 21.4868 35.5793 20.986C35.0857 20.577 34.4583 20.4646 33.769 20.4646C33.5117 20.4646 33.2751 20.3522 33.1003 20.2601C32.8123 20.1171 32.5757 19.7593 32.802 19.3197C32.874 19.1766 33.2239 18.8291 33.3062 18.7677C34.2422 18.2362 35.3223 18.4099 36.3201 18.8086C37.2458 19.1869 37.9453 19.882 38.9534 20.8633C39.9819 22.0491 40.167 22.3762 40.7534 23.2655C41.2163 23.9607 41.6379 24.6761 41.926 25.494C42.1008 26.0051 41.8745 26.4242 41.2676 26.6798Z”
@@ -329,23 +511,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write the release notes for 0.2.0 from what was merged.”
 - “People can’t pay in Safari. Can you look?”
 - “I found it. Safari holds the click back until the payment window is ready.”
+- “On it. I’ll tell you when there is something to decide.”
+- “It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.”
+- “I’ll show it to you when both versions work.”
+- “It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.”
+- “Now make the checkout page open faster.”
+- “On it. I’ll write to you there and here when it is done.”
+- “via Telegram”
 - “Show the total on the button too.”
-- “Done. I had it checked again, with VoiceOver this time.”
-- “I asked the agent for your changes.”
-- “Let two coupons work together”
-- “Queued · Starts when another agent is finished”
-- “Release notes for 0.2.0”
-- “Waiting for agent limit · Goes on at 14:30”
-- “Update Vite to 7.2”
-- “Its terminal cannot be reached · Goes on by itself when it can”
-- “Fix Safari pay click”
-- “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
-- “Open terminal”
-- “Tidy the settings page”
-- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
+- “Done. PR acceptance tried it with VoiceOver this time.”
+- “How is it going?”
+- “One of these needs a moment from you. The rest goes on by itself.”
 - “Update Vite to 7.2, please.”
 - “Adding the index”
-- “Reading 14 merged pull requests”
+- “Planning the next step”
+- “People can’t pay in Safari. And two coupons should work together.”
+- “These are separate, so two agents are on it.”
+- “Which version of Safari do most of our customers have?”
+- “Safari 17: 81 of 100. Safari 16 has 14, and the rest is older.”
+- “Is error 8F21 gone for good?”
+- “My part of it is fixed. Sentry on-call watches the errors, so I asked it too.”
+- “No. The pay window opens twice when you press fast. Safari 17 is fine.”
+- “Iris has the recording and goes on with it.”
+- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
 - “Checkout totals round wrong for JPY. Take a look.”
 - “Close the Linear issues that shipped in 0.2.0.”
 - “Seven issues shipped. I could not close them: Linear signed me out.”
@@ -354,59 +542,129 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reading Refund rules in Notion”
 - “Any new errors since the release?”
 - “Two, both from the same timeout in the payment window. I wrote them down in PAY-39.”
-- “Iris has nothing to think with yet”
-- “Use a plan you already pay for, or paste a key.”
-- “Choose a model”
-- “Codex signed you out”
-- “Iris goes on as soon as you sign in again.”
-- “Sign in”
-- “Use another model”
-- “Your ChatGPT plan is used up until 14:30”
-- “Iris goes on then, or now with another model.”
 - “DeepSeek rejected the key”
 - “Iris goes on as soon as it has a new one.”
 - “Replace key”
-- “Tasks”
-- “Needs you”
-- “Orders page is slow”
-- “Add an index to the orders table?”
-- “Working”
-- “Done”
-- “Fix the Safari pay click”
-- “You accepted it”
-- “Retire the old payment SDK”
+- “Use another model”
+- “Iris is paused”
+- “Nothing is lost. It goes on as soon as you resume it.”
+- “Resume”
+- “Mac mini is offline”
+- “Iris goes on by itself when it is back.”
+- “Today’s Cloud computer time is used up”
+- “Iris goes on tomorrow at 8:00 by itself.”
+- “See plans”
+- “Iris needs a model”
+- “Use a plan you already pay for, or paste a key.”
+- “Choose a model”
+- “Codex needs you to sign in”
+- “Iris goes on as soon as you are signed in.”
+- “Sign in”
+- “Your Codex plan is used up until 14:30”
+- “Iris goes on then, or now with another model.”
+- “The payout export times out”
+- “#eng (Telegram)”
+- “Which test covers the Safari button?”
+- “Payments (Telegram)”
+- “Who looks at the checkout changes this week?”
+- “Why did some receipts arrive twice after the webhook retry on Friday?”
+- “Release notes for 0.2.0”
 - “Dec 18”
+- “Can we still support Safari 15?”
+- “Ended · Checkout beta (Telegram)”
+- “Dec 9”
+- “Settings”
+- “Computer, routines and skills are set on your computer.”
+- “Asks you”
+- “When unsure”
+- “Connectors”
+- “GitHub, Linear, Sentry”
+- “Chat apps”
+- “Telegram”
+- “Knowledge”
+- “Pause”
+- “Start fresh…”
+- “Delete…”
 - “Model”
-- “What Iris thinks with, also in its routines.”
-- “Add provider”
-- “DeepSeek”
-- “Key rejected. Replace it, or pick another.”
+- “Add provider…”
+- “DeepSeek Chat”
 - “API key”
 - “Codex”
-- “Your ChatGPT plan”
+- “Your plan”
 - “Claude Code”
-- “Sign in to use your Claude plan”
-- “When an agent asks”
+- “Sign in required”
+- “Tasks”
+- “Add an index to the orders table”
+- “Needs your answer”
+- “Make the checkout page open faster”
+- “Claude Code is finding what is slow”
+- “Let two coupons work together”
+- “Starts next”
+- “Not started”
+- “Remove the old payment code”
+- “Done”
+- “Fix Safari pay click”
+- “Show the end date of coupons”
+- “Show all 12”
+- “The pay button on the checkout page does not respond to clicks in Safari.”
+- “Open terminal”
+- “Done when, 2 of 3”
+- “The pay window opens within 300 ms in Safari 17”
+- “Chrome and Firefox behave as before”
+- “It opens only once in Safari 16”
+- “What happened”
+- “Claude Code is fixing Safari 16”
+- “PR acceptance saw the pay window open twice in Safari 16”
+- “Claude Code made it work in Safari 17”
+- “PAY-41 in Payments”
+- “No Tasks yet. Tell Iris what to do, and each thing it takes on shows up here.”
+- “Write to Iris”
+- “Key rejected”
+- “Outside conversations”
+- “Computer offline. These are the conversations this phone has.”
+- “What people ask Iris in a chat app shows up here.”
 - “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
-- “Answer for me”
 - “Iris answers what it can judge and brings you the rest.”
-- “Ask me everything”
+- “Every time”
 - “Every question of an agent comes to you.”
-- “Sigo makes sure”
-- “Iris runs no command and writes no file itself”
-- “Only you answer a guardrail”
-- “Iris never allows something from now on”
-- “Iris never stops a terminal you lent”
-- “Every answer is listed in the chat”
-- “Sigo cannot make sure”
-- “What an agent does with access it already has”
+- “Always asks you about”
+- “Merging into main”
+- “Signing in, or a code for it”
+- “Changing your live database”
+- “What Sigo makes sure of”
+- “Rules”
+- “What you always want”
+- “Memory”
+- “What Iris learned by itself”
+- “What people asked in chat apps”
+- “Iris runs no command and writes no file itself.”
+- “Iris never allows an agent something from now on.”
+- “Iris never stops a terminal you lent.”
+- “Every answer Iris gives is listed in the conversation, with Correct.”
+- “What Sigo cannot make sure of”
+- “What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.”
+- “Iris reads these before every task.”
+- “Its work”
+- “Checkout and payments in acme-app”
+- “Small pull requests, one per issue”
+- “New checkout errors within a day”
+- “Always”
+- “Never push to main. Open a pull request.”
+- “Ask before changing the database”
+- “Run the checkout tests first”
+- “How to talk to me”
+- “Start with what you need from me”
+- “Say when you are not sure”
 - “Start fresh with Iris?”
 - “Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.”
 - “Starting…”
 - “Try again”
 - “Start fresh”
 - “What should Iris do?”
-- “It works on its own, on the Cloud computer, and asks you here when it needs a decision.”
+- “Tell it here. It works on its own and asks you when it needs a decision.”
+- “Take my Linear issues and open pull requests”
+- “Watch Sentry and fix new errors”
+- “Check pull requests against their issues”
 - “This is taking longer than usual”
 - “Waiting for Cloud computer to answer.”
 - “The chat could not be loaded”
@@ -419,20 +677,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “That happened on another of your devices.”
 - “See your Bots”
 - “Iris starts fresh with your next message.”
+- “Mac mini · offline”
+- “Paused”
+- “Cloud computer · offline”
 - “No connection”
 - “Connecting to Cloud computer…”
-- “Leave out the test changes”
+- “Tries pull requests before you see them”
+- “Codex is writing the tests”
+- “Changes to Fix Safari pay click”
+- “Try it in Safari 16 too, @”
+- “Keep the old page for tests”
 - “Kept until you are back”
+- “What should be different?”
+- “Or say what to do instead”
+- “Or answer in your own words”
+- “Or say what to try next”
 - “Message”
-- “M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010”
-- “M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z”
-- “Connectors”
-- “M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4”
-- “Answers”
-- “For me”
-- “M4 5h16v11H9l-5 4z”
-- “m5 7 5 5-5 5M12.500 18H19”
-- “Start fresh…”
-- “M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500”
-- “Pause Iris”
-- “M8 5v14M16 5v14”

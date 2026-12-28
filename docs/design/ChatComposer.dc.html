@@ -27,6 +27,7 @@ body{margin:0}
         <sc-for list="{{menu.items}}" as="m" hint-placeholder-count="4">
           <div role="{{menu.itemRole}}" aria-selected="{{m.on}}" aria-checked="{{m.checked}}" style="{{m.row}}">
             <sc-if value="{{m.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--fg-muted)"><path d="{{m.icon}}"></path></svg></sc-if>
+            <sc-if value="{{m.who}}" hint-placeholder-val="{{ false }}"><span style="flex: none; margin-top: 1px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{m.who}}" size="16" quiet="{{m.quiet}}" hint-size="16px,16px"></dc-import></span></sc-if>
             <span style="{{m.nameStyle}}">{{m.name}}</span>
             <span style="flex: 1; min-width: 0; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
             <sc-if value="{{m.check}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
@@ -71,7 +72,7 @@ body{margin:0}
         <div role="group" aria-label="2 images" style="display: flex; gap: 8px; padding: 4px 4px 0">
           <sc-for list="{{images}}" as="i" hint-placeholder-count="2">
             <div style="position: relative; width: 56px; height: 56px">
-              <svg role="img" aria-label="{{i.label}}" width="56" height="56" viewBox="0 0 56 56" fill="none" style="{{i.style}}"><rect x="8" y="9" width="26" height="4" rx="2" fill="var(--fg-subtle)"></rect><rect x="8" y="19" width="40" height="3" rx="1.500" fill="var(--fill-strong)"></rect><rect x="8" y="26" width="32" height="3" rx="1.500" fill="var(--fill-strong)"></rect><rect x="8" y="36" width="40" height="11" rx="4" fill="var(--fill-regular)"></rect></svg>
+              <!-- A press shows the picture large --><button type="button" aria-label="{{i.label}}" style="display: block; padding: 0; border: 0; background: none"><svg aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" fill="none" style="{{i.style}}"><rect x="8" y="9" width="26" height="4" rx="2" fill="var(--fg-subtle)"></rect><rect x="8" y="19" width="40" height="3" rx="1.500" fill="var(--fill-strong)"></rect><rect x="8" y="26" width="32" height="3" rx="1.500" fill="var(--fill-strong)"></rect><rect x="8" y="36" width="40" height="11" rx="4" fill="var(--fill-regular)"></rect></svg></button>
               <sc-if value="{{i.busy}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.spin}} position: absolute; left: 20px; top: 20px">&#x2839;</span></sc-if>
               <button type="button" aria-label="Remove {{i.label}}" style="position: absolute; right: -6px; top: -6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line); color: var(--fg-muted)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"></path></svg></button>
             </div>
@@ -115,12 +116,12 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","mentionBot","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
-    // plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
+    // mentionBot: in the field of a Bot, @ names another Bot or a Task (decision 0225). plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
     // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed: what stands there when there is no list.
     // skill, skillFilter: Codex's `$`, skills only, at the start or after a space; for the other agents `$` is plain text and no menu opens
     const state = this.props.state ?? 'idle';
@@ -135,7 +136,7 @@ class Component extends DCLogic {
 
     const row = (on) => 'min-height: 28px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px;' + (on ? ' background: var(--fill-strong);' : '');
     const mono = ' font-family: var(--font-mono); font-size: 12px;';
-    const item = (name, note, o = {}) => ({ name, note, noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', icon: o.icon ?? '', on: String(!!o.on), check: !!o.check, checked: String(!!o.check), row: row(o.on) + (o.apart ? ' margin-top: 9px; box-shadow: 0 -4.5px 0 -4px var(--line-overlay-divider);' : ''), nameStyle: 'flex: none;' + (o.width ? ' width: ' + o.width + 'px;' : '') + (o.mono ? mono : '') });
+    const item = (name, note, o = {}) => ({ name, note, noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', icon: o.icon ?? '', who: o.who ?? '', quiet: String(!!o.quiet), on: String(!!o.on), check: !!o.check, checked: String(!!o.check), row: row(o.on) + (o.apart ? ' margin-top: 9px; box-shadow: 0 -4.5px 0 -4px var(--line-overlay-divider);' : ''), nameStyle: 'flex: none;' + (o.width ? ' width: ' + o.width + 'px;' : '') + (o.mono ? mono : '') });
     const fileIcon = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5';
     const make = (label, width, left, items, o = {}) => ({ label, title: o.title ? label : '', items, foot: o.foot ?? '', role: o.title ? 'menu' : o.role ?? 'listbox', itemRole: o.title ? 'menuitemradio' : o.role ? 'menuitem' : 'option',
       style: 'position: absolute; z-index: 5; left: ' + left + 'px; bottom: ' + (o.title ? '32px' : 'calc(100% + 6px)') + '; width: ' + (width ? width + 'px' : '100%') + '; max-width: 100%; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);' });
@@ -145,6 +146,8 @@ class Component extends DCLogic {
     const menus = {
       plus: () => make('Add to the message', 224, 0, [item('Add image…', '', { on: true, icon: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5' }), item('Add file', '@', { icon: fileIcon })], { role: 'menu' }),
       mention: () => make('Files matching keymap', 420, 0, [file('keymap.ts', 'packages/keymap/src', true), file('keymap.test.ts', 'packages/keymap/src'), file('keymap-settings.tsx', 'apps/desktop/src/settings'), file('keymap.md', 'docs')]),
+      // Bots first, because asking one is what @ is for here; then the Tasks of this Bot, the ones that go on first. A Bot says what it does, or why it cannot answer now
+      mentionBot: () => make('Bots and Tasks', 420, 0, [item('PR acceptance', 'Tries pull requests before you see them', { on: true, who: 'acceptance' }), item('Sentry on-call', 'Mac mini is offline', { who: 'sentry', quiet: true }), item('Make the checkout page open faster', 'Claude Code', { who: 'claude', apart: true }), item('Let two coupons work together', 'Codex', { who: 'codex' })]),
       // A choice is for this conversation and never changes what new ones start with; the menu says so, and says when while the agent works
       model: () => make('Model', 460, 10, codex
         ? pick(108, 'GPT-6.2-Sol', [['GPT-6.2-Sol', 'Fast, go-to model for coding and everyday work'], ['GPT-6.2-Astra', 'Most capable for complex coding and professional work'], ['GPT-6.1 Terra', 'Efficient, and strong at pictures and computer use'], ['GPT-6-Luna', 'Fast and affordable for easier tasks']])
@@ -212,7 +215,7 @@ class Component extends DCLogic {
       queue: [plain('Also add it to the changelog when you are done.')],
       notSent: [plain('Also add it to the changelog when you are done.')],
       ...(withImages && { [state]: [plain('The hint is cut off in '), chip('keymap-settings.tsx'), plain(', see the pictures')] }),
-      mention: [plain('Compare the menu with @keymap')], command: [plain('/')], commandMore: [plain('/')], commandFilter: [plain('/de')], commandLoading: [plain('/')], commandNone: [plain('/dpl')], commandFailed: [plain('/')],
+      mention: [plain('Compare the menu with @keymap')], mentionBot: [plain('Try the new build in Safari 16, @')], command: [plain('/')], commandMore: [plain('/')], commandFilter: [plain('/de')], commandLoading: [plain('/')], commandNone: [plain('/dpl')], commandFailed: [plain('/')],
       skill: [plain('$')], skillFilter: [plain('Compare it with the board, use $de')]
     }[state] ?? null;
     const asks = { model: 'Model', effort: 'Effort', permissions: 'Permissions' };

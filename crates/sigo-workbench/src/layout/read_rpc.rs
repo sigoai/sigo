@@ -1,5 +1,5 @@
 use super::{
-    CoreId, CreateProgress, HashMap, LayoutIntentId, LayoutManager, MutexExt, codes,
+    CoreId, CreateProgress, LayoutIntentId, LayoutManager, MutexExt, RepositoryProjection, codes,
     created_terminal_position, home_dir, invalid_req, map_layout_core_error, read_layout_doc,
     space_places, validate_id,
 };
@@ -43,10 +43,12 @@ impl LayoutManager {
             .map_err(|err| map_layout_core_error(&err))?;
         let cwds = self.config.agent_projection.terminal_cwds(&core_id);
         let places = space_places(snapshot.value.as_ref(), &cwds);
-        let (repositories_json, pending_repositories) = if on.is_some() {
-            (HashMap::new(), Vec::new())
+        let repositories = if on.is_some() {
+            RepositoryProjection::none()
         } else {
-            crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await
+            self.repositories
+                .refresh(snapshot.value.as_ref(), &cwds)
+                .await
         };
 
         let verified_create_placement = if let Some((operation_id, binding)) = create_proof
@@ -68,8 +70,8 @@ impl LayoutManager {
             snapshot: Some(snapshot.to_proto()?),
             places,
             home: home_dir(),
-            pending_repositories,
-            repositories_json,
+            pending_repositories: repositories.pending,
+            repositories_json: repositories.repositories_json,
             verified_create_placement,
         })
     }

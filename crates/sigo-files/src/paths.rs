@@ -107,6 +107,16 @@ pub(crate) fn canonical_local_file_path(file_path: &Path) -> Option<PathBuf> {
     Some(real_parent.join(name))
 }
 
+/// Whether `canonical` is `files/<terminal>/<name>` beside the core's `socket`, where the core
+/// saves what is sent into a terminal (ADR-0027).
+pub(crate) fn is_sent_file(socket: &Path, canonical: &Path) -> bool {
+    socket
+        .parent()
+        .and_then(|state| std::fs::canonicalize(state.join("files")).ok())
+        .and_then(|files| Some(canonical.strip_prefix(files).ok()?.components().count() == 2))
+        .unwrap_or(false)
+}
+
 /// Converts an absolute `file_path` strictly inside `root_path` into a validated non-empty
 /// root-relative POSIX path.
 pub(crate) fn to_posix_relative(root_path: &Path, file_path: &Path) -> Option<String> {
@@ -262,6 +272,24 @@ mod tests {
             Path::new("/tmp/repo-evil/secret.txt")
         ));
         assert!(!is_inside_root(root, Path::new("/etc/passwd")));
+    }
+
+    #[test]
+    fn only_files_sent_into_a_terminal_are_sent_files() {
+        let state = std::env::temp_dir().join(format!("sigo-sent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(state.join("files/t1")).unwrap();
+        std::fs::write(state.join("files/t1/shot.png"), "x").unwrap();
+        std::fs::write(state.join("docs.json"), "x").unwrap();
+        std::os::unix::fs::symlink(state.join("docs.json"), state.join("files/t1/link")).unwrap();
+        let sent = |path: &str| {
+            let canonical = canonical_local_file_path(&state.join(path)).unwrap();
+            is_sent_file(&state.join("default.sock"), &canonical)
+        };
+        assert!(sent("files/t1/shot.png"));
+        assert!(!sent("files/t1"));
+        assert!(!sent("files/t1/link"));
+        assert!(!sent("docs.json"));
+        std::fs::remove_dir_all(&state).unwrap();
     }
 
     #[test]

@@ -45,9 +45,10 @@ pub use attempts::{
 pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
-    ActivityLease, ActivityPort, Config, ConnectorsPort, ModelAccessPort, ProposalCardOpener,
-    RoutinesPort, SavedCoreSelectionPort, SkillsPort,
+    ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
+    ProposalCardOpener, RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
+pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use error::BotsOpenError;
 pub use evidence::{CommandOutcome, RanCommand};
 pub use foreman::{
@@ -59,7 +60,6 @@ pub use foreman::{
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;
 pub use local_tasks::LocalTaskWork;
-pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use records::{
     BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
 };
@@ -78,14 +78,19 @@ pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord, rehearse_bots, verify_bots_ledger};
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConnectionWait, ConnectionWaitEnd,
-    ConnectionWaitKind, ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus,
-    ToolEffect, ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnSnapshot,
-    TurnState, TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
-    sorted_tool_calls, sorted_turns, step,
+    ConnectionWaitKind, ConstraintCandidate, ConversationKind, DecisionCardState, OutsideAccess,
+    ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,
+    TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
+    reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
+pub use turns::adapters::minimum_isolated_cli_version;
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
-pub use turns::{StreamEventEnvelope, TurnEngine, TurnSnapshotError, TurnSupervisor};
+pub use turns::{
+    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OwnerMessages,
+    ProposalLine, QuestionAccess, StreamEventEnvelope, TurnEngine, TurnSnapshotError,
+    TurnSupervisor,
+};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

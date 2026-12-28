@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Outside conversation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- One Outside conversation of Iris on the phone, a page of its own that opens from the sheet of IOSBotChat (decision 0219). The messages and what stands in the place of a message field are OutsideConversation, the same as in Bot home on the desk.
+     The bar has the name of the conversation with where it is under it. There is nothing more to do here than the one button at the bottom, so there is no menu -->
+<main class="{{themeClass}}" aria-label="{{title}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; inset: {{top}}px 0 0"><dc-import name="OutsideConversation" theme="{{theme}}" platform="{{platform}}" state="{{talk}}" hint-size="390px,726px"></dc-import></div>
+  <div aria-hidden="true" style="{{s.edge}}"></div>
+  <header aria-label="Navigation bar" style="{{s.bar}}">
+    <a href="IOSBotChat.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
+    <div style="{{s.who}}"><h1 style="{{s.name}}">{{title}}</h1><span style="{{s.place}}">{{place}}</span></div>
+    <span aria-hidden="true" style="{{s.balance}}"></span>
+  </header>
+
+  <!-- It forgets for good, so it asks once (rule D10). What went wrong is one line above the button -->
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 6; background: var(--fill-scrim)"></div>
+    <section role="dialog" aria-modal="true" aria-label="Start fresh in this conversation?" style="{{s.sheet}}">
+      <span aria-hidden="true" style="align-self: center; flex: none; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
+      <header style="display: flex; align-items: center; gap: 12px; min-height: 44px; margin-top: 8px"><h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: {{heavy}}; text-wrap: balance">Start fresh in this conversation?</h2><button type="button" aria-label="Close" style="{{s.close}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
+      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.</p>
+      <sc-if value="{{sheet.notice}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{sheet.noticeStyle}}">{{sheet.notice}}</p></sc-if>
+      <button type="button" disabled="{{sheet.off}}" style="{{sheet.style}}">{{sheet.button}}</button>
+    </section>
+  </sc-if>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed","confirm","starting","answering","unconfirmed"],"default":"idle"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
+    const strong = ios ? 600 : 500, heavy = ios ? 700 : 400, tap = ios ? 50 : 48;
+    // idle to failed: as in OutsideConversation. confirm to unconfirmed: Start fresh was pressed. answering: somebody wrote meanwhile, and it goes on to confirm by itself; unconfirmed: the computer did not reply
+    const state = this.props.state ?? 'idle';
+    const asks = ['confirm', 'starting', 'answering', 'unconfirmed'].includes(state), wrong = state === 'unconfirmed', waits = state === 'answering' || state === 'starting';
+    const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; margin-top: 24px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
+    return {
+      theme, platform, ios, android: !ios, heavy, body: ios ? 17 : 16, top: ios ? 118 : 104,
+      font: ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif',
+      themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
+      title: state === 'ended' ? 'Can we still support Safari 15?' : 'The payout export times out', place: state === 'ended' ? 'Checkout beta (Telegram)' : '#eng (Telegram)',
+      talk: state === 'answering' ? 'working' : asks ? 'idle' : state,
+      sheet: asks ? { notice: { answering: 'Iris is still answering. Wait until it is done, or stop it.', unconfirmed: 'The computer that runs Iris did not confirm it. Check the connection and try again.' }[state] ?? '', noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + ';', button: state === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits, style: big + (waits ? ' background: var(--fill-strong); color: var(--fg-disabled);' : ' background: var(--fill-primary); color: var(--fg-on-primary);') } : null,
+      s: {
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(--surface-grouped);'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 8px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 16px 0 4px;'),
+        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--fg);',
+        who: 'flex: 1; min-width: 0; display: flex; flex-direction: column;' + (ios ? ' text-align: center;' : ''),
+        name: 'margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
+        place: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 17px; color: var(--fg-muted);',
+        balance: ios ? 'width: 44px; flex: none;' : 'display: none;',
+        sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: ' + (ios ? '34px 34px 0 0' : '28px 28px 0 0') + '; background: var(--surface-modal); color: var(--fg);',
+        close: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; margin-right: -4px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -45,6 +45,61 @@ test("unauthenticated access to a protected URL redirects to sign-in and returns
   expect(back.hash).toBe("");
 });
 
+test("the Web build serves app associations as JSON without a redirect or SPA fallback", async () => {
+  site = await startAccountSite();
+  const origin = site.webOrigin;
+  const read = async (name: string) => {
+    const response = await fetch(new URL(`/.well-known/${name}`, origin), { redirect: "manual" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    return response.json();
+  };
+  expect(await read("apple-app-site-association")).toMatchObject({
+    applinks: {
+      details: [
+        {
+          appIDs: ["724DYNL74A.sh.sigo.app"],
+          components: [
+            {
+              "/": "/computers/*/bots/*",
+              "?": { decision: "?*" },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const android = await read("assetlinks.json");
+  expect(Array.isArray(android)).toBe(true);
+  if (android.length) {
+    expect(android).toMatchObject([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: "sh.sigo.app",
+          sha256_cert_fingerprints: [expect.stringMatching(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/)],
+        },
+      },
+    ]);
+  }
+});
+
+test("sign-in preserves the exact decision link", async ({ page }) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  await routeGitHub(page, github);
+  const target = new URL(
+    "/computers/01234567-89ab-cdef-0123-456789abcdef/bots/iris",
+    site.webOrigin,
+  );
+  target.searchParams.set("service", site.service.origin.origin);
+  target.searchParams.set("decision", "task:t1:request:Q +&#/雪");
+  await page.goto(target.href);
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expect(page).toHaveURL(target.href);
+});
+
 test("in-app links preserve the self-hosted service query param", async ({ page }) => {
   site = await startAccountSite();
   const account = await createTestAccount(await site.service.d1());

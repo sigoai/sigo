@@ -7,7 +7,7 @@ use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
 use sigo_terminal_machine::{ControlPhase, GridSize, ViewerPresence};
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
-use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
+use sigo_vt::{ScrollbackConfig, VtError};
 use thiserror::Error;
 
 use crate::links::DetectedLink;
@@ -290,15 +290,7 @@ pub struct AboveViewportRow {
     pub extras: Vec<u32>,
 }
 
-/// One Kitty image uploaded or refreshed for GPU texture caching (`NT-07`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KittyImageUpload {
-    pub image_id: u32,
-    pub generation: u32,
-    pub data: KittyImageData,
-}
-
-/// Render-ready interactive overlay and Kitty graphics snapshot captured alongside `RenderState`.
+/// Render-ready interactive overlay snapshot captured alongside `RenderState`.
 #[derive(Debug, Clone)]
 pub struct PaneFrameExtras {
     pub font: TerminalFontSettings,
@@ -309,8 +301,6 @@ pub struct PaneFrameExtras {
     pub active_search_match: Option<usize>,
     pub above_row: Option<AboveViewportRow>,
     pub kitty_scroll_offset: i32,
-    pub kitty_uploads: Vec<KittyImageUpload>,
-    pub kitty_cleared: bool,
     pub password_input: bool,
     pub alt_screen: bool,
 }

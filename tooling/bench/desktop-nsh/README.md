@@ -102,7 +102,7 @@ The app exposes monotonic counters only (no optimization behavior), read through
 
 ### Release gate and numeric limits signoff (ADR-0093 / SIGO-1144)
 
-The tagged Desktop release workflow runs `idle-recovery-runner` (fail-closed fixed quiet self-hosted Apple Silicon runner preflight, no hosted `macos-15` fallback) and `idle-recovery-gate` before `publish-nsh`. The gate extracts and verifies the signed archive (`verify-nsh-bundle.sh` + release manifest commit/version/tag/archive SHA-256), builds the automation-feature benchmark app from the same commit using the signed Host daemon, and binds Gate 10 `release-evidence.json` to both the measured automation app digests and `candidate.signedPackage` (manifest identity, signed archive SHA-256, signed release app/executable/bundled-daemon digests, measured daemon digest equality), full commit, and version. Publication fails closed on missing, malformed, mismatched (including missing signed-package binding), incomplete, noisy, or regressing evidence with explicit reasons; `publish-nsh-update.ts publish` and `publish-desktop-release.sh` require the same verified evidence. The signed release binary strips automation hooks, so the measured automation app is explicitly distinct from the signed GUI binary; see `docs/agents/desktop-release-operations.md`.
+No Desktop release waits for Gate 10 ([ADR-0093](../../../docs/adr/0093-event-driven-desktop-and-idle-release-gate.md#release-evidence-p1-p5), amended 2026-12-28). Run it by hand, or through `desktop-candidate.yml`, to measure idle CPU and recovery. It binds `release-evidence.json` to the measured automation app and, with `--signed-package-app`, to the signed archive. The signed release binary strips automation hooks, so the measured automation app is distinct from the signed GUI binary; see `docs/agents/desktop-release-operations.md`.
 
 Verify a candidate locally:
 
@@ -115,7 +115,7 @@ node tooling/bench/desktop-nsh/release-evidence.mjs verify \
   --archive .scratch/desktop-nsh-bench/nsh-artifacts/Sigo-0.1.27-macos-aarch64.tar.gz
 ```
 
-`release-limits.json` starts as `pending-reference-signoff` with the initial 1% Desktop/idle Host daemon CPU engineering targets and ADR-0072/0087 limits. Before the first ADR-0093 publication, collect at least three passing quiet 300 s Gate 10 reference runs of the same candidate commit/version/archive digest on the same fixed reference runner (same runner hardware, OS, hc, and Node versions), then record the signed-off policy. Signoff derives each numeric limit from the worst observed value across all runs times a documented 1.5 margin, rounded up to 0.01 and hard-capped by the engineering/ADR limits (observed worst above a cap rejects signoff); each reference run's SHA-256 and observed values are stored:
+`release-limits.json` starts as `pending-reference-signoff` with the initial 1% Desktop/idle Host daemon CPU engineering targets and ADR-0072/0087 limits. To set the limits, collect at least three passing quiet 300 s Gate 10 reference runs of the same candidate commit/version/archive digest on the same fixed reference runner (same runner hardware, OS, hc, and Node versions), then record the signed-off policy. Signoff derives each numeric limit from the worst observed value across all runs times a documented 1.5 margin, rounded up to 0.01 and hard-capped by the engineering/ADR limits (observed worst above a cap rejects signoff); each reference run's SHA-256 and observed values are stored:
 
 ```sh
 node tooling/bench/desktop-nsh/release-evidence.mjs signoff \

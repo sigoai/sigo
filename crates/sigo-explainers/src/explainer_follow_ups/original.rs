@@ -224,32 +224,19 @@ pub(super) async fn send_to_original_terminal(
 
 /// Detects unsent human text typed into the agent's prompt line without touching the terminal.
 pub(super) fn prompt_has_unsent_draft(agent: &str, screen: &str) -> bool {
-    let lines: Vec<&str> = screen.lines().collect();
     let prompt_markers: &[char] = match agent {
         CLAUDE_CODE_APP => &['❯', '>'],
-        CODEX_APP => &['›', '❯', '>'],
+        // Codex marks its field with the second one at Ultra effort.
+        CODEX_APP => &['›', '»', '❯', '>'],
         _ => &['❯', '›', '>'],
     };
-    for &marker in prompt_markers {
-        if let Some(line) = lines
-            .iter()
-            .rev()
-            .find(|line| line.trim_start().starts_with(marker))
-        {
-            let Some(rest) = line.trim_start().strip_prefix(marker) else {
-                continue;
-            };
-            let trimmed = rest.trim();
-            if trimmed.is_empty() {
-                return false;
-            }
-            if is_known_placeholder(agent, trimmed) {
-                return false;
-            }
-            return true;
-        }
-    }
-    false
+    // Earlier messages have a mark too; the field is the last one.
+    screen
+        .lines()
+        .rev()
+        .find_map(|line| line.trim_start().strip_prefix(prompt_markers))
+        .map(str::trim)
+        .is_some_and(|text| !text.is_empty() && !is_known_placeholder(agent, text))
 }
 
 fn is_known_placeholder(agent: &str, text: &str) -> bool {
@@ -344,6 +331,15 @@ mod tests {
         assert!(prompt_has_unsent_draft(
             CODEX_APP,
             "› hold on I am typing\n? for shortcuts"
+        ));
+        // At Ultra effort, below a message that was sent.
+        assert!(!prompt_has_unsent_draft(
+            CODEX_APP,
+            "› run the tests\n\n» Ask Codex to do anything\n? for shortcuts"
+        ));
+        assert!(prompt_has_unsent_draft(
+            CODEX_APP,
+            "› run the tests\n\n» hold on I am typing\n? for shortcuts"
         ));
 
         assert!(!prompt_has_unsent_draft(CLAUDE_CODE_APP, "> "));

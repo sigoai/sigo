@@ -13,7 +13,7 @@ import {
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
-const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
+const CHAT: DecisionCardPlace = { kind: "chat" };
 const HOME: DecisionCardPlace = {
   kind: "home",
   bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },

@@ -16,6 +16,8 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { createBotDrafts, useStoredBotDraft, writeBotDraft } from "../bots/bot-drafts.ts";
+import { BotHomePage } from "../bots/bot-home-card.tsx";
+import { BOT_HOME_TITLES } from "../bots/bot-home-view.ts";
 import {
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
@@ -38,16 +40,20 @@ const forms = createBotDrafts<RoutineFormState>();
 const oneTimeUrls = createBotDrafts<{ readonly routineName: string; readonly url: string }>();
 
 /**
- * What starts the Bot by itself, in its settings (DeskBotMaterials `view=settings`).
+ * Routines, a page of Bot settings (DeskBotMaterials `view=routines|routinesEmpty`): what starts the Bot by itself.
  * Manages `Schedule`, deterministic hysteresis `Condition`, and sealed `Webhook` Routines,
  * displays one-time Webhook URLs strictly once on creation, and exposes per-Bot push muting.
  */
-export function TriggersAndAutomationsSection({
+export function RoutinesPage({
   environmentId,
   botId,
+  botName,
+  onBack,
 }: {
   readonly environmentId: string;
   readonly botId: string;
+  readonly botName: string;
+  readonly onBack: () => void;
 }) {
   const { data, isLoading, create, update, toggle, remove, setMuted } = useBotRoutines(
     environmentId,
@@ -61,11 +67,12 @@ export function TriggersAndAutomationsSection({
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<RoutineSummary | null>(null);
 
+  const page = { title: BOT_HOME_TITLES.routines, to: BOT_HOME_TITLES.settings, onBack };
   if (isLoading || !data) {
     return (
-      <BotSettingsSection label="Starts by itself">
+      <BotHomePage {...page}>
         <BotSettingsNote>Loading…</BotSettingsNote>
-      </BotSettingsSection>
+      </BotHomePage>
     );
   }
 
@@ -174,18 +181,14 @@ export function TriggersAndAutomationsSection({
       aria-label="Add a routine"
       aria-expanded={form?.mode === "create"}
       onClick={() => setForm(form ? null : defaultFormState())}
-      className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+      className={`${BOT_SETTINGS_TEXT_ACTION_CLASS} mr-0`}
     >
       Add…
     </button>
   );
 
   return (
-    <BotSettingsSection
-      label="Starts by itself"
-      data-slot="bot-triggers-and-automations"
-      action={addRoutineButton}
-    >
+    <BotHomePage {...page} action={addRoutineButton}>
       {/* One-time Webhook URL reveal banner (never shown again after dismissal or reload) */}
       {oneTimeUrl && (
         <div
@@ -251,9 +254,15 @@ export function TriggersAndAutomationsSection({
         />
       )}
 
-      <div className="flex flex-col">
+      <BotSettingsSection
+        label={BOT_HOME_TITLES.routines}
+        quiet
+        lined
+        data-slot="bot-triggers-and-automations"
+      >
         <RoutineList
           routines={routines}
+          botName={botName}
           togglePending={toggle.isPending}
           removePending={remove.isPending}
           onToggle={(routine, enabled) =>
@@ -266,19 +275,23 @@ export function TriggersAndAutomationsSection({
           onEdit={(routine) => setForm(formStateFromRoutine(routine))}
           onDelete={setPendingDelete}
         />
-        {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
-        <div className={BOT_SETTINGS_ROW_CLASS}>
-          <BotSettingsRowText title="Notify me about these" />
-          <Switch
-            aria-label="Notify me about these"
-            data-slot="routine-bot-notify-switch"
-            size="md"
-            checked={!muted}
-            disabled={setMuted.isPending}
-            onCheckedChange={(next) => setMuted.mutate(!next)}
-          />
-        </div>
-      </div>
+      </BotSettingsSection>
+      {routines.length > 0 && (
+        <BotSettingsSection label="Notices" quiet>
+          {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
+          <div className={BOT_SETTINGS_ROW_CLASS}>
+            <BotSettingsRowText title="Notify me about these" />
+            <Switch
+              aria-label="Notify me about these"
+              data-slot="routine-bot-notify-switch"
+              size="md"
+              checked={!muted}
+              disabled={setMuted.isPending}
+              onCheckedChange={(next) => setMuted.mutate(!next)}
+            />
+          </div>
+        </BotSettingsSection>
+      )}
 
       <AlertDialog
         open={pendingDelete !== null}
@@ -307,6 +320,6 @@ export function TriggersAndAutomationsSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </BotSettingsSection>
+    </BotHomePage>
   );
 }

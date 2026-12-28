@@ -1,4 +1,4 @@
-//! `bots.sqlite` holds six namespaces with one owner each. Their migration ledgers are checked
+//! `bots.sqlite` holds seven namespaces with one owner each. Their migration ledgers are checked
 //! one by one here, so drift in one of them fails only the services of that namespace.
 
 use std::path::Path;
@@ -72,6 +72,7 @@ pub(crate) struct BotsDatabase {
     pub(crate) sqlite: SqliteStore,
     pub(crate) bots: Namespace<BotsStore>,
     pub(crate) model_access: Namespace<()>,
+    pub(crate) chat_apps: Namespace<()>,
     pub(crate) connectors: Namespace<()>,
     pub(crate) routines: Namespace<()>,
     pub(crate) skills: Namespace<()>,
@@ -97,11 +98,12 @@ impl BotsDatabase {
                     .await,
             )
         };
-        let [tasks, model_access, connectors, routines, skills] = capability_plans();
+        let [tasks, model_access, connectors, routines, skills, chat_apps] = capability_plans();
         // `sigo-bots` opens Local Tasks itself and answers calls about them with the drift.
         migrate(tasks).await?;
         Ok(Self {
             model_access: migrate(model_access).await?,
+            chat_apps: migrate(chat_apps).await?,
             connectors: migrate(connectors).await?,
             routines: migrate(routines).await?,
             skills: migrate(skills).await?,
@@ -184,13 +186,14 @@ pub(crate) async fn inspect_connectors_async(
 }
 
 /// The namespaces next to `bots`, which opens through its own store.
-pub(crate) fn capability_plans() -> [SchemaPlan; 5] {
+pub(crate) fn capability_plans() -> [SchemaPlan; 6] {
     [
         sigo_tasks::schema_plan(),
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
         sigo_skills::schema_plan(),
+        sigo_chat_apps::schema_plan(),
     ]
 }
 

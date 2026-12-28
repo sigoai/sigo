@@ -537,9 +537,9 @@ impl GpuRenderer {
         self.kitty.set_placements(words, frame);
     }
 
-    /// Drop all kitty images of this pane (SIGO-304).
-    pub fn clear_kitty(&mut self) {
-        self.kitty.clear();
+    /// Images of the latest kitty placements to set with [`Self::set_kitty_image`] before they can draw.
+    pub fn missing_kitty_images(&self) -> Vec<u32> {
+        self.kitty.missing()
     }
 
     /// Lines the view is scrolled back into history (kitty placements follow the text, SIGO-304).

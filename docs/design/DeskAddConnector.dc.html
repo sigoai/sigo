@@ -239,7 +239,7 @@ class Component extends DCLogic {
     return {
       theme, platform, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', catalog,
       size: catalog ? 'wide catalog' : s.tools ? 'wide' : '',
-      home: step === 'first' ? 'connectorsEmpty' : step === 'reconnect' || step === 'reviewChanged' ? 'connectorsBroken' : 'settings',
+      home: step === 'first' ? 'connectorsEmpty' : step === 'reconnect' || step === 'reviewChanged' ? 'connectorsBroken' : 'connectors',
       dots: Array.from({ length: 9 }, (_, i) => 'animation-delay: ' + (i * 0.12).toFixed(2) + 's;' + (s && s.way === 'cut' ? (i > 4 ? ' visibility: hidden;' : ' opacity: .4;') : '')),
       step: s ? { way: '', lead: '', code: null, said: '', address: null, ways: null, hint: '', token: null, tools: null, now: '', help: '', quiet: '', cancel: 'Cancel', button: null, helpTone: s.now ? '' : 'alone', ...s } : null
     };

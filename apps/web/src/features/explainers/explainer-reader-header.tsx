@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, CloudOff, NotebookText, X } from "lucide-react";
 
-import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
+import { Button, buttonVariants, cn, NoticeButton, NoticeCard, Skeleton } from "../../ui/index.ts";
 import { explainerLink } from "./explainer-links.ts";
 
 export interface InsetReaderControls {
@@ -113,19 +113,13 @@ export function ReaderNewVersionBanner({
   onShow: () => void;
 }) {
   return (
-    <div className="absolute start-1/2 top-3 flex h-9 -translate-x-1/2 items-center gap-2.5 rounded-capsule bg-surface-popover ps-3.5 pe-1.5 text-body font-medium text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
-      <span role="status" className="flex items-center gap-2.5 whitespace-nowrap">
-        <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-done" />v{version} is
-        ready
-      </span>
-      {!offline && (
-        <Button size="small" variant="ghost" type="button" onClick={onCompare}>
-          What changed
-        </Button>
-      )}
-      <Button size="small" variant="primary" type="button" onClick={onShow}>
-        Show
-      </Button>
-    </div>
+    <NoticeCard
+      role="status"
+      text={`v${version} is ready`}
+      className="absolute start-1/2 top-3 -translate-x-1/2"
+    >
+      {!offline && <NoticeButton onClick={onCompare}>What changed</NoticeButton>}
+      <NoticeButton onClick={onShow}>Show</NoticeButton>
+    </NoticeCard>
   );
 }

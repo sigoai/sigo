@@ -232,6 +232,32 @@ export async function prepareGhosttySource(
   }
 }
 
+/** Targets whose library carries the Sigo extension, `zig/sigo_vt.zig`. */
+export type VtTarget = Extract<GhosttyTarget, "wasm" | "macos">;
+
+const vtExtension = (root: string): string => join(root, "zig", "sigo_vt.zig");
+
+/** Build key of a library with the Sigo extension: the Ghostty inputs and the extension source. */
+export function vtBuildKey(
+  pin: GhosttyPin,
+  target: VtTarget,
+  root: string = ghosttyToolchainRoot,
+): string {
+  const extension = sha256(readFileSync(vtExtension(root)));
+  return sha256(Buffer.from(JSON.stringify([ghosttyBuildKey(pin, target, root), extension])));
+}
+
+/** Prepare the patched source with the Sigo extension that `sigo-vt.patch` imports. */
+export async function prepareVtSource(
+  output: string,
+  pin: GhosttyPin,
+  target: VtTarget,
+  root: string = ghosttyToolchainRoot,
+): Promise<void> {
+  await prepareGhosttySource(output, pin, target, root);
+  cpSync(vtExtension(root), join(output, "src", "sigo_vt.zig"));
+}
+
 export async function prepareGhosttyZig(pin: GhosttyPin): Promise<string> {
   const arch = { arm64: "aarch64", x64: "x86_64" }[process.arch as "arm64" | "x64"];
   const os = { darwin: "macos", linux: "linux", win32: "windows" }[
@@ -324,7 +350,7 @@ function isNativeCacheReady(dir: string): boolean {
 
 /**
  * Build (or reuse from cache) static `libghostty-vt.a` for the given Cargo target triple using
- * the `macos` native patch set (with zero inline source rewriting) and return its `lib` directory.
+ * the `macos` native patch set and the Sigo extension, and return its `lib` directory.
  */
 export async function buildNativeLibVt(options: NativeBuildOptions = {}): Promise<string> {
   const root = options.root ?? ghosttyToolchainRoot;
@@ -333,7 +359,7 @@ export async function buildNativeLibVt(options: NativeBuildOptions = {}): Promis
   const zigTarget = zigTargetForCargoTriple(targetTriple);
   const pin = readGhosttyPin(root);
   const buildKey = sha256(
-    Buffer.from(JSON.stringify([ghosttyBuildKey(pin, "macos", root), targetTriple, optimize])),
+    Buffer.from(JSON.stringify([vtBuildKey(pin, "macos", root), targetTriple, optimize])),
   );
 
   const cacheParent = join(ghosttyCacheRoot(), "ghostty-native", targetTriple);
@@ -350,7 +376,7 @@ export async function buildNativeLibVt(options: NativeBuildOptions = {}): Promis
   const cacheStaging = mkdtempSync(join(cacheParent, ".stage-"));
   try {
     const source = join(workspace, "ghostty");
-    await prepareGhosttySource(source, pin, "macos", root);
+    await prepareVtSource(source, pin, "macos", root);
     const prefix = join(workspace, "zig-out");
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_CEILING_DIRECTORIES: workspace };
     delete env.ZIG_LOCAL_CACHE_DIR;

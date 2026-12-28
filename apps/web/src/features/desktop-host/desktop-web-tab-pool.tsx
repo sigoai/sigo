@@ -80,6 +80,7 @@ function DesktopWebTabContent({
         panelHost={panelHost}
         request={{
           connectors: target.connectors,
+          outside: target.outside,
           onTaken: () => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "")),
         }}
       />
@@ -119,7 +120,9 @@ function DesktopWebTabContent({
         environmentId={target.environmentId}
         botId={target.botId}
         taskId={target.taskId}
-        onOpenChat={() => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? ""))}
+        onOpenChat={(outside) =>
+          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "", outside))
+        }
         onClose={() => onReplaceRoute("/")}
       />
     );

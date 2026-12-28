@@ -112,7 +112,7 @@ it("accepts a Review, and asks for changes with trimmed words", () => {
       onOpenChanges={vi.fn()}
     />,
   );
-  expect(textOf(container)).toContain("1 of 1 not verified");
+  expect(textOf(container)).toContain("0 of 1 checked");
   press(container, "Accept");
   expect(onAnswer).toHaveBeenLastCalledWith({ kind: "accept" });
   press(container, "Request changes\u2026");
@@ -156,7 +156,7 @@ it("cannot be answered while the computer is offline, and Home still leads to th
       onOpenChanges={vi.fn()}
     />,
   );
-  for (const name of ["Accept", "Request changes\u2026", "View all changes"])
+  for (const name of ["Accept", "Request changes\u2026", "View all changes: 1 file changed"])
     expect(button(container, name).props.disabled).toBe(true);
   expect(textOf(container)).toContain("Computer offline");
   press(container, "Open chat");
@@ -173,10 +173,10 @@ it("an accepted Review is one line that opens the card without its buttons", () 
       onOpenChanges={vi.fn()}
     />,
   );
-  expect(textOf(container)).not.toContain("Safari held");
+  expect(textOf(container)).not.toContain("VoiceOver reads the price");
   const line = container.queryAll((node) => node.props.accessibilityState?.expanded === false)[0];
   act(() => line?.props.onPress());
-  expect(textOf(container)).toContain("Safari held the click back.");
+  expect(textOf(container)).toContain("VoiceOver reads the price");
   expect(container.queryAll((node) => node.type === "Button")).toHaveLength(0);
 });
 
@@ -248,7 +248,6 @@ it("says what happened to a file, and shows the lines that it left out", () => {
   const onShowFile = vi.fn();
   const { container } = render(
     <ReviewChanges
-      revision={1}
       diff={{
         state: "ready",
         added: 1,
@@ -281,7 +280,6 @@ it("shows the lines of the diff, reads a long file on request, and closes after 
   const onClose = vi.fn();
   const ready = render(
     <ReviewChanges
-      revision={1}
       diff={{
         state: "ready",
         added: 7,
@@ -318,7 +316,6 @@ it("shows the lines of the diff, reads a long file on request, and closes after 
 
   const failed = render(
     <ReviewChanges
-      revision={1}
       diff={{ state: "failed", reason: "Studio did not reply." }}
       onClose={onClose}
       onShowFile={onShowFile}
@@ -329,4 +326,21 @@ it("shows the lines of the diff, reads a long file on request, and closes after 
   );
   press(failed.container, "Close");
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("does not ask to look before accepting a result that a newer one replaced", () => {
+  const { container } = render(
+    <ReviewCard
+      review={{
+        ...review({ state: "superseded", by: 2, onScreen: true, when: "2m", elsewhere: false }),
+        changes: { kind: "not_captured" },
+      }}
+      botName="Iris"
+      place={{ kind: "chat" }}
+      onAnswer={vi.fn()}
+      onOpenChanges={vi.fn()}
+    />,
+  );
+  expect(textOf(container)).toContain("There is a newer result");
+  expect(textOf(container)).not.toContain("before you accept");
 });

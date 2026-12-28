@@ -149,23 +149,28 @@ function MessageComposerGallery() {
     <>
       <GalleryState title="Attach and send" code="onAttach">
         <div className="w-180 bg-surface-card p-3">
+          <MessageComposer name="Iris" onSend={noop} onAttach={noop} />
+        </div>
+      </GalleryState>
+      <GalleryState title="Send only" code="onSend">
+        <div className="w-180 bg-surface-card p-3">
+          <MessageComposer name="Iris" onSend={noop} />
+        </div>
+      </GalleryState>
+      <GalleryState title="What the words are for" code="about">
+        <div className="w-180 bg-surface-card p-3">
           <MessageComposer
-            label="Message Iris"
-            placeholder="Message Iris"
+            name="Iris"
+            about={{ text: "What should change?", clear: "Do not ask for changes", onClear: noop }}
             onSend={noop}
             onAttach={noop}
           />
         </div>
       </GalleryState>
-      <GalleryState title="Send only" code="onSend">
-        <div className="w-180 bg-surface-card p-3">
-          <MessageComposer label="Message Iris" placeholder="Message Iris" onSend={noop} />
-        </div>
-      </GalleryState>
       <GalleryState title="Disabled" code="disabled">
         <div className="w-180 bg-surface-card p-3">
           <MessageComposer
-            label="Message Iris"
+            name="Iris"
             placeholder="Iris is paused"
             onSend={noop}
             onAttach={noop}

@@ -3,7 +3,7 @@
 # Desktop · Explainer share panel (DeskExplainerShare)
 
 - Source: [DeskExplainerShare.dc.html](../DeskExplainerShare.dc.html)
-- Source hash: `sha256:3933ed7ecf54b6c1`
+- Source hash: `sha256:c8932cb28082225d`
 - Page title: Desktop · Share an Explainer
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -62,7 +62,7 @@ State screenshots (run `pnpm design:render DeskExplainerShare` into `docs/design
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -119,6 +119,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button type=“button”
       - “Undo”
       - kbd “⌘Z”
+    - button aria-label=“Close message” type=“button”
+      - svg
 - if `{{replacing}}`
   - section role=“alertdialog” aria-modal=“true”
     - h2 “Replace the public link?”
@@ -151,6 +153,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Replace the link…”
 - “Undo”
 - “⌘Z”
+- “Close message”
 - “Replace the public link?”
 - “The old one stops working now and cannot come back. The new one shows the same page.”
 - “Cancel”

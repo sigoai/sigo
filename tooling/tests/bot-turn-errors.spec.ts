@@ -84,12 +84,12 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
 
       const card = page.locator('[data-slot="bot-decision-card"][data-kind="error"]');
       await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(card).toContainText("Failed");
-      await expect(card).toContainText("Codex stopped before answering");
+      await expect(card).toContainText("Iris did not get an answer");
       await expect(card).toContainText("Codex exited with code 1 before its first reply.");
-      await expect(card).toContainText("Last output from codex");
-      await expect(card).toContainText("error: stream disconnected");
-      await expect(card.getByRole("button", { name: "Open model settings" })).toBeVisible();
+      await expect(card.getByRole("group", { name: /^What .+ said$/ })).toContainText(
+        "error: stream disconnected",
+      );
+      await expect(card.getByRole("button", { name: "Use another model" })).toBeVisible();
       await expect(page.locator('[data-slot="bot-assistant-message"]')).not.toContainText([
         "Could not generate a reply",
       ]);
@@ -101,7 +101,7 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
         { timeout: 30_000 },
       );
       await expect(card).toHaveAttribute("data-state", "resolved");
-      await expect(card).toContainText("You retried the message");
+      await expect(card).toContainText("Sent again");
       await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(1);
     } finally {
       await localEnv?.dispose();

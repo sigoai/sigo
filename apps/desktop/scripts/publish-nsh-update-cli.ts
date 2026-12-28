@@ -2,7 +2,6 @@
 import process from "node:process";
 
 import { formatCanonicalUtcTimestamp } from "./nsh-update-manifest.ts";
-import { DEFAULT_IDLE_RELEASE_LIMITS_PATH } from "./publish-nsh-idle-gate.ts";
 import {
   createR2TransportFromEnv,
   publishMinimumVersion,
@@ -55,21 +54,16 @@ export async function main(argv: readonly string[]): Promise<number> {
       argValue(rest, "--public-key") ?? process.env["SIGO_DESKTOP_UPDATE_PUBLIC_KEY"]?.trim();
     const advanceFeed = !rest.includes("--pause");
     const dryRun = rest.includes("--dry-run");
-    const evidencePath = argValue(rest, "--evidence");
-    const limitsPath = argValue(rest, "--limits") ?? DEFAULT_IDLE_RELEASE_LIMITS_PATH;
-    const commit = argValue(rest, "--commit");
     if (
       !version ||
       !archivePath ||
       !packagedArchiveSha256 ||
       !manifestPath ||
       !signaturePath ||
-      !publicKeyPin ||
-      !evidencePath ||
-      !commit
+      !publicKeyPin
     ) {
       console.error(
-        "Usage: node publish-nsh-update.ts publish --version <X.Y.Z> --archive <path> --archive-sha256 <package job digest> --manifest <path> --signature <path> --public-key <pin> --evidence <release-evidence.json> [--limits <release-limits.json>] --commit <40-char SHA> [--pause] [--dry-run]",
+        "Usage: node publish-nsh-update.ts publish --version <X.Y.Z> --archive <path> --archive-sha256 <package job digest> --manifest <path> --signature <path> --public-key <pin> [--pause] [--dry-run]",
       );
       return 2;
     }
@@ -85,9 +79,6 @@ export async function main(argv: readonly string[]): Promise<number> {
       advanceFeed,
       requireCurrentOrNewer: rest.includes("--require-current-or-newer"),
       dryRun,
-      idleReleaseEvidencePath: evidencePath,
-      idleReleaseLimitsPolicyPath: limitsPath,
-      expectedCommit: commit,
     });
     console.log(JSON.stringify(result, null, 2));
     return 0;

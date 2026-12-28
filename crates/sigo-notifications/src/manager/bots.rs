@@ -41,6 +41,9 @@ impl NotificationsManager {
             let Ok(target) = serde_json::from_str::<BotPushTarget>(&row.request_json) else {
                 continue;
             };
+            if target.category == BotPushCategory::Pairing {
+                continue;
+            }
             let content = fit_push_content(
                 PushContent {
                     delivery_id: row.id.clone(),

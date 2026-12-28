@@ -81,9 +81,7 @@ export function useBotConversationSubscription(
   }>();
   const [retryCount, setRetryCount] = useState(0);
   const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
-    turn && !includeLiveReplyParts
-      ? { turnId: turn.turnId, startedAt: turn.startedAt, parts: EMPTY_PARTS }
-      : turn,
+    turn && !includeLiveReplyParts ? { ...turn, parts: EMPTY_PARTS } : turn,
   );
   const { online, pages, loadingPage, ...live } = useStore(
     conversation.store,
@@ -147,6 +145,12 @@ export function useBotConversationSubscription(
           syncBotSnapshotKey(client);
         }
         if (event.kind === "snapshot" || event.kind === "bots_updated") {
+          const outside = {
+            queryKey: [...botQueryKeys.detail(client.environmentKey, botId), "outside"],
+          };
+          void queryClient
+            .cancelQueries(outside)
+            .then(() => queryClient.invalidateQueries(outside));
           setBotCatalog(queryClient, client.environmentKey, {
             environmentId: client.environmentId,
             revision: event.revision,

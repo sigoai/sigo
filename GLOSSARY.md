@@ -400,15 +400,15 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Bot never holds its own copy of a Task; it holds only the work done on it. `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Task has at most one **Assignee**, a person or a Bot. No Bot holds a copy of a Task, and the work done on a Task belongs to the Task ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today that work belongs to a Bot). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
 
 **Local Task**:
-A Task kept on one computer and seen only by that computer's owner, with nothing beyond its title, description, and whether it is open, accepted, or canceled. It needs no account and no Workspace, and it can be read and accepted only while its computer can be reached. Its owner may move it to a Workspace, where it becomes a **Workspace Task** and stays the same Task; a Workspace Task never moves back to a computer.
+A Task kept on one computer and seen only by that computer's owner, with nothing beyond its title, description, its **Assignee** (the computer's owner or one of their Bots there), and whether it is open, accepted, or canceled. It needs no account and no Workspace, and it can be read and accepted only while its computer can be reached. Its owner may move it to a Workspace, where it becomes a **Workspace Task** and stays the same Task; a Workspace Task never moves back to a computer.
 _Avoid_: Bot task, private Task, draft Task, offline Task
 
 **Workspace Task**:
-A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task an optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
+A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
 _Avoid_: Shared Task, cloud Task, team Task
 
 **Task comment**:
@@ -448,7 +448,7 @@ A status that now stands for another one. Tasks in it show the other status, and
 _Avoid_: Archived status, merged status
 
 **Sub-task**:
-A Task that is part of another Task, its parent. It is a full Task with its own number, status, and Task owner; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).
+A Task that is part of another Task, its parent. It is a full Task with its own number, status, and **Assignee**; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).
 _Avoid_: Child issue, step, stage, checklist item
 
 **Manual order**:
@@ -479,9 +479,9 @@ _Avoid_: Completion percentage, roll-up
 The `- [ ]` items in a Task's description that say how to tell the Task is done. An item has no owner, status, or number; work that needs those is a Sub-task.
 _Avoid_: Sub-tasks (for checklist items), acceptance criteria field
 
-**Task owner**:
-The Workspace member with the `Owner` or `Member` role who answers for a Task; Guests are never Task owners. A Task without one is unassigned. When the Task owner leaves the Workspace, the Task becomes unassigned.
-_Avoid_: Assignee
+**Assignee**:
+Who has a Task: a Workspace member with the `Owner` or `Member` role, or a Bot of such a member, and at most one of them. Guests are never Assignees. The Assignee is also the **Supervisor** of the work on the Task. A Bot has one owner, so an assigned Task always has one person behind it, the member or the Bot's owner, who reviews its results. A Task without an Assignee is unassigned, and no work runs on it. When a member leaves the Workspace, their Tasks and those of their Bots are unassigned. A **Local Task** is always assigned, to the owner of its computer or to one of their Bots there. In UI: `Assign to <name>`, `Assign to me`, `Unassign`, `Unassigned` ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today a Workspace Task has a Task owner, who is a member, and no Task can be assigned to a Bot).
+_Avoid_: Task owner, owner (of a Task: a Workspace, a computer and a Bot have owners), delegate (as a field), responsible
 
 **Description revision**:
 One settled version of a Task's description, listed in `Show description history`. A revision closes when nobody has edited the description for five minutes or everyone has left it, and it is attributed to every person and Bot who edited it since the previous revision.
@@ -524,24 +524,36 @@ A Git repository a Project works in, named by its remote (for example `github.co
 _Avoid_: Project folder, project root, resource, Space repository (which follows a terminal's working directory)
 
 **Execution state**:
-The state of a Task's latest **Attempt**, shown separately from Task status: `Not started`, `Queued`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting for computer`, `Waiting for cloud time`, `Waiting for agent limit`, `Failed`, or `Finished`. A failed Attempt never changes the Task status.
+The state of the work on a Task, reported by the computer that does it and shown separately from Task status: `Not started`, `Queued`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting on <person>` (shown as `Waiting on Leen`, without what is asked), `Waiting for computer`, `Waiting for cloud time`, `Waiting for agent limit`, `Failed`, `Finished`, or `Landing`. `Waiting for computer` is never reported: it is what a Task reads while its computer is offline. A failed Attempt never changes the Task status ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet for a Workspace Task).
 _Avoid_: Attempt status (in UI), Error (as a Task status)
 
 **Delegation**:
-Handing a Task to a bot that its owner has added to the Task's Workspace. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Workspace, because Attempts use the bot owner's model setup and cloud computer time.
-_Avoid_: Assignment (reserved for the human Task owner)
+Assigning a Task to a Bot, which then works it for its owner. The UI says `Assign`, never "delegate". Assigning a Task at work between a Bot and its owner hands the supervision over, and the **Attempt** goes on; any other assignment ends the work on that computer. In the first version a person delegates only to their own Bots ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet). When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Workspace, because Attempts use the bot owner's model setup and cloud computer time.
+_Avoid_: Hand-off, dispatch (that is Bot to agent)
+
+**Supervisor**:
+Who answers the coding agent that works a Task and checks its result before a person reviews it: the **Assignee** of the Task, a Bot or a person. It is a role and not a second field. A **Guardrail** and a **Review request** are a person's, whoever supervises ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet).
+_Avoid_: Foreman (in UI), watcher
+
+**Blocked by**:
+A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker is accepted or canceled. Blockers never form a cycle. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet).
+_Avoid_: Depends on, prerequisite, parent (for a blocker)
 
 **Delivery revision**:
-An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...) put before a person for review, and when a Bot delivers it, only after the Bot has checked it, with source references such as a commit SHA and its **Delivery evidence**. It exists only from the moment it is presented: work a Bot sent back to the agent is the result of an **Attempt**, stays on the computer, and never gets a number. Presenting a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3`. Once a person accepts a revision, the Task takes no further revisions ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).
+An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...) put before a person for review, and when a Bot delivers it, only after the Bot has checked it, with source references such as a commit SHA and its **Delivery evidence**. It exists only from the moment it is presented: work a Bot sent back to the agent is the result of an **Attempt**, stays on the computer, and never gets a number. Work that a person supervises is presented as the agent reported it, unchecked. Presenting a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3`. Once a person accepts a revision, the Task takes no further revisions ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).
 _Avoid_: Version, build, delivery (without a revision number when one is meant)
 
 **Published evidence**:
-Delivery evidence deliberately copied out of an environment into a delivery revision so Workspace members can review it while the computer is offline, including PR state and checks captured through the bot owner's connection. Live previews and terminals served from the environment are not published evidence.
+Delivery evidence deliberately copied out of an environment into a delivery revision so Workspace members can read it while the computer is offline: the agent's summary, each checklist item with its result, the checks, the changed files with their counts, pictures and recordings, the commit and branch, and, once a result is landed, its pull request with the state of its checks. The diff itself, live previews and terminals stay on the environment and are not published evidence ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet).
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. A Bot that asks for the review names the person who delegated the Task to it, or else the Task owner. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
+A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It names the person behind the **Assignee**: the member, or the owner of the Bot. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person.
 _Avoid_: Approval, approve merge, sign-off
+
+**Landing**:
+What a Bot has the agent do after a person accepted a result: push its branch, open a pull request, and bring its checks to pass. It is an **Attempt** and never adds a **Delivery revision**. The merge is a `Merge into main` **Guardrail** that a person answers ([ADR-0117](./docs/adr/0117-after-accept-the-result-is-landed.md), not implemented yet).
+_Avoid_: Shipping, release, deploy, auto-merge
 
 **Document**:
 A shared, nestable page of blocks on one Workspace, with a title and an optional icon, that members edit together live, online or offline, and that Bots added to the Workspace read and propose **Suggestions** to. The Workspace's Documents tab is its knowledge base, not a separate product ([ADR-0069](./docs/adr/0069-documents-architecture.md)).
@@ -612,15 +624,27 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Workspaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, dispatch it to agents, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** for what spans Tasks, a **Task conversation** on each Task assigned to it, and any **Side conversations** the owner starts. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. The owner never chooses between threads; other people talk to the bot in **Outside conversations**.
-_Avoid_: Thread, bot session, chat room, home conversation (**Bot home** is the panel beside it)
+A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Task conversation** for each Task assigned to it, and any number of **Side conversations**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today a Bot has a single conversation with its owner, and the decisions about every Task appear in it).
+_Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
+
+**Main conversation**:
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. What the owner says here about a Task is written to the Task ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+_Avoid_: Home conversation, default thread, general chat
+
+**Side conversation**:
+A **Bot conversation** its owner starts for one topic that should keep its own context (`New conversation` in UI), with everything the **Main conversation** can do. It belongs to no Task. A Task the Bot creates in it gets its own **Task conversation**, and the Side conversation hears nothing more of that Task unless the owner asks. The owner archives it ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+_Avoid_: Thread, topic, sub-session, Outside conversation (which other people speak in)
+
+**Task conversation**:
+The **Bot conversation** about one Task, opened when the Task is first assigned to the Bot and shown on the Task page to the Bot's owner only. The events of the Task's **Attempts** and the owner's comments and messages start its turns. It is always treated as untrusted, so it never updates bot memory. It holds the talk and the Bot's working context; what the Bot decided is in the record of the Task, and where the two differ the record holds, so it can be emptied without losing a decision ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+_Avoid_: Task thread (the thread is the Task page), sub-session, Bot task
 
 **Outside conversation**:
-A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md), not implemented yet).
+A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md)).
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
@@ -628,8 +652,12 @@ The panel beside or over a **Bot conversation**, on the same page ([Design Decis
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
-One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, Attempt event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with a `Question` decision card that names the failure.
+One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, Attempt event, or card resolution. It ends done, stopped by its owner (`Stopped`), or failed with a `Question` decision card that names the failure.
 _Avoid_: Run, Attempt (an agent's go at a Task), fiber, thread run
+
+**Task turn**:
+A **Bot turn** in a **Task conversation**, started by an event of the Task's **Attempt** or by a comment or a message of the Bot's owner. It reads that conversation and the Task as it is now, never another conversation or another Task, and leaves what it decided on the Task with a reason. Tasks do not wait for each other's turns ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today such a turn runs inside the one Bot conversation).
+_Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the name of the turn)
 
 **Live reply**:
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
@@ -664,7 +692,7 @@ Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No 
 _Avoid_: Brain status, provider health
 
 **Attempt**:
-One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts, and a Terminal works at most one unfinished Attempt at a time. Attempts stay on the computer and are seen only by the Bot's owner.
+One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see the **Execution state** ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today an Attempt belongs to a Bot).
 _Avoid_: Run, session, job, execution, worker (the agent working an Attempt is a role, not a thing)
 
 **Dispatch**:
@@ -672,19 +700,19 @@ A Bot giving an **Attempt** to a coding agent, in a terminal the Bot starts or o
 _Avoid_: Delegate (for Bot to agent), spawn, assign
 
 **Bot terminal**:
-A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, stop it, and clean up after it.
+A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, stop it, and clean up after it. It stays a Bot terminal when a person takes over the supervision: Sigo still stops it and cleans up after it.
 _Avoid_: Run terminal, worker terminal, hidden terminal
 
 **Lent terminal**:
-A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it. What is lent is the one conversation in it, so another agent that starts there is not lent.
+A **Terminal** a person started in which a Bot supervises the agent already working there: the Task of its **Attempt** is assigned to that Bot. Lending starts the Attempt and assigns its Task in one step. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it. What is lent is the one conversation in it, so another agent that starts there is not lent.
 _Avoid_: Adopted terminal, borrowed terminal, shared terminal
 
 **Take back**:
-A person ending the loan of a **Lent terminal**. The Attempt in it is canceled, the terminal and its agent keep running untouched, and the Bot never uses that terminal again unless it is lent again. Distinct from **Take control**, which moves input ownership between devices.
+A person ending the loan of a **Lent terminal**. The Task is assigned to the person, the Attempt goes on with them as its **Supervisor**, the terminal and its agent keep running untouched, and the Bot never uses that terminal again unless it is lent again ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), not implemented yet: today the Attempt is canceled). Distinct from **Take control**, which moves input ownership between devices.
 _Avoid_: Revoke, reclaim, detach
 
 **Decision card**:
-A structured prompt in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt on the Task it is about, or in the **Bot conversation** it came from when it is about no Task (also surfaced in `Agents` on the desktop and on `Home` on the phone; [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today every card is in the bot conversation), requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
@@ -700,10 +728,10 @@ _Avoid_: Approval (as the name of the card), safety check, time limit (an Attemp
 
 **Autonomy level**:
 A Bot's setting for the **Requests** of agents working its Attempts: `Ask me everything`, or `Answer for me` (default), where the Bot answers what it can judge against the Task and passes the rest to its owner. Guardrails go to a person at either level.
-_Avoid_: Auto mode, full auto, trust computer, Routine questions (no such level)
+_Avoid_: Auto mode, full auto, trust computer, Routine questions (no such level), trust level (the four steps of [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md) explain the product and are not a setting)
 
 **Delegated answer**:
-An answer a Bot gives on its owner's behalf to a **Request** from an agent working one of its Attempts. The Bot chooses among the options the agent showed, or types a reply to a question; it never chooses an option that allows something from now on, and never answers a request it cannot read in full. Every delegated answer is listed in the Bot conversation, where its owner can correct it.
+An answer a Bot gives on its owner's behalf to a **Request** from an agent working one of its Attempts. The Bot chooses among the options the agent showed, or types a reply to a question; it never chooses an option that allows something from now on, and never answers a request it cannot read in full. Every delegated answer is listed on its Task with the Bot's reason, seen only by the Bot's owner, who can correct it whoever supervises now ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today the list is in the Bot conversation).
 _Avoid_: Proxy answer, auto-answer, auto-approve
 
 **Skill**:
@@ -735,7 +763,7 @@ One sign-in to a connector, stored inside an environment and shared by the bots 
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:
-A messaging product a bot can be reached from: Telegram, Lark, or Slack. A chat app is where a bot is reached; a **Connector** is what a bot can use, and the two are separate. User-facing UI labels these **`Chat apps`** ([ADR-0109](./docs/adr/0109-chat-apps.md), not implemented yet).
+A messaging product a bot can be reached from: Telegram, Lark, or Slack. A chat app is where a bot is reached; a **Connector** is what a bot can use, and the two are separate. User-facing UI labels these **`Chat apps`** ([ADR-0109](./docs/adr/0109-chat-apps.md)). Telegram is available first. Lark and Feishu are one chat app, named Lark: which of the two a **Chat account** is on is a property of that account, so a bot is on one or the other.
 _Avoid_: Channel (a **Secure channel** is something else), connector, integration, messenger
 
 **Chat account**:

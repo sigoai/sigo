@@ -83,7 +83,8 @@ pub use relay::{
     RelayDataReceiver, RelayDataSender, RelayHostConnection, is_relay_id,
 };
 pub use runtime_relay::{
-    RelayIdentity, RelayOperation, RuntimeRelay, RuntimeRelayClient, sign_relay_request,
+    RelayIdentity, RelayOperation, RuntimeRelay, RuntimeRelayClient, decision_link,
+    sign_relay_request,
 };
 pub use signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate,

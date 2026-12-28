@@ -10,7 +10,7 @@ What happened to a Task and what people said about it, in one list, with the fie
 ## Structure
 
 - Header: `Activity` and `Following`, 28px high.
-- Event: an 18px mark, one gray line, the time at the end.
+- Event: an 18px mark, one gray line, the time at the end. The mark is the person, the Bot, or the agent that started. `(Former member)` follows the name of someone who left.
 - Comment: an 18px mark, a 20px line with the name and the time, then the body at 14px on 22px. `via Codex`, `Former member` and `Conclusion` follow the name; `Edited` stands before the time.
 - Thread: the first comment, its replies 28px further in, and `Leave a reply…` at the end. One level only.
 - Field: one line high, `radius-row`, on `fill-faint`. With text or the focus it has a foot: attach at the start, the button at the end. The same field writes a comment, a reply, and an edit.
@@ -28,11 +28,11 @@ What happened to a Task and what people said about it, in one list, with the fie
 
 ## States
 
-- `state`: open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked
+- `state`: open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work
 
 A field that waits for an upload says so when somebody posts, and keeps the text. A file that is too large, empty or added offline is left out, with the reason under the field. An image that cannot be loaded is a file row.
 
-`offline` has `Sends when you are online` in the place of the time. `refused` has the text back in its field. `linked` fades after a moment. `long` is cut after eight lines.
+`offline` has `Sends when you are online` in the place of the time. `refused` has the text back in its field. `linked` fades after a moment. `long` is cut after eight lines. `assignments` lists who had the Task, with the reason when they left the Workspace or became a Guest, and an event of a kind this version does not know as a plain line with its person and time. `work` lists the start of an agent and each way its work ends.
 
 ## Props mapping
 
@@ -78,6 +78,8 @@ Lines that arrive above a comment do not move it, and lines above the field do n
 
 ## Do not
 
+- Do not fail the list, or leave out a line, because one event is of an unknown kind.
+- Do not say that an agent runs now: a line says when it started or how it ended.
 - Do not move the page when a comment arrives.
 - Do not fill the button of the field: the next step is the only filled button.
 - Do not use a dot for unread, or a color for a resolved thread.

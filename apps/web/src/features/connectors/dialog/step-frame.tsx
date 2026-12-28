@@ -1,7 +1,7 @@
 import { Laptop } from "lucide-react";
 import { createContext, use, useId, type KeyboardEvent, type ReactNode } from "react";
 
-import { cn, ConnectorMark, DialogTitle, Spinner } from "../../../ui/index.ts";
+import { cn, ConnectorMark, DialogTitle, Spinner, thinScrollPointer } from "../../../ui/index.ts";
 import { isApple } from "../../keyboard/shortcuts.ts";
 
 // The one shape of every step of `Add a connector` after the catalog (DeskAddConnector board):
@@ -100,7 +100,7 @@ export function StepFrame({
         if (usable) button.onPress();
       }}
     >
-      <div className="-m-1 min-h-0 overflow-y-auto p-1">
+      <div {...thinScrollPointer} className="thin-scroll -m-1 min-h-0 overflow-y-auto p-1">
         {way && <StepWay {...way} />}
         <StepTitle>{title}</StepTitle>
         {lead !== undefined && (

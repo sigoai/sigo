@@ -3,7 +3,7 @@
 # Desktop · Workspace · Share popover (DeskWorkspaceShare)
 
 - Source: [DeskWorkspaceShare.dc.html](../DeskWorkspaceShare.dc.html)
-- Source hash: `sha256:ab809e0b94b5bf82`
+- Source hash: `sha256:0a5a53d723204762`
 - Page title: Desktop · Invite people
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -72,7 +72,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceShare` into `docs/design
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -121,6 +121,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “2 people are invited”
     - “Their invitations end in 7 days”
     - button type=“button” “See members”
+    - button aria-label=“Close message” type=“button”
+      - svg
 
 ## Copy
 
@@ -138,6 +140,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “2 people are invited”
 - “Their invitations end in 7 days”
 - “See members”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 

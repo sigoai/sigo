@@ -1,10 +1,17 @@
 import { cancelTaskQuestion, type BotSummary, type LocalTask } from "@sigo/bots/contract";
-import { useLendCards, type BotActionTarget } from "@sigo/bots/headless";
+import { useLendCards } from "@sigo/bots/headless";
 import { sameTerminalReference } from "@sigo/terminals/contract";
 import { useNavigate } from "@tanstack/react-router";
 import { use, useState } from "react";
 
-import { confirm, LendProposalCard, LendTaskCard, statusLabel, toast } from "../../ui/index.ts";
+import {
+  confirm,
+  LendTaskCard,
+  LentLine,
+  statusLabel,
+  toast,
+  type LendProposalCardProps,
+} from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { computerLink } from "../environment/computer-links.ts";
 import { browserDeviceLabel } from "../environment/device-label.ts";
@@ -12,38 +19,26 @@ import { useOpenTerminalPane } from "../environment/use-open-terminal-pane.ts";
 import { AccountInboxContext } from "../inbox/account-inbox.ts";
 import { entryFolder } from "../inbox/inbox-view.ts";
 import { LendTerminalDialog } from "../lending/lend-terminal-dialog.tsx";
+import type { BotLocalTasks } from "./bots-api.ts";
 
 const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 /** The terminals a Bot offers to look after, and the Tasks of those it was lent. */
-export function BotLendCards({
-  target,
-  environmentId,
-  bot,
-  computer,
-  live,
-}: {
-  readonly target: BotActionTarget;
-  readonly environmentId: string;
-  readonly bot: BotSummary;
-  readonly computer: string;
-  /** False while the computer cannot be reached. */
-  readonly live: boolean;
-}) {
+export function useBotLend(
+  { target, place: { environmentId, computer, live } }: Pick<BotLocalTasks, "target" | "place">,
+  bot: Pick<BotSummary, "id" | "name">,
+) {
   const now = useNow();
   const navigate = useNavigate();
-  const openTerminal = useOpenTerminalPane();
   const inboxes = use(AccountInboxContext)?.inboxes;
-  const [again, setAgain] = useState<LocalTask>();
-  const offline = !live;
-  const lend = useLendCards(
+  const { open, ...lend } = useLendCards(
     target,
     bot.id,
     {
       now,
       botName: bot.name,
       computer,
-      offline,
+      offline: !live,
       live,
       deviceLabel: browserDeviceLabel().name,
     },
@@ -59,9 +54,34 @@ export function BotLendCards({
   );
   const notConfirmed = (what: string) => () =>
     toast.error(`${computer} did not confirm it. Check the connection and ${what} again.`);
+  /** It asks which terminal to lend, so it stands at the bottom of the conversation. */
+  const proposal: LendProposalCardProps | undefined = open && {
+    view: open.view,
+    onLend: (terminal) => lend.lend(open.proposal, terminal),
+    onDismiss: () => lend.dismiss(open.proposal, notConfirmed("dismiss")),
+    onNewTerminal: () => void navigate(computerLink(environmentId)),
+  };
+  return { ...lend, notConfirmed, proposal };
+}
+
+export type BotLend = ReturnType<typeof useBotLend>;
+
+/** What stands in the text: which terminal was lent, and its Task. */
+export function BotLendCards({
+  target,
+  place: { environmentId, computer, live },
+  lend,
+  botName,
+}: Pick<BotLocalTasks, "target" | "place"> & {
+  readonly lend: BotLend;
+  readonly botName: string;
+}) {
+  const openTerminal = useOpenTerminalPane();
+  const [again, setAgain] = useState<LocalTask>();
+  const { notConfirmed } = lend;
 
   async function cancel(task: LocalTask) {
-    const { confirm: confirmText, keep, text, title } = cancelTaskQuestion(task, bot.name);
+    const { confirm: confirmText, keep, text, title } = cancelTaskQuestion(task, botName);
     const sure = await confirm({ title, description: text, confirmText, cancelText: keep });
     if (sure) lend.cancel(task, { onError: notConfirmed("cancel") });
   }
@@ -69,16 +89,8 @@ export function BotLendCards({
   return (
     <>
       {lend.cards.map((card) => {
-        if (card.kind === "proposal")
-          return (
-            <LendProposalCard
-              key={card.key}
-              view={card.view}
-              onLend={(terminal) => lend.lend(card.proposal, terminal)}
-              onDismiss={() => lend.dismiss(card.proposal, notConfirmed("dismiss"))}
-              onNewTerminal={() => void navigate(computerLink(environmentId))}
-            />
-          );
+        if (card.kind === "lent")
+          return <LentLine key={card.key} title={card.view.title} note={card.view.note} />;
         const { task, view } = card;
         const terminal = task.lent?.terminal;
         return (
@@ -104,7 +116,7 @@ export function BotLendCards({
             title: again.lent.terminalTitle || "this terminal",
           }}
           computer={computer}
-          offline={offline}
+          offline={!live}
           taskId={again.id}
           // The conversation is where the loan shows, so nothing else has to be said.
           onLent={() => undefined}

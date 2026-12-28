@@ -291,6 +291,7 @@ async function startTurn(computer: OlderComputer): Promise<string> {
   expect((await post("/api/models/slots/update", { botId: bot.id, brain })).status).toBe(200);
   const sent = await post(BOT_API_PATHS.message, {
     botId: bot.id,
+    conversationId: bot.ownerConversationId,
     operationId: "upgrade-gate-turn",
     text: "Write one sentence.",
   });

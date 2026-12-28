@@ -196,14 +196,21 @@ fn task_ask(task: &LocalTask, decision: &Decision) -> Option<TaskAsk> {
     }
 }
 
-impl From<&Alert> for RuntimeBotPushAlert {
-    fn from(alert: &Alert) -> Self {
-        let card_id = match &alert.source {
+impl AlertSource {
+    pub(super) fn card_id(&self) -> String {
+        match self {
+            AlertSource::Pairing(id) => format!("pairing:{id}"),
             AlertSource::Decision(card) => card.to_string(),
             AlertSource::Task(task, name) => format!("task:{task}:{name}"),
             AlertSource::RoutineTurn(routine, turn) => format!("routine:{routine}:{turn}"),
             AlertSource::RoutineOutput(routine, output) => format!("routine:{routine}:{output}"),
-        };
+        }
+    }
+}
+
+impl From<&Alert> for RuntimeBotPushAlert {
+    fn from(alert: &Alert) -> Self {
+        let card_id = alert.source.card_id();
         Self {
             key: format!("bot:{}:{}:{card_id}", alert.environment_id, alert.bot_id),
             category: alert.category.to_owned(),
@@ -342,7 +349,7 @@ mod tests {
     #[test]
     fn decision_alert_preserves_protobuf_identity_and_optional_fields() {
         let card: DecisionCardView = serde_json::from_str(
-            r#"{"id":"card1","botId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
+            r#"{"id":"card1","botId":"bot1","conversationId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
         ).unwrap();
         let bot = Bot {
             id: "bot1".parse().unwrap(),
@@ -370,11 +377,6 @@ mod tests {
         ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
             Box::pin(std::future::ready(Ok(None)))
         }
-    }
-
-    fn demanded(state_dir: &Path) -> bool {
-        let snapshot = read_runtime_state(state_dir).unwrap();
-        snapshot.is_some_and(|it| it.demand.is_some_and(|demand| demand.wake_now))
     }
 
     #[test]
@@ -427,6 +429,29 @@ mod tests {
                 .map(Into::into)
                 .collect()
         };
+        let bot = iris(false);
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let mut asks = shown_task(&task).unwrap();
+        asks.asks.push(TaskAsk {
+            category: "delivery",
+            name: "r3".to_owned(),
+            subtitle: "delivery",
+            line: "Ready for your review.".to_owned(),
+            since: 8,
+        });
+        let mut decisions = build_alerts(&"env".parse().unwrap(), &bots, &[], &[asks], &[]);
+        decisions[0].tail.clear();
+        let question = decisions[0].decision_notice().unwrap();
+        assert_eq!(question.card.as_str(), "task:t1:request:q1");
+        assert_eq!(question.summary, "Fix the login page · question");
+        assert!(matches!(
+            question.source,
+            sigo_chat_apps::NoticeSource::Task
+        ));
+        let review = decisions[2].decision_notice().unwrap();
+        assert_eq!(review.kind, "Review");
+        assert_eq!(review.card.as_str(), "task:t1:r3");
+        assert!(matches!(review.source, sigo_chat_apps::NoticeSource::Task));
         let shown: Vec<_> = alerts(&task, &iris(false))
             .into_iter()
             .map(|it| {
@@ -467,7 +492,7 @@ mod tests {
         // A card about that Task is the same Task, and any other card is one more.
         let card = |task_id: Option<&str>| {
             let card = serde_json::json!({
-                "id": "c1", "botId": "iris", "taskId": task_id, "kind": "question",
+                "id": "c1", "botId": "iris", "conversationId": "iris", "taskId": task_id, "kind": "question",
                 "status": "pending", "version": 1, "payload": {}, "createdAt": 9, "updatedAt": 9,
             });
             serde_json::from_value::<DecisionCardView>(card).unwrap()
@@ -485,7 +510,7 @@ mod tests {
     #[test]
     fn a_card_about_a_connection_is_pushed_in_its_own_words() {
         let card = serde_json::json!({
-            "id": "c1", "botId": "iris", "kind": "connector", "status": "pending", "version": 1,
+            "id": "c1", "botId": "iris", "conversationId": "iris", "kind": "connector", "status": "pending", "version": 1,
             "payload": { "title": "Linear needs you to sign in again", "ask": "reconnect" },
             "createdAt": 9, "updatedAt": 9,
         });
@@ -592,6 +617,7 @@ mod tests {
             "env-test".parse().unwrap(),
             Some(Arc::clone(&state)),
             None,
+            None,
         );
         (state_dir, state, bot, publisher)
     }
@@ -628,25 +654,24 @@ mod tests {
         let mut published = publisher.subscribe();
         publisher.spawn_loop(&tracker, token.clone());
         published.changed().await.unwrap();
-        // The opening message of the Bot can be on its way.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!demanded(&state_dir));
+        let initial = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(!initial.demand.unwrap().wake_now);
 
         dispatch(&state, &bot, &"t1".parse().unwrap()).await;
-        // A dispatch that lands while the state is read shows in the demand first and in the activity with the
-        // next write.
-        let written = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
-                if demanded(&state_dir) && snapshot.live_activity.unwrap().running == 1 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+        // A refresh spanning dispatch can see the new demand with the old task list.
+        // The publisher writes the file before notifying subscribers.
+        let running = published.wait_for(|snapshot| {
+            snapshot
+                .as_ref()
+                .is_some_and(|s| s.live_activity.running > 0)
         });
-        written
+        tokio::time::timeout(Duration::from_secs(5), running)
             .await
-            .expect("the demand and the running Task are written");
+            .expect("the dispatched attempt is published")
+            .unwrap();
+        let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(snapshot.demand.unwrap().wake_now);
+        assert_eq!(snapshot.live_activity.unwrap().running, 1);
 
         token.cancel();
         tracker.close();

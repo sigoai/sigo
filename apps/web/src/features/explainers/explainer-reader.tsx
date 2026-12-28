@@ -7,7 +7,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { Button, cn } from "../../ui/index.ts";
+import { Button, cn, NoticeButton, NoticeCard } from "../../ui/index.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
@@ -324,17 +324,17 @@ export function ExplainerReader({
               }}
             />
             {earlierVersion !== undefined && !chosen && !comparing && (
-              <div
+              <NoticeCard
                 role="status"
-                className="absolute end-3 top-3 rounded-capsule bg-surface-popover px-3 py-1.5 text-label text-fg-on-popover shadow-overlay"
+                text={
+                  earlier.isFetching || !earlier.data
+                    ? `Opening v${earlierVersion}`
+                    : "Could not open that version."
+                }
+                className="absolute end-3 top-3"
               >
-                {earlier.isFetching || !earlier.data
-                  ? `Opening v${earlierVersion}`
-                  : "Could not open that version."}
-                <Button type="button" size="small" onClick={showLatest}>
-                  Back
-                </Button>
-              </div>
+                <NoticeButton onClick={showLatest}>Back</NoticeButton>
+              </NoticeCard>
             )}
             {ready && !comparing && (
               <ReaderNewVersionBanner

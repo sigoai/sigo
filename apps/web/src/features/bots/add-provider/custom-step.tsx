@@ -10,7 +10,7 @@ import {
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useRef } from "react";
 
-import { cn } from "../../../ui/index.ts";
+import { cn, thinScrollPointer } from "../../../ui/index.ts";
 
 const CHIP_BTN =
   "inline-flex h-6.5 flex-none cursor-pointer items-center rounded-capsule border-0 bg-surface-popover px-2.5 text-label font-medium whitespace-nowrap text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50";
@@ -211,7 +211,8 @@ export function AddProviderCustomStep({
             role="listbox"
             aria-label={CUSTOM_ENDPOINT_COPY.modelLabel}
             data-slot="custom-endpoint-models"
-            className="max-h-40 overflow-y-auto rounded-card bg-fill-regular"
+            {...thinScrollPointer}
+            className="thin-scroll max-h-40 overflow-y-auto rounded-card bg-fill-regular"
           >
             {state.customDiscoveredModels.map((modelId, index) => {
               const selected = modelId === activeModelId;

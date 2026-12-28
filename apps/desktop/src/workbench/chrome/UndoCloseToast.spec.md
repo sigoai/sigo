@@ -10,8 +10,8 @@ Says what was just closed or opened again, with the way back ([MainUndoClose.dc.
 
 ## Structure
 
-- One `Notice` of `src/ui` at the bottom center of the page: a sentence, sometimes a line under it, and `Undo` with `⇧⌘T`. It has no close button (rule M8).
-- What was closed ends when the notice goes (decision 0184). `sigo-native` does that, not this component.
+- One `Notice` of `src/ui` at the bottom center of the page: a sentence, sometimes a line under it, `Undo` with `⇧⌘T`, and a close button (rule M8, decision 0223).
+- What was closed ends when the notice goes, by itself or by its close button (decision 0184). `sigo-native` does that, not this component.
 - The words come from `sigo-layout-machine`.
 
 ## Variants
@@ -36,11 +36,11 @@ Says what was just closed or opened again, with the way back ([MainUndoClose.dc.
 
 ## Tokens
 
-- `surface-popover`, `line-overlay`, `radius-card`, `fg-on-popover`, `fg-muted`, `text-body`, `text-label`, all from `Notice`.
+- `surface-popover`, `line`, `radius-capsule`, `radius-panel`, `fg-on-popover`, `fg-muted`, `text-body`, `text-label`, all from `Notice`.
 
 ## Accessibility
 
-- `failed` and `stuck` are alerts and the others are a status, each named by its whole text. The button is named `Undo close`.
+- `failed` and `stuck` are alerts and the others are a status, each named by its whole text. The buttons are named `Undo close` and `Close message`.
 
 ## Do not
 

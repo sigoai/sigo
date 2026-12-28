@@ -27,7 +27,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 @keyframes turn{to{transform:rotate(360deg)}}
 .spin{flex:none;animation:turn 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
-.notice{position:absolute;z-index:4;bottom:14px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.notice{position:absolute;z-index:4;bottom:14px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:8px 8px 8px 16px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-composer-focus);color:var(--fg-on-popover);white-space:nowrap}
 /* One grid for all columns, so the same fact is on the same line in each */
 .tries{flex:none;display:grid;grid-template-columns:116px repeat(3,minmax(0,1fr));grid-template-rows:repeat(7,auto);column-gap:8px;padding:8px 24px 0 20px}
 .col{display:grid;grid-row:1/-1;grid-template-rows:subgrid;row-gap:0;padding:14px 16px 16px;border-radius:var(--radius-panel)}
@@ -102,7 +102,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
       <!-- Rule D10: keeping one does not ask, it can be taken back. -->
       <div role="status" class="notice">
         <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Codex is kept</span><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">Claude Code and Antigravity are closed</span></span>
-        <button type="button" class="btn small" style="background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">Undo<span class="key" aria-hidden="true">⌘Z</span></button>
+        <button type="button" class="btn small" style="background: transparent">Undo<span class="key" aria-hidden="true">⌘Z</span></button><button type="button" class="btn small" aria-label="Close message" style="width: 28px; padding: 0; background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
     </sc-if>
   </main>

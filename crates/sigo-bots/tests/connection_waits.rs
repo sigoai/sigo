@@ -9,9 +9,7 @@ use common::connector_bot::{
     CONNECTION, Fixture, Linear, READ_TOOL, WRITE_TOOL, eventually, open_bots, request_issue,
 };
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::{
-    DeleteBotRequest, StartCleanBotContextRequest, StopBotTurnRequest, UpdateBotRequest,
-};
+use sigo_protocol::bots::v1::{DeleteBotRequest, StartCleanBotContextRequest, StopBotTurnRequest};
 use sigo_types::id::{DecisionCardId, TurnId};
 
 const NOT_NOW: &str = r#"{"decision":"not_now"}"#;
@@ -84,6 +82,7 @@ async fn three_calls_to_a_broken_connection_open_one_card_and_the_turn_goes_on_a
     fixture.waits(&turn).await;
 
     let card = fixture.connector_card().await;
+    assert_eq!(card["turnId"], turn.as_str());
     assert_eq!(
         card["payload"],
         json!({
@@ -214,6 +213,7 @@ async fn a_fresh_start_ends_the_wait() {
         .state
         .turns
         .start_clean_context(StartCleanBotContextRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
         })
         .await
@@ -361,13 +361,7 @@ async fn two_waits() -> (Fixture, TurnId, TurnId) {
         else touch "$asked"; use_tool {READ_TOOL} '{{}}'; fi; say "Waiting.""#
     ))
     .await;
-    let script = std::fs::read_to_string(fixture.root.join("codex")).unwrap();
-    let gated = script.replace(
-        r#"*"[ToolResult "*)"#,
-        r#"*"[ToolResult "*) dir="$(dirname "$0")"; echo start >> "$dir/runs"; while [ ! -e "$dir/gate" ]; do sleep 0.02; done; echo end >> "$dir/runs";"#,
-    );
-    assert_ne!(script, gated);
-    std::fs::write(fixture.root.join("codex"), gated).unwrap();
+    fixture.gate_resumptions();
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "parked_decision").await;
     let second = fixture.send_as("op_second").await;
@@ -377,10 +371,6 @@ async fn two_waits() -> (Fixture, TurnId, TurnId) {
 }
 
 impl Fixture {
-    fn runs(&self) -> String {
-        std::fs::read_to_string(self.root.join("runs")).unwrap_or_default()
-    }
-
     /// Waits until one of the two turns goes on. Returns it, and the one that still waits for its turn.
     /// They began in the same moment of the test clock, so either may be first.
     async fn one_run_starts(&self, turns: [TurnId; 2]) -> (TurnId, TurnId) {
@@ -397,19 +387,6 @@ impl Fixture {
         assert_eq!(self.turn_status(&runs).await, "running");
         assert_eq!(self.turn_status(&waits).await, "parked_decision");
         (runs, waits)
-    }
-
-    fn open_gate(&self) {
-        std::fs::write(self.root.join("gate"), "").unwrap();
-    }
-
-    async fn set_status(&self, action: &str) {
-        let request = UpdateBotRequest {
-            bot_id: self.bot_id.to_string(),
-            action: action.to_owned(),
-            ..Default::default()
-        };
-        self.state.update_bot(&request).await.unwrap();
     }
 }
 
@@ -442,6 +419,7 @@ async fn a_turn_that_is_not_its_turn_yet_can_be_stopped() {
         .state
         .turns
         .stop_turn(StopBotTurnRequest {
+            conversation_id: fixture.bot_id.to_string(),
             bot_id: fixture.bot_id.to_string(),
             turn_id: second.to_string(),
         })

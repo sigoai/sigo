@@ -30,9 +30,9 @@
       "targets": ["wasm", "macos"]
     },
     {
-      "file": "macos-sigo-vt.patch",
-      "sha256": "079ed04a5d780b0186c21483d2291dd0d92781f3814a5d645fd0bf7a3f41af83",
-      "targets": ["macos"]
+      "file": "sigo-vt.patch",
+      "sha256": "e85c032642c9126e06698902ca0b5a3030517d74a2b7d842629d1b4dfffd4df4",
+      "targets": ["wasm", "macos"]
     },
     {
       "file": "ios-embedded-renderer.patch",

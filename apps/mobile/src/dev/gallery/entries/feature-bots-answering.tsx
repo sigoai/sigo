@@ -1,26 +1,39 @@
-// Feature Gallery entry for `IOSBotChat` `page=answers` (`BotAnsweringPage`), which no screen opens yet (SIGO-1328).
+// Feature Gallery entries for `IOSBotChat` `state=asks|limits`.
 import { View } from "react-native";
 
-import { BotAnsweringPage } from "../../../bots/bot-answering-page.tsx";
-import { noop } from "../fixtures.ts";
+import { BotAnsweringPage, BotLimitsPage } from "../../../bots/bot-answering-page.tsx";
 import type { GalleryEntry } from "../gallery-types.ts";
+
+const saved = () => Promise.resolve();
+
+function asks(level: "answer_for_me" | "ask_everything") {
+  return {
+    label: `page=asks, level=${level}`,
+    render: () => (
+      <View className="bg-surface-modal p-4">
+        <BotAnsweringPage
+          botName="Iris"
+          level={level}
+          guardrails={[]}
+          onChangeLevel={saved}
+          onChangeGuardrails={saved}
+          onOpenLimits={() => undefined}
+        />
+      </View>
+    ),
+  };
+}
 
 export const botAnsweringGalleryEntry: GalleryEntry = {
   component: "BotAnsweringPage",
   states: [
+    asks("answer_for_me"),
+    asks("ask_everything"),
     {
-      label: "page=answers",
+      label: "page=limits",
       render: () => (
-        <View className="bg-surface-canvas">
-          <BotAnsweringPage botName="Iris" level="answer_for_me" onChange={noop} />
-        </View>
-      ),
-    },
-    {
-      label: "Being saved",
-      render: () => (
-        <View className="bg-surface-canvas">
-          <BotAnsweringPage botName="Iris" level="ask_everything" disabled onChange={noop} />
+        <View className="bg-surface-modal p-4">
+          <BotLimitsPage botName="Iris" />
         </View>
       ),
     },

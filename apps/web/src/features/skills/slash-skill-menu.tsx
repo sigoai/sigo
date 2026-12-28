@@ -1,6 +1,8 @@
 import type { SkillSummary } from "@sigo/skills/contract";
 import { ShieldAlert, Sparkles } from "lucide-react";
 
+import { thinScrollPointer } from "../../ui/index.ts";
+
 /**
  * Popover shown above the Bot chat composer when the user types `/<prefix>` to invoke a Skill.
  * Displays enabled skills matching the typed prefix along with trust badges.
@@ -19,7 +21,8 @@ export function SlashSkillMenu({
       data-slot="slash-skill-menu"
       role="listbox"
       aria-label="Invoke skill"
-      className="flex max-h-56 flex-col overflow-auto rounded-card bg-surface-popover p-1 shadow-rest ring-1 ring-line-hair"
+      {...thinScrollPointer}
+      className="thin-scroll flex max-h-56 flex-col overflow-auto rounded-card bg-surface-popover p-1 shadow-rest ring-1 ring-line-hair"
     >
       {suggestions.map((skill) => (
         <button
