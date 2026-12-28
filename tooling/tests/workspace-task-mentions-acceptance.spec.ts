@@ -70,7 +70,10 @@ async function expectFitsAndIsNamed(box: Locator) {
   const violations = await box.evaluate(async (element) => {
     const axe = Reflect.get(window, "axe") as typeof import("axe-core");
     const found = await axe.run(element, { runOnly: ["wcag2a", "wcag2aa"] });
-    return found.violations.map(({ id, nodes }) => ({ id, html: nodes.map(({ html, failureSummary }) => [html, failureSummary]) }));
+    return found.violations.map(({ id, nodes }) => ({
+      id,
+      html: nodes.map(({ html, failureSummary }) => [html, failureSummary]),
+    }));
   });
   expect(violations).toEqual([]);
 }

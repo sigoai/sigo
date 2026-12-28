@@ -62,6 +62,10 @@ function TabName({ tab }: { readonly tab: TaskViewTab }) {
   );
 }
 
+function newCountOf(tabs: readonly TaskViewTab[]): number | undefined {
+  return tabs.find((tab) => tab.newCount)?.newCount;
+}
+
 /** The Views of a Workspace as tabs. What does not fit is behind `More`; the open one always has its tab. */
 export function TaskViewTabs(props: TaskViewTabsProps) {
   const { view, actions, form, onFormChange, workspaceName, currentAccountId } = props;
@@ -110,7 +114,6 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
   const shown = shownIds ? tabs.filter(({ id }) => shownIds.includes(id)) : tabs;
   const hidden = shownIds ? tabs.filter(({ id }) => !shownIds.includes(id)) : [];
   // In a narrow window `Updates` can be behind `More`, which then says how much is new.
-  const newCountOf = (views: readonly TaskViewTab[]) => views.find((tab) => tab.newCount)?.newCount;
   const hiddenCount = newCountOf(hidden);
   const formProps = {
     workspaceName,
