@@ -32,7 +32,9 @@ export function TaskUndoToast({
       data-toast-kind={notice.kind}
       className={cn(
         "pointer-events-auto absolute left-1/2 z-(--z-overlay) flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-card bg-surface-popover py-2 pr-2 pl-4 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay",
-        aboveSelection ? "bottom-19" : "bottom-6",
+        aboveSelection
+          ? "bottom-[calc(--spacing(19)+var(--waiting-card,0rem))]"
+          : "bottom-[calc(--spacing(6)+var(--waiting-card,0rem))]",
         notice.kind === "rejected" && "ring-danger/40",
       )}
     >

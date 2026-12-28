@@ -1,4 +1,5 @@
-import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 
 import {
   waitingMentionSchema,
@@ -54,6 +55,23 @@ export async function writeMentionSummaries(
       }),
   );
   if (first) await db.batch([first, ...rest]);
+}
+
+/**
+ * For the batch that deletes a Workspace: what it says about people goes at once, if it was deleted. Its
+ * store publishes it again when it is restored.
+ */
+export function forgetMentionsOfDeleted(
+  db: WorkspacesDatabase,
+  workspaceId: string,
+): BatchItem<"sqlite"> {
+  const deleted = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, workspaceId), isNotNull(workspaces.deletedAt)));
+  return db
+    .delete(workspaceMentionSummaries)
+    .where(inArray(workspaceMentionSummaries.workspaceId, deleted));
 }
 
 /** Who waits for this person, one for each Workspace, the longest wait first. */

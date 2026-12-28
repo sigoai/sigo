@@ -96,6 +96,7 @@ export interface DesktopHost {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  reportWaitingMentions(waiting: boolean): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
@@ -323,6 +324,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     reportExplainerSummary(input) {
       client.reportExplainerSummary(input);
+    },
+    reportWaitingMentions(waiting) {
+      client.reportWaitingMentions(waiting);
     },
     respondPaletteSearch(input) {
       client.respondPaletteSearch(input);

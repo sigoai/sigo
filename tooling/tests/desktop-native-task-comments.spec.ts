@@ -18,6 +18,7 @@ import { startAccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { expectViewVisible } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Comments of a Task in the WKWebView of the Desktop app (decision 0215): native keys and an input
@@ -198,7 +199,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
   const root = mkdtempSync("/tmp/sigo-task-comments-");
   const stops: Stops = [() => rmSync(root, { recursive: true, force: true })];
   try {
-    const { desktop, page, mutate, service } = await startDesktopTask(root, stops);
+    const { desktop, launch, page, mutate, service } = await startDesktopTask(root, stops);
     const { client } = desktop;
     const say = (id: string, body: string, where: Record<string, string>) =>
       mutate(POST_TASK_COMMENT_MUTATION, { id, body, ...where });
@@ -335,6 +336,36 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
         return pulled.collections.find(({ collection }) => collection === "task_updates")?.items;
       })
       .toEqual([]);
+
+    // An agent that mentions its person lights Workspaces, and a card on its page leads there.
+    const pulled = await service.pull({ sinceSeq: 0 });
+    if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
+    const written = pulled.collections.find(({ collection }) => collection === "task_comments");
+    const { authorId } = z.object({ authorId: z.string() }).parse(written?.items[0]);
+    const you = `[@You](sigo://member/${authorId})`;
+    const dot = "sidebar-workspaces-dot";
+    const dotIsGone = () =>
+      expect
+        .poll(() => client.call("test.ui.visibleIds", {}).then((ids) => JSON.stringify(ids)))
+        .not.toContain(dot);
+    await dotIsGone();
+    await say("call", `${you} the refund works.`, { taskId: "news", via: "Codex" });
+    await client.webviewOpenTab({ tabId: "updates", route: workspaceRoute, title: "Payments" });
+    const card = `document.querySelector('[data-slot="waiting-mention"]')`;
+    await expect.poll(() => read(`${card}?.textContent`)).toContain("the refund works.");
+    await expectViewVisible(client, dot);
+    await client.windowScreenshot({ path: test.info().outputPath("waiting-mention.png") });
+    await click(`${card}.querySelector("button")`);
+    await expect.poll(() => read(`${article("call")} !== null`)).toBe(true);
+    await dotIsGone();
+
+    // After a new start the app knows it from the Service, before any page is open.
+    await say("again", `${you} and the receipt.`, { taskId: "pay-click", via: "Codex" });
+    await expectViewVisible(client, dot);
+    await desktop.close();
+    const restarted = await launch();
+    stops.unshift(() => restarted.close());
+    await expectViewVisible(restarted.client, dot);
   } finally {
     await cleanUp(...stops);
   }

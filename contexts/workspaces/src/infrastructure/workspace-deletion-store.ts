@@ -30,6 +30,7 @@ import {
 import { roleRefusal } from "../domain/workspace-roles.ts";
 import { checkCanOwnWorkspace } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
+import { forgetMentionsOfDeleted } from "./mention-summary-store.ts";
 import { readWorkspaceRosterSnapshot } from "./roster-store.ts";
 import {
   accountNotifications,
@@ -140,17 +141,7 @@ export async function deleteWorkspace(
       ),
     )
     .returning({ id: workspaces.id });
-  // What it says about people goes at once. Its store publishes it again when it is restored.
-  const forgetMentions = db.delete(workspaceMentionSummaries).where(
-    inArray(
-      workspaceMentionSummaries.workspaceId,
-      db
-        .select({ id: workspaces.id })
-        .from(workspaces)
-        .where(and(eq(workspaces.id, remove.id), isNotNull(workspaces.deletedAt))),
-    ),
-  );
-  const [[written]] = await db.batch([markDeleted, forgetMentions]);
+  const [[written]] = await db.batch([markDeleted, forgetMentionsOfDeleted(db, remove.id)]);
   if (written) {
     const [row] = await deletedView(db, accountId, eq(workspaces.id, remove.id));
     if (row) return { ok: true, workspace: toDeletedWorkspace(row) };

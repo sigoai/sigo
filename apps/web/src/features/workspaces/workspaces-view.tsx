@@ -44,6 +44,7 @@ import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 import { workspaceTaskViewLink } from "./workspace-task-links.ts";
+import { WorkspaceWaitingMentions } from "./workspace-waiting-mentions.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import {
   WorkspacesForeignLoading,
@@ -371,6 +372,8 @@ function SignedInWorkspacesView({
           />
         )}
       </section>
+      {/* A list goes on behind it. */}
+      <WorkspaceWaitingMentions floats={activeTab === "Tasks" && !resource} />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}

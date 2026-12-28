@@ -5,6 +5,7 @@ import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
+import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
 import {
   searchDesktopPaletteItems,
@@ -21,6 +22,7 @@ interface SigoWindowCaretHelper {
 /**
  * Synchronizes native NSH Desktop preferences (`SyncPreferences`), shortcuts (`SyncShortcuts`),
  * focus/caret restoration (`FocusWebSurface`), Explainer summary (`ReportExplainerSummary`),
+ * who waits in Workspaces (`ReportWaitingMentions`),
  * Command palette search over loaded Tasks, Projects, Documents, and Explainers
  * (`PaletteSearchRequest`/`PaletteSearchResponse`), and `WebSurfaceReady`
  * over `sigo.desktop_bridge.v1`.
@@ -72,6 +74,12 @@ export function DesktopHostBridgeSync() {
       hasUnread: explainerHasUnread,
     });
   }, [desktopHost, explainerAccess.enabled, explainerCount, explainerHasUnread]);
+
+  const { mentions } = useAccountWorkspaceInbox(desktopHost !== undefined);
+  const mentionWaits = mentions && mentions.length > 0;
+  useEffect(() => {
+    if (mentionWaits !== undefined) desktopHost?.reportWaitingMentions(mentionWaits);
+  }, [desktopHost, mentionWaits]);
 
   useEffect(() => {
     if (!desktopHost) return;

@@ -151,6 +151,7 @@
         "tooling/tests/workspace-task-views.spec.ts": 5.64,
         "tooling/tests/workspace-tasks-acceptance.spec.ts": 16.96,
         "tooling/tests/workspace-tasks.spec.ts": 18.8,
+        "tooling/tests/workspace-waiting-mentions.spec.ts": 13.04,
         "tooling/tests/workspaces.spec.ts": 86.53
       }
     },
@@ -303,6 +304,7 @@
         "tooling/tests/workspace-task-views.spec.ts": 6.32,
         "tooling/tests/workspace-tasks-acceptance.spec.ts": 14.1,
         "tooling/tests/workspace-tasks.spec.ts": 21.7,
+        "tooling/tests/workspace-waiting-mentions.spec.ts": 13.04,
         "tooling/tests/workspaces.spec.ts": 109.06
       }
     }

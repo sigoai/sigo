@@ -80,7 +80,7 @@ export function TaskListCanvas({
       aria-label="Task groups"
       data-task-board-dragging={moves.dragId ? "true" : undefined}
       onScroll={onScroll}
-      className="min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 pb-6"
+      className="min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 pb-[calc(--spacing(6)+var(--waiting-card,0rem))]"
     >
       <Canvas height={totalHeight + (gap?.size ?? 0)}>
         <ListDragFeedback
