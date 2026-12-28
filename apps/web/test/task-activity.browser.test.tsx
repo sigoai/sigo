@@ -81,10 +81,12 @@ test("does not call anybody a former member before the members are known", async
   expect(activity().queryByText("Former member")).toBeNull();
 });
 
-test("has only the field when nothing was said", async () => {
+test("has only the field and `Follow` when nothing was said", async () => {
   await openTask([]);
   expect(activity().queryByRole("listitem")).toBeNull();
-  expect(activity().queryByRole("button")).toBeNull();
+  expect(activity().getAllByRole("button")).toEqual([
+    activity().getByRole("button", { name: "Follow" }),
+  ]);
   expect(field()).toBeVisible();
 });
 
