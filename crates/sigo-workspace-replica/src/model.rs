@@ -6,6 +6,14 @@ use crate::types::{
 };
 use sigo_service_client::Workspace;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkCheck {
+    Pending,
+    Active,
+    Rejected(String),
+    Ended(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncResult {
     Ok,

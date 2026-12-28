@@ -105,7 +105,15 @@ pub fn parse_task_identifier(raw: &str) -> Option<(String, i64)> {
 /// Validates a calendar date in `YYYY-MM-DD` format (rejecting impossible dates such as `2026-02-29`).
 pub fn is_valid_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
+    if bytes.len() != 10
+        || !bytes.iter().enumerate().all(|(index, byte)| {
+            if matches!(index, 4 | 7) {
+                *byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+    {
         return false;
     }
     let Ok(year) = value[0..4].parse::<i32>() else {

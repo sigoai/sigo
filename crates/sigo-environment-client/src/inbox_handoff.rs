@@ -505,7 +505,7 @@ pub(crate) fn map_inbox_entry_detail(
             .map(|loan| {
                 let bot = loan
                     .assignee
-                    .and_then(|assignee| assignee.into_bot())
+                    .and_then(sigo_protocol::terminals::v1::LocalTaskAssignee::into_bot)
                     .ok_or_else(|| {
                         CallError::invalid_response("A Lent terminal needs a Bot Assignee.")
                     })?;

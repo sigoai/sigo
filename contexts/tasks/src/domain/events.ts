@@ -109,7 +109,7 @@ export const taskEventPayloadSchema: z.ZodUnion<
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
 export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
 
-export const taskEventSchema: z.ZodObject<{
+const taskEventFields: z.ZodObject<{
   id: z.ZodString;
   taskId: z.ZodString;
   kind: typeof taskEventKindSchema;
@@ -140,12 +140,23 @@ export const taskEventSchema: z.ZodObject<{
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
+export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
+  ({ kind, payload }) => {
+    if (kind !== "work_started" && kind !== "work_ended") return true;
+    return (
+      payload !== undefined &&
+      "work" in payload &&
+      (kind === "work_ended" ? payload.outcome !== undefined : payload.outcome === undefined)
+    );
+  },
+  { path: ["payload"], message: "Invalid Task work event payload." },
+);
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
 // Only the Activity reader accepts future kinds. Never interpret their payload as a known action.
 type UnknownTaskEvent = Omit<TaskEvent, "kind"> & { kind: "unknown" };
 export const taskActivityEntrySchema: z.ZodType<TaskEvent | UnknownTaskEvent> = taskEventSchema.or(
-  taskEventSchema
+  taskEventFields
     .pick({ id: true, taskId: true, actorAccountId: true, actorName: true, createdAt: true })
     .extend({
       kind: z

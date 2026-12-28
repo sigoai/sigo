@@ -202,7 +202,7 @@ export function parseAssignee(value: string | null): TaskRow["assignee"] {
 }
 
 export function storeAssignee(value: TaskRow["assignee"]): string | null {
-  return value === null ? null : JSON.stringify(value);
+  return value === null ? null : JSON.stringify(taskAssigneeSchema.parse(value));
 }
 
 export function parseWork(work: string | null): TaskWork | undefined {

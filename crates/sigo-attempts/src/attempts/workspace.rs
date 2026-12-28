@@ -47,11 +47,18 @@ pub struct WorkspaceWrite {
 
 pub(super) struct WorkspaceTasks;
 
+pub enum WorkspaceWorkStatus {
+    Pending,
+    Active,
+    Rejected(String),
+    Ended(String),
+}
+
 pub trait WorkspaceWorkObserver: Send + Sync {
-    fn cancellation<'a>(
+    fn check<'a>(
         &'a self,
         work: &'a ActiveWorkspaceWork,
-    ) -> sigo_types::BoxFuture<'a, Option<String>>;
+    ) -> sigo_types::BoxFuture<'a, WorkspaceWorkStatus>;
 }
 
 pub struct ActiveWorkspaceWork {
@@ -60,6 +67,7 @@ pub struct ActiveWorkspaceWork {
     pub workspace: WorkspaceId,
     pub task: TaskId,
     pub work: crate::AttemptId,
+    settled: bool,
 }
 
 pub(super) fn keeps(conn: &Connection, task: &TaskId) -> rusqlite::Result<bool> {
@@ -70,9 +78,10 @@ pub(super) fn keeps(conn: &Connection, task: &TaskId) -> rusqlite::Result<bool> 
     )
 }
 
-pub(super) fn has_writes(conn: &Connection) -> rusqlite::Result<bool> {
+pub(super) fn has_pending_work(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM attempt_workspace_writes)",
+        "SELECT EXISTS (SELECT 1 FROM attempt_workspace_writes)
+           OR EXISTS (SELECT 1 FROM attempt_workspace_requirements WHERE start_settled = 0)",
         [],
         |row| row.get(0),
     )
@@ -219,22 +228,27 @@ impl Attempts {
             if reporting.is_some_and(|id| *id != item.work) {
                 continue;
             }
-            if let Some(reason) = observer.cancellation(item).await {
-                self.cancel_workspace_work(item.work.clone(), reason)
-                    .await?;
+            match observer.check(item).await {
+                WorkspaceWorkStatus::Pending => (),
+                WorkspaceWorkStatus::Active if item.settled => (),
+                status => {
+                    self.settle_workspace_work(item.work.clone(), status)
+                        .await?;
+                }
             }
         }
         Ok(!active.is_empty())
     }
 
-    /// The durable Attempt is the watch list. Wait for the Host to own the
-    /// start before interpreting an absent work record as a cancellation.
+    /// A report releases the terminal immediately. Keep watching its start until
+    /// the Service decides it, including when both writes have left this store.
     async fn active_workspace_work(&self) -> Result<Vec<ActiveWorkspaceWork>, AttemptsError> {
         self.snapshot(|_, conn| {
             let mut query = conn.prepare_cached(
-                "SELECT service, account_id, workspace_id, remote_task_id, a.id
+                "SELECT service, account_id, workspace_id, remote_task_id, a.id, r.start_settled
                  FROM attempt_history a JOIN attempt_workspace_tasks USING (task_id)
-                 WHERE a.ended_at IS NULL AND NOT EXISTS (
+                 JOIN attempt_workspace_requirements r ON r.task_id = a.task_id AND r.version = a.requirements_version
+                 WHERE (a.ended_at IS NULL OR r.start_settled = 0) AND NOT EXISTS (
                     SELECT 1 FROM attempt_workspace_writes WHERE mutation_id = a.id
                  )",
             )?;
@@ -245,6 +259,7 @@ impl Attempts {
                     workspace: sigo_store::row_id(row, 2)?,
                     task: sigo_store::row_id(row, 3)?,
                     work: sigo_store::row_id(row, 4)?,
+                    settled: row.get(5)?,
                 })
             })?;
             Ok(rows.collect::<Result<_, _>>()?)
@@ -252,25 +267,54 @@ impl Attempts {
         .await
     }
 
-    async fn cancel_workspace_work(
+    async fn settle_workspace_work(
         &self,
         work: crate::AttemptId,
-        reason: String,
+        status: WorkspaceWorkStatus,
     ) -> Result<(), AttemptsError> {
         self.transaction(move |this, tx, now| {
-            let task: Option<TaskId> = tx.query_row(
-                "SELECT task_id FROM attempt_history JOIN attempt_workspace_tasks USING (task_id)
-                 WHERE id = ?1 AND ended_at IS NULL",
-                [work.as_str()], |row| sigo_store::row_id(row, 0),
-            ).optional()?;
-            let Some(task) = task else { return Ok(()) };
-            let (state, _) = this.read_in(tx, &task)?;
-            let Some(AttemptTerminal::Lent(terminal)) = state.attempt(&work).map(|a| &a.terminal) else {
-                return Err(AttemptsError::NotFound);
+            let (task, ended, settled): (TaskId, bool, bool) = tx.query_row(
+                "SELECT a.task_id, a.ended_at IS NOT NULL, r.start_settled
+                 FROM attempt_history a JOIN attempt_workspace_requirements r
+                   ON r.task_id = a.task_id AND r.version = a.requirements_version
+                 WHERE a.id = ?1",
+                [work.as_str()], |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            if ended && settled {
+                return Ok(());
+            }
+            let reason = match status {
+                WorkspaceWorkStatus::Pending => return Ok(()),
+                WorkspaceWorkStatus::Active => None,
+                WorkspaceWorkStatus::Ended(_) if ended => None,
+                WorkspaceWorkStatus::Ended(reason) | WorkspaceWorkStatus::Rejected(reason) => Some(reason),
             };
-            this.apply_in(tx, &task, EventId::new(format!("workspace-canceled:{}", work.as_str())),
-                AttemptInput::Owner(OwnerCommand::ReleaseTerminal {terminal: terminal.clone()}), now)?;
-            tx.execute("UPDATE attempt_workspace_requirements SET cancellation_reason = ?2
+            if reason.is_some() && ended {
+                // Correct only the provisional report, even if the terminal has
+                // started another Attempt since then.
+                tx.execute(
+                    "UPDATE attempt_history SET ending = ?2 WHERE id = ?1 AND ended_at IS NOT NULL",
+                    params![work.as_str(), super::rows::json(&crate::AttemptEnd::Canceled)?],
+                )?;
+                tx.execute(
+                    "DELETE FROM attempt_workspace_writes WHERE task_id = ?1
+                     AND mutation = 'tasks.endWork' AND json_extract(payload, '$.workId') = ?2",
+                    params![task.as_str(), work.as_str()],
+                )?;
+            } else if reason.is_some() {
+                let (state, _) = this.read_in(tx, &task)?;
+                let Some(AttemptTerminal::Lent(terminal)) = state.attempt(&work).map(|a| &a.terminal) else {
+                    return Err(AttemptsError::NotFound);
+                };
+                this.apply_in(
+                    tx,
+                    &task,
+                    EventId::new(format!("workspace-canceled:{}", work.as_str())),
+                    AttemptInput::Owner(OwnerCommand::ReleaseTerminal { terminal: terminal.clone() }),
+                    now,
+                )?;
+            }
+            tx.execute("UPDATE attempt_workspace_requirements SET start_settled = 1, cancellation_reason = ?2
                 WHERE task_id = ?1 AND version = (SELECT requirements_version FROM attempt_history WHERE id = ?3)",
                 params![task.as_str(), reason, work.as_str()])?;
             Ok(())
@@ -337,33 +381,36 @@ impl Attempts {
         }).await
     }
 
-    pub async fn next_workspace_write(&self) -> Result<Option<WorkspaceWrite>, AttemptsError> {
+    /// Each linked Account and Workspace has its own FIFO. A failed handoff
+    /// stays at the head of its scope across restarts.
+    pub async fn pending_workspace_writes(&self) -> Result<Vec<WorkspaceWrite>, AttemptsError> {
         self.snapshot(|_, conn| {
-            let row = conn
-                .query_row(
-                    "SELECT service, account_id, workspace_id, mutation_id, mutation, payload
+            let mut query = conn.prepare_cached(
+                "SELECT service, account_id, workspace_id, mutation_id, mutation, payload
                  FROM attempt_workspace_writes JOIN attempt_workspace_tasks USING (task_id)
-                 ORDER BY position LIMIT 1",
-                    [],
-                    |row| {
-                        Ok(WorkspaceWrite {
-                            service: row.get(0)?,
-                            account: sigo_store::row_id(row, 1)?,
-                            workspace: sigo_store::row_id(row, 2)?,
-                            id: sigo_store::row_id(row, 3)?,
-                            mutation: row.get(4)?,
-                            payload: super::evidence_rows::parsed(row, 5)?,
-                        })
-                    },
-                )
-                .optional()?;
-            Ok(row)
+                 WHERE position IN (
+                    SELECT MIN(position) FROM attempt_workspace_writes
+                    JOIN attempt_workspace_tasks USING (task_id)
+                    GROUP BY service, account_id, workspace_id
+                 ) ORDER BY position",
+            )?;
+            let rows = query.query_map([], |row| {
+                Ok(WorkspaceWrite {
+                    service: row.get(0)?,
+                    account: sigo_store::row_id(row, 1)?,
+                    workspace: sigo_store::row_id(row, 2)?,
+                    id: sigo_store::row_id(row, 3)?,
+                    mutation: row.get(4)?,
+                    payload: super::evidence_rows::parsed(row, 5)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<_, _>>()?)
         })
         .await
     }
 
     pub async fn ack_workspace_write(&self, id: WorkspaceMutationId) -> Result<(), AttemptsError> {
-        self.store(move |_, tx, _| {
+        self.transaction(move |_, tx, _| {
             tx.execute(
                 "DELETE FROM attempt_workspace_writes WHERE mutation_id = ?1",
                 [id.as_str()],

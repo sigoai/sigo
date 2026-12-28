@@ -1,7 +1,7 @@
 //! Native Workspace Task start and the Runtime's private outbox handoff.
 use std::sync::Arc;
 
-use sigo_workspace_replica::WorkspaceReplicaManager;
+use sigo_workspace_replica::{WorkCheck, WorkspaceReplicaManager};
 
 pub(crate) struct WorkspaceWork(pub WorkspaceReplicaManager);
 
@@ -9,7 +9,10 @@ impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
     fn check(
         &self,
         request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
-    ) -> sigo_types::BoxFuture<'_, Result<Option<String>, sigo_rpc::Trailer>> {
+    ) -> sigo_types::BoxFuture<
+        '_,
+        Result<sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse, sigo_rpc::Trailer>,
+    > {
         Box::pin(async move {
             let invalid = |_| {
                 sigo_rpc::Trailer::error(
@@ -18,7 +21,8 @@ impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
                     "Invalid Workspace work identity.",
                 )
             };
-            self.0
+            let status = self
+                .0
                 .check_work(
                     &request.service,
                     &request.account_id.parse().map_err(invalid)?,
@@ -27,7 +31,17 @@ impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
                     &request.work_id.parse().map_err(invalid)?,
                 )
                 .await
-                .map_err(|err| sigo_types::error::DomainError::from(err).into())
+                .map_err(sigo_types::error::DomainError::from)?;
+            let (start_accepted, cancellation_reason) = match status {
+                WorkCheck::Pending => (false, None),
+                WorkCheck::Active => (true, None),
+                WorkCheck::Rejected(reason) => (false, Some(reason)),
+                WorkCheck::Ended(reason) => (true, Some(reason)),
+            };
+            Ok(sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse {
+                start_accepted,
+                cancellation_reason,
+            })
         })
     }
 

@@ -422,52 +422,67 @@ workTest(
   },
 );
 
-workTest(
-  "an offline start loses to another computer and its report names the winner",
-  async (work) => {
-    const { first, service, start, report, stop, restart, task, mutate, env, call, events } = work;
-    const other = {
-      ...env,
-      SIGO_STATE_DIR: join(env.HOME, "other"),
-      SIGO_COMPUTER_NAME: "Ada's Mac",
-    };
-    const linked = runSigoCapture(other, ["computer", "link"]);
-    expect(linked.code, linked.output).toBe(0);
-    const list = runSigoCapture(other, ["computer", "list", "--json"]);
-    const computers = z
-      .object({ computers: z.array(z.object({ id: z.string(), local: z.boolean() })) })
-      .parse(JSON.parse(list.stdout)).computers;
-    const environmentId = z.string().parse(computers.find((c) => c.local)?.id);
-    let token = "";
-    await service.restart(async () => {
-      token = await start("PAY-1", "Reconcile payments");
-      await stop();
-    });
-    await mutate("tasks.startWork", {
-      taskId: first,
-      environmentId,
-      agentName: "Claude Code",
-      startedAt: Date.now(),
-    });
-    const winner = (await task(first)).work;
-    expect(winner).toMatchObject({ environmentId });
-    await restart();
-    const message = `This Task is already being worked on ${winner?.environmentName}.`;
-    await expect.poll(() => work.cli("task", "view", "PAY-1").stdout).toContain("Claude Code");
-    const refused = await report(token, "--done");
-    expect(refused.code).toBe(1);
-    expect(refused.text).toContain(message);
-    expect(refused.text).toContain("Stop working on this Task and do not report it again.");
-    const again = await call("task", "start", "PAY-1", "--json");
-    expect(again.code).toBe(1);
-    expect(JSON.parse(again.text)).toEqual({
-      schemaVersion: 1,
-      type: "error",
-      error: { code: "failed", message, next: "Wait for that computer to finish, then try again." },
-    });
-    expect((await events(first)).filter((e) => e.kind.startsWith("work_"))).toMatchObject([
-      { kind: "work_started", payload: { work: winner } },
-    ]);
-    await start("PAY-2", "Check receipts");
-  },
-);
+for (const reported of [false, true]) {
+  workTest(
+    reported
+      ? "a reported offline start loses after restart and names the winner"
+      : "an offline start loses to another computer and its report names the winner",
+    async (work) => {
+      const { first, service, start, report, stop, restart, task, mutate, env, call, events } =
+        work;
+      const other = {
+        ...env,
+        SIGO_STATE_DIR: join(env.HOME, "other"),
+        SIGO_COMPUTER_NAME: "Ada's Mac",
+      };
+      const linked = runSigoCapture(other, ["computer", "link"]);
+      expect(linked.code, linked.output).toBe(0);
+      const list = runSigoCapture(other, ["computer", "list", "--json"]);
+      const computers = z
+        .object({ computers: z.array(z.object({ id: z.string(), local: z.boolean() })) })
+        .parse(JSON.parse(list.stdout)).computers;
+      const environmentId = z.string().parse(computers.find((c) => c.local)?.id);
+      let token = "";
+      await service.restart(async () => {
+        token = await start("PAY-1", "Reconcile payments");
+        if (reported) expect((await report(token, "--done")).code).toBe(0);
+        await stop();
+      });
+      await mutate("tasks.startWork", {
+        taskId: first,
+        environmentId,
+        agentName: "Claude Code",
+        startedAt: Date.now(),
+      });
+      const winner = (await task(first)).work;
+      expect(winner).toMatchObject({ environmentId });
+      await restart();
+      const message = `This Task is already being worked on ${winner?.environmentName}.`;
+      await expect.poll(() => work.cli("task", "view", "PAY-1").stdout).toContain("Claude Code");
+      if (reported) {
+        await expect
+          .poll(async () => (await report(token, "--done")).text, { timeout: 20_000 })
+          .toContain(message);
+      }
+      const refused = await report(token, "--done");
+      expect(refused.code).toBe(1);
+      expect(refused.text).toContain(message);
+      expect(refused.text).toContain("Stop working on this Task and do not report it again.");
+      const again = await call("task", "start", "PAY-1", "--json");
+      expect(again.code).toBe(1);
+      expect(JSON.parse(again.text)).toEqual({
+        schemaVersion: 1,
+        type: "error",
+        error: {
+          code: "failed",
+          message,
+          next: "Wait for that computer to finish, then try again.",
+        },
+      });
+      expect((await events(first)).filter((e) => e.kind.startsWith("work_"))).toMatchObject([
+        { kind: "work_started", payload: { work: winner } },
+      ]);
+      await start("PAY-2", "Check receipts");
+    },
+  );
+}

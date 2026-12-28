@@ -78,23 +78,35 @@ impl WorkspaceReplicaStore {
         &self,
         scope: &WorkspaceReplicaScope,
     ) -> Result<Option<OutboxEntry>, StoreError> {
+        Ok(self.pending_mutations(scope).await?.into_iter().next())
+    }
+
+    /// Preserve order within each Workspace while allowing other Workspaces
+    /// to make progress during a retry.
+    pub async fn pending_mutations(
+        &self,
+        scope: &WorkspaceReplicaScope,
+    ) -> Result<Vec<OutboxEntry>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         self.backend.read(move |conn| {
             if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
-                return Ok(None);
+                return Ok(Vec::new());
             }
             let mut stmt = conn.prepare(
                 "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
                  FROM replica_outbox
-                 WHERE scope_id = ?1 AND finished_at IS NULL
-                 ORDER BY position LIMIT 1",
+                 WHERE position IN (
+                    SELECT MIN(position) FROM replica_outbox
+                    WHERE scope_id = ?1 AND finished_at IS NULL GROUP BY workspace_id
+                 ) ORDER BY position",
             )?;
             let mut rows = stmt.query(params![scope_id])?;
-            match rows.next()? {
-                Some(row) => Ok(Some(parse_outbox_row(row)?)),
-                None => Ok(None),
+            let mut entries = Vec::new();
+            while let Some(row) = rows.next()? {
+                entries.push(parse_outbox_row(row)?);
             }
+            Ok(entries)
         }).await
     }
     /// Withdraws a queued mutation that the Service has not accepted.

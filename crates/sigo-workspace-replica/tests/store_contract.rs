@@ -142,6 +142,36 @@ fn task_writes_reject_unknown_fields_and_invalid_values_before_queueing() {
             json!({"id":"a","labelIds":["bug"]}),
             "labelIds",
         ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"  ", "title":"Title"}),
+            "id",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","parentTaskId":"  "}),
+            "parentTaskId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","projectId":"\t"}),
+            "projectId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","statusId":" "}),
+            "statusId",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","dueDate":"0099-01-01"}),
+            "dueDate",
+        ),
+        (
+            UPDATE_TASK_MUTATION,
+            json!({"id":"a","dueDate":"+100-01-01"}),
+            "dueDate",
+        ),
         (UPDATE_TASK_MUTATION, json!({"id":"a"}), "field"),
         (
             COMMENT_TASK_MUTATION,
@@ -1446,4 +1476,72 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         .unwrap();
     assert!(kept.contains("Edited before the update"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn workspace_heads_survive_restart_and_rejection_is_visible_before_the_first_pull() {
+    let dir = temp_state_dir("sigo-work-heads");
+    let scope = WorkspaceReplicaScope {
+        service: "http://127.0.0.1:4000".into(),
+        account_id: acct("acct-a"),
+        receipt_id: Some("receipt-a".parse().unwrap()),
+    };
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    store
+        .save_catalog(
+            &scope,
+            vec![
+                sample_workspace("pay", "PAY", "Payments", WorkspaceRole::Owner),
+                sample_workspace("ops", "OPS", "Operations", WorkspaceRole::Owner),
+            ],
+        )
+        .await
+        .unwrap();
+    for (workspace, id) in [("pay", "one"), ("pay", "two"), ("ops", "three")] {
+        let mutation = ReplicaMutation {
+            mutation_id: id.parse().unwrap(),
+            mutation_type: "tasks.startWork".into(),
+            payload: json!({"taskId":"task","agentName":"Claude Code","environmentId":"mac","startedAt":1}),
+        };
+        store
+            .enqueue(&scope, &workspace.parse().unwrap(), mutation)
+            .await
+            .unwrap();
+    }
+    store.close().await;
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    let entries = store.pending_mutations(&scope).await.unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].mutation.mutation_id.as_str(), "one");
+    let other = &entries[1];
+    assert_eq!(other.mutation.mutation_id.as_str(), "three");
+    let reason = "This Task is already being worked on Office PC.";
+    store
+        .finish_mutation(
+            &scope,
+            other,
+            MutationOutcome::Rejected {
+                code: "usage".into(),
+                message: Some(reason.into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .check_work(
+                &scope,
+                &other.workspace_id,
+                &"task".parse().unwrap(),
+                &other.mutation.mutation_id
+            )
+            .await
+            .unwrap(),
+        WorkCheck::Rejected(reason.into())
+    );
+    assert_eq!(store.pending_mutations(&scope).await.unwrap().len(), 1);
 }

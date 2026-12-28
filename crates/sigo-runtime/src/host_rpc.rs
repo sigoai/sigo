@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use sigo_bots::SavedCoreSelectionPort;
+use sigo_bots::{SavedCoreSelectionPort, WorkspaceWorkStatus};
 use sigo_channel::session::MuxSession;
 use sigo_protocol::runtime::v1::{
     AuthorizeRelayRequestRequest, GetLinkedIdentityRequest, GetSavedCoreSocketRequest,
@@ -24,65 +24,69 @@ impl HostClient {
         attempts: sigo_bots::Attempts,
         stop: tokio_util::sync::CancellationToken,
     ) {
+        tokio::select! {
+            () = stop.cancelled() => {}
+            () = self.transfer_work(&attempts) => {}
+            () = self.reconcile_work(&attempts) => {}
+        }
+    }
+
+    async fn reconcile_work(&self, attempts: &sigo_bots::Attempts) {
         let mut changes = attempts.watch_changes();
         loop {
+            let active = attempts
+                .reconcile_workspace_work(self, None)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "Workspace work will be checked again");
+                    true
+                });
             tokio::select! {
-                () = stop.cancelled() => return,
-                result = self.transfer_work(&attempts) => match result {
-                    Ok(true) => {},
-                    Ok(false) => {
-                        let active = match attempts.reconcile_workspace_work(self.as_ref(), None).await {
-                            Ok(active) => active,
-                            Err(error) => {
-                                tracing::warn!(%error, "Workspace work will be checked again");
-                                true
-                            }
-                        };
-                        tokio::select! {
-                            () = stop.cancelled() => return,
-                            _ = changes.changed() => {}
-                            () = tokio::time::sleep(std::time::Duration::from_secs(2)), if active => {}
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "Workspace work is still queued for the Host");
-                        tokio::select! {
-                            () = stop.cancelled() => return,
-                            () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
-                        }
-                    }
-                }
+                _ = changes.changed() => {}
+                () = tokio::time::sleep(std::time::Duration::from_secs(2)), if active => {}
             }
         }
     }
 
-    async fn transfer_work(
+    async fn transfer_work(&self, attempts: &sigo_bots::Attempts) {
+        let mut changes = attempts.watch_changes();
+        loop {
+            let pending = self
+                .transfer_scope_heads(attempts)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "Workspace work is still queued for the Host");
+                    true
+                });
+            tokio::select! {
+                _ = changes.changed() => {}
+                () = tokio::time::sleep(std::time::Duration::from_secs(2)), if pending => {}
+            }
+        }
+    }
+
+    async fn transfer_scope_heads(
         &self,
         attempts: &sigo_bots::Attempts,
     ) -> Result<bool, sigo_bots::AttemptsError> {
-        let Some(write) = attempts.next_workspace_write().await? else {
-            return Ok(false);
-        };
-        let request = sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest {
-            service: write.service,
-            account_id: write.account.to_string(),
-            workspace_id: write.workspace.to_string(),
-            mutation_id: write.id.to_string(),
-            mutation_type: write.mutation,
-            payload_json: write.payload.to_string(),
-        };
-        self.0
-            .queue_workspace_work(&request, options())
-            .await
-            .map_err(|_| {
-                sigo_bots::AttemptsError::Task(sigo_types::error::DomainError::new(
-                    sigo_types::error::ErrorKind::Unavailable,
-                    sigo_types::error::codes::UNAVAILABLE,
-                    "The Host has not accepted this Workspace write yet.",
-                ))
-            })?;
-        attempts.ack_workspace_write(write.id).await?;
-        Ok(true)
+        let writes = attempts.pending_workspace_writes().await?;
+        let pending = !writes.is_empty();
+        for write in writes {
+            let request = sigo_protocol::runtime::v1::QueueWorkspaceWorkRequest {
+                service: write.service,
+                account_id: write.account.to_string(),
+                workspace_id: write.workspace.to_string(),
+                mutation_id: write.id.to_string(),
+                mutation_type: write.mutation,
+                payload_json: write.payload.to_string(),
+            };
+            if let Err(error) = self.0.queue_workspace_work(&request, options()).await {
+                tracing::warn!(%error, "Workspace write will be retried");
+                continue;
+            }
+            attempts.ack_workspace_write(write.id).await?;
+        }
+        Ok(pending)
     }
 
     pub(crate) fn new(session: MuxSession) -> Self {
@@ -104,10 +108,10 @@ fn unavailable(_: RpcError) -> ServiceError {
 }
 
 impl sigo_bots::WorkspaceWorkObserver for HostClient {
-    fn cancellation<'a>(
+    fn check<'a>(
         &'a self,
         item: &'a sigo_bots::ActiveWorkspaceWork,
-    ) -> BoxFuture<'a, Option<String>> {
+    ) -> BoxFuture<'a, WorkspaceWorkStatus> {
         Box::pin(async move {
             let request = sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest {
                 service: item.service.clone(),
@@ -117,11 +121,15 @@ impl sigo_bots::WorkspaceWorkObserver for HostClient {
                 work_id: item.work.to_string(),
             };
             // An unavailable Host proves nothing about the work.
-            self.0
-                .check_workspace_work(&request, options())
-                .await
-                .ok()?
-                .cancellation_reason
+            let Ok(response) = self.0.check_workspace_work(&request, options()).await else {
+                return WorkspaceWorkStatus::Pending;
+            };
+            match (response.start_accepted, response.cancellation_reason) {
+                (false, None) => WorkspaceWorkStatus::Pending,
+                (true, None) => WorkspaceWorkStatus::Active,
+                (false, Some(reason)) => WorkspaceWorkStatus::Rejected(reason),
+                (true, Some(reason)) => WorkspaceWorkStatus::Ended(reason),
+            }
         })
     }
 }

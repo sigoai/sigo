@@ -40,7 +40,7 @@ pub use manager::WorkspaceReplicaManager;
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
     ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,
-    TaskViewSnapshot,
+    TaskViewSnapshot, WorkCheck,
 };
 pub use mutations::{
     CacheInfo, MutationOutcome, OutboxEntry, ReplicaChange, ReplicaEntity, ReplicaMutation,

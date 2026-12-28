@@ -73,16 +73,6 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
       },
     );
   }
-  const assignee = parseAssignee(task.assignee);
-  const accountId = assigneeAccountId(assignee);
-  if (assignee !== null && accountId !== ctx.actorAccountId) {
-    const name = accountId ? (ctx.getMember(accountId)?.name ?? accountId) : "a Bot";
-    throw new WorkspaceStoreError("CONFLICT", `This Task is assigned to ${name}.`, {
-      reason: "task_assigned_elsewhere",
-      assigneeName: name,
-    });
-  }
-
   const active = parseWork(task.work_json);
   // Activity survives the kernel's mutation receipt retention window.
   const previous = ctx.tx.get(
@@ -112,6 +102,16 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
       },
     );
   }
+  const assignee = parseAssignee(task.assignee);
+  const accountId = assigneeAccountId(assignee);
+  if (assignee !== null && accountId !== ctx.actorAccountId) {
+    const name = accountId ? (ctx.getMember(accountId)?.name ?? accountId) : "a Bot";
+    throw new WorkspaceStoreError("CONFLICT", `This Task is assigned to ${name}.`, {
+      reason: "task_assigned_elsewhere",
+      assigneeName: name,
+    });
+  }
+
   const first = !ctx.tx.get(
     "SELECT 1 FROM task_events WHERE task_id = ? AND kind = 'work_started'",
     taskId,

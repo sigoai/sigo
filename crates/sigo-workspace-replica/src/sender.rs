@@ -1,8 +1,10 @@
 //! Background outbox delivery loop sending persisted Workspace mutations over HTTP
 //! (`POST /v1/workspaces/:id/sync/rpc/mutate`) without opening live WebSocket subscriptions.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::Instant;
 
 use sigo_service_client::WorkspaceMutateInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -91,11 +93,42 @@ where
         return Ok(());
     };
 
-    let mut retry_ms = INITIAL_RETRY_MS;
+    let mut retries = HashMap::new();
     while !cancel.is_cancelled() && can_send().await {
-        let Ok(Some(entry)) = store.next_mutation(&credential.scope).await else {
+        let Ok(entries) = store.pending_mutations(&credential.scope).await else {
             return Ok(());
         };
+        let now = Instant::now();
+        let Some(entry) = entries.iter().find(|entry| {
+            retries
+                .get(&entry.workspace_id)
+                .is_none_or(|(until, _)| *until <= now)
+        }) else {
+            let Some(until) = entries
+                .iter()
+                .filter_map(|entry| retries.get(&entry.workspace_id))
+                .map(|(until, _)| *until)
+                .min()
+            else {
+                return Ok(());
+            };
+            tokio::select! {
+                () = tokio::time::sleep_until(until) => {}
+                () = wake.notified() => {}
+                () = cancel.cancelled() => return Ok(()),
+            }
+            continue;
+        };
+        let retry_ms = retries
+            .get(&entry.workspace_id)
+            .map_or(INITIAL_RETRY_MS, |(_, delay)| *delay);
+        retries.insert(
+            entry.workspace_id.clone(),
+            (
+                now + Duration::from_millis(retry_ms),
+                (retry_ms * 2).min(MAX_RETRY_MS),
+            ),
+        );
 
         if let Some(first_attempt_at) = entry.first_attempt_at
             && SystemClock.now().0 - first_attempt_at
@@ -104,7 +137,7 @@ where
             let _ = store
                 .finish_mutation(
                     &credential.scope,
-                    &entry,
+                    entry,
                     MutationOutcome::Rejected {
                         code: "unconfirmed".to_owned(),
                         message: None,
@@ -114,7 +147,7 @@ where
             continue;
         }
 
-        match store.begin_attempt(&credential.scope, &entry).await {
+        match store.begin_attempt(&credential.scope, entry).await {
             Ok(true) => {}
             _ => continue,
         }
@@ -134,19 +167,13 @@ where
             Ok(ack) => {
                 if ack.mutation_id != entry.mutation.mutation_id {
                     // Treat malformed acknowledgement as transient retryable failure.
-                    tokio::select! {
-                        () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-                        () = wake.notified() => {}
-                        () = cancel.cancelled() => return Ok(()),
-                    }
-                    retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
                     continue;
                 }
                 if !cancel.is_cancelled() {
                     let _ = store
                         .finish_mutation(
                             &credential.scope,
-                            &entry,
+                            entry,
                             MutationOutcome::Confirmed {
                                 seq: ack.seq,
                                 result: ack.result,
@@ -154,7 +181,7 @@ where
                         )
                         .await;
                 }
-                retry_ms = INITIAL_RETRY_MS;
+                retries.remove(&entry.workspace_id);
             }
             Err(err) => {
                 if cancel.is_cancelled() {
@@ -165,17 +192,10 @@ where
                 }
                 if let Some(rejected) = classify_rejection(&err, &entry.mutation.mutation_type) {
                     let _ = store
-                        .finish_mutation(&credential.scope, &entry, rejected)
+                        .finish_mutation(&credential.scope, entry, rejected)
                         .await;
-                    retry_ms = INITIAL_RETRY_MS;
-                    continue;
+                    retries.remove(&entry.workspace_id);
                 }
-                tokio::select! {
-                    () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-                    () = wake.notified() => {}
-                    () = cancel.cancelled() => return Ok(()),
-                }
-                retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
             }
         }
     }

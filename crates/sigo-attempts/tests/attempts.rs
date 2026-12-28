@@ -272,7 +272,7 @@ async fn supervision_survives_restart_and_a_stale_answer_cannot_be_sent() {
         .await
         .unwrap();
     let answer = Input::Supervisor(Bot::Answer {
-        request,
+        request: request.clone(),
         answer: sigo_attempts::SupervisorAnswer::Reply(sigo_attempts::AgentReply::Option(0)),
     });
     bench.apply("t1", "answer", answer.clone()).await.unwrap();
@@ -283,7 +283,14 @@ async fn supervision_survives_restart_and_a_stale_answer_cannot_be_sent() {
     let bench = bench.restart().await;
     let executor = working_executor();
     bench.carry_out("t1", &executor).await;
-    assert!(executor.effects().is_empty());
+    assert_eq!(
+        executor.effects(),
+        [Effect::AskOwner(OwnerDecision::Question(request.clone()))]
+    );
+    assert_eq!(
+        bench.work("t1").await.open_decisions(),
+        [OwnerDecision::Question(request)]
+    );
     assert_eq!(
         bench.attempts.supervisor_for(&task("t1")).await.unwrap(),
         LocalAssignee::Person
@@ -306,7 +313,7 @@ async fn supervision_survives_restart_and_a_stale_answer_cannot_be_sent() {
     );
     assert!(matches!(
         bench.apply("t1", "late", answer).await,
-        Err(AttemptsError::Refused(Refused::StaleRequest))
+        Err(AttemptsError::Refused(Refused::NotAskedOfYou))
     ));
     assert_eq!(
         bench.work("t1").await.unfinished_attempt().unwrap().id,
@@ -1106,9 +1113,11 @@ async fn workspace_start_survives_restart_and_reissues_only_the_original_work() 
     assert_eq!(first.requirements.description.as_str(), request.description);
     let queued = bench
         .attempts
-        .next_workspace_write()
+        .pending_workspace_writes()
         .await
         .unwrap()
+        .into_iter()
+        .next()
         .unwrap();
     assert_eq!(queued.mutation, "tasks.startWork");
     assert_eq!(
@@ -1148,9 +1157,11 @@ async fn workspace_start_survives_restart_and_reissues_only_the_original_work() 
     assert_eq!(
         bench
             .attempts
-            .next_workspace_write()
+            .pending_workspace_writes()
             .await
             .unwrap()
+            .into_iter()
+            .next()
             .unwrap(),
         queued
     );
@@ -1158,10 +1169,10 @@ async fn workspace_start_survives_restart_and_reissues_only_the_original_work() 
     assert!(
         bench
             .attempts
-            .next_workspace_write()
+            .pending_workspace_writes()
             .await
             .unwrap()
-            .is_none()
+            .is_empty()
     );
 }
 
@@ -1176,9 +1187,11 @@ async fn losing_workspace_work_records_only_one_end_and_no_decision() {
     let work = bench.attempts.running().await.unwrap().pop().unwrap();
     let start = bench
         .attempts
-        .next_workspace_write()
+        .pending_workspace_writes()
         .await
         .unwrap()
+        .into_iter()
+        .next()
         .unwrap();
     bench
         .attempts
@@ -1209,9 +1222,11 @@ async fn losing_workspace_work_records_only_one_end_and_no_decision() {
     ));
     let end = bench
         .attempts
-        .next_workspace_write()
+        .pending_workspace_writes()
         .await
         .unwrap()
+        .into_iter()
+        .next()
         .unwrap();
     assert_eq!(end.mutation, "tasks.endWork");
     assert_eq!(end.payload["workId"], start.id.as_str());
@@ -1220,10 +1235,10 @@ async fn losing_workspace_work_records_only_one_end_and_no_decision() {
     assert!(
         bench
             .attempts
-            .next_workspace_write()
+            .pending_workspace_writes()
             .await
             .unwrap()
-            .is_none()
+            .is_empty()
     );
 }
 
@@ -1268,9 +1283,11 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
         );
         let start = bench
             .attempts
-            .next_workspace_write()
+            .pending_workspace_writes()
             .await
             .unwrap()
+            .into_iter()
+            .next()
             .unwrap();
         bench
             .attempts
@@ -1279,9 +1296,11 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
             .unwrap();
         let end = bench
             .attempts
-            .next_workspace_write()
+            .pending_workspace_writes()
             .await
             .unwrap()
+            .into_iter()
+            .next()
             .unwrap();
         assert_ne!(start.id, end.id);
         assert_eq!(end.mutation, "tasks.endWork");
@@ -1295,21 +1314,159 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
         assert_eq!(
             bench
                 .attempts
-                .next_workspace_write()
+                .pending_workspace_writes()
                 .await
                 .unwrap()
+                .into_iter()
+                .next()
                 .unwrap(),
             end
         );
         bench.attempts.ack_workspace_write(end.id).await.unwrap();
+        assert!(sigo_host_state::has_unfinished_attempts(&bench.dir));
+        bench
+            .attempts
+            .reconcile_workspace_work(&AcceptedStart, None)
+            .await
+            .unwrap();
+        assert_eq!(bench.attempts.read(&work.task).await.unwrap().0, state);
         assert!(!sigo_host_state::has_unfinished_attempts(&bench.dir));
         assert!(
             bench
                 .attempts
-                .next_workspace_write()
+                .pending_workspace_writes()
                 .await
                 .unwrap()
-                .is_none()
+                .is_empty()
         );
     }
+}
+
+struct AcceptedStart;
+impl sigo_attempts::WorkspaceWorkObserver for AcceptedStart {
+    fn check<'a>(
+        &'a self,
+        _: &'a sigo_attempts::ActiveWorkspaceWork,
+    ) -> sigo_types::BoxFuture<'a, sigo_attempts::WorkspaceWorkStatus> {
+        Box::pin(async { sigo_attempts::WorkspaceWorkStatus::Ended("The work finished.".into()) })
+    }
+}
+
+struct RefusedStart;
+
+impl sigo_attempts::WorkspaceWorkObserver for RefusedStart {
+    fn check<'a>(
+        &'a self,
+        _: &'a sigo_attempts::ActiveWorkspaceWork,
+    ) -> sigo_types::BoxFuture<'a, sigo_attempts::WorkspaceWorkStatus> {
+        Box::pin(async {
+            sigo_attempts::WorkspaceWorkStatus::Rejected(
+                "This Task is already being worked on Office PC.".into(),
+            )
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_refused_offline_start_supersedes_a_report_even_after_restart() {
+    let bench = Bench::new().await;
+    let started = bench
+        .attempts
+        .start_workspace(workspace_request())
+        .await
+        .unwrap();
+    let work = bench.attempts.running().await.unwrap().pop().unwrap();
+    bench
+        .attempts
+        .report(&started.token, "Blocked".into(), None)
+        .await
+        .unwrap();
+    let start = bench
+        .attempts
+        .pending_workspace_writes()
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    bench.attempts.ack_workspace_write(start.id).await.unwrap();
+    let end = bench
+        .attempts
+        .pending_workspace_writes()
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    bench.attempts.ack_workspace_write(end.id).await.unwrap();
+    let bench = bench.restart().await;
+    bench
+        .attempts
+        .reconcile_workspace_work(&RefusedStart, None)
+        .await
+        .unwrap();
+    let (state, _) = bench.attempts.read(&work.task).await.unwrap();
+    assert_eq!(state.attempts[0].status, Status::Ended(End::Canceled));
+    let error = bench
+        .attempts
+        .reporting(&started.token)
+        .await
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("Office PC"), "{error}");
+    assert!(!sigo_host_state::has_unfinished_attempts(&bench.dir));
+}
+
+#[tokio::test]
+async fn a_blocked_scope_keeps_its_order_without_hiding_other_starts_after_restart() {
+    let bench = Bench::new().await;
+    let first = bench
+        .attempts
+        .start_workspace(workspace_request())
+        .await
+        .unwrap();
+    bench
+        .attempts
+        .report(&first.token, "Offline".into(), None)
+        .await
+        .unwrap();
+    let mut other = workspace_request();
+    other.workspace = "ops".parse().unwrap();
+    bench.attempts.start_workspace(other).await.unwrap();
+    let mut relinked = workspace_request();
+    relinked.account = "new-account".parse().unwrap();
+    relinked.terminal.0.terminal_id = "another".parse().unwrap();
+    bench.attempts.start_workspace(relinked).await.unwrap();
+    let bench = bench.restart().await;
+    let writes = bench.attempts.pending_workspace_writes().await.unwrap();
+    assert_eq!(writes.len(), 3);
+    assert!(
+        writes
+            .iter()
+            .all(|write| write.mutation == "tasks.startWork")
+    );
+    assert_eq!(writes[1].workspace.as_str(), "ops");
+    assert_eq!(writes[2].account.as_str(), "new-account");
+    bench
+        .attempts
+        .ack_workspace_write(writes[1].id.clone())
+        .await
+        .unwrap();
+    bench
+        .attempts
+        .reconcile_workspace_work(&RefusedStart, None)
+        .await
+        .unwrap();
+    assert_eq!(bench.attempts.running().await.unwrap().len(), 1);
+    let writes = bench.attempts.pending_workspace_writes().await.unwrap();
+    assert_eq!(writes.len(), 2);
+    bench
+        .attempts
+        .ack_workspace_write(writes[0].id.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        bench.attempts.pending_workspace_writes().await.unwrap()[0].mutation,
+        "tasks.endWork"
+    );
 }

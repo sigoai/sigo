@@ -25,7 +25,8 @@ mod runner;
 mod workspace;
 mod worktree;
 pub use workspace::{
-    ActiveWorkspaceWork, WorkspaceStart, WorkspaceStarted, WorkspaceWorkObserver, WorkspaceWrite,
+    ActiveWorkspaceWork, WorkspaceStart, WorkspaceStarted, WorkspaceWorkObserver,
+    WorkspaceWorkStatus, WorkspaceWrite,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -906,7 +907,7 @@ impl Attempts {
 }
 
 pub fn needs_recovery(conn: &Connection) -> Result<bool, StoreError> {
-    Ok(has_unfinished_attempts(conn)? || workspace::has_writes(conn)?)
+    Ok(has_unfinished_attempts(conn)? || workspace::has_pending_work(conn)?)
 }
 
 pub fn has_unfinished_attempts(conn: &Connection) -> Result<bool, StoreError> {
@@ -952,6 +953,9 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
     match effect {
         AttemptEffect::WakeSupervisor(SupervisorWake::Asked(request)) => {
             !has_status(request, RequestStatus::Open)
+                || work
+                    .request(request)
+                    .is_some_and(|it| it.asked_of != crate::AskedOf::Supervisor)
         }
         AttemptEffect::WakeSupervisor(SupervisorWake::Lent(attempt)) => has_ended(attempt),
         // Somebody went on after it, or the owner closed the Task.

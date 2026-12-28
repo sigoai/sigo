@@ -135,12 +135,7 @@ export function TaskListLoaded({
       if (task) tasks.push(task);
     }
     function move() {
-      if (tasks.some((task) => task.work)) {
-        moveWorkspaceBoardTasks(session, positions, undefined);
-        ctx.showInfoToast(
-          message ?? (positions.length === 1 ? "Task moved" : `${positions.length} Tasks moved`),
-        );
-      } else moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo, message);
+      moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo, message);
     }
     if (assignee !== undefined) confirmation.request(tasks, assigneeAccountId(assignee), move);
     else move();

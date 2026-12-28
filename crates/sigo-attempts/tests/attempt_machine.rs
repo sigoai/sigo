@@ -1032,8 +1032,12 @@ fn a_terminal_taken_back_keeps_running_and_can_be_lent_again() {
     driver.system(asked("q1", RequestClass::Guardrail, Judge::Supervisor));
     driver.system(asked("q2", RequestClass::Judgeable, Judge::Owner));
     driver.system(asked("q3", RequestClass::Judgeable, Judge::Supervisor));
-    let decisions = driver.work.open_decisions();
-    assert_eq!(driver.owner(take_back()), []);
+    let mut decisions = driver.work.open_decisions();
+    decisions.push(Decision::Question(request("q3")));
+    assert_eq!(
+        driver.owner(take_back()),
+        [Effect::AskOwner(Decision::Question(request("q3")))]
+    );
     driver.supervision = Supervision::Person;
     assert_eq!(driver.status("a1"), &Status::Running);
     assert_eq!(driver.work.open_decisions(), decisions);
@@ -1047,7 +1051,7 @@ fn a_terminal_taken_back_keeps_running_and_can_be_lent_again() {
     assert_eq!(driver.work.open_decisions(), decisions);
     assert_eq!(
         driver.refuse_bot(answer("q3", SupervisorAnswer::Reply(AgentReply::Option(0)))),
-        Refused::StaleRequest
+        Refused::NotAskedOfYou
     );
     assert_eq!(
         driver.system(asked("q4", RequestClass::Judgeable, Judge::Supervisor)),

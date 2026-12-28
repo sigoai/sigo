@@ -152,6 +152,15 @@ impl WorkspaceReplicaManager {
         if let Some(crate::TaskAssignee::Member { account_id }) = &view.task.assignee
             && account_id != account
         {
+            if let Some(active) = &view.task.work {
+                return Err(refusal(
+                    format!(
+                        "This Task is already being worked on {}.",
+                        active.environment_name
+                    ),
+                    "Wait for that computer to finish, then try again.".into(),
+                ));
+            }
             let name = match ServiceOrigin::parse(service)
                 .and_then(|origin| ServiceClient::with_timeout(origin, self.inner.service_deadline))
             {
@@ -256,14 +265,14 @@ impl WorkspaceReplicaManager {
         workspace: &WorkspaceId,
         task: &TaskId,
         work: &sigo_types::id::WorkspaceMutationId,
-    ) -> Result<Option<String>, ReplicaError> {
+    ) -> Result<crate::WorkCheck, ReplicaError> {
         let credential = self.work_credential(service, account).await?;
         let store = self.ensure_store().await?;
         self.ensure_workspace_stream(&store, &credential, workspace)
             .await;
         self.ensure_outbox(&store, &credential).await;
         store
-            .work_cancellation(&credential.scope, workspace, task, work)
+            .check_work(&credential.scope, workspace, task, work)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))
     }

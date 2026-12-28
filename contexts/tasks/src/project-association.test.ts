@@ -473,7 +473,7 @@ it("rejects deep cycles and a stale batch undo without changing any Task", async
     );
     await expect(
       h.mutate(UPDATE_TASK_MUTATION, { id: "0", title: "Invalid", parentTaskId: "13" }),
-    ).rejects.toThrow("Invalid update task input.");
+    ).rejects.toThrow("Task parent would create a cycle.");
     const batch = await h.mutate(MOVE_TASK_MUTATION, { ids: ["12", "13"], parentTaskId: "0" });
     const { operationId } = moveTaskResultSchema.parse(batch.result);
     await h.mutate(MOVE_TASK_MUTATION, { ids: ["13"], parentTaskId: null });

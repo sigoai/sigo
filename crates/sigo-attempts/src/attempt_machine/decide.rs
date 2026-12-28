@@ -194,20 +194,26 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             }])
         }
         OwnerCommand::Assign { assignee } => {
-            // A judgment belongs to the turn that saw the request. A new Bot must
-            // see the live prompt again, including its own Guardrails.
+            let mut effects = Vec::new();
+            let personal = assignee == sigo_tasks::LocalAssignee::Person;
             for request in &mut work.requests {
                 if request.asked_of == AskedOf::Supervisor && is_undecided(request.status) {
-                    request.status = RequestStatus::Expired;
+                    if personal {
+                        request.status = RequestStatus::Open;
+                        effects.push(pass_to_owner(request));
+                    } else {
+                        // A new Bot must see the live prompt with its own Guardrails.
+                        request.status = RequestStatus::Expired;
+                    }
                 }
             }
-            if assignee == sigo_tasks::LocalAssignee::Person
+            if personal
                 && let Some(result) = work.latest_result().map(|it| it.id.clone())
                 && undecided_result(work, &result).is_ok()
             {
-                return Ok(vec![present(work, result)]);
+                effects.push(present(work, result));
             }
-            Ok(Vec::new())
+            Ok(effects)
         }
         OwnerCommand::ReleaseTerminal { terminal } => {
             let held = AttemptTerminal::Lent(terminal.clone());

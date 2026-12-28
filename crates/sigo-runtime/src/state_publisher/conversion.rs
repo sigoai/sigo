@@ -9,7 +9,7 @@ use sigo_protocol::bots::v1::open_task_decision::Decision;
 use sigo_protocol::bots::v1::{LocalTask, LocalTaskState};
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
-    RuntimeDemand, RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot, RuntimeTerminalLoan,
+    RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot, RuntimeTerminalLoan,
     WatchRuntimeStateResponse,
 };
 use sigo_protocol::runtime_state::{diff_runtime_state, write_runtime_state};
@@ -48,10 +48,7 @@ impl From<&Snapshot> for RuntimeStateSnapshot {
                 || !snapshot.bots.is_empty()
                 || !snapshot.routines.is_empty(),
             has_webhook_endpoints: snapshot.has_webhook_endpoints,
-            demand: Some(RuntimeDemand {
-                wake_now: snapshot.wake_now,
-                next_wake_at_ms: snapshot.next_wake_at_ms,
-            }),
+            demand: Some(snapshot.demand),
             bots: snapshot
                 .bots
                 .iter()
@@ -315,8 +312,10 @@ mod tests {
             revision: 3,
             has_webhook_endpoints: false,
             has_unfinished_attempts: false,
-            wake_now: false,
-            next_wake_at_ms: Some(42),
+            demand: sigo_protocol::runtime::v1::RuntimeDemand {
+                wake_now: false,
+                next_wake_at_ms: Some(42),
+            },
             bots: vec![Bot {
                 id: "bot".parse().unwrap(),
                 name: "Iris".to_owned(),

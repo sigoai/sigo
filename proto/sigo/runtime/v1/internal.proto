@@ -88,6 +88,8 @@ message CheckWorkspaceWorkRequest {
 
 message CheckWorkspaceWorkResponse {
   optional string cancellation_reason = 1;
+  // A confirmed start can subsequently end normally, even before the Runtime checks it.
+  bool start_accepted = 2;
 }
 
 message GetLinkedIdentityRequest {}

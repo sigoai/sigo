@@ -44,7 +44,10 @@ pub trait WorkspaceWorkPort: Send + Sync {
     fn check(
         &self,
         request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
-    ) -> sigo_types::BoxFuture<'_, Result<Option<String>, Trailer>>;
+    ) -> sigo_types::BoxFuture<
+        '_,
+        Result<sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse, Trailer>,
+    >;
 
     fn queue(
         &self,
@@ -103,15 +106,11 @@ impl RuntimeHostService<RuntimePeer> for Host {
         _: RuntimePeer,
         request: sigo_protocol::runtime::v1::CheckWorkspaceWorkRequest,
     ) -> Result<sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse, Trailer> {
-        let cancellation_reason = self
-            .1
+        self.1
             .as_ref()
             .ok_or_else(unavailable)?
             .check(request)
-            .await?;
-        Ok(sigo_protocol::runtime::v1::CheckWorkspaceWorkResponse {
-            cancellation_reason,
-        })
+            .await
     }
 
     async fn queue_workspace_work(

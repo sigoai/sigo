@@ -143,7 +143,7 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
         return taskContextSchema.parse(ack.result).task.assignee;
       })
       .toMatchObject({ accountId: owner.accountId });
-    const boardWorkId = await start();
+    await start();
     await expect(row).toContainText(name);
     await client.mutate({
       type: CREATE_TASK_MUTATION,
@@ -161,7 +161,18 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
     await captureProjectDesign(page, "web", "DeskTaskList", { state: "bulk-confirm" });
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
+    await page.keyboard.press("a");
+    await page.getByRole("option", { name: "Assign to Mei" }).click();
+    await confirm.getByRole("button", { name: "Assign to Mei" }).click();
+    await expect(row.getByRole("button", { name: "Assignee: Mei" })).toBeVisible();
+    const safari = page.locator('[data-slot="task-row"]', { hasText: "Check Safari" });
+    await expect(safari.getByRole("button", { name: "Assignee: Mei" })).toBeVisible();
+    await page.getByRole("button", { name: /^Undo/ }).click({ timeout: 5_000 });
+    await expect(row.getByRole("button", { name: "Assignee: Leen" })).toBeVisible();
+    await expect(safari.getByRole("button", { name: "Unassigned", exact: true })).toBeVisible();
+    await expect(row).not.toContainText(name);
     await page.keyboard.press("Escape");
+    const nextBoardWorkId = await start();
     await page.getByRole("radio", { name: "Kanban" }).click();
     await page.getByRole("button", { name: "Display", exact: true }).click();
     await page.getByRole("menuitemradio", { name: "Assignee", exact: true }).click();
@@ -184,7 +195,7 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
     );
     await page.mouse.up();
     await expect(confirm).toHaveAccessibleName("Assign PAY-1 to Mei?");
-    await end(boardWorkId, "canceled");
+    await end(nextBoardWorkId, "canceled");
     await expect(confirm).toHaveCount(0);
     await expect(mine).not.toContainText(name);
   } finally {

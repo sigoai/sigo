@@ -13,7 +13,9 @@ use crate::types::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
-use sigo_types::id::{TaskLabelId, WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::{
+    ProjectId, TaskCommentId, TaskId, TaskLabelId, TaskStatusId, WorkspaceId, WorkspaceMutationId,
+};
 use sigo_types::time::UnixMs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -347,6 +349,9 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
                 }
             }
             validate_id_field(obj, "id")?;
+            if TaskCommentId::deserialize(&obj["id"]).is_err() {
+                return Err(ReplicaValidationError::Invalid("id"));
+            }
             validate_id_field(obj, "taskId")?;
             let body = obj
                 .get("body")
@@ -470,10 +475,22 @@ fn validate_id_field(
         .get(key)
         .and_then(Value::as_str)
         .ok_or(ReplicaValidationError::Missing(key))?;
-    if val.is_empty() || val.encode_utf16().count() > 64 {
+    let valid = match key {
+        "statusId" => val.parse::<TaskStatusId>().is_ok(),
+        "projectId" => val.parse::<ProjectId>().is_ok(),
+        "labelOperationId" => val.parse::<WorkspaceMutationId>().is_ok(),
+        _ => val.parse::<TaskId>().is_ok(),
+    };
+    if !valid || val.trim().is_empty() || val.encode_utf16().count() > 64 {
         return Err(ReplicaValidationError::Invalid(key));
     }
     Ok(())
+}
+
+fn valid_task_id(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.encode_utf16().count() <= 64
+        && value.parse::<TaskId>().is_ok()
 }
 
 fn validate_title_field(
@@ -515,7 +532,7 @@ fn validate_move_task_payload(
         let op = obj.get("undoOperationId").and_then(Value::as_str).ok_or(
             ReplicaValidationError::Rule("undoOperationId must be a string"),
         )?;
-        if op.is_empty() {
+        if op.trim().is_empty() || op.parse::<WorkspaceMutationId>().is_err() {
             return Err(ReplicaValidationError::Rule(
                 "undoOperationId must not be empty",
             ));
@@ -545,13 +562,13 @@ fn validate_move_task_payload(
         let s = id.as_str().ok_or(ReplicaValidationError::Rule(
             "tasks.move id must be a string",
         ))?;
-        if s.is_empty() || s.encode_utf16().count() > 64 {
+        if !valid_task_id(s) {
             return Err(ReplicaValidationError::Rule("invalid tasks.move id"));
         }
     }
     match obj.get("parentTaskId") {
         Some(Value::Null) => {}
-        Some(Value::String(s)) if !s.is_empty() && s.encode_utf16().count() <= 64 => {}
+        Some(Value::String(s)) if valid_task_id(s) => {}
         _ => {
             return Err(ReplicaValidationError::Rule(
                 "tasks.move requires valid parentTaskId or null",
@@ -562,7 +579,7 @@ fn validate_move_task_payload(
         let s = val.as_str().ok_or(ReplicaValidationError::Rule(
             "beforeTaskId must be a string",
         ))?;
-        if s.is_empty() || s.encode_utf16().count() > 64 {
+        if !valid_task_id(s) {
             return Err(ReplicaValidationError::Rule("invalid beforeTaskId"));
         }
     }
@@ -700,7 +717,7 @@ fn validate_task_fields(
         let s = val.as_str().ok_or(ReplicaValidationError::Rule(
             "dueDate must be YYYY-MM-DD or null",
         ))?;
-        if !is_valid_iso_date(s) {
+        if !is_valid_iso_date(s) || &s[..4] < "0100" {
             return Err(ReplicaValidationError::Rule("invalid dueDate"));
         }
     }
@@ -709,7 +726,10 @@ fn validate_task_fields(
 
 fn validate_label_ids(key: &str, value: &Value) -> Result<(), ReplicaValidationError> {
     let valid = value.as_array().is_some_and(|ids| {
-        ids.len() <= 20 && ids.iter().all(|id| TaskLabelId::deserialize(id).is_ok())
+        ids.len() <= 20
+            && ids.iter().all(|id| {
+                TaskLabelId::deserialize(id).is_ok_and(|id| !id.as_str().trim().is_empty())
+            })
     });
     if valid {
         Ok(())

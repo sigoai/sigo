@@ -29,13 +29,13 @@ use crate::types::{
 impl WorkspaceReplicaStore {
     /// Read the receipt and authoritative Task in one snapshot. Optimistic edits and
     /// a replica behind the start acknowledgement cannot revoke an Attempt.
-    pub(crate) async fn work_cancellation(
+    pub async fn check_work(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace: &WorkspaceId,
         task: &TaskId,
         work: &sigo_types::id::WorkspaceMutationId,
-    ) -> Result<Option<String>, StoreError> {
+    ) -> Result<crate::WorkCheck, StoreError> {
         let key = scope.scope_key();
         let account = scope.account_id.clone();
         let receipt = scope.receipt_id.clone();
@@ -45,24 +45,29 @@ impl WorkspaceReplicaStore {
         self.backend
             .read(move |conn| {
                 if is_receipt_revoked(conn, &key, receipt.as_ref())? {
-                    return Ok(None);
+                    return Ok(crate::WorkCheck::Pending);
+                }
+                let outcome = super::outbox::read_outcome(conn, &key, &workspace, &work)?;
+                if let Some(MutationOutcome::Rejected { code, message }) = &outcome
+                    && code != "unconfirmed"
+                {
+                    return Ok(crate::WorkCheck::Rejected(
+                        message
+                            .clone()
+                            .unwrap_or_else(|| "The Service refused this start.".into()),
+                    ));
                 }
                 let Some((seq, _)) = read_task_checkpoint(conn, &key, &workspace)? else {
-                    return Ok(None);
+                    return Ok(crate::WorkCheck::Pending);
                 };
-                match super::outbox::read_outcome(conn, &key, &workspace, &work)? {
-                    Some(MutationOutcome::Rejected { code, message }) if code != "unconfirmed" => {
-                        return Ok(Some(
-                            message.unwrap_or_else(|| "The Service refused this start.".into()),
-                        ));
-                    }
+                match outcome {
                     Some(MutationOutcome::Confirmed { seq: ack, .. }) if ack <= seq => (),
                     // A confirmed receipt can be pruned only once its sequence is applied.
                     None => (),
-                    _ => return Ok(None),
+                    _ => return Ok(crate::WorkCheck::Pending),
                 }
                 let Some(ws) = read_workspace_tx(conn, &key, &workspace)? else {
-                    return Ok(None);
+                    return Ok(crate::WorkCheck::Pending);
                 };
                 let raw: Option<String> = conn.query_row(
                     "SELECT data FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2
@@ -72,15 +77,17 @@ impl WorkspaceReplicaStore {
                 ).optional()?;
                 let row = raw.map(|raw| parse_replica_task(&ws, &raw)).transpose()?;
                 let Some(row) = row.filter(|row| row.deleted_at.is_none()) else {
-                    return Ok(Some("The Task was deleted.".into()));
+                    return Ok(crate::WorkCheck::Ended("The Task was deleted.".into()));
                 };
                 if let Some(active) = row.work {
-                    return Ok((active.id != work).then(|| {
-                        format!(
+                    return Ok(if active.id == work {
+                        crate::WorkCheck::Active
+                    } else {
+                        crate::WorkCheck::Ended(format!(
                             "This Task is already being worked on {}.",
                             active.environment_name
-                        )
-                    }));
+                        ))
+                    });
                 }
                 let statuses = read_task_statuses(conn, &key, &workspace)?;
                 let reason =
@@ -97,7 +104,7 @@ impl WorkspaceReplicaStore {
                             _ => "The Task was reassigned.",
                         },
                     };
-                Ok(Some(reason.into()))
+                Ok(crate::WorkCheck::Ended(reason.into()))
             })
             .await
     }

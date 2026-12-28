@@ -301,3 +301,78 @@ it("ends work on a sub-task when its parent is deleted", async () => {
     { payload: { work, outcome: "canceled" } },
   ]);
 });
+
+it("rejects malformed known work events without rejecting future Activity kinds", async () => {
+  const f = await fixture();
+  await f.start();
+  const event = (await f.events()).at(-1);
+  const accepts = (fields: object) =>
+    listTaskEventsResultSchema.safeParse({ events: [{ ...event, ...fields }] }).success;
+  expect(accepts({ payload: undefined })).toBe(false);
+  expect(accepts({ payload: { addedLabels: [], removedLabels: [] } })).toBe(false);
+  expect(accepts({ kind: "work_ended", payload: undefined })).toBe(false);
+  expect(accepts({ kind: "work_ended", payload: { work } })).toBe(false);
+  expect(accepts({ kind: "work_ended", payload: { work, outcome: "completed" } })).toBe(true);
+  expect(accepts({ kind: "future_event", payload: { future: true } })).toBe(true);
+});
+
+it.each(["active", "ended"])("protects a creation batch after work is %s", async (state) => {
+  const f = await fixture();
+  await f.mutate(
+    "tasks.createMany",
+    {
+      tasks: [{ id: "batch-task", title: "Fix it", assignee, statusId: "status_in_progress" }],
+    },
+    "batch",
+  );
+  await f.mutate("tasks.startWork", { ...start, taskId: "batch-task" }, "batch-work");
+  if (state === "ended") {
+    await f.mutate(
+      "tasks.endWork",
+      {
+        taskId: "batch-task",
+        workId: "batch-work",
+        environmentId: "mac",
+        outcome: "abandoned",
+      },
+      "end-batch-work",
+    );
+  }
+  await expect(
+    f.mutate("tasks.createMany", { undoOperationId: "batch" }, "undo"),
+  ).rejects.toMatchObject({ data: { reason: "task_create_batch_undo_conflict" } });
+});
+
+it("names the computer when a different member tries to start active work", async () => {
+  const f = await fixture();
+  await f.start();
+  await expect(
+    f.mutate("tasks.startWork", { ...start, environmentId: "other" }, "racing", "ada"),
+  ).rejects.toMatchObject({
+    message: expect.stringContaining("Leen's MacBook"),
+    data: { reason: "task_already_worked", environmentName: "Leen's MacBook" },
+  });
+});
+
+it("keeps work on an equivalent assignment and clears it when the member leaves", async () => {
+  const f = await fixture();
+  await f.mutate(
+    "tasks.update",
+    {
+      id: "task",
+      assignee: { accountId: "leen", kind: "member" },
+    },
+    "assign",
+  );
+  await f.start();
+  await f.mutate("tasks.update", { id: "task", assignee }, "same");
+  expect(await f.snapshot()).toMatchObject([{ assignee, work }]);
+  await f.kernel.applyRosterSnapshot({
+    ...roster,
+    rosterVersion: 2,
+    members: roster.members.filter((m) => m.accountId !== "leen"),
+  });
+  expect(await f.snapshot()).toMatchObject([{ assignee: null }]);
+  expect((await f.events()).filter((event) => event.kind === "assigned")).toHaveLength(1);
+  expect((await f.events()).filter((event) => event.kind === "work_ended")).toHaveLength(1);
+});
