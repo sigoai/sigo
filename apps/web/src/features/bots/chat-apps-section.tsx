@@ -1,6 +1,6 @@
 import { useBotChatAccounts, useTelegramSetup } from "@sigo/chat-apps/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
-import { ChevronsUpDown, Send } from "lucide-react";
+import { Check, ChevronDown, Send } from "lucide-react";
 
 import { Button, Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { QrCode } from "../../ui/qr-code.tsx";
@@ -80,8 +80,8 @@ export function ChatAppsSection({
             {account.groups.map((group) => {
               const access = group.access === "read" ? "Can read" : "Answer only";
               return (
-                <div key={group.id}>
-                  <div className="flex items-center gap-2 py-1 text-body text-fg">
+                <div key={group.id} className="border-b border-line-hair last:border-b-0">
+                  <div className="flex min-h-11 items-center gap-2 py-1 text-body text-fg">
                     <bdi className="min-w-0 flex-1 break-words">{group.name}</bdi>
                     <button
                       type="button"
@@ -92,7 +92,7 @@ export function ChatAppsSection({
                       onClick={() => flow.editGroup(group)}
                     >
                       {access}
-                      <ChevronsUpDown aria-hidden="true" className="size-3" />
+                      <ChevronDown aria-hidden="true" className="size-3" />
                     </button>
                   </div>
                   {group.changeModel && (
@@ -168,18 +168,23 @@ export function ChatAppsSection({
             {dialog.choices && (
               <div role="radiogroup" aria-label="Group access">
                 {dialog.choices.map((choice) => (
-                  <label key={choice.name} className="flex gap-3 py-2 text-body text-fg">
+                  <label
+                    key={choice.name}
+                    className="flex min-h-12 cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 text-body text-fg has-checked:bg-fill-selected has-focus-visible:ring-2 has-focus-visible:ring-line-focus"
+                  >
                     <input
+                      className="sr-only"
                       type="radio"
                       name="groupAccess"
                       checked={choice.checked}
                       disabled={flow.busy}
                       onChange={choice.choose}
                     />
-                    <span>
+                    <span className="min-w-0 flex-1">
                       {choice.name}
                       <span className="block text-label text-fg-muted">{choice.detail}</span>
                     </span>
+                    {choice.checked && <Check aria-hidden="true" className="size-4" />}
                   </label>
                 ))}
               </div>

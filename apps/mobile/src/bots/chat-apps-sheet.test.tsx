@@ -36,13 +36,16 @@ test("the sheet pairs Telegram with the Bot using the link displayed on the phon
     username: "iris_example_bot",
     app: "telegram",
     status: ChatAccountStatus.NOT_PAIRED,
-    groups: [],
+    groups: [{ id: "group", name: "Payments", access: 1, changeModel: false }],
   };
   let current: (Omit<typeof account, "status"> & { status: ChatAccountStatus }) | undefined;
   const rpc = createFakeRpcClient(({ method }) => {
     switch (method) {
       case "ListChatAccounts":
         return { accounts: current ? [current] : [] };
+      case "UpdateAllowedGroup":
+        current = { ...account, status: ChatAccountStatus.CONNECTED, groups: [] };
+        return {};
       case "SubmitTelegramToken":
         current = account;
         return { account };
@@ -95,6 +98,22 @@ test("the sheet pairs Telegram with the Bot using the link displayed on the phon
     await act(async () => cache.refetchQueries());
     await see("Paired. Send Iris a message in Telegram.");
     await see("Connected");
+    await see("Allowed groups");
+    await act(async () =>
+      root.container
+        .queryAll((n) => n.props.accessibilityLabel === "Payments access, Answer only")[0]
+        ?.props.onPress(),
+    );
+    await see("Can read");
+    await act(async () =>
+      root.container.queryAll((n) => n.props.accessibilityRole === "radio")[1]?.props.onPress(),
+    );
+    await see("Allow reads");
+    await press("chat-apps-confirm");
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(root.container.queryAll((n) => n.props.children === "Payments")).toHaveLength(0);
+    });
   } finally {
     await act(async () => root.unmount());
     cache.clear();
