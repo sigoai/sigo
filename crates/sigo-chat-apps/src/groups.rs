@@ -70,12 +70,13 @@ pub trait GroupHost {
         title: &'a str,
         access: GroupAccess,
     ) -> BoxFuture<'a, Result<ConversationId>>;
-    fn set_access<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
+    fn set_access(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        thread: &ConversationId,
         access: GroupAccess,
-    ) -> BoxFuture<'a, Result<()>>;
+    ) -> Result<()>;
     fn end_thread<'a>(
         &'a self,
         bot: &'a BotId,
@@ -324,9 +325,6 @@ impl Context {
             thread
         };
         let operation = operation(&connection.id, id)?;
-        self.host
-            .set_access(&connection.bot, &thread, group.access)
-            .await?;
         let pending = self
             .store
             .reserve(&connection.id, &thread, id, message, now)
@@ -415,10 +413,9 @@ impl Context {
         let Some(access) = access else {
             return self.revoke(&bot, &id).await;
         };
-        self.store.set_access(id.clone(), access).await?;
-        for thread in self.store.threads(&id).await? {
-            self.host.set_access(&bot, &thread, access).await?;
-        }
+        self.store
+            .set_access(&id, bot, access, std::sync::Arc::clone(&self.host))
+            .await?;
         self.host.changed();
         Ok(())
     }

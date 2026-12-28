@@ -334,7 +334,7 @@ The `bots` migration 17 records the source of each `user_message` in `payload_js
 
 Migration 6 adds `chatapp_group_inflight` with (`account_id`, `update_id`) as its key and `thread`, `chat`, `message`, `created` as the recovery address. It binds the update before submitting the turn. A replay recovers a committed turn even if its original message has since expired. Receipt and outbox commit together and clear this record.
 
-The encrypted Bot migration bundle's chat account extension carries the optional group records, thread bindings and delivery receipts. Earlier bundles omit these records. Unaddressed or expired group text is discarded before storage. The token, pairing code and local key stay on the source computer.
+Version 9 of the encrypted Bot migration bundle carries the chat account extension with group records, thread bindings and delivery receipts. Transfers without those records use version 8. Earlier bundles omit these records. Unaddressed or expired group text is discarded before storage. The token, pairing code and local key stay on the source computer.
 
 - `sigo-model-access` tables (`crates/sigo-model-access/src/store/mod.rs`, namespace `model-access`, prefix `model_`):
 

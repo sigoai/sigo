@@ -177,10 +177,13 @@ impl Runtime {
         let plaintext = std::str::from_utf8(bytes).unwrap();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("token_envelope"));
-        assert_eq!(
-            serde_json::from_str::<Value>(plaintext).unwrap()["version"],
+        let decoded = serde_json::from_str::<Value>(plaintext).unwrap();
+        let version = if self.account(bot).await.groups.is_empty() {
             8
-        );
+        } else {
+            9
+        };
+        assert_eq!(decoded["version"], version);
         sigo_protocol::bots::v1::ImportMigrationRequest {
             migration_id: bundle.migration_id,
             bot_id: bot.into(),
@@ -603,8 +606,20 @@ async fn scripted_brain(
 }
 
 async fn observing_brain(
+    request: Option<Value>,
+    delay: Duration,
+) -> (
+    Arc<dyn ModelAccessPort>,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
+    observing_brain_with_capture(request, delay, None).await
+}
+
+async fn observing_brain_with_capture(
     mut request: Option<Value>,
     delay: Duration,
+    capture: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
 ) -> (
     Arc<dyn ModelAccessPort>,
     tokio::task::JoinHandle<()>,
@@ -630,6 +645,10 @@ async fn observing_brain(
                 {
                     break;
                 }
+            }
+            if let Some(sender) = &capture {
+                let offset = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                let _ = sender.send(serde_json::from_slice(&received[offset..]).unwrap());
             }
             if request.is_none() {
                 if let Some(signal) = signal.take() {

@@ -256,17 +256,35 @@ impl Store {
             WHERE a.id=?1 AND g.id=?2 AND g.state!='blocked'",params![account,id],|r|sigo_store::row_id(r,0)).optional()?)).await?.ok_or(Error::Missing)
     }
 
-    pub(super) async fn set_access(&self, id: String, access: GroupAccess) -> Result<()> {
+    pub(super) async fn set_access(
+        &self,
+        id: &str,
+        bot: sigo_types::id::BotId,
+        access: GroupAccess,
+        host: std::sync::Arc<dyn crate::Host>,
+    ) -> Result<()> {
         let level = match access {
             GroupAccess::AnswerOnly => "answer_only",
             GroupAccess::Read => "read",
         };
+        let id = id.to_owned();
+        let threads = self.threads(&id).await?;
         self.sqlite
             .write_async(move |db| {
-                Ok(db.execute(
-                    "UPDATE chatapp_groups SET access=?2 WHERE id=?1",
+                let tx = db.transaction()?;
+                if tx.execute(
+                    "UPDATE chatapp_groups SET access=?2 WHERE id=?1 AND state='allowed'",
                     params![id, level],
-                )?)
+                )? != 1
+                {
+                    return Err(rusqlite::Error::InvalidQuery.into());
+                }
+                for thread in threads {
+                    host.set_access(&tx, &bot, &thread, access)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                }
+                tx.commit()?;
+                Ok(())
             })
             .await?;
         Ok(())

@@ -46,7 +46,8 @@ use sigo_routines::{
 /// Version 6 carries each Outside conversation and its checkpoint (ADR-0105).
 /// Version 7 carries Task proposals, origin and pending lines.
 /// Version 8 carries the Telegram account, pairing and delivery records without credentials.
-const BUNDLE_VERSION: u32 = 8;
+/// Version 9 includes group admissions, routing, and queued group replies.
+const BUNDLE_VERSION: u32 = 9;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
@@ -417,8 +418,12 @@ pub(super) async fn build_migration_bundle(
         .unwrap_or("This computer")
         .to_owned();
 
+    let version = match (&bots.migration, &extensions) {
+        (Some(port), Some(data)) => port.bundle_version(data),
+        _ => 8,
+    };
     Ok(Some(BotMigrationBundle {
-        version: BUNDLE_VERSION,
+        version,
         source_environment_id: bots.environment_id.clone(),
         source_environment_name,
         exported_at,
@@ -646,7 +651,11 @@ pub(super) async fn import_bot_migration(
         serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
     let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
     if !(1..=BUNDLE_VERSION).contains(&bundle.version)
-        || (bundle.extensions.is_some() && (bundle.version < 8 || bots.migration.is_none()))
+        || bundle.extensions.as_ref().is_some_and(|data| {
+            bots.migration
+                .as_ref()
+                .is_none_or(|port| bundle.version < port.bundle_version(data))
+        })
         || bundle_bot_id != Some(bot_id.as_str())
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
         || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()

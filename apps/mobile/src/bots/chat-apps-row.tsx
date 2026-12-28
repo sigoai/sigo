@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, Text } from "react-native";
 
 import { useNetworkReconnect } from "../app-signals.ts";
@@ -10,7 +11,7 @@ import { ConnectorsRow, type ConnectorsTarget } from "./connectors/connectors-sh
 export function BotServices({
   onTryAgain,
   ...target
-}: ConnectorsTarget & { readonly onTryAgain: () => void }) {
+}: ConnectorsTarget & { readonly onTryAgain: () => void; readonly modelSettings?: ReactNode }) {
   return (
     <>
       <ConnectorsRow {...target} />
@@ -26,7 +27,9 @@ function ChatAppsRow({
   computerName,
   online,
   onTryAgain,
+  modelSettings,
 }: {
+  readonly modelSettings?: ReactNode;
   readonly service: URL;
   readonly environmentId: string;
   readonly bot: { readonly id: string; readonly name: string };
@@ -51,6 +54,7 @@ function ChatAppsRow({
       </Pressable>
       <Sheet controller={sheet} testID="chat-apps-sheet">
         <ChatAppsPage
+          modelSettings={modelSettings}
           environmentKey={relay.id}
           rpc={relay.rpc}
           bot={bot}
