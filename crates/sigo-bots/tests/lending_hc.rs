@@ -1325,7 +1325,7 @@ fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
                 summary: "Added it".to_owned(),
             };
             office
-                .client
+                .tasks
                 .report_attempt(&request, options())
                 .await
                 .unwrap();
@@ -1341,7 +1341,7 @@ fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
                 .await
                 .unwrap();
             let personal = office
-                .client
+                .tasks
                 .list_local_tasks(&ListLocalTasksRequest::default(), options())
                 .await
                 .unwrap();

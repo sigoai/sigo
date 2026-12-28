@@ -192,7 +192,7 @@ fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
             let accepted: AcceptDeliveryResponse = local
                 .rpc()
                 .unary(
-                    bots_methods::ACCEPT_DELIVERY,
+                    tasks_methods::ACCEPT_DELIVERY,
                     &AcceptDeliveryRequest {
                         task_id: shown.id,
                         revision: 1,

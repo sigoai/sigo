@@ -152,7 +152,7 @@ impl Foreman {
 
     async fn personal_task(&self) -> LocalTask {
         let mut tasks = self
-            .client
+            .tasks
             .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
             .await
             .unwrap()

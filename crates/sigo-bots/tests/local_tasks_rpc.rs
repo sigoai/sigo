@@ -273,7 +273,7 @@ async fn deleting_a_bot_hands_its_local_tasks_and_reviews_to_the_owner() {
         .await
         .unwrap();
     let tasks = bench
-        .client
+        .tasks
         .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
         .await
         .unwrap()
