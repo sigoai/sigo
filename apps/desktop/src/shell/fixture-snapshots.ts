@@ -7,14 +7,12 @@ import type {
   SidebarChromeSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  WaitingSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
 
 import { EMPTY_FILES_RAIL_SLICE } from "../files/index.ts";
-import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
-import { isPending } from "../inbox/index.ts";
-import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 import type { ShellSignals } from "./shell-signals.ts";
@@ -299,6 +297,11 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   };
 }
 
+/** What waits, as the native projection says it. */
+export function makeFixtureWaiting(counts: Partial<WaitingSliceVm["counts"]> = {}): WaitingSliceVm {
+  return { counts: { bots: 0, terminals: 0, workspaces: 0, ...counts }, things: [] };
+}
+
 export function makeFixtureSidebarInbox({
   entries = [],
   approvals = [],
@@ -307,11 +310,6 @@ export function makeFixtureSidebarInbox({
     connected: true,
     problem: null,
     inboxCollapsed: false,
-    // As the native projection counts: an agent that asks in two ways is one.
-    needsYouCount: new Set([
-      ...entries.filter(entryNeedsYou).map(({ target }) => inboxTargetKey(target)),
-      ...approvals.filter(isPending).map(approvalKey),
-    ]).size,
     hasFallback: false,
     fallback: [],
     groups: [],

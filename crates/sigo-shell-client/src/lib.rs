@@ -26,6 +26,7 @@ mod sidebar_chrome;
 mod slices;
 pub mod state;
 pub mod tray;
+mod waiting;
 pub mod workbench;
 
 pub use coalesce::{
@@ -64,8 +65,8 @@ pub use palette::{
 };
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
-    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
-    local_task_route, parse_last_seen_at_ms,
+    BotAsks, ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
+    bot_route, local_task_route, parse_last_seen_at_ms,
 };
 pub use sidebar_chrome::{Fold, SidebarChrome, SidebarChromeController};
 pub use slices::{
@@ -78,4 +79,8 @@ pub use slices::{
     ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
+};
+pub use waiting::{
+    AnswerPlace, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS, DeviceRequest, InFront, Place,
+    PlaceCounts, WaitingSlice, WaitingSubject, WaitingThing,
 };

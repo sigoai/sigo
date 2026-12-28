@@ -3,12 +3,13 @@
 //! Kept free of `sigo_protocol` imports so Layer 4 (`sigo-native`) can route Navigation & Sync
 //! bridge frames without ever depending on `sigo-protocol` (ADR-0087 §9 & §10).
 
-/// Theme preference carried across the Desktop <-> Web surface bridge.
+use sigo_service_client::WorkspaceInbox;
 use sigo_types::id::{
     AttemptId, BotId, CoreId, DeviceId, EnvironmentId, OperationId, TabId, TerminalId,
     WorkspaceEntityId, WorkspaceId,
 };
 
+/// Theme preference carried across the Desktop <-> Web surface bridge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BridgeThemePreference {
     #[default]
@@ -237,9 +238,7 @@ pub enum BridgeIncoming {
         environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     },
-    ReportWaitingMentions {
-        waiting: bool,
-    },
+    ReportWorkspaceInbox(WorkspaceInbox),
     ReportExplainerSummary {
         request_id: Option<OperationId>,
         available: bool,

@@ -24,13 +24,12 @@ import {
 } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
+import { countWaiting } from "./desktop-native-waiting.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 
 // The Bots of this computer without an account (decision 0227): made, used and deleted while signed out, and the
 // same ones after signing in and out. Nobody but the person starts a sign-in.
-
-const sidebarSchema = z.object({ needsYouCount: z.number() });
 
 /** What a person sees of the Web page in front, and does in it. */
 function pageOf(client: NativeDesktopClient) {
@@ -188,8 +187,7 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
     const { client } = session;
     const page = pageOf(client);
     const route = async () => (await client.webviewState()).activeRoute;
-    const waiting = async () =>
-      sidebarSchema.parse(await client.call("inbox.sidebar")).needsYouCount;
+    const waiting = () => countWaiting(client);
     const bots = () => withLocalDaemon(state, async ({ rpc }) => (await listBots(rpc)).bots);
     const picture = (name: string) =>
       client.windowScreenshot({ path: test.info().outputPath(`${name}.png`) });

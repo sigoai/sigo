@@ -1,20 +1,22 @@
 //! Feature isolation of one online Computer (SIGO-1161, ADR-0095): each watcher owns its problem
 //! and its pause between tries.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BotInboxInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError, EnvironmentClientError,
-    InboxStreamEvent, InboxStreamPort, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
+    BotCardAskInfo, BotInboxInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError,
+    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, LocalTaskDecisionsInfo,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind, TaskDecisionInfo,
 };
 use sigo_shell_client::{
     ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
+use sigo_types::id::BotId;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -37,6 +39,12 @@ struct FakeComputer {
     bots_events: Mutex<VecDeque<BotsStreamEvent>>,
     bot_tries: Mutex<Vec<Instant>>,
     bot_inbox_reads: AtomicU32,
+    /// What each Bot asks in its Tasks, and how often that was read.
+    decisions: Mutex<BTreeMap<BotId, Vec<LocalTaskDecisionsInfo>>>,
+    decisions_fail: Mutex<Option<Failure>>,
+    decision_reads: AtomicU32,
+    cards: Mutex<Vec<BotCardAskInfo>>,
+    card_reads: AtomicU32,
 }
 
 struct FakeBotsStream(VecDeque<BotsStreamEvent>);
@@ -108,6 +116,30 @@ impl ShellFeaturesPort for FakeComputer {
         })
     }
 
+    fn local_task_decisions<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>> {
+        self.decision_reads.fetch_add(1, Ordering::Relaxed);
+        let failure = *self.decisions_fail.lock().unwrap();
+        let decisions = self.decisions.lock().unwrap().get(bot_id).cloned();
+        Box::pin(async move {
+            match failure {
+                Some(failure) => Err(failure()),
+                None => Ok(decisions.unwrap_or_default()),
+            }
+        })
+    }
+
+    fn bot_card_asks<'a>(
+        &'a self,
+        _: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<BotCardAskInfo>, EnvironmentClientError>> {
+        self.card_reads.fetch_add(1, Ordering::Relaxed);
+        let cards = self.cards.lock().unwrap().clone();
+        Box::pin(async move { Ok(cards) })
+    }
+
     fn stream_inbox(
         &self,
     ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>> {
@@ -121,7 +153,7 @@ impl ShellFeaturesPort for FakeComputer {
 
 fn entry(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
     LocalTaskInboxEntryInfo {
-        bot_id: "bot-1".parse().unwrap(),
+        bot_id: Some("bot-1".parse().unwrap()),
         task_id: task_id.parse().unwrap(),
         title: task_id.into(),
         waits_for: LocalTaskWaitKind::Review,
@@ -354,4 +386,97 @@ async fn the_bot_inbox_of_an_older_host_daemon_is_read_after_events_that_can_cha
     .await;
     assert_eq!(titles(&projection), ["read"]);
     assert_eq!(computer.bot_inbox_reads.load(Ordering::Relaxed), 2);
+}
+
+/// Two decisions of one Task, of which the stream names the first alone.
+fn two_reviews(task_id: &str) -> LocalTaskDecisionsInfo {
+    let decision = |id: &str, since| TaskDecisionInfo {
+        kind: LocalTaskWaitKind::Review,
+        id: id.into(),
+        since,
+        lent: false,
+    };
+    LocalTaskDecisionsInfo {
+        task_id: task_id.parse().unwrap(),
+        open: 2,
+        decisions: vec![decision("r1", 1), decision("r2", 2)],
+    }
+}
+
+fn asking(needs_you: u32, inbox: Vec<LocalTaskInboxEntryInfo>) -> BotsStreamEvent {
+    let mut event = snapshot(Some(inbox));
+    event.bots.as_mut().unwrap()[0].needs_you_count = needs_you;
+    event
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_bot_asks_is_read_when_the_stream_says_that_it_asks() {
+    let (projection, computer) = (projection(), FakeComputer::default());
+    *computer.bots_events.lock().unwrap() = [asking(3, vec![entry("one", 1)])].into();
+    computer
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("bot-1".parse().unwrap(), vec![two_reviews("one")]);
+    *computer.cards.lock().unwrap() = vec![BotCardAskInfo {
+        id: "c1".into(),
+        since: 3,
+    }];
+    let time = Duration::from_secs(60);
+    watch(&projection, &computer, &Notify::new(), time).await;
+    let keys: Vec<String> = projection
+        .waiting()
+        .things
+        .into_iter()
+        .map(|thing| thing.key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "bot_review/env-self/bot-1/one/r1",
+            "bot_review/env-self/bot-1/one/r2",
+            "bot_question/env-self/bot-1/c1",
+        ]
+    );
+    // Without a change nothing is read again.
+    assert_eq!(computer.decision_reads.load(Ordering::Relaxed), 1);
+    assert_eq!(computer.card_reads.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_is_read_only_when_its_tasks_do_not_explain_the_count() {
+    let (projection, computer) = (projection(), FakeComputer::default());
+    *computer.bots_events.lock().unwrap() = [asking(2, vec![entry("one", 1)])].into();
+    computer
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("bot-1".parse().unwrap(), vec![two_reviews("one")]);
+    let time = Duration::from_secs(1);
+    watch(&projection, &computer, &Notify::new(), time).await;
+    assert_eq!(projection.waiting().counts.bots, 2);
+    assert_eq!(computer.card_reads.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_read_counts_the_task_once_and_is_tried_again() {
+    let (projection, computer) = (projection(), FakeComputer::default());
+    *computer.bots_events.lock().unwrap() = [asking(2, vec![entry("one", 1)])].into();
+    computer
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("bot-1".parse().unwrap(), vec![two_reviews("one")]);
+    *computer.decisions_fail.lock().unwrap() = Some(broken);
+    let retry = Notify::new();
+    let watching = watch(&projection, &computer, &retry, Duration::from_secs(10));
+    let recovery = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(projection.waiting().counts.bots, 1);
+        *computer.decisions_fail.lock().unwrap() = None;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(projection.waiting().counts.bots, 2);
+    };
+    tokio::join!(watching, recovery);
+    assert_eq!(projection.sidebar_bots().problem, None);
 }

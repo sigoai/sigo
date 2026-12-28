@@ -59,7 +59,6 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
     connected: true,
     problem: null,
     inboxCollapsed: false,
-    needsYouCount: 2,
     hasFallback: false,
     fallback: [],
     groups: [

@@ -18,6 +18,8 @@ impl ComputerRecord {
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
             local_tasks: Vec::new(),
+            bot_asks: BTreeMap::new(),
+            device_requests: Vec::new(),
             problems: BTreeMap::new(),
         }
     }
@@ -187,6 +189,14 @@ impl ComputerRecord {
             }
         }
         changed
+    }
+
+    /// Drops the new devices whose time ran out. Returns whether one did.
+    pub(super) fn expire_device_requests(&mut self, now_ms: i64) -> bool {
+        let before = self.device_requests.len();
+        self.device_requests
+            .retain(|request| request.expires_at_ms > now_ms);
+        self.device_requests.len() != before
     }
 
     /// Shows a mark its Host accepted. A turn that finished meanwhile is not the marked one.

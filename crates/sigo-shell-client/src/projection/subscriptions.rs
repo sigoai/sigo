@@ -1,6 +1,6 @@
 use super::{
     PaletteIndexSlice, PaneChromeSlice, PaneId, SidebarBotsSlice, SidebarInboxSlice,
-    SidebarSpacesSlice, SliceReceiver, SliceSlot, TabBarSlice, WindowChromeSlice,
+    SidebarSpacesSlice, SliceReceiver, SliceSlot, TabBarSlice, WaitingSlice, WindowChromeSlice,
     WorkbenchProjection,
 };
 
@@ -65,6 +65,22 @@ impl WorkbenchProjection {
     #[must_use]
     pub fn sidebar_inbox_notifications(&self) -> u64 {
         self.inner.sidebar_inbox.notification_count()
+    }
+
+    /// Everything that waits for the person, and how many of it in each Place.
+    #[must_use]
+    pub fn waiting(&self) -> WaitingSlice {
+        self.inner.waiting.current()
+    }
+
+    #[must_use]
+    pub fn subscribe_waiting(&self) -> SliceReceiver<WaitingSlice> {
+        self.inner.waiting.subscribe()
+    }
+
+    #[must_use]
+    pub fn waiting_notifications(&self) -> u64 {
+        self.inner.waiting.notification_count()
     }
 
     #[must_use]

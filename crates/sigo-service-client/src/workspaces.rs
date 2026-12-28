@@ -399,18 +399,78 @@ async fn parse_rest_response<T: for<'de> Deserialize<'de>>(
         .map_err(ServiceError::invalid_http_response)
 }
 
-impl ServiceClient {
-    /// Whether somebody who mentioned the person waits in a Workspace (`GET /v1/workspaces/inbox`).
-    pub async fn mention_waits(&self, bearer: &str) -> ServiceResult<bool> {
-        #[derive(Deserialize)]
-        struct Inbox {
-            #[serde(default)]
-            mentions: Vec<serde::de::IgnoredAny>,
+/// The account Inbox of all Workspaces, without what only informs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceInbox {
+    pub items: Vec<WorkspaceInboxItem>,
+    /// One for each Task where somebody waits.
+    pub mentions: Vec<WorkspaceInboxMention>,
+}
+
+#[derive(Deserialize)]
+struct WorkspaceInboxWire {
+    items: Vec<WorkspaceInboxItemWire>,
+    /// Absent when nobody waits.
+    #[serde(default)]
+    mentions: Vec<WorkspaceInboxMention>,
+}
+
+#[derive(Deserialize)]
+struct WorkspaceInboxItemWire {
+    kind: String,
+    #[serde(flatten)]
+    item: WorkspaceInboxItem,
+}
+
+impl From<WorkspaceInboxWire> for WorkspaceInbox {
+    fn from(wire: WorkspaceInboxWire) -> Self {
+        // A newer Service can send a kind that the pages of this version cannot answer.
+        let answerable = |item: &WorkspaceInboxItemWire| {
+            matches!(
+                item.kind.as_str(),
+                "invitation" | "access_request" | "ownership_transfer"
+            )
+        };
+        let items = wire.items.into_iter().filter(answerable);
+        Self {
+            items: items.map(|item| item.item).collect(),
+            mentions: wire.mentions,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WorkspaceInboxPlace {
+    pub id: WorkspaceId,
+    pub name: String,
+}
+
+/// An invitation, a request to join, or an ownership transfer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceInboxItem {
+    pub id: String,
+    pub workspace: WorkspaceInboxPlace,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceInboxMention {
+    pub workspace: WorkspaceInboxPlace,
+    pub task_key: String,
+    pub task_title: String,
+    pub comment_id: String,
+    pub since: i64,
+}
+
+impl ServiceClient {
+    /// What waits for the person in every Workspace (`GET /v1/workspaces/inbox`).
+    pub async fn workspace_inbox(&self, bearer: &str) -> ServiceResult<WorkspaceInbox> {
         let url = self.endpoint(WORKSPACE_INBOX_PATH)?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        let inbox: Inbox = parse_rest_response(response).await?;
-        Ok(!inbox.mentions.is_empty())
+        let inbox: WorkspaceInboxWire = parse_rest_response(response).await?;
+        Ok(inbox.into())
     }
 
     pub async fn list_workspaces(&self, bearer: &str) -> ServiceResult<Vec<Workspace>> {

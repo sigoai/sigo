@@ -5,7 +5,8 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
+import { WorkspaceInboxReport } from "../workspaces/workspace-inbox-report.tsx";
+import { WorkspaceRequestDialog } from "../workspaces/workspace-request-dialog.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
@@ -81,6 +82,7 @@ function DesktopWebTabContent({
         botId={target.botId}
         environmentId={target.environmentId}
         panelHost={panelHost}
+        decision={target.decision}
         request={{
           connectors: target.connectors,
           outside: target.outside,
@@ -142,6 +144,16 @@ function DesktopWebTabContent({
   }
 
   if (!account) return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
+
+  if (target.kind === "workspace-request") {
+    return (
+      <WorkspaceRequestDialog
+        requestId={target.requestId}
+        active={active}
+        onClose={() => onReplaceRoute("/")}
+      />
+    );
+  }
 
   if (target.kind === "explainers") {
     return (
@@ -280,7 +292,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
-      {account && <WaitingMentionsReport desktopHost={desktopHost} />}
+      {account && <WorkspaceInboxReport desktopHost={desktopHost} />}
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"

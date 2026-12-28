@@ -1,7 +1,6 @@
 import { cleanup, computed, effect, signal, View } from "nsh";
 import { SigoShortcuts } from "sigo-native";
 
-import { watchDeviceApprovals } from "./account/device-approvals.ts";
 import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
 import { describeService, hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
@@ -12,7 +11,7 @@ import {
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
-import { anyoneWaits, inFront, nextWaiting } from "./inbox/needs-you.ts";
+import { anythingWaits, openNextWaiting, waitingDevices } from "./inbox/next-waiting.ts";
 import { openSettings } from "./settings/index.ts";
 import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
@@ -239,17 +238,14 @@ export function DesktopShell(props: DesktopShellProps) {
   watchUnreachedComputers(props.account);
 
   // Devices are let in on the Devices page of Settings; the account row leads there.
-  const devices = watchDeviceApprovals(props.loadDeviceApprovals);
-  const deviceWaiting = computed(() => devices().length > 0);
-  const someoneWaits = () => anyoneWaits(props.sidebarInbox?.(), props.sidebarBots?.());
-  const needsYou = computed(() => deviceWaiting() || someoneWaits());
+  const deviceWaiting = computed(() => waitingDevices(props.waiting?.()).length > 0);
+  const needsYou = computed(() => anythingWaits(props.waiting?.()));
 
   cleanup(
     registerComponentCommand("next-attention", () => {
       const { card, page } = pageInFront(props.webSurface?.());
       const here = card ? null : terminalInFront(props.layout?.(), paneArea());
-      const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
-      if (next) nativeSidebarActions.openTarget(next.target);
+      void openNextWaiting({ terminal: here, page });
       return true;
     }),
   );
@@ -340,6 +336,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   onOpenNewTerminal={handleOpenNewTerminal}
                   onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceWaiting={deviceWaiting}
+                  workspaceWaiting={() => (props.waiting?.().counts.workspaces ?? 0) > 0}
                   {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
                   {...(props.computers ? { computers: props.computers } : {})}

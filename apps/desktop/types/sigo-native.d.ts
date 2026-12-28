@@ -1118,6 +1118,13 @@ export type HostService =
   /** A newer service runs that this app cannot use. */
   | { kind: "updateDesktop" };
 
+/** What the main area shows when `Next that needs you` is asked for. */
+export interface InFrontVm {
+  terminal?: TerminalTargetVm | null;
+  /** Route of the page in front. Empty while a terminal is. */
+  page: string;
+}
+
 export interface InboxAgentRequestSliceVm {
   environmentId: string;
   coreId: string;
@@ -1131,14 +1138,6 @@ export interface InboxAttentionVm {
   muted: boolean;
   snoozed: boolean;
   pinned: boolean;
-}
-
-export interface InboxDeviceApproval {
-  environmentId: string;
-  deviceId: string;
-  name: string;
-  code: string;
-  expiresAtMs: number;
 }
 
 export interface InboxEntrySliceVm {
@@ -1587,6 +1586,23 @@ export interface NativeMenuItemVm {
   statusDot: boolean;
   generation: number;
 }
+
+/** Who waits next. Without a name it is an agent, known by its program. */
+export interface NextNameVm {
+  name: string;
+  agent: string;
+}
+
+/** What the window still has to show after `openNext`. */
+export type NextStopVm =
+  /** Nothing else waits. */
+  | { kind: "nothing" }
+  /** It is in front. */
+  | { kind: "opened" }
+  /** The devices that wait to be let in. */
+  | { kind: "devices" }
+  /** An operation that was asked for from outside a terminal. */
+  | { kind: "operation"; environmentId: string; requestId: string };
 
 /** Outcome of the native `Open as pane` flow (`SIGO-1189`; `SIGO-1191` binds the UI). */
 export interface OpenAsPaneOutcome {
@@ -2136,6 +2152,16 @@ export interface PhonePairingTarget {
   computer: string;
 }
 
+/** How many things wait in each Place. */
+export interface PlaceCountsVm {
+  bots: number;
+  terminals: number;
+  workspaces: number;
+}
+
+/** One of the three parts of Sigo that the navigation leads to. */
+export type PlaceVm = "bots" | "terminals" | "workspaces";
+
 export interface PopupMenu {
   menuId?: string | null;
   items: (MenuProbeItem)[];
@@ -2432,7 +2458,6 @@ export interface SidebarBotsSliceVm {
   pausedBots: (SidebarBotItemSliceVm)[];
   hiddenBotIds: (string)[];
   newBotRoute: string;
-  mentionWaiting: boolean;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
   footerAttentionDot: boolean;
   explainer: SidebarExplainerVm;
@@ -2458,7 +2483,6 @@ export interface SidebarInboxSliceVm {
   connected: boolean;
   problem?: string | null;
   inboxCollapsed: boolean;
-  needsYouCount: number;
   hasFallback: boolean;
   fallback: (InboxFallbackSliceVm)[];
   groups: (InboxGroupSliceVm)[];
@@ -2742,6 +2766,35 @@ export interface UpdaterSnapshot {
   /** The item in the Sigo menu. */
   menuLabel: string;
   menuEnabled: boolean;
+}
+
+/** A new device that waits to be let in to a Computer. */
+export interface WaitingDeviceVm {
+  environmentId: string;
+  computerName: string;
+  deviceId: string;
+  name: string;
+  kind: string;
+  code: string;
+  expiresAtMs: number;
+}
+
+/** Everything that waits for the person, the longest wait first. TSX shows it and counts nothing. */
+export interface WaitingSliceVm {
+  counts: PlaceCountsVm;
+  things: (WaitingThingVm)[];
+  /** Key of the thing that `Next that needs you` opened last. */
+  last?: string | null;
+}
+
+export interface WaitingThingVm {
+  key: string;
+  since: number;
+  place: PlaceVm;
+  /** Empty for an agent without a title. */
+  name: string;
+  agent: string;
+  device?: WaitingDeviceVm | null;
 }
 
 /** Why the Web surface host cannot show content. */
@@ -3097,6 +3150,10 @@ export interface SigoDevicesModule {
   approve(deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Denies a pending request and blocks the device. */
   deny(deviceId: string): Promise<boolean>;
+  /** Approves the request that showed `code` and `expires_at_ms` on another computer, whose Host decides whether this one may. */
+  approveOn(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
+  /** Denies a pending request on another computer and blocks the device there. */
+  denyOn(environmentId: string, deviceId: string): Promise<boolean>;
   /** Sets whether a new device waits for approval. */
   setAskBeforeConnecting(ask: boolean): Promise<boolean>;
 }
@@ -3170,8 +3227,10 @@ export declare const SigoFiles: SigoFilesModule;
 
 /** Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`. Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()` (SIGO-1104). */
 export interface SigoInboxModule {
-  /** Lists pending device approvals for the owner. */
-  deviceApprovals(): Promise<(InboxDeviceApproval)[]>;
+  /** Opens the next thing that waits, each where it is answered, round and round (decision 0227). */
+  openNext(front: InFrontVm): Promise<NextStopVm>;
+  /** What `open_next` would open, for `Next: <name>`. */
+  nextWaiting(front: InFrontVm): NextNameVm | null;
   /** Approves one device using the code and expiry shown in the Inbox. */
   approveDevice(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Decides an operation approval on the Computer that asked, and returns the state its Host reports. Fails without sending anything when that Computer is not connected. */
@@ -3312,6 +3371,8 @@ export interface SigoProjectionModule {
   retryInbox(): void;
   /** Returns a read-only equality-checked accessor for the unified sidebar Inbox slice. */
   sidebarInbox(): Promise<Accessor<SidebarInboxSliceVm>>;
+  /** Returns a read-only equality-checked accessor for everything that waits for the person, with how much of it is in each Place. */
+  waiting(): Promise<Accessor<WaitingSliceVm>>;
   /** Returns a read-only equality-checked accessor for the tabs of the active Space. */
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   /** Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`. */

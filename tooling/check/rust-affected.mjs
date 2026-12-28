@@ -20,7 +20,14 @@ const EXTERNAL_INPUTS = [
   { pattern: /^tooling\/ghostty\//, crates: ["sigo-vt-sys"] },
   {
     pattern: /^packages\/golden-vectors\//,
-    crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-inbox", "sigo-records"],
+    crates: [
+      "herdr-client",
+      "sigo-channel",
+      "sigo-daemon",
+      "sigo-inbox",
+      "sigo-records",
+      "sigo-shell-client",
+    ],
   },
   {
     pattern: /^contexts\/conversations\/test\/fixtures\//,
@@ -213,7 +220,7 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
   },
   {
     pattern: /^packages\/golden-vectors\/vectors\/inbox\//,
-    crates: ["sigo-daemon", "sigo-inbox"],
+    crates: ["sigo-daemon", "sigo-inbox", "sigo-shell-client"],
     affectsCliBinary: false,
   },
   {

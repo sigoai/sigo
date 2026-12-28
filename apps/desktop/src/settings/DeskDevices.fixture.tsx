@@ -36,6 +36,7 @@ const replace = REPLACEMENTS.find((name) => name === state["replace"]);
 const options: DevicesFixtureOptions = {
   approval: state["requireApproval"] === "true",
   unreachable: state["unreachable"] === "true",
+  elsewhere: state["elsewhere"] === "true",
   ...(removal !== undefined && { removal }),
   ...(replace !== undefined && { replace }),
   ...(state["view"] === "updateBy" && { computers: makeUpdateByFixture() }),
@@ -60,6 +61,7 @@ mount(() => (
           page={() => (
             <DevicesSettingsPage
               computers={devices.computers}
+              waiting={devices.waiting}
               source={devices.source}
               computerActions={devices.computerActions}
               onNavigateSection={(section) => opened.set(section)}

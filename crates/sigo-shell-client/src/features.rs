@@ -4,21 +4,23 @@
 //! feature that fails says so in its place and slows down alone. The Computer stays online, because
 //! only the loss of its Secure channel ends that.
 
+use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BackoffConfig, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
-    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, jitter_seed,
+    BackoffConfig, BotCardAskInfo, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
+    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, LocalTaskDecisionsInfo, jitter_seed,
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{BotId, EnvironmentId};
 use tokio::sync::Notify;
 
 use crate::error::ShellClientError;
 use crate::ports::ShellInboxStreamPort;
-use crate::projection::WorkbenchProjection;
+use crate::projection::{BotAsks, WorkbenchProjection, asks_itself};
 
 /// Why a feature of an online Computer is unavailable, by who can end it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +73,18 @@ pub trait ShellFeaturesPort: Send + Sync {
     /// Reads the whole Bot Inbox, for a Host daemon that does not stream it.
     fn bot_inbox(&self) -> BoxFuture<'_, Result<BotInboxInfo, EnvironmentClientError>>;
 
+    /// The open decisions of the Local Tasks of one Bot.
+    fn local_task_decisions<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>>;
+
+    /// What a Bot itself asks in its conversation.
+    fn bot_card_asks<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<BotCardAskInfo>, EnvironmentClientError>>;
+
     fn stream_inbox(
         &self,
     ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>>;
@@ -85,6 +99,20 @@ impl ShellFeaturesPort for EnvironmentClient {
 
     fn bot_inbox(&self) -> BoxFuture<'_, Result<BotInboxInfo, EnvironmentClientError>> {
         Box::pin(self.get_bot_inbox())
+    }
+
+    fn local_task_decisions<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>> {
+        Box::pin(Self::local_task_decisions(self, bot_id))
+    }
+
+    fn bot_card_asks<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<Vec<BotCardAskInfo>, EnvironmentClientError>> {
+        Box::pin(Self::bot_card_asks(self, bot_id))
     }
 
     fn stream_inbox(
@@ -121,8 +149,62 @@ impl WorkbenchProjection {
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
-        self.watch_feature(environment_id, Feature::Bots, port, retry)
-            .await
+        let changed = Notify::new();
+        tokio::select! {
+            lost = self.watch_feature(environment_id, Feature::Bots, port, retry, &changed) => lost,
+            never = self.read_bot_asks(environment_id, port, &changed) => match never {},
+        }
+    }
+
+    /// Reads what the Bots ask after each change. It is beside the stream, so a slow answer never
+    /// holds up the list; until it is there, a Task counts as the one thing that the stream names.
+    async fn read_bot_asks(
+        &self,
+        environment_id: &EnvironmentId,
+        port: &dyn ShellFeaturesPort,
+        changed: &Notify,
+    ) -> Infallible {
+        let mut known: BTreeMap<BotId, BotAsks> = BTreeMap::new();
+        let mut attempt = 0;
+        loop {
+            if attempt == 0 {
+                changed.notified().await;
+            } else {
+                let pause = Duration::from_millis(PAUSES.delay_ms(attempt, jitter_seed()));
+                let _ = tokio::time::timeout(pause, changed.notified()).await;
+            }
+            let mut failed = false;
+            let mut read = BTreeMap::new();
+            for bot in self.asking_bots(environment_id) {
+                let asks = async {
+                    let tasks = port.local_task_decisions(&bot.id).await?;
+                    // The whole conversation comes with its cards, so it is not read for nothing.
+                    let cards = if asks_itself(&bot, &tasks) {
+                        port.bot_card_asks(&bot.id).await?
+                    } else {
+                        Vec::new()
+                    };
+                    Ok::<_, EnvironmentClientError>(BotAsks { tasks, cards })
+                };
+                let asks = match asks.await {
+                    Ok(asks) => Some(asks),
+                    Err(error) => {
+                        failed |= !matches!(
+                            &error,
+                            EnvironmentClientError::Call(call)
+                                if FeatureProblem::of(call) == FeatureProblem::NeedsUpdate
+                        );
+                        known.remove(&bot.id)
+                    }
+                };
+                if let Some(asks) = asks {
+                    read.insert(bot.id, asks);
+                }
+            }
+            known.clone_from(&read);
+            self.set_bot_asks(environment_id, read);
+            attempt = if failed { attempt + 1 } else { 0 };
+        }
     }
 
     /// Follows the agents of a connected Computer, like [`Self::watch_bots`].
@@ -132,7 +214,7 @@ impl WorkbenchProjection {
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
-        self.watch_feature(environment_id, Feature::Inbox, port, retry)
+        self.watch_feature(environment_id, Feature::Inbox, port, retry, &Notify::new())
             .await
     }
 
@@ -142,13 +224,17 @@ impl WorkbenchProjection {
         feature: Feature,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
+        changed: &Notify,
     ) -> EnvironmentClientError {
         let mut attempt = 0;
         let mut failures = 0;
         loop {
             let mut worked = false;
             let ended = match feature {
-                Feature::Bots => self.follow_bots(environment_id, port, &mut worked).await,
+                Feature::Bots => {
+                    self.follow_bots(environment_id, port, &mut worked, changed)
+                        .await
+                }
                 Feature::Inbox => self.follow_inbox(environment_id, port, &mut worked).await,
             };
             if worked {
@@ -183,10 +269,13 @@ impl WorkbenchProjection {
         environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         worked: &mut bool,
+        changed: &Notify,
     ) -> Result<(), EnvironmentClientError> {
         let mut stream = port.stream_bots().await?;
         let mut streams_inbox = false;
         while let Some(event) = stream.recv().await? {
+            // Any of them can have changed, and an answer on another device is one of the reasons.
+            let asks_changed = event.bots.is_some() || event.inbox.is_some();
             if event.kind == "snapshot" {
                 streams_inbox = event.inbox.is_some();
             }
@@ -200,6 +289,9 @@ impl WorkbenchProjection {
                     self.set_waiting_local_tasks(environment_id, inbox.local_tasks);
                 }
                 None => {}
+            }
+            if asks_changed {
+                changed.notify_one();
             }
             *worked = true;
             self.set_feature_problem(environment_id, Feature::Bots, None);

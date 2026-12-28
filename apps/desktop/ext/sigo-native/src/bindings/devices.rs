@@ -5,7 +5,7 @@ pub(crate) mod snapshot;
 use crate::binding_id::JsId;
 use crate::owner_devices::OwnerDeviceAction;
 use crate::{OwnerDevices, ShellError, owner_devices};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{DeviceId, EnvironmentId};
 
 /// Devices that can access this computer, exposed to native Settings.
 ///
@@ -75,6 +75,52 @@ impl SigoDevices {
             device_id: device_id.into_inner(),
         })
         .await
+    }
+
+    /// Approves the request that showed `code` and `expires_at_ms` on another computer, whose Host
+    /// decides whether this one may.
+    pub async fn approve_on(
+        environment_id: JsId<EnvironmentId>,
+        device_id: JsId<DeviceId>,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        run(|active| async move {
+            let approved = active
+                .computers
+                .approve_device(
+                    environment_id.as_ref(),
+                    device_id.as_ref(),
+                    Some(&code),
+                    Some(expires_at_ms),
+                )
+                .await?;
+            active
+                .projection
+                .workbench()
+                .forget_device_request(environment_id.as_ref(), device_id.as_ref());
+            Ok(approved)
+        })
+        .await?
+    }
+
+    /// Denies a pending request on another computer and blocks the device there.
+    pub async fn deny_on(
+        environment_id: JsId<EnvironmentId>,
+        device_id: JsId<DeviceId>,
+    ) -> Result<bool, ShellError> {
+        run(|active| async move {
+            let denied = active
+                .computers
+                .deny_device(environment_id.as_ref(), device_id.as_ref())
+                .await?;
+            active
+                .projection
+                .workbench()
+                .forget_device_request(environment_id.as_ref(), device_id.as_ref());
+            Ok(denied)
+        })
+        .await?
     }
 
     /// Sets whether a new device waits for approval.

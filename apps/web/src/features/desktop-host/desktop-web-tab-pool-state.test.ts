@@ -136,6 +136,23 @@ describe("desktop-web-tab-pool-state", () => {
       environmentId: "e",
       taskId: "t",
     });
+    // The owner supervises this Task, so it has no Bot.
+    expect(parseDesktopWebRoute("/?bot=&env=e&task=t")).toEqual({
+      kind: "local-task",
+      botId: "",
+      environmentId: "e",
+      taskId: "t",
+    });
+    expect(parseDesktopWebRoute("/?bot=b&env=e&decision=task%3Ad1")).toEqual({
+      kind: "bot",
+      botId: "b",
+      environmentId: "e",
+      decision: "task:d1",
+    });
+    expect(parseDesktopWebRoute("/?request=inv-1")).toEqual({
+      kind: "workspace-request",
+      requestId: "inv-1",
+    });
     expect(parseDesktopWebRoute("/?workspaces=w&design=d")).toMatchObject({
       kind: "workspaces",
       requested: "w",

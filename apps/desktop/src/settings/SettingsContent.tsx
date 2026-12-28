@@ -7,6 +7,7 @@ import {
   type ShortcutsSnapshot,
   type SidebarBotsSliceVm,
   type UpdaterSnapshot,
+  type WaitingSliceVm,
   type WebSurfaceSnapshot,
   type WindowChromeSliceVm,
 } from "sigo-native";
@@ -42,6 +43,8 @@ export interface SettingsContentProps {
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
+  /** Everything that waits for the person. */
+  readonly waiting?: Accessor<WaitingSliceVm>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
@@ -172,6 +175,7 @@ export function SettingsContent(props: SettingsContentProps) {
         return (
           <DevicesSettingsPage
             windowOpen={windowOpen}
+            {...(props.waiting ? { waiting: props.waiting } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
             onNavigateSection={(target) => selectSection(target)}
           />

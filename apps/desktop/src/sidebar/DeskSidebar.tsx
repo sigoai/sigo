@@ -5,7 +5,6 @@ import {
   type Modifiers,
   type Point,
   signal,
-  untracked,
   View,
   type ViewRef,
 } from "nsh";
@@ -26,7 +25,6 @@ import type {
 import { inboxTargetKey } from "../inbox/inbox-target.ts";
 import { reuse } from "../shell/reuse.ts";
 import type { MainStageMode } from "../shell/slots.ts";
-import { handleTargetedCommand } from "../shortcuts/index.ts";
 import { Scroll } from "../ui/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
 import {
@@ -38,12 +36,13 @@ import {
 } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { handleSidebarCommands } from "./sidebar-commands.ts";
 import { hiddenNeeds, isListed } from "./sidebar-filter.ts";
 import { createSidebarFront } from "./sidebar-front.ts";
 import { createRowOpener } from "./sidebar-open-row.ts";
-import { buildPlaceRows, machineOf, type SidebarListing } from "./sidebar-places.ts";
+import { buildPlaceRows, type SidebarListing } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
-import { computerKey, type SidebarFolds, type SidebarRow, spaceKey } from "./sidebar-row.ts";
+import type { SidebarFolds, SidebarRow } from "./sidebar-row.ts";
 import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
@@ -69,8 +68,10 @@ export interface DeskSidebarProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly stageMode: Accessor<MainStageMode>;
-  /** A device waits for approval on this computer. */
+  /** A new device waits for approval on one of the computers. */
   readonly deviceWaiting?: Accessor<boolean>;
+  /** Something waits in Workspaces. */
+  readonly workspaceWaiting?: Accessor<boolean>;
   readonly computerNotice?: Accessor<boolean>;
   readonly onOpenNewTerminal: () => void;
   /** Brings the sidebar into view when a command elsewhere is about one of its rows. */
@@ -210,45 +211,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
     if (!computer.online && !computer.isSelf) actions.retryComputer(computer.environmentId);
   };
 
-  const revealRow = (row: RevealedRow, environmentId: string) => {
-    if (!isListed(props.spaces(), environmentId)) actions.showComputer(environmentId);
-    actions.setComputerOpen(environmentId, true);
-    props.onReveal?.();
-    revealed.set(row);
-  };
-  handleTargetedCommand("show-computer", (environmentId) => {
-    const { computers } = untracked(props.spaces);
-    const computer = computers.find((group) => group.environmentId === environmentId);
-    if (computer) {
-      untracked(() => {
-        retryUnreachable(computer);
-        const key = computerKey(environmentId);
-        // Without a row it would take the keyboard later, when its first Space is made.
-        const comes = !isListed(props.spaces(), environmentId);
-        if (comes || placeRows().some((row) => row.key === key)) {
-          revealRow({ key, focus: true }, environmentId);
-        } else props.onReveal?.();
-      });
-    }
-    return true;
-  });
-  handleTargetedCommand("rename-space", (targetKey) => {
-    const { activeEnvironmentId, activeCoreId, activeSpaceId } = props.spaces();
-    const key = spaceKey({
-      environmentId: activeEnvironmentId,
-      coreId: activeCoreId,
-      spaceId: activeSpaceId,
-    });
-    if (key !== targetKey) return false;
-    untracked(() => {
-      const machine = machineOf(props.spaces(), key);
-      if (machine) actions.setMachineOpen(machine.environmentId, machine.id, true);
-      revealRow({ key, focus: false }, activeEnvironmentId);
-      renamingKey.set(key);
-    });
-    return true;
-  });
-
   const menus = createRowMenus({
     actions,
     nowMs: now,
@@ -264,6 +226,20 @@ export function DeskSidebar(props: DeskSidebarProps) {
     onReconnecting: (key, busy) =>
       reconnecting.set(busy ? new Set([...reconnecting(), key]) : without(reconnecting(), key)),
     skipNativePopup: Boolean(props.skipNativePopup),
+  });
+  handleSidebarCommands({
+    actions,
+    spaces: props.spaces,
+    placeRows,
+    agents,
+    groups,
+    frontAgent: front.agent,
+    onReveal: () => props.onReveal?.(),
+    onRevealed: (row) => revealed.set(row),
+    onRetry: retryUnreachable,
+    onRename: (key) => renamingKey.set(key),
+    onUnfold: (group) => setFold(group.key, true),
+    onMenu: (row) => menus.context(row),
   });
   const openRow = createRowOpener({
     actions,
@@ -409,6 +385,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         route={front.route}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
+        workspaceWaiting={() => Boolean(props.workspaceWaiting?.())}
         actions={actions}
         onOpenWorkspaces={() => {
           if (props.webSurface?.().openTabs.some((page) => page.tabId === "workspaces")) {

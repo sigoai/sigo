@@ -8,15 +8,19 @@ use sigo_protocol::desktop_bridge::v1::{
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
     CreatedPersonalAccessTokenResult, DensityPreference, FocusWebSurface, NativeToWeb,
     NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind, PaletteSearchRequest,
-    RightPanelState, SensitiveAccountActionCompleted, SensitiveAccountActionError,
-    SensitiveAccountActionResponse, SensitiveActionErrorCode, SessionCleared, SyncPreferences,
-    SyncShortcuts, ThemePreference, ToggleRightPanel, WebFocusState, WebToNative, native_to_web,
-    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
+    ReportWorkspaceInbox, RightPanelState, SensitiveAccountActionCompleted,
+    SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
+    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, ToggleRightPanel,
+    WebFocusState, WebToNative, native_to_web, owner_access_action_request,
+    owner_access_action_response, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::DeleteUserOutcome;
 use sigo_service_client::EnvironmentLinkOutcome;
 use sigo_service_client::ServiceError;
+use sigo_service_client::{
+    WorkspaceInbox, WorkspaceInboxItem, WorkspaceInboxMention, WorkspaceInboxPlace,
+};
 use sigo_types::id::{IdError, OperationId, SignInRequestId};
 use sigo_types::secret::SecretString;
 
@@ -148,7 +152,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
-            | web_to_native::Payload::ReportWaitingMentions(_)
+            | web_to_native::Payload::ReportWorkspaceInbox(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
             | web_to_native::Payload::OpenLivePreview(_)
             | web_to_native::Payload::ReportRightPanel(_),
@@ -168,6 +172,48 @@ pub(crate) async fn dispatch_bridge_frame(
         payload: Some(payload),
     };
     Ok(response.encode_to_vec())
+}
+
+fn from_proto_workspace_inbox(
+    report: ReportWorkspaceInbox,
+) -> Result<WorkspaceInbox, BridgeDecodeError> {
+    let place = |id: &str, name| {
+        Ok::<_, BridgeDecodeError>(WorkspaceInboxPlace {
+            id: decode_id(id)?,
+            name,
+        })
+    };
+    let named = |id: &str| {
+        if id.trim().is_empty() {
+            return Err(BridgeDecodeError::InvalidFrame(
+                "ReportWorkspaceInbox names something without an id.".into(),
+            ));
+        }
+        Ok(())
+    };
+    let items = report.requests.into_iter().map(|request| {
+        named(&request.id)?;
+        Ok(WorkspaceInboxItem {
+            workspace: place(&request.workspace_id, request.workspace_name)?,
+            id: request.id,
+            created_at: request.since_ms,
+        })
+    });
+    let mentions = report.mentions.into_iter().map(|mention| {
+        named(&mention.task_key)?;
+        named(&mention.comment_id)?;
+        Ok(WorkspaceInboxMention {
+            workspace: place(&mention.workspace_id, mention.workspace_name)?,
+            task_key: mention.task_key,
+            task_title: mention.task_title,
+            comment_id: mention.comment_id,
+            since: mention.since_ms,
+        })
+    });
+    Ok(WorkspaceInbox {
+        items: items.collect::<Result<_, BridgeDecodeError>>()?,
+        mentions: mentions.collect::<Result<_, BridgeDecodeError>>()?,
+    })
 }
 
 async fn handle_sensitive_request(
@@ -668,10 +714,8 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 has_unread: summary.has_unread,
             }
         }
-        Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
-            BridgeIncoming::ReportWaitingMentions {
-                waiting: report.waiting,
-            }
+        Some(web_to_native::Payload::ReportWorkspaceInbox(report)) => {
+            BridgeIncoming::ReportWorkspaceInbox(from_proto_workspace_inbox(report)?)
         }
         Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
             const MAX_PALETTE_ITEMS: usize = 100;
@@ -1278,6 +1322,57 @@ mod tests {
     }
 
     #[test]
+    fn decodes_what_waits_in_workspaces_and_refuses_what_has_no_id() {
+        use sigo_protocol::desktop_bridge::v1::{WaitingMention, WaitingWorkspaceRequest};
+        let frame = |request_id: &str| {
+            WebToNative {
+                request_id: String::new(),
+                payload: Some(web_to_native::Payload::ReportWorkspaceInbox(
+                    ReportWorkspaceInbox {
+                        requests: vec![WaitingWorkspaceRequest {
+                            id: request_id.into(),
+                            workspace_id: "pay".into(),
+                            workspace_name: "Payments".into(),
+                            since_ms: 5,
+                        }],
+                        mentions: vec![WaitingMention {
+                            workspace_id: "pay".into(),
+                            workspace_name: "Payments".into(),
+                            task_key: "PAY-1".into(),
+                            task_title: "Refunds".into(),
+                            comment_id: "c1".into(),
+                            since_ms: 9,
+                        }],
+                    },
+                )),
+            }
+            .encode_to_vec()
+        };
+        let place = WorkspaceInboxPlace {
+            id: "pay".parse().unwrap(),
+            name: "Payments".into(),
+        };
+        assert_eq!(
+            decode_bridge_incoming(&frame("i1")).unwrap(),
+            BridgeIncoming::ReportWorkspaceInbox(WorkspaceInbox {
+                items: vec![WorkspaceInboxItem {
+                    id: "i1".into(),
+                    workspace: place.clone(),
+                    created_at: 5,
+                }],
+                mentions: vec![WorkspaceInboxMention {
+                    workspace: place,
+                    task_key: "PAY-1".into(),
+                    task_title: "Refunds".into(),
+                    comment_id: "c1".into(),
+                    since: 9,
+                }],
+            })
+        );
+        assert!(decode_bridge_incoming(&frame(" ")).is_err());
+    }
+
+    #[test]
     fn decodes_and_validates_explainer_summary_and_palette_search_frames() {
         let summary_bytes = WebToNative {
             request_id: String::new(),
@@ -1298,18 +1393,6 @@ mod tests {
                 count: 4,
                 has_unread: true,
             }
-        );
-
-        let mentions_bytes = WebToNative {
-            request_id: String::new(),
-            payload: Some(web_to_native::Payload::ReportWaitingMentions(
-                sigo_protocol::desktop_bridge::v1::ReportWaitingMentions { waiting: true },
-            )),
-        }
-        .encode_to_vec();
-        assert_eq!(
-            decode_bridge_incoming(&mentions_bytes).unwrap(),
-            BridgeIncoming::ReportWaitingMentions { waiting: true }
         );
 
         // Invalid: unread=true when available=false must fail closed.
