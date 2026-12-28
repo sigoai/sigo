@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | desktop | not-started | 0 |
+| view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | desktop | not-started | 1 |
 | view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | desktop | not-started | 0 |
-| view=access / canRead / answerOnly / model / remove / removed / long | desktop | not-started | 0 |
+| view=access / canRead / answerOnly / model / remove / removed / long | desktop | not-started | 2 |
 
 State screenshots (run `pnpm design:render DeskBotChatApps` into `docs/design/export/DeskBotChatApps/`, 2×, not committed):
 

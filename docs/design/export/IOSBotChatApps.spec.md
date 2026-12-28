@@ -23,12 +23,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | ios | not-started | 0 |
+| platform=ios, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | ios | not-started | 1 |
 | platform=ios, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | ios | not-started | 0 |
-| platform=ios, view=access / canRead / answerOnly / model / remove / removed / long | ios | not-started | 0 |
-| platform=android, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | android | not-started | 0 |
+| platform=ios, view=access / canRead / answerOnly / model / remove / removed / long | ios | not-started | 2 |
+| platform=android, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | android | not-started | 1 |
 | platform=android, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | android | not-started | 0 |
-| platform=android, view=access / canRead / answerOnly / model / remove / removed / long | android | not-started | 0 |
+| platform=android, view=access / canRead / answerOnly / model / remove / removed / long | android | not-started | 2 |
 
 State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/export/IOSBotChatApps/`, 2×, not committed):
 

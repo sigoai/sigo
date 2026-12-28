@@ -14365,8 +14365,10 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
         }
@@ -14391,14 +14393,18 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
         },
         {
-          "state": {},
-          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
           "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
           "ticket": "SIGO-1334"
         }
@@ -14414,8 +14420,10 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
         }
@@ -14440,14 +14448,18 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
         },
         {
-          "state": {},
-          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
           "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
           "ticket": "SIGO-1334"
         }
@@ -14464,8 +14476,10 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
         }
@@ -14492,14 +14506,18 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
         },
         {
-          "state": {},
-          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
           "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
           "ticket": "SIGO-1334"
         }
@@ -14516,8 +14534,10 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages.",
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
         }
@@ -14544,14 +14564,18 @@
       "status": "not-started",
       "exceptions": [
         {
-          "state": {},
-          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations.",
+          "state": {
+            "view": "access"
+          },
+          "what": "The access dialog offers Remove group and a confirmation before ending the group's conversations",
           "reason": "SIGO-1349 requires immediate revocation for an individual group.",
           "ticket": "SIGO-1349"
         },
         {
-          "state": {},
-          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access.",
+          "state": {
+            "view": "access|canRead|answerOnly|model|remove|long"
+          },
+          "what": "Groups with the same name show a short ID suffix in the list and both access dialogs. An unconfirmed write with a failed refresh shows a retry action and hides stale group access",
           "reason": "P4 requires distinct permission targets and explicit uncertainty after a lost reply.",
           "ticket": "SIGO-1334"
         }
