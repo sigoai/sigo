@@ -239,7 +239,12 @@ export function DesktopShell(props: DesktopShellProps) {
   // Devices are let in on the Devices page of Settings; the account row leads there.
   const devices = watchDeviceApprovals(props.loadDeviceApprovals);
   const deviceWaiting = computed(() => devices().length > 0);
-  const needsYou = computed(() => deviceWaiting() || countNeedsYou(props.sidebarInbox?.()) > 0);
+  const needsYou = computed(
+    () =>
+      deviceWaiting() ||
+      Boolean(props.sidebarBots?.()?.mentionWaiting) ||
+      countNeedsYou(props.sidebarInbox?.()) > 0,
+  );
 
   cleanup(
     registerComponentCommand("next-attention", () => {

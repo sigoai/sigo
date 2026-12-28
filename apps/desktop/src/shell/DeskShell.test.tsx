@@ -110,6 +110,20 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
   expect(page()?.width).toBe(shell?.width);
 });
 
+test("DeskShell says on the sidebar button that a mention waits, only while the sidebar is hidden", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const dot = "id:workbench-sidebar-toggle-needs-you";
+  await app.press("id:btn-no-agent-waits");
+  await app.press("id:workbench-sidebar-toggle");
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+  expect(app.shows(dot)).toBe(false);
+  await app.press("id:btn-mention");
+  await app.waitFor(dot);
+  await app.press("id:workbench-sidebar-toggle");
+  await app.waitFor("id:sidebar-workspaces-dot");
+  expect(app.shows(dot)).toBe(false);
+});
+
 test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 

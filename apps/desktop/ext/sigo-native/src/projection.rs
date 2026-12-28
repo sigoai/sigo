@@ -475,6 +475,7 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
             has_workspaces_entry: s.has_workspaces_entry,
+            mention_waiting: s.mention_waiting,
             workspaces: s
                 .workspaces
                 .into_iter()
@@ -707,6 +708,10 @@ impl ShellProjectionController {
     pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
         self.projection
             .set_explainer_summary(available, count, has_unread);
+    }
+
+    pub fn report_waiting_mentions(&self, waiting: bool) {
+        self.projection.report_waiting_mentions(waiting);
     }
 
     pub fn set_web_palette_results(&self, items: Vec<sigo_shell_client::PaletteWebResultItem>) {

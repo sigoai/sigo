@@ -25,6 +25,7 @@ pub use crate::sync_contract::{
 use crate::{ServiceClient, connect_websocket};
 
 pub(crate) const WORKSPACES_PATH: &str = "/v1/workspaces";
+pub(crate) const WORKSPACE_INBOX_PATH: &str = "/v1/workspaces/inbox";
 pub(crate) const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -373,28 +374,47 @@ async fn parse_orpc_response<T: for<'de> Deserialize<'de>>(
     Ok(envelope.json)
 }
 
+async fn parse_rest_response<T: for<'de> Deserialize<'de>>(
+    response: reqwest::Response,
+) -> ServiceResult<T> {
+    let status = response.status().as_u16();
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
+    if status == 429 {
+        return Err(ServiceError::RateLimited);
+    }
+    if !(200..300).contains(&status) {
+        return Err(ServiceError::Status {
+            status,
+            code: None,
+            message: None,
+        });
+    }
+    response
+        .json()
+        .await
+        .map_err(ServiceError::invalid_http_response)
+}
+
 impl ServiceClient {
+    /// Whether somebody who mentioned the person waits in a Workspace (`GET /v1/workspaces/inbox`).
+    pub async fn mention_waits(&self, bearer: &str) -> ServiceResult<bool> {
+        #[derive(Deserialize)]
+        struct Inbox {
+            #[serde(default)]
+            mentions: Vec<serde::de::IgnoredAny>,
+        }
+        let url = self.endpoint(WORKSPACE_INBOX_PATH)?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        let inbox: Inbox = parse_rest_response(response).await?;
+        Ok(!inbox.mentions.is_empty())
+    }
+
     pub async fn list_workspaces(&self, bearer: &str) -> ServiceResult<Vec<Workspace>> {
         let url = self.endpoint(WORKSPACES_PATH)?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        let status = response.status().as_u16();
-        if status == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !(200..300).contains(&status) {
-            return Err(ServiceError::Status {
-                status,
-                code: None,
-                message: None,
-            });
-        }
-        response
-            .json::<Vec<Workspace>>()
-            .await
-            .map_err(ServiceError::invalid_http_response)
+        parse_rest_response(response).await
     }
 
     pub async fn get_workspace(

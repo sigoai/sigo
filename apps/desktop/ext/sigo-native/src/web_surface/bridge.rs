@@ -132,6 +132,10 @@ impl BridgePort for WebSurfaceController {
             .set_explainer_summary(available, count, unread);
     }
 
+    fn waiting_mentions(&self, waiting: bool) {
+        self.projection.report_waiting_mentions(waiting);
+    }
+
     fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
         self.projection.set_web_palette_results(
             items

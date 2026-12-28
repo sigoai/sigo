@@ -66,20 +66,33 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
     prefix: string,
     testID: string,
     onPress: () => void,
+    waiting: Accessor<boolean> = () => false,
   ) => {
     const active = computed(() => props.route().startsWith(prefix));
+    const says = () => (waiting() ? `${label}, someone waits for you` : label);
     return (
-      <IconButton
-        testID={testID}
-        icon={icon}
-        iconSize="md"
-        tone={active() ? "default" : "subtle"}
-        selected={active()}
-        class={active() ? "bg-fill-selected" : ""}
-        accessibilityLabel={label}
-        tooltip={<Tooltip>{label}</Tooltip>}
-        onPress={onPress}
-      />
+      <View class="relative shrink-0">
+        <IconButton
+          testID={testID}
+          icon={icon}
+          iconSize="md"
+          tone={active() ? "default" : "subtle"}
+          selected={active()}
+          class={active() ? "bg-fill-selected" : ""}
+          accessibilityLabel={says()}
+          tooltip={<Tooltip>{says}</Tooltip>}
+          onPress={onPress}
+        />
+        {() =>
+          waiting() ? (
+            <AttentionDot
+              testID={`${testID}-dot`}
+              class="absolute top-0.5 right-0.5"
+              accessibilityLabel="Someone waits for you"
+            />
+          ) : null
+        }
+      </View>
     );
   };
 
@@ -165,6 +178,7 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
               "/?workspaces",
               "sidebar-workspaces",
               props.onOpenWorkspaces,
+              () => Boolean(props.bots()?.mentionWaiting),
             )
           : null
       }

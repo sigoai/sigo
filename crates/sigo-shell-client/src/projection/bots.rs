@@ -145,7 +145,9 @@ pub(super) fn project_sidebar_bots(
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
         new_bot_route: new_bot_route(state),
-        has_workspaces_entry: state.signed_in && !workspaces.is_empty(),
+        // The list is read at sign-in. A mention proves a Workspace that was joined since.
+        has_workspaces_entry: state.signed_in && (!workspaces.is_empty() || state.mention_waiting),
+        mention_waiting: state.signed_in && state.mention_waiting,
         workspaces,
         explainer_entry_visible: state.explainer_available,
         explainer_count: state.explainer_count,
