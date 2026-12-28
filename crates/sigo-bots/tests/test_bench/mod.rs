@@ -134,7 +134,7 @@ for path in [root + "/refused", *sorted(glob.glob(root + "/state/logs/*.log"))]:
 store = root + "/state/bots.sqlite"
 if os.path.exists(store):
     rows = sqlite3.connect(store)
-    for table in ["bot_attempts", "bot_attempt_effects", "bot_attempt_launches", "bot_turns"]:
+    for table in ["attempt_history", "attempt_effects", "attempt_launches", "bot_turns"]:
         print("==", table)
         try:
             for row in rows.execute(f"SELECT * FROM {table}"):

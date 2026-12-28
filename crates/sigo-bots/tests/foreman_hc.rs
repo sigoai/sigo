@@ -391,19 +391,19 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
                     let (id, task): (i64, String) = db
                         .query_row(
                             "SELECT CAST(substr(operation_id, 6) AS INTEGER),
-                                (SELECT task_id FROM bot_task_work)
+                                (SELECT task_id FROM attempt_work)
                              FROM bot_turns WHERE operation_id LIKE 'wake:%'",
                             [],
                             |row| Ok((row.get(0)?, row.get(1)?)),
                         )
                         .unwrap();
                     let attempt: String = db
-                        .query_row("SELECT id FROM bot_attempts", [], |row| row.get(0))
+                        .query_row("SELECT id FROM attempt_history", [], |row| row.get(0))
                         .unwrap();
                     let effect = json!({ "wake_supervisor": { "attempt_ended": attempt } });
                     // It is still there when the store closed before the turn was noted as over.
                     db.execute(
-                        "INSERT OR IGNORE INTO bot_attempt_effects (id, task_id, effect, created_at)
+                        "INSERT OR IGNORE INTO attempt_effects (id, task_id, effect, created_at)
                          VALUES (?1, ?2, ?3, 0)",
                         rusqlite::params![id, task, effect.to_string()],
                     )
@@ -1516,7 +1516,7 @@ fn a_directory_the_owner_named_is_never_deleted() {
             rusqlite::Connection::open(bench.state_dir().join("bots.sqlite"))
                 .unwrap()
                 .execute(
-                    "INSERT INTO bot_kept_worktrees (attempt_id, directory, reason, changes,
+                    "INSERT INTO attempt_kept_worktrees (attempt_id, directory, reason, changes,
                         content_token, kept_at)
                      VALUES (?1, ?2, 'Forged.', '\"no_repository\"', 'any', 1)",
                     [&request.attempt_id, place.to_str().unwrap()],

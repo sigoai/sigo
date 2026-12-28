@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use sigo_store::{SqliteStore, StoreError};
-use sigo_tasks::{LocalTaskError, LocalTasks};
+use sigo_tasks::{LocalAssignee, LocalTaskError, LocalTasks};
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
 use sigo_types::time::Clock;
@@ -21,7 +22,87 @@ pub struct LocalTaskWork {
     pub attempts: Attempts,
 }
 
+struct BotProjections;
+
+impl sigo_attempts::TransitionObserver for BotProjections {
+    fn changed(
+        &self,
+        tx: &Transaction<'_>,
+        task: &TaskId,
+        assignee: &LocalAssignee,
+        before: &crate::TaskWork,
+        after: &crate::TaskWork,
+    ) -> Result<(), AttemptsError> {
+        crate::turns::record_proposal_lines(tx, task, before, after)?;
+        if let LocalAssignee::Bot(bot) = assignee {
+            crate::store::sync_bot_task_counts_tx(tx, bot)?;
+        }
+        Ok(())
+    }
+}
+
 impl LocalTaskWork {
+    /// The Tasks `bot` works, newest first.
+    pub(crate) fn tasks_of(conn: &Connection, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached(
+                "SELECT task_id FROM attempt_work JOIN task_tasks ON id = task_id WHERE assignee_bot = ?1
+                 ORDER BY attempt_work.created_at DESC, task_id",
+            )?
+            .query_map([bot.as_str()], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.into_iter()
+            .map(|id| TaskId::try_from(id).map_err(|error| AttemptsError::Task(error.into())))
+            .collect()
+    }
+
+    /// Every Task that `bot` took on at `since_ms` or later, oldest first.
+    pub(crate) fn tasks_since(
+        conn: &Connection,
+        bot: &BotId,
+        since_ms: i64,
+    ) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached(
+                "SELECT task_id FROM attempt_work JOIN task_tasks ON id = task_id WHERE assignee_bot = ?1 AND attempt_work.created_at >= ?2
+                 ORDER BY attempt_work.created_at, task_id",
+            )?
+            .query_map((bot.as_str(), since_ms), |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.into_iter()
+            .map(|id| TaskId::try_from(id).map_err(|error| AttemptsError::Task(error.into())))
+            .collect()
+    }
+
+    pub(crate) fn bot_of(conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
+        match LocalTasks::assignee(conn, task)? {
+            LocalAssignee::Bot(bot) => Ok(bot),
+            LocalAssignee::Person => Err(AttemptsError::NotFound),
+        }
+    }
+
+    /// The Bot that a terminal was lent to last.
+    pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<BotId>, AttemptsError> {
+        Ok(conn
+            .query_row(
+                "SELECT work.assignee_bot FROM attempt_terminal_loans loan JOIN task_tasks work ON work.id = loan.task_id
+                 ORDER BY lent_at DESC LIMIT 1",
+                [],
+                |row| sigo_store::row_id(row, 0),
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn take_on_in(
+        conn: &Connection,
+        bot: &BotId,
+        task: &TaskId,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        LocalTasks::assign_to_bot(conn, task, bot)?;
+        Attempts::register_in(conn, task, now_ms)
+    }
+
     /// Opens the tables. Migration drift there fails the calls about Local Tasks and nothing else,
     /// so it is the inner error.
     pub(crate) async fn open(
@@ -31,7 +112,8 @@ impl LocalTaskWork {
         match LocalTasks::open(sqlite).await {
             Ok(tasks) => Ok(Ok(Self {
                 tasks,
-                attempts: Attempts::new(sqlite.clone(), Arc::new(tasks), clock),
+                attempts: Attempts::new(sqlite.clone(), Arc::new(tasks), clock)
+                    .with_observer(Arc::new(BotProjections)),
             })),
             Err(StoreError::MigrationDrift(drift)) => Ok(Err((*drift).into())),
             Err(error) => Err(error),
@@ -44,7 +126,7 @@ impl LocalTaskWork {
         let bot = bot.clone();
         self.attempts
             .transaction(move |attempts, tx, now_ms| {
-                let tasks = Attempts::tasks_of(tx, &bot)?;
+                let tasks = LocalTaskWork::tasks_of(tx, &bot)?;
                 for task in &tasks {
                     let (work, _) = attempts.read_in(tx, task)?;
                     if work.outcome == TaskOutcome::Open {
@@ -68,7 +150,7 @@ impl LocalTaskWork {
         let bot = bot.clone();
         self.attempts
             .transaction(move |attempts, tx, _| {
-                for task in Attempts::tasks_of(tx, &bot)? {
+                for task in LocalTaskWork::tasks_of(tx, &bot)? {
                     if attempts.has_bot_terminal(tx, &task)? {
                         return Err(AttemptsError::TerminalsLeft);
                     }

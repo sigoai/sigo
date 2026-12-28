@@ -37,16 +37,16 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
                 WHERE work.assignee_bot = ?1 AND revision.review = '\"open\"'
             ) + (
                 SELECT COUNT(*) FROM task_tasks work
-                JOIN bot_attempts attempt ON attempt.task_id = work.id
+                JOIN attempt_history attempt ON attempt.task_id = work.id
                 WHERE work.assignee_bot = ?1 AND attempt.failure_question = 'open'
             ) + (
                 SELECT COUNT(*) FROM task_tasks work
-                JOIN bot_attempt_requests request ON request.task_id = work.id
+                JOIN attempt_requests request ON request.task_id = work.id
                 WHERE work.assignee_bot = ?1 AND request.status = 'open' AND request.asked_of != 'supervisor'
             ),
             in_progress_count = (
                 SELECT COUNT(*) FROM task_tasks work
-                JOIN bot_attempts attempt ON attempt.task_id = work.id
+                JOIN attempt_history attempt ON attempt.task_id = work.id
                 WHERE work.assignee_bot = ?1 AND attempt.ended_at IS NULL
             )
          WHERE id = ?1",
@@ -195,6 +195,20 @@ pub struct InsertBotRecord {
 #[derive(Clone)]
 pub struct BotStore {
     sqlite: SqliteStore,
+}
+
+impl sigo_attempts::SupervisorProfile for BotStore {
+    fn profile<'a>(
+        &'a self,
+        id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<Option<sigo_attempts::Profile>, StoreError>> {
+        Box::pin(async move {
+            Ok(self.get_bot(id).await?.map(|bot| sigo_attempts::Profile {
+                name: bot.name,
+                agent_driver: bot.agent_driver,
+            }))
+        })
+    }
 }
 
 impl BotStore {
@@ -1096,7 +1110,7 @@ mod tests {
             .sqlite()
             .read_async(|conn| {
                 let mut rows = conn.prepare(
-                    "SELECT placed, limit_resets_at, limit_waited_ms FROM bot_attempts ORDER BY id",
+                    "SELECT placed, limit_resets_at, limit_waited_ms FROM attempt_history ORDER BY id",
                 )?;
                 let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
                 Ok(rows.collect::<Result<_, _>>()?)
@@ -1159,8 +1173,9 @@ mod tests {
         };
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task, move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
+            .register(&task, move |conn, now| {
+                tasks.create(conn, &new, now)?;
+                Ok(sigo_tasks::LocalTasks::assign_to_bot(conn, &new.id, &bot)?)
             })
             .await
             .unwrap();

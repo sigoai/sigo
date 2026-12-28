@@ -29,7 +29,11 @@ impl BotsServiceState {
             return Err(invalid_request("Too many guardrail rules."));
         }
         let guardrails = if request.has_guardrails {
-            let rules = request.guardrails.iter().cloned().map(TryInto::try_into);
+            let rules = request
+                .guardrails
+                .iter()
+                .cloned()
+                .map(crate::conversions::domain_guardrail);
             let rules: Vec<BotGuardrailRule> = rules
                 .collect::<Result<_, _>>()
                 .map_err(|_| invalid_request("Invalid guardrail id."))?;

@@ -146,7 +146,7 @@ fn effects(store: &BotStore) -> Vec<(String, AttemptEffect)> {
         .sqlite()
         .read(|conn| {
             let mut rows =
-                conn.prepare("SELECT task_id, effect FROM bot_attempt_effects ORDER BY id")?;
+                conn.prepare("SELECT task_id, effect FROM attempt_effects ORDER BY id")?;
             let rows = rows.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?;

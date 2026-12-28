@@ -39,15 +39,7 @@ pub(crate) struct Offered {
     pub mode: PermissionMode,
 }
 
-/// How much an agent asks before it acts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PermissionMode {
-    Asks,
-    MayActWithoutAsking,
-    DoesNotAsk,
-    Unknown,
-}
+pub use sigo_attempts::agent_status::PermissionMode;
 
 /// A Lent terminal, as `Agents` shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,12 +65,16 @@ impl BotsServiceState {
         let held = work.attempts.snapshot(Attempts::held_loans).await?;
         let mut loans = Vec::with_capacity(held.len());
         for HeldLoan {
+            assignee,
             loan,
             bot_answers,
             asks_person,
         } in held
         {
-            let bot = self.core.bot_store.get_bot(&loan.bot).await;
+            let sigo_tasks::LocalAssignee::Bot(id) = assignee else {
+                continue;
+            };
+            let bot = self.core.bot_store.get_bot(&id).await;
             let Some(bot) = bot.map_err(AttemptsError::from)? else {
                 continue;
             };
@@ -126,7 +122,7 @@ impl LocalTaskWork {
             lendable.map_err(AttemptRefused::from)?;
             let (task, needs_draft) = match lend.task {
                 Some(task) => {
-                    if Attempts::bot_of(tx, &task)? != lend.bot {
+                    if LocalTaskWork::bot_of(tx, &task)? != lend.bot {
                         return Err(AttemptsError::NotFound);
                     }
                     let before = Attempts::loan_for(tx, &task)?;
@@ -202,7 +198,7 @@ impl LocalTaskWork {
             created_by: TaskAuthor::Bot(bot.clone()),
         };
         self.tasks.create(conn, &new, now_ms).map_err(of_task)?;
-        Attempts::take_on_in(conn, bot, &id, now_ms)?;
+        LocalTaskWork::take_on_in(conn, bot, &id, now_ms)?;
         Ok(id)
     }
 
@@ -267,7 +263,11 @@ impl LocalTaskWork {
             .attempts
             .snapshot(|attempts, conn| {
                 let held = attempts.held_loans(conn)?;
-                Ok(held.into_iter().map(|it| it.loan.terminal).collect())
+                Ok(held
+                    .into_iter()
+                    .filter(|it| matches!(it.assignee, sigo_tasks::LocalAssignee::Bot(_)))
+                    .map(|it| it.loan.terminal)
+                    .collect())
             })
             .await?;
         Ok(agents

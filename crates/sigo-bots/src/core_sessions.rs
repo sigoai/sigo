@@ -15,7 +15,7 @@ use sigo_types::id::CoreId;
 use crate::config::SavedCoreSelectionPort;
 
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-pub(crate) const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
+use sigo_attempts::core_sessions::{CORE_RPC_TIMEOUT, TerminalSessions};
 
 /// Open sessions, made when they are first needed and again after a core went away.
 pub(crate) struct CoreSessions {
@@ -30,16 +30,21 @@ impl CoreSessions {
             open: tokio::sync::Mutex::default(),
         }
     }
+}
 
-    /// The core that new terminals go to: the first one that answers.
-    pub(crate) async fn first(&self) -> Option<CoreSession> {
-        self.matching(|_| true).await
+impl TerminalSessions for CoreSessions {
+    fn first(&self) -> sigo_types::BoxFuture<'_, Option<CoreSession>> {
+        Box::pin(self.matching(|_| true))
     }
-
-    pub(crate) async fn with_id(&self, core_id: &CoreId) -> Option<CoreSession> {
-        self.matching(|session| session.core_id() == core_id).await
+    fn with_id<'a>(
+        &'a self,
+        core_id: &'a CoreId,
+    ) -> sigo_types::BoxFuture<'a, Option<CoreSession>> {
+        Box::pin(self.matching(move |session| session.core_id() == core_id))
     }
+}
 
+impl CoreSessions {
     async fn matching(&self, wanted: impl Fn(&CoreSession) -> bool) -> Option<CoreSession> {
         let mut open = self.open.lock().await;
         for socket in discover_core_sockets(self.saved_core.as_ref()).await {

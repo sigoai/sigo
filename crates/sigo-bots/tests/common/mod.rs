@@ -94,20 +94,6 @@ pub(crate) async fn open_state(
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
-/// Like [`open_state`] with a world of the test's own, in which `executor` carries out what the Bots
-/// decided.
-pub(crate) async fn open_state_with_executor(
-    state_dir: &Path,
-    executor: Arc<dyn AttemptExecutor>,
-) -> Arc<BotsServiceState> {
-    let activity = FakeActivity::new();
-    let saved = SavedSocket(None);
-    let config = config(state_dir, "env", None, &activity, Some(clock()), saved)
-        .await
-        .with_attempt_executor(executor);
-    Arc::new(BotsServiceState::open(config).await.unwrap())
-}
-
 /// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
 /// `executable` plays, and a stand-in for `sigo` that agents report with.
 pub(crate) async fn open_state_with_brain(

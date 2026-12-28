@@ -700,9 +700,7 @@ mod tests {
         let work = state.local_tasks().unwrap();
         let tasks = work.tasks;
         work.attempts
-            .take_on(bot, task, move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            })
+            .register(task, move |conn, now| Ok(tasks.create(conn, &new, now)?))
             .await
             .unwrap();
         let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
@@ -761,7 +759,7 @@ mod tests {
                 .unwrap();
         };
         sql(
-            "INSERT INTO bot_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
+            "INSERT INTO attempt_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
                 drafted, agent)
              VALUES ('t1', '{\"lent\":{\"coreId\":\"main\",\"terminalId\":\"t9\"}}', 'claude',
                 '/repo', '', 1, 1, 'busy')",
@@ -775,13 +773,13 @@ mod tests {
         let before = shown();
         assert_eq!(before.1, 1);
 
-        sql("UPDATE bot_terminal_loans SET conversation_id = ''");
+        sql("UPDATE attempt_terminal_loans SET conversation_id = ''");
         state.open_local_tasks().await.unwrap_err();
         state.terminal_loans().await.unwrap_err();
         publisher.publish_now().await;
         assert!(shown() == before);
 
-        sql("DELETE FROM bot_terminal_loans");
+        sql("DELETE FROM attempt_terminal_loans");
         publisher.publish_now().await;
         assert_eq!(shown().1, 0);
 

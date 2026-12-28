@@ -375,9 +375,7 @@ async fn seen<T>(
 async fn inbox_request(bench: &TestBench, local: &CliDaemonClient) -> PreviewInboxRequest {
     let store = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
     let core_id = store
-        .query_row("SELECT core_id FROM bot_attempt_launches", [], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT core_id FROM attempt_launches", [], |row| row.get(0))
         .unwrap();
     let computer = local.local_computer_identity(Duration::from_secs(5)).await;
     let terminal = bench.terminals().remove(0);

@@ -18,9 +18,7 @@ use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, CannotLend, EventId, Feedback, MAX_SEND_BACKS,
     RequestId, SupervisorCommand, TaskWork, WorkDirectory,
 };
-use crate::attempts::{
-    Attempts, AttemptsError, MAX_PLACES, check_directory, is_sigos, new_attempt_id,
-};
+use crate::attempts::{AttemptsError, MAX_PLACES, check_directory, is_sigos, new_attempt_id};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
@@ -466,7 +464,7 @@ pub(crate) async fn read_outside_tasks(
     Ok(attempts
         .snapshot(move |attempts, conn| {
             let mut text = String::new();
-            for id in Attempts::tasks_of(conn, &bot)? {
+            for id in LocalTaskWork::tasks_of(conn, &bot)? {
                 if read.task_id.as_ref().is_some_and(|task| *task != id) {
                     continue;
                 }
@@ -520,7 +518,7 @@ pub(crate) fn create_task_in(
     now: i64,
 ) -> Result<(), AttemptsError> {
     tasks.create(tx, new, now).map_err(of_task)?;
-    Attempts::take_on_in(tx, bot, &new.id, now)
+    LocalTaskWork::take_on_in(tx, bot, &new.id, now)
 }
 
 pub(crate) fn place_question(task: &TaskId, title: &str) -> (String, Value) {
@@ -546,7 +544,7 @@ impl Foreman<'_> {
         let bot = self
             .work
             .attempts
-            .snapshot(move |_, conn| Attempts::bot_of(conn, &task))
+            .snapshot(move |_, conn| LocalTaskWork::bot_of(conn, &task))
             .await;
         match bot {
             Ok(bot) if bot == *self.bot => Ok(id.clone()),

@@ -58,13 +58,9 @@ function seedAttempt(
     work.description ?? "",
     now,
   );
+  insert("INSERT INTO attempt_work (task_id, created_at, updated_at) VALUES (?1, ?2, ?2)", id, now);
   insert(
-    "INSERT INTO bot_task_work (task_id, created_at, updated_at) VALUES (?1, ?2, ?2)",
-    id,
-    now,
-  );
-  insert(
-    `INSERT INTO bot_attempts (id, task_id, position, terminal, origin, requirements_version, status,
+    `INSERT INTO attempt_history (id, task_id, position, terminal, origin, requirements_version, status,
        ending, created_at, started_at, ended_at)
      VALUES (?1, ?2, 0, ?3, '"dispatched"', 1, ?6, ?4, ?5, ?5, ?7)`,
     attempt,
@@ -77,7 +73,7 @@ function seedAttempt(
   );
   if (attemptRow.failureQuestion)
     insert(
-      "UPDATE bot_attempts SET failure_question = ? WHERE id = ?",
+      "UPDATE attempt_history SET failure_question = ? WHERE id = ?",
       attemptRow.failureQuestion,
       attempt,
     );

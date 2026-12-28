@@ -120,7 +120,7 @@ impl BotsServiceState {
         let evidence = match &local_tasks {
             Ok(work) => Ok(EvidenceCapture {
                 attempts: work.attempts.clone(),
-                bots: core.bot_store.clone(),
+                profiles: Arc::new(core.bot_store.clone()),
                 state_dir: config.state_dir,
                 terminals: config.attempt_terminals,
             }),

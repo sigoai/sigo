@@ -22,7 +22,7 @@ impl LocalTaskWork {
                 let task = tasks.read(conn, &id).map_err(of_task)?;
                 entries.push(LocalTaskInboxEntry {
                     task_id: id.to_string(),
-                    bot_id: Attempts::bot_of(conn, &id)?.to_string(),
+                    bot_id: LocalTaskWork::bot_of(conn, &id)?.to_string(),
                     title: task.requirements.title.as_str().to_owned(),
                     waits_for: waits_for.into(),
                     since,

@@ -1,13 +1,13 @@
 //! Bot execution aggregate crate (ADR-0107 Layer 4).
 //!
-//! Owns the durable Turn engine, the Attempts at Local Tasks with their evidence,
+//! Owns the durable Turn engine, the Bot adapter for Attempt supervision,
 //! the Bots service, and encrypted Snapshots. The public facade exposes only service handles, [`Config`],
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
 mod approval_text;
-mod attempt_machine;
-mod attempts;
+use sigo_attempts::attempt_machine;
+use sigo_attempts::attempts;
 mod bots_rpc;
 mod bots_service;
 mod config;
@@ -16,7 +16,7 @@ mod core;
 mod core_sessions;
 mod earlier_tasks;
 mod error;
-mod evidence;
+use sigo_attempts::evidence;
 mod files;
 mod foreman;
 mod lending;

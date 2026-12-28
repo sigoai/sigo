@@ -70,9 +70,9 @@ impl LocalTaskWork {
                     };
                 }
                 let kept = work.kept(tx, &done, &left)?;
-                let bot = Attempts::bot_of(tx, &done)?;
+                let bot = LocalTaskWork::bot_of(tx, &done)?;
                 work.tasks.create(tx, &new, now_ms).map_err(of_task)?;
-                Attempts::take_on_in(tx, &bot, &new.id, now_ms)?;
+                LocalTaskWork::take_on_in(tx, &bot, &new.id, now_ms)?;
                 let attempt = new_attempt_id();
                 let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
                     attempt: attempt.clone(),

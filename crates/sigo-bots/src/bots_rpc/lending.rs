@@ -95,8 +95,10 @@ impl BotsServiceState {
         let asked = terminal.clone();
         let read = self.local_tasks()?.attempts.snapshot(move |_, conn| {
             Ok((
-                Attempts::loan_of(conn, &asked)?,
-                Attempts::last_lent_to(conn)?,
+                Attempts::loan_of(conn, &asked)?
+                    .map(|loan| LocalTaskWork::bot_of(conn, &loan.task).map(|bot| (loan, bot)))
+                    .transpose()?,
+                LocalTaskWork::last_lent_to(conn)?,
             ))
         });
         let (loan, last) = read.await.map_err(trailer)?;
@@ -114,13 +116,13 @@ impl BotsServiceState {
             (None, None) if bots.is_empty() => Some(LendObstacle::NoBotHere),
             (None, None) => None,
         };
-        let loan = loan.map(|loan| TerminalLoan {
+        let loan = loan.map(|(loan, id)| TerminalLoan {
             terminal: Some(lent_ref(&loan.terminal.0)),
             bot_name: bots
                 .iter()
-                .find(|bot| bot.id == loan.bot)
+                .find(|bot| bot.id == id)
                 .map_or_else(String::new, |bot| bot.name.clone()),
-            bot_id: loan.bot.to_string(),
+            bot_id: id.to_string(),
             task_id: loan.task.to_string(),
             since: loan.lent_at_ms,
             lent_on: loan.lent_on,

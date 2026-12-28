@@ -89,9 +89,7 @@ impl Foreman {
         let work = state.local_tasks().unwrap();
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task(), move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            })
+            .register(&task(), move |conn, now| Ok(tasks.create(conn, &new, now)?))
             .await
             .unwrap();
         Self {
@@ -398,8 +396,8 @@ fn a_directory_that_cannot_be_used_is_a_lost_attempt_that_says_what_to_do() {
                     .restart(&bench, || {
                         let db = rusqlite::Connection::open(db).unwrap();
                         db.execute_batch(
-                            "DELETE FROM bot_attempts; DELETE FROM bot_task_terminals;
-                             DELETE FROM bot_attempt_effects;",
+                            "DELETE FROM attempt_history; DELETE FROM attempt_terminals;
+                             DELETE FROM attempt_effects;",
                         )
                         .unwrap();
                     })
@@ -435,11 +433,11 @@ fn an_effect_that_is_handed_out_again_starts_no_second_agent() {
                     });
                     let db = rusqlite::Connection::open(db).unwrap();
                     db.execute_batch(
-                        "UPDATE bot_attempts SET status = 'queued', started_at = NULL",
+                        "UPDATE attempt_history SET status = 'queued', started_at = NULL",
                     )
                     .unwrap();
                     db.execute(
-                        "INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                        "INSERT INTO attempt_effects (task_id, effect, created_at)
                          VALUES ('t1', ?1, 0)",
                         [effect.to_string()],
                     )

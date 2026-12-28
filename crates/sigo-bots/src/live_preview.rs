@@ -84,11 +84,11 @@ fn find(conn: &Connection, bot: &BotId, attempt: &AttemptId) -> Result<Option<Fo
     Ok(conn
         .query_row(
             "SELECT words.title, launch.core_id, launch.terminal_id
-             FROM bot_attempts attempt
+             FROM attempt_history attempt
              JOIN task_tasks work ON work.id = attempt.task_id
              JOIN task_requirements words ON words.task_id = attempt.task_id
                 AND words.version = attempt.requirements_version
-             LEFT JOIN bot_attempt_launches launch ON launch.attempt_id = attempt.id
+             LEFT JOIN attempt_launches launch ON launch.attempt_id = attempt.id
              WHERE attempt.id = ?1 AND work.assignee_bot = ?2",
             [attempt.as_str(), bot.as_str()],
             |row| {

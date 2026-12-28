@@ -45,7 +45,7 @@ pub(super) fn describe_since(
     since_ms: i64,
 ) -> Result<String, AttemptsError> {
     let mut text = String::new();
-    for id in Attempts::tasks_since(conn, bot, since_ms)? {
+    for id in LocalTaskWork::tasks_since(conn, bot, since_ms)? {
         let task = work.tasks.read(conn, &id).map_err(of_task)?;
         let how = match task.outcome {
             TaskOutcome::Open => "open",
@@ -67,7 +67,7 @@ pub(super) fn describe_tasks(
     let mut text = String::new();
     let mut closed = String::new();
     let mut shown = 0;
-    for id in Attempts::tasks_of(conn, bot)? {
+    for id in LocalTaskWork::tasks_of(conn, bot)? {
         let task = work.tasks.read(conn, &id).map_err(of_task)?;
         if task.outcome == TaskOutcome::Open {
             write_task(&mut text, work, conn, &id)?;

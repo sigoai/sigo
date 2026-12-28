@@ -225,9 +225,7 @@ async fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
         created_by: TaskAuthor::Bot(bot.clone()),
     };
     attempts
-        .take_on(bot, &task, move |conn, now| {
-            Ok(tasks.create(conn, &new, now)?)
-        })
+        .register(&task, move |conn, now| Ok(tasks.create(conn, &new, now)?))
         .await
         .unwrap();
     let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {

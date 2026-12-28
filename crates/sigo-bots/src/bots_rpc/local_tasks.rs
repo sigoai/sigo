@@ -62,7 +62,7 @@ impl LocalTaskWork {
         self.attempts
             .snapshot(move |_, conn| {
                 Ok(ListLocalTasksResponse {
-                    tasks: Attempts::tasks_of(conn, &bot)?
+                    tasks: LocalTaskWork::tasks_of(conn, &bot)?
                         .iter()
                         .map(|task| work.show(conn, task))
                         .collect::<Result<_, _>>()?,
@@ -235,7 +235,7 @@ impl LocalTaskWork {
             id: id.to_string(),
             outside_origin: conn
                 .query_row(
-                    "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_work w
+                    "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_proposals w
                  JOIN bot_decision_cards c ON c.id = w.proposal_id WHERE w.task_id = ?1",
                     [id.as_str()],
                     |row| row.get::<_, String>(0),

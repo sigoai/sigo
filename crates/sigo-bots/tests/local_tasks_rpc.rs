@@ -73,9 +73,7 @@ impl Bench {
         };
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task(), move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            })
+            .register(&task(), move |conn, now| Ok(tasks.create(conn, &new, now)?))
             .await
             .unwrap();
         let bench = Self {
@@ -278,7 +276,7 @@ async fn deleting_a_bot_deletes_its_local_tasks() {
         .sqlite()
         .read(|conn| {
             Ok(conn.query_row(
-                "SELECT (SELECT count(*) FROM task_tasks) + (SELECT count(*) FROM bot_attempts)",
+                "SELECT (SELECT count(*) FROM task_tasks) + (SELECT count(*) FROM attempt_history)",
                 [],
                 |row| row.get(0),
             )?)
@@ -293,7 +291,7 @@ async fn a_damaged_task_that_is_closed_hides_no_open_one() {
     bench.accept(1, "click").await.unwrap();
     rusqlite::Connection::open(&bench.database)
         .unwrap()
-        .execute("UPDATE bot_attempts SET origin = '\"unknown\"'", [])
+        .execute("UPDATE attempt_history SET origin = '\"unknown\"'", [])
         .unwrap();
     assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
 }
@@ -401,9 +399,11 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         created_by: TaskAuthor::Person,
     };
     let tasks = work.tasks;
+    let bot = bench.bot.clone();
     work.attempts
-        .take_on(&bench.bot, &lent, move |conn, now| {
-            Ok(tasks.create(conn, &new, now)?)
+        .register(&lent, move |conn, now| {
+            tasks.create(conn, &new, now)?;
+            Ok(sigo_tasks::LocalTasks::assign_to_bot(conn, &new.id, &bot)?)
         })
         .await
         .unwrap();

@@ -146,7 +146,7 @@ pub(crate) fn record_proposal_lines(
     }
     let Some(card) = conn
         .query_row(
-            "SELECT proposal_id FROM bot_task_work WHERE task_id = ?1 AND proposal_id IS NOT NULL",
+            "SELECT proposal_id FROM bot_task_proposals WHERE task_id = ?1 AND proposal_id IS NOT NULL",
             [task.as_str()],
             |row| row.get::<_, String>(0),
         )
