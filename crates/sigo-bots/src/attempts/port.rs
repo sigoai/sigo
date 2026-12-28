@@ -1,8 +1,8 @@
 use rusqlite::{Connection, Transaction};
 use sigo_tasks::evidence::Evidence;
 use sigo_tasks::{
-    DeliveryRevision, LocalTaskError, LocalTasks, RequirementsVersion, RevisionNumber, TaskOutcome,
-    TaskRequirements,
+    DeliveryRevision, LocalAssignee, LocalTaskError, LocalTasks, RequirementsVersion,
+    RevisionNumber, TaskOutcome, TaskRequirements,
 };
 use sigo_types::error::DomainError;
 use sigo_types::id::{AttemptId, TaskId};
@@ -14,6 +14,9 @@ use sigo_types::id::{AttemptId, TaskId};
 /// transaction. A place elsewhere queues what it has to send in the same transaction and sends it
 /// afterwards, and answers reads from what this computer last learned.
 pub trait TaskPort: Send + Sync + 'static {
+    /// Who supervises the Task at the time of dispatch.
+    fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError>;
+
     /// What the Task asks for now.
     fn requirements(
         &self,
@@ -79,6 +82,10 @@ pub trait TaskPort: Send + Sync + 'static {
 }
 
 impl TaskPort for LocalTasks {
+    fn assignee(&self, conn: &Connection, task: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
+        LocalTasks::assignee(conn, task)
+    }
+
     fn requirements(
         &self,
         conn: &Connection,

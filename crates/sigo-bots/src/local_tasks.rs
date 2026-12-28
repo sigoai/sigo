@@ -65,14 +65,13 @@ impl LocalTaskWork {
         bot: &BotId,
         extensions: Option<Arc<dyn crate::MigrationPort>>,
     ) -> Result<bool, AttemptsError> {
-        let (tasks, bot) = (self.tasks, bot.clone());
+        let bot = bot.clone();
         self.attempts
             .transaction(move |attempts, tx, _| {
                 for task in Attempts::tasks_of(tx, &bot)? {
                     if attempts.has_bot_terminal(tx, &task)? {
                         return Err(AttemptsError::TerminalsLeft);
                     }
-                    tasks.delete(tx, &task).map_err(of_task)?;
                 }
                 Ok(crate::store::delete_bot_in(
                     tx,

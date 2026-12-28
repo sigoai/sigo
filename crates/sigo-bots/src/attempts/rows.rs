@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, ffi, params};
+use rusqlite::{Connection, ErrorCode, ffi, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sigo_tasks::RequirementsVersion;
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::TaskId;
 
 use super::{AttemptRecord, AttemptsError};
 use crate::attempt_machine::{
@@ -212,17 +212,12 @@ impl Rows<'_> {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub(super) fn bot(&self) -> Result<BotId, AttemptsError> {
-        let bot: String = self
-            .conn
-            .query_row(
-                "SELECT bot_id FROM bot_task_work WHERE task_id = ?1",
-                [self.task.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(AttemptsError::NotFound)?;
-        BotId::try_from(bot).map_err(|error| self.unreadable("bot_id", error))
+    pub(super) fn exists(&self) -> Result<bool, AttemptsError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM bot_task_work WHERE task_id = ?1)",
+            [self.task.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Reads the work on a Task whose decision is `outcome`, with what only the store knows of

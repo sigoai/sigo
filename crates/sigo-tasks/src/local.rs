@@ -6,8 +6,8 @@ use thiserror::Error;
 
 use crate::delivery::{DeliveryRevision, ReviewStatus};
 use crate::task::{
-    Kept, RequirementsVersion, RevisionNumber, Task, TaskAuthor, TaskDescription, TaskOutcome,
-    TaskRequirements, TaskTextError, TaskTitle,
+    Kept, LocalAssignee, RequirementsVersion, RevisionNumber, Task, TaskAuthor, TaskDescription,
+    TaskOutcome, TaskRequirements, TaskTextError, TaskTitle,
 };
 
 const CREATE_LOCAL_TASKS: &str = "
@@ -45,6 +45,12 @@ const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "local_task_deliveries",
         sql: include_str!("delivery.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "local_task_assignee",
+        sql: "ALTER TABLE task_tasks ADD COLUMN assignee_bot TEXT CHECK (assignee_bot != '');
+              UPDATE task_tasks SET assignee_bot = created_by_bot;",
     },
 ];
 
@@ -126,6 +132,7 @@ pub struct LocalTasks(());
 
 struct TaskRow {
     created_by_bot: Option<String>,
+    assignee_bot: Option<String>,
     version: u32,
     presented: Option<u32>,
     outcome: String,
@@ -136,11 +143,21 @@ impl TaskRow {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             created_by_bot: row.get(0)?,
+            assignee_bot: row.get(5)?,
             version: row.get(1)?,
             presented: row.get(2)?,
             outcome: row.get(3)?,
             accepted: row.get(4)?,
         })
+    }
+
+    fn assignee(&self, id: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
+        match &self.assignee_bot {
+            None => Ok(LocalAssignee::Person),
+            Some(bot) => BotId::try_from(bot.clone())
+                .map(LocalAssignee::Bot)
+                .map_err(|error| unreadable(id, "assignee_bot", error)),
+        }
     }
 
     fn outcome(&self, id: &TaskId) -> Result<TaskOutcome, LocalTaskError> {
@@ -190,9 +207,9 @@ impl LocalTasks {
             TaskAuthor::Bot(bot) => Some(bot.as_str()),
         };
         conn.execute(
-            "INSERT INTO task_tasks (id, created_by_bot, requirements_version, outcome,
+            "INSERT INTO task_tasks (id, created_by_bot, assignee_bot, requirements_version, outcome,
                 created_at, updated_at)
-             VALUES (?1, ?2, 1, 'open', ?3, ?3)",
+             VALUES (?1, ?2, ?2, 1, 'open', ?3, ?3)",
             params![new.id.as_str(), created_by_bot, now_ms],
         )?;
         let first = TaskRequirements {
@@ -218,7 +235,27 @@ impl LocalTasks {
             requirements: self.requirements(conn, id, RequirementsVersion(row.version))?,
             outcome: row.outcome(id)?,
             created_by,
+            assignee: row.assignee(id)?,
         })
+    }
+
+    /// Who supervises work on this Task now.
+    pub fn assignee(conn: &Connection, id: &TaskId) -> Result<LocalAssignee, LocalTaskError> {
+        row(conn, id)?.assignee(id)
+    }
+
+    /// Assigns the Task in the same transaction that starts its work.
+    pub fn assign_to_bot(
+        conn: &Connection,
+        id: &TaskId,
+        bot: &BotId,
+    ) -> Result<(), LocalTaskError> {
+        open_row(conn, id)?;
+        conn.execute(
+            "UPDATE task_tasks SET assignee_bot = ?2 WHERE id = ?1",
+            params![id.as_str(), bot.as_str()],
+        )?;
+        Ok(())
     }
 
     /// What the Task asked for at `version`, also after later edits.
@@ -465,7 +502,7 @@ fn close_review(
 fn row(conn: &Connection, id: &TaskId) -> Result<TaskRow, LocalTaskError> {
     conn.query_row(
         "SELECT created_by_bot, requirements_version, presented_revision, outcome,
-            accepted_revision
+            accepted_revision, assignee_bot
          FROM task_tasks WHERE id = ?1",
         [id.as_str()],
         TaskRow::read,

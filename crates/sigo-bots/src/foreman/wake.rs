@@ -101,7 +101,7 @@ impl BotWaker {
             let pending = pending_effects(conn, &task)?;
             Ok(!pending
                 .iter()
-                .any(|it| matches!(it.effect, AttemptEffect::WakeBot(_))))
+                .any(|it| matches!(it, AttemptEffect::WakeBot(_))))
         });
         matches!(told.await, Ok(true))
             && self.turns.is_through_with(&effect.bot, &effect.task).await

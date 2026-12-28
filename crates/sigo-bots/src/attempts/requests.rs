@@ -1,7 +1,7 @@
 //! What the reader of agents' Requests needs to know of the stored Attempts.
 
 use rusqlite::Connection;
-use sigo_types::id::{BotId, CliSessionId, TaskId};
+use sigo_types::id::{CliSessionId, TaskId};
 use sigo_types::report_command::ReportCommand;
 
 use super::loans::read_conversation;
@@ -12,7 +12,6 @@ use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal, RequestI
 /// A running Attempt, in a Bot terminal or a Lent one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunningAttempt {
-    pub bot: BotId,
     pub task: TaskId,
     pub attempt: AttemptId,
     pub terminal: AttemptTerminal,
@@ -21,7 +20,6 @@ pub(crate) struct RunningAttempt {
 }
 
 struct RunningRow {
-    bot: String,
     task: String,
     attempt: String,
     terminal: String,
@@ -33,8 +31,6 @@ impl RunningRow {
         let task =
             TaskId::try_from(self.task).map_err(|error| AttemptsError::Task(error.into()))?;
         Ok(RunningAttempt {
-            bot: BotId::try_from(self.bot)
-                .map_err(|error| AttemptsError::unreadable(&task, "bot_id", error))?,
             attempt: AttemptId::try_from(self.attempt)
                 .map_err(|error| AttemptsError::unreadable(&task, "attempt", error))?,
             terminal: serde_json::from_str(&self.terminal)
@@ -53,20 +49,19 @@ impl Attempts {
             .sqlite()
             .read_async(|conn| {
                 let mut statement = conn.prepare_cached(
-                    "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal,
+                    "SELECT attempt.task_id, attempt.id, attempt.terminal,
                     loan.conversation_id
-                 FROM bot_attempts attempt JOIN bot_task_work work ON work.task_id = attempt.task_id
+                 FROM bot_attempts attempt
                  LEFT JOIN bot_terminal_loans loan
                     ON loan.task_id = attempt.task_id AND loan.terminal = attempt.terminal
                  WHERE attempt.status = 'running'",
                 )?;
                 let rows = statement.query_map([], |row| {
                     Ok(RunningRow {
-                        bot: row.get(0)?,
-                        task: row.get(1)?,
-                        attempt: row.get(2)?,
-                        terminal: row.get(3)?,
-                        conversation: row.get(4)?,
+                        task: row.get(0)?,
+                        attempt: row.get(1)?,
+                        terminal: row.get(2)?,
+                        conversation: row.get(3)?,
                     })
                 })?;
                 Ok(rows.collect::<Result<_, _>>()?)
@@ -106,7 +101,7 @@ impl Attempts {
         request: &RequestId,
     ) -> Result<bool, AttemptsError> {
         Ok(pending_effects(conn, task)?.into_iter().any(|pending| {
-            matches!(pending.effect, AttemptEffect::AllowReport { request: it, .. } if it == *request)
+            matches!(pending, AttemptEffect::AllowReport { request: it, .. } if it == *request)
         }))
     }
 }

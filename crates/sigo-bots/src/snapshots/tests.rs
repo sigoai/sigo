@@ -1122,10 +1122,10 @@ fn seed_running_task(source: &Computer, bot: &BotId) {
         .sqlite()
         .write(move |conn| {
             conn.execute_batch(&format!(
-                r#"INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
-                    VALUES ('t1', 1, 'open', 1, 1);
+                r#"INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+                    VALUES ('t1', '{id}', 1, 'open', 1, 1);
                 INSERT INTO task_requirements VALUES ('t1', 1, 'Fix the login page', '', 1);
-                INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at) VALUES ('t1', '{id}', 1, 1);
+                INSERT INTO bot_task_work (task_id, created_at, updated_at) VALUES ('t1', 1, 1);
                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
                     requirements_version, directory, status, created_at, started_at, placed)
                 VALUES ('a1', 't1', 0, '{{"bot":"a1"}}', '"dispatched"', 1, '{{"named":"/work"}}',

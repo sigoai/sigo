@@ -100,15 +100,31 @@ pub(crate) fn import(
             params![result.to_string(), bot.as_str(), now_ms],
         )?;
     }
-    // Migration 11 is immutable. Reuse it on temporary delivery tables, then apply
-    // the same transfer as migration 22 before the imported work becomes visible.
+    // Migration 11 is immutable. Stage its work roots and deliveries in temporary tables,
+    // then transfer them to the current schema before the imported work becomes visible.
     conn.execute_batch("
+        CREATE TEMP TABLE bot_task_work (task_id, bot_id, created_at, updated_at);
+
         CREATE TEMP TABLE bot_delivery_evidence (id, attempt_id, summary, captured_at, changes, commands, checks);
         CREATE TEMP TABLE bot_delivery_revisions (task_id, number, attempt_id, review, presented_at, answered_at);
         CREATE TEMP TABLE bot_delivery_patches (attempt_id, path, patch);
         CREATE TEMP TABLE bot_delivery_previews (attempt_id, preview);
     ")?;
-    conn.execute_batch(CONVERT)?;
+    // The main work roots must exist before the first Attempt references them.
+    let (roots, attempts) = CONVERT
+        .split_once("INSERT INTO bot_attempts")
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    conn.execute_batch(roots)?;
+    conn.execute_batch(
+        "
+        UPDATE task_tasks SET assignee_bot = work.bot_id
+        FROM temp.bot_task_work work WHERE task_tasks.id = work.task_id;
+        INSERT INTO main.bot_task_work (task_id, created_at, updated_at)
+        SELECT task_id, created_at, updated_at FROM temp.bot_task_work;
+    ",
+    )?;
+    conn.execute_batch(&format!("INSERT INTO bot_attempts{attempts}"))?;
+    conn.execute_batch("DROP TABLE temp.bot_task_work;")?;
     conn.execute_batch(include_str!("store/move_deliveries.sql"))?;
     conn.execute_batch(DROP_SNAPSHOT_TABLES)
 }

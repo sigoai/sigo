@@ -85,11 +85,11 @@ fn find(conn: &Connection, bot: &BotId, attempt: &AttemptId) -> Result<Option<Fo
         .query_row(
             "SELECT words.title, launch.core_id, launch.terminal_id
              FROM bot_attempts attempt
-             JOIN bot_task_work work USING (task_id)
+             JOIN task_tasks work ON work.id = attempt.task_id
              JOIN task_requirements words ON words.task_id = attempt.task_id
                 AND words.version = attempt.requirements_version
              LEFT JOIN bot_attempt_launches launch ON launch.attempt_id = attempt.id
-             WHERE attempt.id = ?1 AND work.bot_id = ?2",
+             WHERE attempt.id = ?1 AND work.assignee_bot = ?2",
             [attempt.as_str(), bot.as_str()],
             |row| {
                 let core: Option<CoreId> = row_optional_id(row, 1)?;

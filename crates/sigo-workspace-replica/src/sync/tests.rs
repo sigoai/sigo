@@ -41,7 +41,7 @@ fn valid_row(collection: &str) -> Value {
     match collection {
         "tasks" => json!({
             "id": "task-1", "number": 1, "identifier": "PAY-1", "title": "Refund export",
-            "statusId": "status_planned", "priority": "none", "ownerId": null, "dueDate": null,
+            "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
             "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null,
             "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV", "labelIds": [],
             "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,

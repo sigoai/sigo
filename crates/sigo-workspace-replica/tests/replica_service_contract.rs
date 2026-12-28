@@ -189,7 +189,7 @@ async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
                 "title": "Seeded task",
                 "statusId": "status_planned",
                 "priority": "high",
-                "ownerId": null,
+                "assignee": null,
                 "dueDate": null,
                 "descriptionMarkdown": "Details",
                 "descriptionSource": "client",

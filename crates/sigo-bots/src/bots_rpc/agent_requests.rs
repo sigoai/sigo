@@ -164,7 +164,7 @@ pub(crate) fn show_requests(
     let effects = pending_effects(conn, task)?;
     let corrects = |id: &RequestId| {
         effects.iter().any(|pending| {
-            matches!(&pending.effect, AttemptEffect::SendCorrection { request, .. } if request == id)
+            matches!(pending, AttemptEffect::SendCorrection { request, .. } if request == id)
         })
     };
     let mut shown = Vec::new();

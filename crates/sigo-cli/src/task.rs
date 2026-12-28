@@ -1,6 +1,6 @@
 //! CLI Task commands: `sigo task list|view|create|edit|close|comment` (ADR-0063, SIGO-837).
 
-use sigo_types::id::{TaskCommentId, TaskId};
+use sigo_types::id::{AccountId, TaskCommentId, TaskId};
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -8,18 +8,20 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sigo_service_client::WorkspaceRole;
+use sigo_service_client::{ServiceClient, WorkspaceRole};
 use sigo_workspace_replica::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskComment,
-    TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
-    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_status_by_name,
-    parse_task_identifier, resolve_task_status, suggest_task_statuses, task_status_for_role,
-    validate_replica_mutation,
+    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskAssignee,
+    TaskComment, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
+    TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
+    find_task_status_by_name, parse_task_identifier, resolve_task_status, suggest_task_statuses,
+    task_status_for_role, validate_replica_mutation,
 };
 use uuid::Uuid;
 
+use crate::account::resolve_account;
 use crate::codes::ErrorCode;
-use crate::local_state::cli_state_dir;
+use crate::failure::{FailureContext, service_failure};
+use crate::local_state::{cli_state_dir, read_active_account_link};
 use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
@@ -33,7 +35,7 @@ pub struct TaskListOptions {
     pub workspace: Option<String>,
     pub status: Option<String>,
     pub priority: Option<String>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub search: Option<String>,
 }
 
@@ -43,7 +45,7 @@ pub struct TaskCreateOptions {
     pub no_wait: bool,
     pub status: Option<String>,
     pub priority: Option<String>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub due_date: Option<String>,
 }
 
@@ -54,7 +56,7 @@ pub struct TaskEditOptions {
     pub title: Option<String>,
     pub status: Option<String>,
     pub priority: Option<String>,
-    pub owner: Option<String>,
+    pub assignee: Option<String>,
     pub due_date: Option<String>,
 }
 
@@ -195,12 +197,88 @@ fn resolve_status_argument<'a>(
     })
 }
 
+async fn resolve_assignee(
+    state_dir: &Path,
+    workspace: &Workspace,
+    raw: &str,
+) -> Result<Option<AccountId>, CliError> {
+    let invalid = || {
+        CliError::new(
+            ErrorCode::Usage,
+            "Use me, none, a member's email, or an Account ID for --assignee.",
+            "sigo task list --help",
+        )
+    };
+    let account_id = match raw {
+        "none" => return Ok(None),
+        email if email.contains('@') => {
+            if workspace.role != WorkspaceRole::Owner {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "Only the Workspace Owner can look up member emails. Use the member's Account ID.",
+                    "sigo task list --help",
+                ));
+            }
+            let account = resolve_account(state_dir, true).await?;
+            let client = ServiceClient::new(account.service).map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Could not look up Workspace members.",
+                    "sigo task list --help",
+                )
+            })?;
+            let members = client
+                .list_workspace_members(account.credential.bearer.expose_secret(), &workspace.id)
+                .await
+                .map_err(|err| {
+                    CliError::from_domain(service_failure(err), FailureContext::WorkspaceRead)
+                })?;
+            let member = members.into_iter()
+                .find(|member| member.email.as_deref().is_some_and(|value| value.eq_ignore_ascii_case(email)))
+                .ok_or_else(|| CliError::new(
+                    ErrorCode::Usage, "No Workspace member matches that email. Check the address or use an Account ID.",
+                    "sigo task list --help"
+                ))?;
+            if member.role == WorkspaceRole::Guest {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "Guests cannot be assigned Tasks. Choose a Workspace Owner or Member.",
+                    "sigo task list --help",
+                ));
+            }
+            member.account_id
+        }
+        id if id.chars().count() <= 128 => id.parse::<AccountId>().map_err(|_| invalid())?,
+        _ => return Err(invalid()),
+    };
+    Ok(Some(account_id))
+}
+
+async fn assignee_argument(
+    state_dir: &Path,
+    raw: Option<&str>,
+) -> Result<Option<String>, CliError> {
+    match raw.map(str::trim) {
+        Some("me") => {
+            let link = read_active_account_link(state_dir).await.ok_or_else(|| {
+                CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Link this Computer to your account before using --assignee me.",
+                    "sigo computer link",
+                )
+            })?;
+            Ok(Some(link.account_id.into_inner()))
+        }
+        other => Ok(other.map(str::to_owned)),
+    }
+}
+
 async fn resolve_task_fields(
     state_dir: &Path,
     workspace: &Workspace,
     status: Option<&str>,
     priority: Option<&str>,
-    owner: Option<&str>,
+    assignee: Option<&str>,
     due_date: Option<&str>,
 ) -> Result<Map<String, Value>, CliError> {
     let mut map = Map::new();
@@ -212,12 +290,12 @@ async fn resolve_task_fields(
             Value::String(resolved.id.to_string()),
         );
     }
-    if let Some(raw_owner) = owner {
-        if raw_owner == "unassigned" {
-            map.insert("ownerId".to_owned(), Value::Null);
-        } else {
-            map.insert("ownerId".to_owned(), Value::String(raw_owner.to_owned()));
-        }
+    if let Some(raw) = assignee {
+        let resolved = resolve_assignee(state_dir, workspace, raw).await?;
+        map.insert(
+            "assignee".to_owned(),
+            json!(resolved.map(|account_id| TaskAssignee::Member { account_id })),
+        );
     }
     if let Some(raw_priority) = priority {
         map.insert(
@@ -597,16 +675,24 @@ pub async fn run_list(
         None => None,
     };
     let status = normalized_filter(opts.status.as_deref(), 128)?;
-    let owner = normalized_filter(opts.owner.as_deref(), 128)?;
     let search = normalized_filter(opts.search.as_deref(), 500)?;
 
     let state_dir = cli_state_dir();
+    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let catalog = read_catalog(&state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
 
+    let assignee = match assignee.as_deref() {
+        Some(raw) => Some(
+            resolve_assignee(&state_dir, &workspace, raw)
+                .await?
+                .map_or_else(|| "none".to_owned(), AccountId::into_inner),
+        ),
+        None => None,
+    };
     let WorkspaceReply::TaskList(result) = workspace_request(
         &state_dir,
         WorkspaceOperation::TaskList {
@@ -614,7 +700,7 @@ pub async fn run_list(
             filters: TaskFilters {
                 status,
                 priority,
-                owner,
+                assignee,
                 search,
             },
         },
@@ -738,6 +824,12 @@ pub async fn run_view(
         }
     }
     sections.push(format!("Priority: {}", result.task.priority.label()));
+    let assignee = match &result.task.assignee {
+        None => "Unassigned".to_owned(),
+        Some(TaskAssignee::Member { account_id }) => sanitize_display(account_id.as_str()),
+        Some(TaskAssignee::Bot { bot_id }) => sanitize_display(bot_id),
+    };
+    sections.push(format!("Assignee: {assignee}"));
 
     let desc: String = result
         .task
@@ -788,6 +880,7 @@ pub async fn run_create(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
+    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let catalog = read_catalog(&state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
@@ -801,7 +894,7 @@ pub async fn run_create(
         &workspace,
         opts.status.as_deref(),
         opts.priority.as_deref(),
-        opts.owner.as_deref(),
+        assignee.as_deref(),
         opts.due_date.as_deref(),
     )
     .await?;
@@ -829,6 +922,7 @@ pub async fn run_edit(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
+    let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let viewed = read_task_reference(
         &state_dir,
         opts.workspace.as_deref(),
@@ -843,7 +937,7 @@ pub async fn run_edit(
         &viewed.workspace,
         opts.status.as_deref(),
         opts.priority.as_deref(),
-        opts.owner.as_deref(),
+        assignee.as_deref(),
         opts.due_date.as_deref(),
     )
     .await?;

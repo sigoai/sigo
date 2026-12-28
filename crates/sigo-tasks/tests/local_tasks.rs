@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use rusqlite::Transaction;
 use sigo_store::{SqliteStore, StoreConfig, StoreError, ensure_private_dir};
 use sigo_tasks::{
-    Kept, LocalTaskError, LocalTasks, NewLocalTask, RequirementsVersion, ReviewStatus, Reviewer,
-    RevisionNumber, TaskAuthor, TaskDescription, TaskOutcome, TaskTextError, TaskTitle,
+    Kept, LocalAssignee, LocalTaskError, LocalTasks, NewLocalTask, RequirementsVersion,
+    ReviewStatus, Reviewer, RevisionNumber, TaskAuthor, TaskDescription, TaskOutcome,
+    TaskTextError, TaskTitle,
 };
 use sigo_types::id::TaskId;
 use uuid::Uuid;
@@ -89,6 +90,10 @@ fn a_created_task_reads_back_open_and_without_a_number() {
 
     assert_eq!(task.kept, Kept::OnComputer);
     assert_eq!(task.outcome, TaskOutcome::Open);
+    assert_eq!(
+        task.assignee,
+        LocalAssignee::Bot("bot_ada".parse().unwrap())
+    );
     assert_eq!(task.created_by, TaskAuthor::Bot("bot_ada".parse().unwrap()));
     assert_eq!(task.requirements.version, RequirementsVersion(1));
     assert_eq!(task.requirements.title.as_str(), "Fix the login bug");
@@ -322,4 +327,22 @@ fn titles_are_one_line_and_never_blank() {
         Err(TaskTextError::BadTitle)
     );
     assert_eq!(TaskTitle::try_from(" ok ").unwrap().as_str(), "ok");
+}
+
+#[test]
+fn a_task_created_by_the_computer_owner_is_assigned_to_them() {
+    let bench = Bench::new();
+    let new = NewLocalTask {
+        id: id("task_1"),
+        title: TaskTitle::try_from("Fix the login bug").unwrap(),
+        description: TaskDescription::try_from("").unwrap(),
+        created_by: TaskAuthor::Person,
+    };
+    let task = bench
+        .run(move |tasks, conn| {
+            tasks.create(conn, &new, 10)?;
+            tasks.read(conn, &new.id)
+        })
+        .unwrap();
+    assert_eq!(task.assignee, LocalAssignee::Person);
 }

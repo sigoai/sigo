@@ -743,6 +743,19 @@ pub fn suggest_task_statuses<'a>(
         .collect()
 }
 
+/// The Workspace contract reserves Bot assignments for a later release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum TaskAssignee {
+    Member { account_id: AccountId },
+    Bot { bot_id: String },
+}
+
 /// Full Task row matching `taskRowSchema`.
 ///
 /// NOTE: `deleted_at` MUST always serialize (including `null`) so `crates/sigo-cli/src/completion.rs`'s
@@ -756,7 +769,7 @@ pub struct TaskRow {
     pub title: String,
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<AccountId>,
+    pub assignee: Option<TaskAssignee>,
     pub due_date: Option<String>,
     pub description_markdown: String,
     pub description_source: String,
@@ -783,7 +796,7 @@ pub struct TaskListRow {
     pub title: String,
     pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<AccountId>,
+    pub assignee: Option<TaskAssignee>,
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
@@ -808,7 +821,7 @@ impl From<TaskRow> for TaskListRow {
             title: task.title,
             status_id: task.status_id,
             priority: task.priority,
-            owner_id: task.owner_id,
+            assignee: task.assignee,
             due_date: task.due_date,
             description_source: task.description_source,
             project_id: task.project_id,

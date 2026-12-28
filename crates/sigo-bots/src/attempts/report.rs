@@ -127,7 +127,7 @@ impl Attempts {
             let terminal = state.terminal.clone();
             Ok(Reporting {
                 attempt,
-                bot: Self::bot_of(conn, &task)?,
+                bot: this.supervisor(conn, &task)?,
                 created_at_ms: record.created_at_ms,
                 conversation: Self::lent_conversation(conn, &task, &terminal)?,
                 terminal,

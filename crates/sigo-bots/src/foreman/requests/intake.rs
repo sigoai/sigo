@@ -218,19 +218,20 @@ impl RequestIntake {
         &self,
         it: &RunningAttempt,
     ) -> Result<(Judge, Vec<BotGuardrailRule>), AttemptsError> {
-        let bot = self.bots.get_bot(&it.bot).await?;
+        let supervisor = self.attempts.supervisor_for(&it.task).await?;
+        let bot = self.bots.get_bot(&supervisor).await?;
         let (level, rules) = bot.map_or_else(Default::default, |bot| {
             (
                 AutonomyLevel::of_stored(&bot.autonomy_level),
                 bot.guardrails,
             )
         });
-        let judge = if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&it.bot).await
-        {
-            Judge::Owner
-        } else {
-            Judge::Bot
-        };
+        let judge =
+            if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&supervisor).await {
+                Judge::Owner
+            } else {
+                Judge::Bot
+            };
         Ok((judge, rules))
     }
 }

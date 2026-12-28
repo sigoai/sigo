@@ -17,7 +17,7 @@ fn sample_task(
         title: id.to_owned(),
         status_id: "status_planned".parse().unwrap(),
         priority: TaskPriority::None,
-        owner_id: None,
+        assignee: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),
@@ -52,10 +52,11 @@ fn sort_keys_maintain_strict_lexicographical_order() {
 
 #[test]
 fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
-    for task in [
-        sample_task("parent", None, None, None),
-        sample_task("child", Some("parent"), Some("aV"), None),
-    ] {
+    let mut child = sample_task("child", Some("parent"), Some("aV"), None);
+    child.assignee = Some(TaskAssignee::Member {
+        account_id: "acct-2".parse().unwrap(),
+    });
+    for task in [sample_task("parent", None, None, None), child] {
         let value = serde_json::to_value(&task).expect("Task JSON");
         assert_eq!(value["subTaskOrderKey"], json!(task.sub_task_order_key));
         assert_eq!(value["manualOrderKey"], json!(task.manual_order_key));
@@ -64,6 +65,7 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
             serde_json::to_value(TaskListRow::from(task.clone())).expect("Task list JSON");
         assert_eq!(list_value["subTaskOrderKey"], value["subTaskOrderKey"]);
         assert_eq!(list_value["manualOrderKey"], value["manualOrderKey"]);
+        assert_eq!(list_value["assignee"], value["assignee"]);
         assert!(list_value.get("sortKey").is_none());
         let entry = task_to_proto(&task);
         assert_eq!(

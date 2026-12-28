@@ -19,9 +19,9 @@ use crate::local_tasks::LocalTaskWork;
 /// Rows by table. Every row is an object with a value for each column that had one.
 pub(crate) type MovedRows = BTreeMap<String, Vec<Map<String, Value>>>;
 
-const OF_TASK: &str = "task_id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)";
-const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM bot_attempts JOIN bot_task_work
-    USING (task_id) WHERE bot_id = ?1)";
+const OF_TASK: &str = "task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1)";
+const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM bot_attempts
+    WHERE task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1))";
 
 /// The encrypted bundle names these collections after their original tables. Keep the wire
 /// names stable across the ownership transfer. The local reviewer is always the computer owner.
@@ -38,12 +38,9 @@ fn local_table(wire_name: &str) -> &str {
 /// What moves, parents first. Left out is what only means something on the computer that has the
 /// terminals and repositories: launches, report tokens, baselines, kept Worktrees, loans and effects.
 const MOVES: [(&str, &str); 14] = [
-    (
-        "task_tasks",
-        "id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
-    ),
+    ("task_tasks", "assignee_bot = ?1"),
     ("task_requirements", OF_TASK),
-    ("bot_task_work", "bot_id = ?1"),
+    ("bot_task_work", OF_TASK),
     (
         "bot_proposal_lines",
         "card_id IN (SELECT id FROM bot_decision_cards WHERE scope_id = ?1)",
@@ -66,13 +63,13 @@ const MOVES: [(&str, &str); 14] = [
 const LEAVE_AGENTS_BEHIND: &str = r#"
 UPDATE bot_attempts SET status = 'ended', ending = '{"lost":"terminal_gone"}', ended_at = ?2,
     failure_question = 'open', placed = 1, limit_resets_at = NULL, limit_since = NULL
-WHERE ended_at IS NULL AND task_id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1);
+WHERE ended_at IS NULL AND task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1);
 
 UPDATE bot_attempt_requests SET status = 'expired' WHERE status IN ('open', 'sending')
-    AND task_id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1);
+    AND task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1);
 
 UPDATE bot_task_terminals SET hold = 'let_go' WHERE json_extract(terminal, '$.lent') IS NOT NULL
-    AND task_id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1);
+    AND task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1);
 "#;
 
 pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<MovedRows, StoreError> {
@@ -85,8 +82,13 @@ pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<Moved
         let columns: Vec<String> = statement.column_names().map(ToOwned::to_owned).collect();
         let rows = statement.query_map([bot_id.as_str()], |row| {
             let mut object = Map::new();
+            // The bundle carries the assignee on its work record, independently of local storage.
+            if table == "bot_task_work" {
+                object.insert("bot_id".to_owned(), Value::from(bot_id.as_str()));
+            }
             for (at, column) in columns.iter().enumerate() {
-                if (table == "task_delivery_evidence" && column == "task_id")
+                if (table == "task_tasks" && column == "assignee_bot")
+                    || (table == "task_delivery_evidence" && column == "task_id")
                     || (table == "task_delivery_revisions" && column == "reviewer")
                 {
                     continue;
@@ -131,6 +133,15 @@ pub(super) fn write_moved_rows(
             .map(ToOwned::to_owned)
             .collect();
         for row in moved.get(wire_name).into_iter().flatten() {
+            let mut row = row.clone();
+            if table == "bot_task_work"
+                && row.remove("bot_id").as_ref().and_then(Value::as_str) != Some(bot_id.as_str())
+            {
+                return Err(unknown("Bot"));
+            }
+            if table == "task_tasks" {
+                row.insert("assignee_bot".to_owned(), Value::from(bot_id.as_str()));
+            }
             if let Some(column) = row.keys().find(|column| !known.contains(column)) {
                 return Err(unknown(column));
             }
@@ -165,24 +176,19 @@ pub(super) fn write_moved_rows(
             {
                 return Err(unknown("Bot"));
             }
-            let local = if table == "task_delivery_evidence" {
+            if table == "task_delivery_evidence" {
                 let attempt = row
                     .get("attempt_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| unknown("Attempt"))?;
                 let task: String = conn.query_row(
-                    "SELECT task_id FROM bot_attempts JOIN bot_task_work USING (task_id)
-                     WHERE id = ?1 AND bot_id = ?2",
+                    "SELECT task_id FROM bot_attempts WHERE id = ?1
+                     AND task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?2)",
                     [attempt, bot_id.as_str()],
                     |row| row.get(0),
                 )?;
-                let mut evidence = row.clone();
-                evidence.insert("task_id".to_owned(), Value::String(task));
-                Some(evidence)
-            } else {
-                None
-            };
-            let row = local.as_ref().unwrap_or(row);
+                row.insert("task_id".to_owned(), Value::String(task));
+            }
             let columns: Vec<&str> = row.keys().map(String::as_str).collect();
             let places = vec!["?"; columns.len()].join(", ");
             let values = row.values().map(|value| match value {

@@ -84,8 +84,9 @@ pub(super) async fn call_daemon_replica(
                                 .priority
                                 .map(|p| p.as_str().to_owned())
                                 .unwrap_or_default(),
-                            owner: filters.owner.clone().unwrap_or_default(),
+                            assignee: filters.assignee.clone().unwrap_or_default(),
                             search: filters.search.clone().unwrap_or_default(),
+                            ..TaskListFilters::default()
                         }),
                     },
                     REPLICA_RPC_TIMEOUT,
