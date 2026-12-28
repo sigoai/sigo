@@ -31,6 +31,7 @@ pub use platform::Clients;
 pub use telegram::Telegram;
 
 use account::{Account, ConnectionState, Status};
+use ids::MessageId;
 use platform::{Credential, Platform, Verified};
 use sigo_store::{Migration, SchemaPlan, SqliteStore};
 use sigo_types::{
@@ -42,11 +43,14 @@ use sigo_types::{
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use store::{SavedAccount, Store};
 use tokio::{
-    sync::{Mutex, Notify, watch},
+    sync::{Mutex, Notify, RwLock, RwLockReadGuard, watch},
     task::JoinHandle,
     time::Instant,
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
+
+/// How long a worker that stops waits for the answer to a send.
+const LAST_SEND: Duration = Duration::from_secs(2);
 
 struct PairingLink {
     url: String,
@@ -190,6 +194,15 @@ struct Connection {
     /// Something is there to deliver.
     wake: Notify,
     send_after: Mutex<Instant>,
+    /// Held from a send until it is recorded. A worker that stops lets those that began end, since
+    /// one without its record is sent again.
+    sending: RwLock<()>,
+}
+
+/// A message that the chat app took. Keep it until that is recorded.
+struct Delivered<'a> {
+    id: MessageId,
+    _sending: RwLockReadGuard<'a, ()>,
 }
 
 #[cfg(feature = "test-support")]
@@ -388,6 +401,7 @@ impl Context {
             stored: Notify::new(),
             wake: Notify::new(),
             send_after: Mutex::new(Instant::now()),
+            sending: RwLock::new(()),
         })
     }
 
@@ -439,10 +453,18 @@ impl Context {
         let lease = self.host.acquire_lease();
         let task = self.tracker.spawn(async move {
             let _lease = lease;
+            let mut run = std::pin::pin!(context.run(&running));
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                () = context.run(&running) => {}
+                () = &mut run => return,
+            }
+            // Whoever waits to write lets nobody else begin.
+            tokio::select! {
+                biased;
+                _ = running.sending.write() => {}
+                () = &mut run => {}
+                () = tokio::time::sleep(LAST_SEND) => {}
             }
         });
         Worker {

@@ -434,3 +434,62 @@ async fn moving_keeps_confirmed_notices_and_deduplicates_quoted_replies() {
     std::fs::remove_dir_all(source).unwrap();
     std::fs::remove_dir_all(destination).unwrap();
 }
+
+#[tokio::test]
+async fn an_orderly_stop_waits_for_the_answer_to_a_send() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let start = || {
+        let (clock, model) = (Arc::clone(&clock), Arc::clone(&model));
+        Runtime::start(dir.clone(), &telegram, clock, Some(model))
+    };
+    let runtime = start();
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram
+        .answer_next_send_after(Duration::from_millis(500))
+        .await;
+    let question =
+        json!({"title":"Color", "prompt":"Which color?", "allowFreeText":true, "options":[]});
+    open(&runtime, &bot, "question", question).await;
+    wait_for_replies(&telegram, 1).await;
+    runtime.stop().await;
+
+    let runtime = start();
+    telegram
+        .answer_next_send_after(Duration::from_millis(500))
+        .await;
+    telegram.push(message(701, 9, "Hello")).await;
+    wait_for_replies(&telegram, 2).await;
+    runtime.stop().await;
+
+    let runtime = start();
+    telegram.push(message(702, 9, "Again")).await;
+    wait_for_replies(&telegram, 3).await;
+    runtime.stop().await;
+    let sent = telegram.sent().await;
+    let said: Vec<_> = sent.iter().map(|m| m["text"].as_str().unwrap()).collect();
+    assert_eq!(
+        said,
+        [
+            "Question: Which color?",
+            "Hello from Ada.",
+            "Hello from Ada."
+        ]
+    );
+    assert_eq!(runtime_replies(&dir), 0);
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Replies that are still to be sent.
+fn runtime_replies(dir: &std::path::Path) -> i64 {
+    let db = rusqlite::Connection::open(dir.join("bots.sqlite")).unwrap();
+    db.query_row(
+        "SELECT COUNT(*) FROM chatapp_replies WHERE sent = 0",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}

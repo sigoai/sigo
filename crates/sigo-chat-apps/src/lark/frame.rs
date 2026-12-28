@@ -320,11 +320,11 @@ mod tests {
         let failed = Frame::default().confirm(&Outcome::Failed, Duration::ZERO);
         assert_eq!(failed.payload.unwrap(), br#"{"code":500}"#);
         let toast = json!({"toast": {"type": "info", "content": "ok"}});
-        let answered = Frame::default().confirm(&Outcome::Answered(toast), Duration::ZERO);
+        let answered = Frame::default().confirm(&Outcome::Answered(toast.clone()), Duration::ZERO);
         let answered: Value = serde_json::from_slice(&answered.payload.unwrap()).unwrap();
         assert_eq!(answered["code"], 200);
         let data = STANDARD.decode(answered["data"].as_str().unwrap()).unwrap();
-        assert_eq!(data, br#"{"toast":{"content":"ok","type":"info"}}"#,);
+        assert_eq!(serde_json::from_slice::<Value>(&data).unwrap(), toast);
     }
 
     #[test]

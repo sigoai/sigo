@@ -1,9 +1,5 @@
 use crate::{
-    App, Connection, Context, Result,
-    ids::{EventId, MessageId},
-    inbox::Words,
-    platform::SendKey,
-    store::Owner,
+    App, Connection, Context, Result, ids::EventId, inbox::Words, platform::SendKey, store::Owner,
 };
 use rusqlite::{OptionalExtension, params};
 use sigo_types::id::{BotId, DecisionCardId};
@@ -100,8 +96,11 @@ impl Context {
             let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
             let part = connection.platform.plain(&text);
             let key = SendKey::line(event);
-            self.send_direct(connection, &owner.chat, &part, &key)
+            let _sent = self
+                .send_direct(connection, &owner.chat, &part, &key)
                 .await?;
+            self.store.finish(&connection.id, event).await?;
+            return Ok(true);
         }
         self.store.finish(&connection.id, event).await?;
         Ok(true)
@@ -144,7 +143,7 @@ impl Context {
             }
             let part = connection.platform.plain(&text);
             let key = SendKey::notice(notice.source.key(), &notice.card, notice.version);
-            let message: MessageId = self
+            let sent = self
                 .send_direct(connection, &owner.chat, &part, &key)
                 .await?;
             #[cfg(feature = "test-support")]
@@ -153,6 +152,7 @@ impl Context {
                 .await;
             let account = connection.id.clone();
             let person = owner.person.clone();
+            let message = sent.id.clone();
             self.store.sqlite.write_async(move |db| {
                 Ok(db.execute(
                     "UPDATE chatapp_decision_notices SET message = ?6

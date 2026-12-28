@@ -22,6 +22,7 @@ struct State {
     sent: Vec<Value>,
     typing: Vec<Value>,
     fail_sends: bool,
+    slow_answer: Option<Duration>,
     stalled: bool,
     rotated: bool,
     conflict: Conflict,
@@ -144,6 +145,11 @@ impl FakeTelegram {
 
     pub async fn stall_poll(&self) {
         self.api.state.lock().await.stalled = true;
+    }
+
+    /// The next message is shown at once, and the answer that says so takes this long.
+    pub async fn answer_next_send_after(&self, delay: Duration) {
+        self.api.state.lock().await.slow_answer = Some(delay);
     }
 
     pub async fn fail_sends(&self, fail: bool) {
@@ -295,7 +301,13 @@ impl Api {
                     return;
                 }
                 state.sent.push(input);
-                json!({"message_id": state.sent.len()})
+                let result = json!({"message_id": state.sent.len()});
+                let delay = state.slow_answer.take();
+                drop(state);
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                }
+                result
             }
             _ => {
                 let _ = reader

@@ -137,8 +137,8 @@ impl Context {
         let key = SendKey::line(event);
         match self.send_direct(connection, chat, &part, &key).await {
             // It will never arrive, and must not hold up what the owner says next.
-            Ok(_) | Err(Error::Refused) => self.store.finish(&connection.id, event).await,
-            Err(error) => Err(error),
+            Err(error) if !matches!(error, Error::Refused) => Err(error),
+            _sent => self.store.finish(&connection.id, event).await,
         }
     }
 

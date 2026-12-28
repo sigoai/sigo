@@ -7,8 +7,8 @@ use tokio::time::Instant;
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, Error, Result,
-    ids::{ChatId, EventId, MessageId},
+    Connection, Context, Delivered, Error, Result,
+    ids::{ChatId, EventId},
     platform::{Outbound, Part, SendKey},
     store::Owner,
 };
@@ -18,13 +18,13 @@ const RETRY: Duration = Duration::from_millis(500);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
 
 impl Context {
-    pub(crate) async fn send_direct(
+    pub(crate) async fn send_direct<'a>(
         &self,
-        connection: &Connection,
+        connection: &'a Connection,
         chat: &ChatId,
         part: &Part,
         key: &SendKey,
-    ) -> Result<MessageId> {
+    ) -> Result<Delivered<'a>> {
         let mut send_after = connection.send_after.lock().await;
         loop {
             tokio::time::sleep_until(*send_after).await;
@@ -36,13 +36,19 @@ impl Context {
                 part,
                 key,
             };
+            let sending = connection.sending.read().await;
             match connection
                 .platform
                 .send(&self.store, &connection.id, message)
                 .await
             {
                 Err(Error::RateLimited(delay)) => *send_after = Instant::now() + delay,
-                result => return result,
+                result => {
+                    return result.map(|id| Delivered {
+                        id,
+                        _sending: sending,
+                    });
+                }
             }
         }
     }
@@ -187,7 +193,7 @@ impl Context {
             let owner = self.paired_owner(connection).await?;
             for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
                 let key = SendKey::reply(&turn, index);
-                self.send_direct(connection, &owner, part, &key).await?;
+                let _sent = self.send_direct(connection, &owner, part, &key).await?;
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::Sent(index)).await;
                 self.store
