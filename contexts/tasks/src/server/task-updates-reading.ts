@@ -22,7 +22,7 @@ export function handleMarkTaskUpdatesRead(ctx: WorkspaceMutationContext, raw: un
     `UPDATE task_update_items SET read_by = ?, read_at = ?
      WHERE account_id = ? AND read_by IS NULL AND seq <= ?
        AND task_id IN (SELECT value FROM json_each(?))
-     RETURNING task_id`,
+     RETURNING task_id, is_mention`,
     ctx.mutationId,
     ctx.now,
     ctx.actorAccountId,
@@ -38,7 +38,7 @@ export function handleUndoMarkTaskUpdatesRead(ctx: WorkspaceMutationContext, raw
   const { operationId } = parse(undoMarkTaskUpdatesReadInputSchema, raw);
   const unread = ctx.tx.all(
     `UPDATE task_update_items SET read_by = NULL, read_at = NULL
-     WHERE account_id = ? AND read_by = ? RETURNING task_id`,
+     WHERE account_id = ? AND read_by = ? RETURNING task_id, is_mention`,
     ctx.actorAccountId,
     operationId,
   );

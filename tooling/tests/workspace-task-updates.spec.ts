@@ -187,10 +187,10 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
       }
       const kept = await stored(peer);
       expect(kept).toContain(CLICK);
-      for (const word of ["mentionsYou", "firstCommentId", "through"])
+      for (const word of ["mentionedAt", "firstCommentId", "through"])
         expect(kept).not.toContain(word);
     }
-    expect(await stored(page)).toContain("mentionsYou");
+    expect(await stored(page)).toContain("mentionedAt");
   } finally {
     await fixture.dispose();
   }

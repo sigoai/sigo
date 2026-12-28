@@ -7,6 +7,7 @@ import {
   createProjectsWorkspaceModule,
   syncChangeFor,
   WorkspaceStoreKernel,
+  writeMentionSummaries,
   type WorkspaceContentModule,
   type WorkspaceStorePort,
 } from "@sigo/workspaces/server";
@@ -14,6 +15,7 @@ import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
+import { openDatabase } from "./database.ts";
 import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
@@ -60,7 +62,10 @@ export function defaultWorkspaceContentModules(
   env: WorkspaceStoreBindings,
 ): readonly WorkspaceContentModule[] {
   return [
-    createTasksWorkspaceModule(),
+    createTasksWorkspaceModule({
+      publishMentions: (workspaceId, summaries) =>
+        writeMentionSummaries(openDatabase(env.DB), workspaceId, summaries),
+    }),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
     createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),

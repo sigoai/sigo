@@ -38,7 +38,8 @@ export type TaskNews = {
 export type TaskUpdate = {
   /** The Task. */
   readonly id: string;
-  readonly mentionsYou: boolean;
+  /** Since when somebody waits who named the person. Null when nobody does. */
+  readonly mentionedAt: number | null;
   readonly news: TaskNews;
   /** When the news came. */
   readonly at: number;
@@ -50,7 +51,7 @@ export type TaskUpdate = {
 
 export const taskUpdateSchema: z.ZodType<TaskUpdate> = z.object({
   id: taskIdSchema,
-  mentionsYou: z.boolean(),
+  mentionedAt: z.number().int().nonnegative().nullable(),
   news: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("comment"),
@@ -86,7 +87,7 @@ export function isTaskUpdate(raw: unknown): raw is TaskUpdate {
   return (
     isRecord(raw) &&
     isId(raw["id"]) &&
-    typeof raw["mentionsYou"] === "boolean" &&
+    (raw["mentionedAt"] === null || isCount(raw["mentionedAt"])) &&
     isCount(raw["at"]) &&
     isCount(raw["through"]) &&
     raw["through"] > 0 &&

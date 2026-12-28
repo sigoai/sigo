@@ -6,6 +6,7 @@ export {
   workspaceKeyAliases,
   workspaceMemberEvents,
   workspaceMemberships,
+  workspaceMentionSummaries,
   workspaceOwnershipTransfers,
   workspaces,
 } from "./infrastructure/schema.ts";

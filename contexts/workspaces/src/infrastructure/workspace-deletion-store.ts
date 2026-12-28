@@ -39,6 +39,7 @@ import {
   workspaceKeyAliases,
   workspaceMemberEvents,
   workspaceMemberships,
+  workspaceMentionSummaries,
   workspaceOwnershipTransfers,
   workspaces,
 } from "./schema.ts";
@@ -121,7 +122,7 @@ export async function deleteWorkspace(
 ): Promise<DeleteWorkspaceResult> {
   const before = refusal(await findWorkspace(db, accountId, remove.id), remove);
   if (before) return before;
-  const [written] = await db
+  const markDeleted = db
     .update(workspaces)
     .set({
       deletedAt: now,
@@ -139,6 +140,17 @@ export async function deleteWorkspace(
       ),
     )
     .returning({ id: workspaces.id });
+  // What it says about people goes at once. Its store publishes it again when it is restored.
+  const forgetMentions = db.delete(workspaceMentionSummaries).where(
+    inArray(
+      workspaceMentionSummaries.workspaceId,
+      db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, remove.id), isNotNull(workspaces.deletedAt))),
+    ),
+  );
+  const [[written]] = await db.batch([markDeleted, forgetMentions]);
   if (written) {
     const [row] = await deletedView(db, accountId, eq(workspaces.id, remove.id));
     if (row) return { ok: true, workspace: toDeletedWorkspace(row) };
@@ -244,6 +256,7 @@ async function purgeWorkspaces(
   extra?: SQL,
   extraAccessRequests?: SQL,
   transferExtra?: SQL,
+  mentionExtra?: SQL,
 ) {
   const ids = db.select({ id: workspaces.id }).from(workspaces).where(doomed);
   await db.batch([
@@ -258,6 +271,9 @@ async function purgeWorkspaces(
     db
       .delete(workspaceOwnershipTransfers)
       .where(or(inArray(workspaceOwnershipTransfers.workspaceId, ids), transferExtra)),
+    db
+      .delete(workspaceMentionSummaries)
+      .where(or(inArray(workspaceMentionSummaries.workspaceId, ids), mentionExtra)),
     db.delete(workspaceKeyAliases).where(inArray(workspaceKeyAliases.workspaceId, ids)),
     db.delete(workspaceMemberEvents).where(inArray(workspaceMemberEvents.workspaceId, ids)),
     db.delete(workspaces).where(doomed),
@@ -415,6 +431,7 @@ export async function purgeAccountWorkspaces(
       eq(workspaceOwnershipTransfers.toAccountId, accountId),
       eq(workspaceOwnershipTransfers.fromAccountId, accountId),
     ),
+    eq(workspaceMentionSummaries.accountId, accountId),
   );
   const cleanupStatements = [
     ...(joinedIds.length > 0

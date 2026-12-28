@@ -8,6 +8,7 @@ import {
   migrateTaskCommentThreads,
 } from "./task-comment-thread-migration.ts";
 import { migrateTaskFollowers } from "./task-followers-migration.ts";
+import { TASK_MENTION_OUTBOX_SQL } from "./task-mention-outbox.ts";
 import { TASK_UPDATES_SQL } from "./task-updates-migration.ts";
 
 /** What people say about a Task, and who follows it (ADR-0112). New ones take the next free number. */
@@ -19,4 +20,5 @@ export const TASK_DISCUSSION_MIGRATIONS: NamespaceMigrationSet["migrations"] = [
   { version: 35, name: "record_task_comment_mentions", sql: TASK_COMMENT_MENTIONS_SQL },
   { version: 36, name: "keep_task_comment_attachments", sql: keepTaskCommentAttachments },
   { version: 37, name: "create_task_update_items", sql: TASK_UPDATES_SQL },
+  { version: 38, name: "create_task_mention_outbox", sql: TASK_MENTION_OUTBOX_SQL },
 ];

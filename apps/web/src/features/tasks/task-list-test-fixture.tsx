@@ -175,7 +175,7 @@ export function makeUpdate(
 ): TaskUpdate {
   const { news, ...update } = overrides;
   return taskUpdateSchema.parse({
-    mentionsYou: false,
+    mentionedAt: null,
     at: NOW - 12 * 60_000,
     firstCommentId: null,
     through: 1,

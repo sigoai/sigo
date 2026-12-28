@@ -25,7 +25,7 @@ export function useTaskUpdateList(session: WorkspaceSyncSession): readonly TaskW
     }
     return listed.sort(
       ({ update: a }, { update: b }) =>
-        Number(b.mentionsYou) - Number(a.mentionsYou) || b.at - a.at || b.through - a.through,
+        Number(a.mentionedAt === null) - Number(b.mentionedAt === null) || b.at - a.at || b.through - a.through,
     );
   }, [session, updates, tasks]);
 }

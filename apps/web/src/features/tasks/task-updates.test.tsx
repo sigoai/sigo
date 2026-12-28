@@ -44,7 +44,7 @@ const UPDATES = [
     id: "safari",
     at: NOW - 90 * MINUTE,
     through: 3,
-    mentionsYou: true,
+    mentionedAt: NOW - 90 * MINUTE,
     news: { excerpt: "@Zio does that settle it?" },
   }),
   // Its Task is not on this device.

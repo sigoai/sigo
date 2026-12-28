@@ -19,6 +19,7 @@ import {
   accountNotifications,
   workspaceMemberEvents,
   workspaceMemberships,
+  workspaceMentionSummaries,
   workspaceOwnershipTransfers,
   workspaces,
 } from "./schema.ts";
@@ -141,13 +142,28 @@ async function departMemberBatch(
         guard,
       ),
     );
+  const forgetMentions = db
+    .delete(workspaceMentionSummaries)
+    .where(
+      and(
+        eq(workspaceMentionSummaries.workspaceId, workspaceId),
+        eq(workspaceMentionSummaries.accountId, targetAccountId),
+        guard,
+      ),
+    );
   const bumpRosterVersion = db
     .update(workspaces)
     .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
     .where(and(eq(workspaces.id, workspaceId), guard));
   const results = await db.batch(
     nonEmptyBatch(
-      [...effectStatements, ...notificationStatements, cancelPendingTransfer, bumpRosterVersion],
+      [
+        ...effectStatements,
+        ...notificationStatements,
+        cancelPendingTransfer,
+        forgetMentions,
+        bumpRosterVersion,
+      ],
       insertEvent,
       deleteMembership,
     ),
