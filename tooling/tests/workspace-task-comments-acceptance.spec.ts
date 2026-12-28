@@ -433,9 +433,7 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     await openMenu(page, "Safari only.");
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: /follow|mention|subscribe/i }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /follow|mention|subscribe/i })).toHaveCount(0);
 
     // `@` and `#` are letters, and `/` offers nobody.
     await field(page).click();
