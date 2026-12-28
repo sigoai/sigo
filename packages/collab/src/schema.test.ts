@@ -13,7 +13,7 @@ import {
   formatTaskDescriptionRoomId,
   getCollabProseMirrorSchema,
   getCollabSizeStatus,
-  isAllowedCollabAttachmentMimeType,
+  isInlineAttachmentType,
   isWithinCollabSizeLimit,
   markdownToProseMirrorJson,
   markdownToYjsState,
@@ -127,12 +127,12 @@ describe("@sigo/collab/schema", () => {
         mode: "get",
       });
       expect(readWorkspaceAttachmentRoute("/v1/workspaces/ws-pay/rooms/foo")).toBeUndefined();
-      expect(isAllowedCollabAttachmentMimeType("image/png")).toBe(true);
-      expect(isAllowedCollabAttachmentMimeType("image/jpeg")).toBe(true);
-      expect(isAllowedCollabAttachmentMimeType("image/webp")).toBe(true);
-      expect(isAllowedCollabAttachmentMimeType("image/svg+xml")).toBe(false);
-      expect(isAllowedCollabAttachmentMimeType("text/html")).toBe(false);
-      expect(COLLAB_ATTACHMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
+      expect(isInlineAttachmentType("image/png")).toBe(true);
+      expect(isInlineAttachmentType("image/jpeg")).toBe(true);
+      expect(isInlineAttachmentType("image/webp")).toBe(true);
+      expect(isInlineAttachmentType("image/svg+xml")).toBe(false);
+      expect(isInlineAttachmentType("text/html")).toBe(false);
+      expect(COLLAB_ATTACHMENT_MAX_BYTES).toBe(25 * 1024 * 1024);
       expect(
         workspaceAttachmentUploadResponseSchema.parse({
           id: "att-12345678",

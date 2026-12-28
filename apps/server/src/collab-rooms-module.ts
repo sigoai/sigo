@@ -1,5 +1,6 @@
 import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+  extractWorkspaceAttachmentIds,
   formatCollabRoomObjectName,
   workspaceAttachmentR2Prefix,
 } from "@sigo/collab/schema";
@@ -7,6 +8,7 @@ import {
   COLLAB_REVISIONS_MIGRATIONS,
   CollabAttachmentRefStore,
   CollabRevisionStore,
+  writeEntityAttachmentRefs,
   type CollabBlobStoragePort,
 } from "@sigo/collab/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
@@ -198,6 +200,15 @@ export function createCollabRoomsWorkspaceModule(deps: {
         }
       },
     },
+    onSyncTextReferences({ tx, workspaceId, now }, { entityType, entityId, markdown }) {
+      writeEntityAttachmentRefs(tx, {
+        entityType,
+        entityId,
+        attachmentIds: extractWorkspaceAttachmentIds(markdown, workspaceId),
+        now,
+      });
+    },
+
     async onAlarm(ctx) {
       const pendingSweep = ctx.store.get(
         "SELECT 1 FROM ws_alarms WHERE owner = ?",

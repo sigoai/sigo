@@ -74,6 +74,11 @@ export function executeWorkspaceMutation(
             };
           },
           nextCounter: (name) => nextCounterTx(tx, name),
+          syncTextReferences: (text) => {
+            const { workspaceId } = access;
+            for (const mod of runtime.modules)
+              mod.onSyncTextReferences?.({ tx, workspaceId, now }, text);
+          },
           emitLifecycleEvent: (event) => {
             lifecycleEvents.push(event);
             if (event.kind === "entity_purged") {

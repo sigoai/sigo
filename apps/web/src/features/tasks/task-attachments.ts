@@ -1,6 +1,6 @@
 import {
   COLLAB_ATTACHMENT_MAX_BYTES,
-  isAllowedCollabAttachmentMimeType,
+  isInlineAttachmentType,
   readWorkspaceAttachmentRoute,
   workspaceAttachmentUploadPath,
   workspaceAttachmentUploadResponseSchema,
@@ -37,14 +37,14 @@ export interface UploadWorkspaceAttachmentOptions {
 }
 
 export function validateAttachmentFile(file: File): string | null {
-  if (!isAllowedCollabAttachmentMimeType(file.type)) {
+  if (!isInlineAttachmentType(file.type)) {
     return "Only PNG, JPEG, GIF, WebP, and AVIF images can be uploaded.";
   }
   if (file.size === 0) {
     return "Cannot upload an empty image file.";
   }
   if (file.size > COLLAB_ATTACHMENT_MAX_BYTES) {
-    return "Image exceeds the 10 MB upload limit.";
+    return "Image exceeds the 25 MB upload limit.";
   }
   return null;
 }
