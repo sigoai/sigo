@@ -55,14 +55,20 @@ What a Bot may do: `Read and write`, `Read only`, `Off`. `Turn on` and `Turn off
 
 In Bot settings, **Chat apps** shows each account's state, including Connected ([0220](../decisions/0220-chat-apps.md)). The next step stands beside the state or under the row.
 
-| State                        | Next step                                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| Connected                    | Send a message in the chat app.                                                                |
-| Connecting                   | Sigo retries. If it takes time, check the computer's connection.                               |
-| Not paired yet               | Open in Telegram                                                                               |
-| Token needed, Token rejected | Enter token                                                                                    |
-| Used elsewhere               | Use here for a webhook. Stop the other program or choose Enter token when it fetches messages. |
-| Computer offline             | Wake or turn on the computer, then try again.                                                  |
+| State                                  | Next step                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Connected                              | Send a message in the chat app.                                                                |
+| Connecting                             | Sigo retries. If it takes time, check the computer's connection.                               |
+| Not finished                           | Continue setup. The line above names the step that is missing in Lark.                         |
+| Waiting for approval                   | Show in Lark. An administrator has to approve the version.                                     |
+| Not paired yet                         | Open in Telegram, or Show code for Lark                                                        |
+| App Secret needed, App Secret rejected | Enter App Secret                                                                               |
+| Turned off in Lark                     | Show in Lark. An administrator has to turn the app on again.                                   |
+| Token needed, Token rejected           | Enter token                                                                                    |
+| Used elsewhere                         | Use here for a webhook. Stop the other program or choose Enter token when it fetches messages. |
+| Computer offline                       | Wake or turn on the computer, then try again.                                                  |
+
+The row in Settings says `Telegram`, `Lark`, `Telegram, Lark` or `None`. The words of Lark, and the marks for checked, not found and not checkable, are in [0226](../decisions/0226-lark-as-a-chat-app.md).
 
 An allowed group has **Answer only** or **Can read**. If the model cannot answer there, that group has **Change model**.
 

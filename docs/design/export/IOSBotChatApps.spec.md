@@ -3,7 +3,7 @@
 # iOS · Bot settings · Chat apps (IOSBotChatApps)
 
 - Source: [IOSBotChatApps.dc.html](../IOSBotChatApps.dc.html)
-- Source hash: `sha256:fd7cd1fb0d948a14`
+- Source hash: `sha256:3f0f30a4eb30f0e3`
 - Page title: iOS · Bot settings · Chat apps
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long | "connected" |
+| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,9 +26,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | ios | not-started | 1 |
 | platform=ios, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | ios | not-started | 0 |
 | platform=ios, view=access / canRead / answerOnly / model / remove / removed / long | ios | not-started | 2 |
+| platform=ios, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | ios | not-started | 0 |
+| platform=ios, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | ios | not-started | 0 |
 | platform=android, view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | android | not-started | 1 |
 | platform=android, view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | android | not-started | 0 |
 | platform=android, view=access / canRead / answerOnly / model / remove / removed / long | android | not-started | 2 |
+| platform=android, view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | android | not-started | 0 |
+| platform=android, view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/export/IOSBotChatApps/`, 2×, not committed):
 
@@ -90,6 +94,60 @@ State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/exp
 | platform=ios, view=removed | light | `IOSBotChatApps/platform-ios__view-removed.light.png` |
 | platform=ios, view=long | dark | `IOSBotChatApps/platform-ios__view-long.dark.png` |
 | platform=ios, view=long | light | `IOSBotChatApps/platform-ios__view-long.light.png` |
+| platform=ios, view=larkCreate | dark | `IOSBotChatApps/platform-ios__view-larkCreate.dark.png` |
+| platform=ios, view=larkCreate | light | `IOSBotChatApps/platform-ios__view-larkCreate.light.png` |
+| platform=ios, view=larkCopied | dark | `IOSBotChatApps/platform-ios__view-larkCopied.dark.png` |
+| platform=ios, view=larkCopied | light | `IOSBotChatApps/platform-ios__view-larkCopied.light.png` |
+| platform=ios, view=larkChecking | dark | `IOSBotChatApps/platform-ios__view-larkChecking.dark.png` |
+| platform=ios, view=larkChecking | light | `IOSBotChatApps/platform-ios__view-larkChecking.light.png` |
+| platform=ios, view=larkRefused | dark | `IOSBotChatApps/platform-ios__view-larkRefused.dark.png` |
+| platform=ios, view=larkRefused | light | `IOSBotChatApps/platform-ios__view-larkRefused.light.png` |
+| platform=ios, view=larkUnreachable | dark | `IOSBotChatApps/platform-ios__view-larkUnreachable.dark.png` |
+| platform=ios, view=larkUnreachable | light | `IOSBotChatApps/platform-ios__view-larkUnreachable.light.png` |
+| platform=ios, view=larkFinish | dark | `IOSBotChatApps/platform-ios__view-larkFinish.dark.png` |
+| platform=ios, view=larkFinish | light | `IOSBotChatApps/platform-ios__view-larkFinish.light.png` |
+| platform=ios, view=larkMissing | dark | `IOSBotChatApps/platform-ios__view-larkMissing.dark.png` |
+| platform=ios, view=larkMissing | light | `IOSBotChatApps/platform-ios__view-larkMissing.light.png` |
+| platform=ios, view=larkUnread | dark | `IOSBotChatApps/platform-ios__view-larkUnread.dark.png` |
+| platform=ios, view=larkUnread | light | `IOSBotChatApps/platform-ios__view-larkUnread.light.png` |
+| platform=ios, view=larkAdmin | dark | `IOSBotChatApps/platform-ios__view-larkAdmin.dark.png` |
+| platform=ios, view=larkAdmin | light | `IOSBotChatApps/platform-ios__view-larkAdmin.light.png` |
+| platform=ios, view=larkReady | dark | `IOSBotChatApps/platform-ios__view-larkReady.dark.png` |
+| platform=ios, view=larkReady | light | `IOSBotChatApps/platform-ios__view-larkReady.light.png` |
+| platform=ios, view=larkPair | dark | `IOSBotChatApps/platform-ios__view-larkPair.dark.png` |
+| platform=ios, view=larkPair | light | `IOSBotChatApps/platform-ios__view-larkPair.light.png` |
+| platform=ios, view=larkPaired | dark | `IOSBotChatApps/platform-ios__view-larkPaired.dark.png` |
+| platform=ios, view=larkPaired | light | `IOSBotChatApps/platform-ios__view-larkPaired.light.png` |
+| platform=ios, view=lark | dark | `IOSBotChatApps/platform-ios__view-lark.dark.png` |
+| platform=ios, view=lark | light | `IOSBotChatApps/platform-ios__view-lark.light.png` |
+| platform=ios, view=larkUnfinished | dark | `IOSBotChatApps/platform-ios__view-larkUnfinished.dark.png` |
+| platform=ios, view=larkUnfinished | light | `IOSBotChatApps/platform-ios__view-larkUnfinished.light.png` |
+| platform=ios, view=larkWaiting | dark | `IOSBotChatApps/platform-ios__view-larkWaiting.dark.png` |
+| platform=ios, view=larkWaiting | light | `IOSBotChatApps/platform-ios__view-larkWaiting.light.png` |
+| platform=ios, view=larkUnpaired | dark | `IOSBotChatApps/platform-ios__view-larkUnpaired.dark.png` |
+| platform=ios, view=larkUnpaired | light | `IOSBotChatApps/platform-ios__view-larkUnpaired.light.png` |
+| platform=ios, view=larkConnecting | dark | `IOSBotChatApps/platform-ios__view-larkConnecting.dark.png` |
+| platform=ios, view=larkConnecting | light | `IOSBotChatApps/platform-ios__view-larkConnecting.light.png` |
+| platform=ios, view=larkSlow | dark | `IOSBotChatApps/platform-ios__view-larkSlow.dark.png` |
+| platform=ios, view=larkSlow | light | `IOSBotChatApps/platform-ios__view-larkSlow.light.png` |
+| platform=ios, view=larkNeeded | dark | `IOSBotChatApps/platform-ios__view-larkNeeded.dark.png` |
+| platform=ios, view=larkNeeded | light | `IOSBotChatApps/platform-ios__view-larkNeeded.light.png` |
+| platform=ios, view=larkReplace | dark | `IOSBotChatApps/platform-ios__view-larkReplace.dark.png` |
+| platform=ios, view=larkReplace | light | `IOSBotChatApps/platform-ios__view-larkReplace.light.png` |
+| platform=ios, view=larkRejected | dark | `IOSBotChatApps/platform-ios__view-larkRejected.dark.png` |
+| platform=ios, view=larkRejected | light | `IOSBotChatApps/platform-ios__view-larkRejected.light.png` |
+| platform=ios, view=larkDisabled | dark | `IOSBotChatApps/platform-ios__view-larkDisabled.dark.png` |
+| platform=ios, view=larkDisabled | light | `IOSBotChatApps/platform-ios__view-larkDisabled.light.png` |
+| platform=ios, view=larkMention | dark | `IOSBotChatApps/platform-ios__view-larkMention.dark.png` |
+| platform=ios, view=larkMention | light | `IOSBotChatApps/platform-ios__view-larkMention.light.png` |
+| platform=ios, view=larkOffline | dark | `IOSBotChatApps/platform-ios__view-larkOffline.dark.png` |
+| platform=ios, view=larkOffline | light | `IOSBotChatApps/platform-ios__view-larkOffline.light.png` |
+| platform=ios, view=larkAccess | dark | `IOSBotChatApps/platform-ios__view-larkAccess.dark.png` |
+| platform=ios, view=larkAccess | light | `IOSBotChatApps/platform-ios__view-larkAccess.light.png` |
+| platform=ios, view=larkRemove | dark | `IOSBotChatApps/platform-ios__view-larkRemove.dark.png` |
+| platform=ios, view=larkRemove | light | `IOSBotChatApps/platform-ios__view-larkRemove.light.png` |
+| platform=ios, view=larkRemoved | dark | `IOSBotChatApps/platform-ios__view-larkRemoved.dark.png` |
+| platform=ios, view=larkRemoved | light | `IOSBotChatApps/platform-ios__view-larkRemoved.light.png` |
 | platform=android, view=connected | dark | `IOSBotChatApps/platform-android__view-connected.dark.png` |
 | platform=android, view=connected | light | `IOSBotChatApps/platform-android__view-connected.light.png` |
 | platform=android, view=empty | dark | `IOSBotChatApps/platform-android__view-empty.dark.png` |
@@ -146,6 +204,60 @@ State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/exp
 | platform=android, view=removed | light | `IOSBotChatApps/platform-android__view-removed.light.png` |
 | platform=android, view=long | dark | `IOSBotChatApps/platform-android__view-long.dark.png` |
 | platform=android, view=long | light | `IOSBotChatApps/platform-android__view-long.light.png` |
+| platform=android, view=larkCreate | dark | `IOSBotChatApps/platform-android__view-larkCreate.dark.png` |
+| platform=android, view=larkCreate | light | `IOSBotChatApps/platform-android__view-larkCreate.light.png` |
+| platform=android, view=larkCopied | dark | `IOSBotChatApps/platform-android__view-larkCopied.dark.png` |
+| platform=android, view=larkCopied | light | `IOSBotChatApps/platform-android__view-larkCopied.light.png` |
+| platform=android, view=larkChecking | dark | `IOSBotChatApps/platform-android__view-larkChecking.dark.png` |
+| platform=android, view=larkChecking | light | `IOSBotChatApps/platform-android__view-larkChecking.light.png` |
+| platform=android, view=larkRefused | dark | `IOSBotChatApps/platform-android__view-larkRefused.dark.png` |
+| platform=android, view=larkRefused | light | `IOSBotChatApps/platform-android__view-larkRefused.light.png` |
+| platform=android, view=larkUnreachable | dark | `IOSBotChatApps/platform-android__view-larkUnreachable.dark.png` |
+| platform=android, view=larkUnreachable | light | `IOSBotChatApps/platform-android__view-larkUnreachable.light.png` |
+| platform=android, view=larkFinish | dark | `IOSBotChatApps/platform-android__view-larkFinish.dark.png` |
+| platform=android, view=larkFinish | light | `IOSBotChatApps/platform-android__view-larkFinish.light.png` |
+| platform=android, view=larkMissing | dark | `IOSBotChatApps/platform-android__view-larkMissing.dark.png` |
+| platform=android, view=larkMissing | light | `IOSBotChatApps/platform-android__view-larkMissing.light.png` |
+| platform=android, view=larkUnread | dark | `IOSBotChatApps/platform-android__view-larkUnread.dark.png` |
+| platform=android, view=larkUnread | light | `IOSBotChatApps/platform-android__view-larkUnread.light.png` |
+| platform=android, view=larkAdmin | dark | `IOSBotChatApps/platform-android__view-larkAdmin.dark.png` |
+| platform=android, view=larkAdmin | light | `IOSBotChatApps/platform-android__view-larkAdmin.light.png` |
+| platform=android, view=larkReady | dark | `IOSBotChatApps/platform-android__view-larkReady.dark.png` |
+| platform=android, view=larkReady | light | `IOSBotChatApps/platform-android__view-larkReady.light.png` |
+| platform=android, view=larkPair | dark | `IOSBotChatApps/platform-android__view-larkPair.dark.png` |
+| platform=android, view=larkPair | light | `IOSBotChatApps/platform-android__view-larkPair.light.png` |
+| platform=android, view=larkPaired | dark | `IOSBotChatApps/platform-android__view-larkPaired.dark.png` |
+| platform=android, view=larkPaired | light | `IOSBotChatApps/platform-android__view-larkPaired.light.png` |
+| platform=android, view=lark | dark | `IOSBotChatApps/platform-android__view-lark.dark.png` |
+| platform=android, view=lark | light | `IOSBotChatApps/platform-android__view-lark.light.png` |
+| platform=android, view=larkUnfinished | dark | `IOSBotChatApps/platform-android__view-larkUnfinished.dark.png` |
+| platform=android, view=larkUnfinished | light | `IOSBotChatApps/platform-android__view-larkUnfinished.light.png` |
+| platform=android, view=larkWaiting | dark | `IOSBotChatApps/platform-android__view-larkWaiting.dark.png` |
+| platform=android, view=larkWaiting | light | `IOSBotChatApps/platform-android__view-larkWaiting.light.png` |
+| platform=android, view=larkUnpaired | dark | `IOSBotChatApps/platform-android__view-larkUnpaired.dark.png` |
+| platform=android, view=larkUnpaired | light | `IOSBotChatApps/platform-android__view-larkUnpaired.light.png` |
+| platform=android, view=larkConnecting | dark | `IOSBotChatApps/platform-android__view-larkConnecting.dark.png` |
+| platform=android, view=larkConnecting | light | `IOSBotChatApps/platform-android__view-larkConnecting.light.png` |
+| platform=android, view=larkSlow | dark | `IOSBotChatApps/platform-android__view-larkSlow.dark.png` |
+| platform=android, view=larkSlow | light | `IOSBotChatApps/platform-android__view-larkSlow.light.png` |
+| platform=android, view=larkNeeded | dark | `IOSBotChatApps/platform-android__view-larkNeeded.dark.png` |
+| platform=android, view=larkNeeded | light | `IOSBotChatApps/platform-android__view-larkNeeded.light.png` |
+| platform=android, view=larkReplace | dark | `IOSBotChatApps/platform-android__view-larkReplace.dark.png` |
+| platform=android, view=larkReplace | light | `IOSBotChatApps/platform-android__view-larkReplace.light.png` |
+| platform=android, view=larkRejected | dark | `IOSBotChatApps/platform-android__view-larkRejected.dark.png` |
+| platform=android, view=larkRejected | light | `IOSBotChatApps/platform-android__view-larkRejected.light.png` |
+| platform=android, view=larkDisabled | dark | `IOSBotChatApps/platform-android__view-larkDisabled.dark.png` |
+| platform=android, view=larkDisabled | light | `IOSBotChatApps/platform-android__view-larkDisabled.light.png` |
+| platform=android, view=larkMention | dark | `IOSBotChatApps/platform-android__view-larkMention.dark.png` |
+| platform=android, view=larkMention | light | `IOSBotChatApps/platform-android__view-larkMention.light.png` |
+| platform=android, view=larkOffline | dark | `IOSBotChatApps/platform-android__view-larkOffline.dark.png` |
+| platform=android, view=larkOffline | light | `IOSBotChatApps/platform-android__view-larkOffline.light.png` |
+| platform=android, view=larkAccess | dark | `IOSBotChatApps/platform-android__view-larkAccess.dark.png` |
+| platform=android, view=larkAccess | light | `IOSBotChatApps/platform-android__view-larkAccess.light.png` |
+| platform=android, view=larkRemove | dark | `IOSBotChatApps/platform-android__view-larkRemove.dark.png` |
+| platform=android, view=larkRemove | light | `IOSBotChatApps/platform-android__view-larkRemove.light.png` |
+| platform=android, view=larkRemoved | dark | `IOSBotChatApps/platform-android__view-larkRemoved.dark.png` |
+| platform=android, view=larkRemoved | light | `IOSBotChatApps/platform-android__view-larkRemoved.light.png` |
 
 ## Shared components
 
@@ -153,7 +265,7 @@ State screenshots (run `pnpm design:render IOSBotChatApps` into `docs/design/exp
 
 ## Token
 
-`--danger`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--radius-capsule`, `--surface-modal`
+`--danger`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--line-hair`, `--radius-capsule`, `--surface-modal`
 
 ## Structure
 

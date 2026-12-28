@@ -1231,6 +1231,13 @@
       "w": 480,
       "h": 420,
       "title": "Component · AssigneePicker who has a Task"
+    },
+    "BotLarkCards.dc.html": {
+      "x": 82960,
+      "y": 0,
+      "w": 680,
+      "h": 760,
+      "title": "Desktop · What a Bot sends in Lark"
     }
   },
   "createdOnFiles": {
@@ -1462,7 +1469,8 @@
     "IOSOutsideConversation.dc.html",
     "DeskBotChatApps.dc.html",
     "WebBotChatApps.dc.html",
-    "IOSBotChatApps.dc.html"
+    "IOSBotChatApps.dc.html",
+    "BotLarkCards.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

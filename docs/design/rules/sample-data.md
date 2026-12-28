@@ -43,6 +43,13 @@ All boards show **one** person's day, so two boards can be put side by side and 
 | Long options             | `Two shortcuts differ from the keymap. Which one is right?`                                         | `Change the app to match the keymap, as the docs say`, `Change the keymap to match the app, because people already use it`                                                                                           |
 | Audit terminal shortcuts | Result: `Two wrong shortcuts are fixed`                                                             | `Open a pull request`, `Explain it to me`. 2 files, `+38 −12`                                                                                                                                                        |
 
+## Iris in chat apps
+
+- Telegram: `@iris_example_bot`, named `Iris for Payments`, in the groups `#eng` and `Payments`.
+- Lark: the app `Iris for Payments`, version `1.0.0`, in the groups `Payments team` (Answer only) and `Release 0.2` (Can read). `Design Crit` is a group that is not allowed. The pairing code is `482 719`; the App ID `cli_sample` and the masked App Secret are no credentials.
+- In Lark, zio-314 asks `Why did some receipts arrive twice on Friday?` in the direct chat: 37 of 1,204 on Friday, December 18. Mei asks `Which test covers the Safari button?` in `Payments team`. Priya writes to Iris and is told `This Bot is private.`
+- Iris asks in Lark: `How far back should I look for double receipts?` with `Only Friday` and `The last 30 days`.
+
 ## Outside conversations of Iris
 
 People talk to Iris in two groups of Telegram, `#eng (Telegram)` and `Payments (Telegram)`. A third, `Checkout beta (Telegram)`, was removed.

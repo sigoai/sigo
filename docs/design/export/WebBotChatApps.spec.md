@@ -3,7 +3,7 @@
 # Web · Bot settings · Chat apps (WebBotChatApps)
 
 - Source: [WebBotChatApps.dc.html](../WebBotChatApps.dc.html)
-- Source hash: `sha256:61d669e33d1bea9d`
+- Source hash: `sha256:b19f4299c3e723ef`
 - Page title: Web · Bot settings · Chat apps
 - Group: Desktop / Web
 - Preview size: 1080 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long | "connected" |
+| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | web | not-started | 1 |
 | view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | web | not-started | 0 |
 | view=access / canRead / answerOnly / model / remove / removed / long | web | not-started | 2 |
+| view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | web | not-started | 0 |
+| view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render WebBotChatApps` into `docs/design/export/WebBotChatApps/`, 2×, not committed):
 
@@ -86,6 +88,60 @@ State screenshots (run `pnpm design:render WebBotChatApps` into `docs/design/exp
 | view=removed | light | `WebBotChatApps/view-removed.light.png` |
 | view=long | dark | `WebBotChatApps/view-long.dark.png` |
 | view=long | light | `WebBotChatApps/view-long.light.png` |
+| view=larkCreate | dark | `WebBotChatApps/view-larkCreate.dark.png` |
+| view=larkCreate | light | `WebBotChatApps/view-larkCreate.light.png` |
+| view=larkCopied | dark | `WebBotChatApps/view-larkCopied.dark.png` |
+| view=larkCopied | light | `WebBotChatApps/view-larkCopied.light.png` |
+| view=larkChecking | dark | `WebBotChatApps/view-larkChecking.dark.png` |
+| view=larkChecking | light | `WebBotChatApps/view-larkChecking.light.png` |
+| view=larkRefused | dark | `WebBotChatApps/view-larkRefused.dark.png` |
+| view=larkRefused | light | `WebBotChatApps/view-larkRefused.light.png` |
+| view=larkUnreachable | dark | `WebBotChatApps/view-larkUnreachable.dark.png` |
+| view=larkUnreachable | light | `WebBotChatApps/view-larkUnreachable.light.png` |
+| view=larkFinish | dark | `WebBotChatApps/view-larkFinish.dark.png` |
+| view=larkFinish | light | `WebBotChatApps/view-larkFinish.light.png` |
+| view=larkMissing | dark | `WebBotChatApps/view-larkMissing.dark.png` |
+| view=larkMissing | light | `WebBotChatApps/view-larkMissing.light.png` |
+| view=larkUnread | dark | `WebBotChatApps/view-larkUnread.dark.png` |
+| view=larkUnread | light | `WebBotChatApps/view-larkUnread.light.png` |
+| view=larkAdmin | dark | `WebBotChatApps/view-larkAdmin.dark.png` |
+| view=larkAdmin | light | `WebBotChatApps/view-larkAdmin.light.png` |
+| view=larkReady | dark | `WebBotChatApps/view-larkReady.dark.png` |
+| view=larkReady | light | `WebBotChatApps/view-larkReady.light.png` |
+| view=larkPair | dark | `WebBotChatApps/view-larkPair.dark.png` |
+| view=larkPair | light | `WebBotChatApps/view-larkPair.light.png` |
+| view=larkPaired | dark | `WebBotChatApps/view-larkPaired.dark.png` |
+| view=larkPaired | light | `WebBotChatApps/view-larkPaired.light.png` |
+| view=lark | dark | `WebBotChatApps/view-lark.dark.png` |
+| view=lark | light | `WebBotChatApps/view-lark.light.png` |
+| view=larkUnfinished | dark | `WebBotChatApps/view-larkUnfinished.dark.png` |
+| view=larkUnfinished | light | `WebBotChatApps/view-larkUnfinished.light.png` |
+| view=larkWaiting | dark | `WebBotChatApps/view-larkWaiting.dark.png` |
+| view=larkWaiting | light | `WebBotChatApps/view-larkWaiting.light.png` |
+| view=larkUnpaired | dark | `WebBotChatApps/view-larkUnpaired.dark.png` |
+| view=larkUnpaired | light | `WebBotChatApps/view-larkUnpaired.light.png` |
+| view=larkConnecting | dark | `WebBotChatApps/view-larkConnecting.dark.png` |
+| view=larkConnecting | light | `WebBotChatApps/view-larkConnecting.light.png` |
+| view=larkSlow | dark | `WebBotChatApps/view-larkSlow.dark.png` |
+| view=larkSlow | light | `WebBotChatApps/view-larkSlow.light.png` |
+| view=larkNeeded | dark | `WebBotChatApps/view-larkNeeded.dark.png` |
+| view=larkNeeded | light | `WebBotChatApps/view-larkNeeded.light.png` |
+| view=larkReplace | dark | `WebBotChatApps/view-larkReplace.dark.png` |
+| view=larkReplace | light | `WebBotChatApps/view-larkReplace.light.png` |
+| view=larkRejected | dark | `WebBotChatApps/view-larkRejected.dark.png` |
+| view=larkRejected | light | `WebBotChatApps/view-larkRejected.light.png` |
+| view=larkDisabled | dark | `WebBotChatApps/view-larkDisabled.dark.png` |
+| view=larkDisabled | light | `WebBotChatApps/view-larkDisabled.light.png` |
+| view=larkMention | dark | `WebBotChatApps/view-larkMention.dark.png` |
+| view=larkMention | light | `WebBotChatApps/view-larkMention.light.png` |
+| view=larkOffline | dark | `WebBotChatApps/view-larkOffline.dark.png` |
+| view=larkOffline | light | `WebBotChatApps/view-larkOffline.light.png` |
+| view=larkAccess | dark | `WebBotChatApps/view-larkAccess.dark.png` |
+| view=larkAccess | light | `WebBotChatApps/view-larkAccess.light.png` |
+| view=larkRemove | dark | `WebBotChatApps/view-larkRemove.dark.png` |
+| view=larkRemove | light | `WebBotChatApps/view-larkRemove.light.png` |
+| view=larkRemoved | dark | `WebBotChatApps/view-larkRemoved.dark.png` |
+| view=larkRemoved | light | `WebBotChatApps/view-larkRemoved.light.png` |
 
 ## Shared components
 

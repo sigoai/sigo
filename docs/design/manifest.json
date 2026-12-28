@@ -14498,6 +14498,24 @@
       ]
     },
     {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "WebBotChatApps",
       "state": {
         "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
@@ -14551,6 +14569,24 @@
           "ticket": "SIGO-1334"
         }
       ]
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSBotChatApps",
@@ -14613,6 +14649,26 @@
     {
       "board": "IOSBotChatApps",
       "state": {
+        "platform": "ios",
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
         "platform": "android",
         "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
       },
@@ -14667,6 +14723,35 @@
           "ticket": "SIGO-1334"
         }
       ]
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotLarkCards",
+      "state": {
+        "moment": "arrived|quick|working|workingGroup|answered|answeredGroup|stopped|failed|long|decision|question|chosen|textOnly|private|notAllowed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskBotChat",
