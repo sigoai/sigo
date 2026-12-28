@@ -64,7 +64,8 @@ function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url"
       <span className="sr-only">Download</span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
       <span
-        aria-live="polite" // On the fill of a comment that is under the pointer or lit, the subtle color is too weak to read.
+        aria-live="polite"
+        // On the fill of a comment that is under the pointer or lit, the subtle color is too weak to read.
         className="flex-none text-fg-subtle tabular-nums group-hover/comment:text-fg-muted group-data-lit/comment:text-fg-muted"
       >
         {note}
