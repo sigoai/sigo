@@ -106,7 +106,7 @@ fn mention(member: &WorkspaceMember) -> String {
     format!("[@{label}](sigo://member/{})", member.account_id)
 }
 
-/// Who is meant: an Account ID, an email address, a full name, or a first name, in this order. The longest one counts, so
+/// Who is meant: an email address, a full name, a first name, or an Account ID, in this order. The longest one counts, so
 /// that `@Mei Chen` is not the member called Mei.
 fn find_named<'a>(after: &str, members: &'a [WorkspaceMember]) -> Option<Named<'a>> {
     let by = |called: fn(&WorkspaceMember) -> &str| {
@@ -122,10 +122,10 @@ fn find_named<'a>(after: &str, members: &'a [WorkspaceMember]) -> Option<Named<'
             .collect();
         Some(Named { len, members })
     };
-    by(|member| member.account_id.as_str())
-        .or_else(|| by(|member| member.email.as_deref().unwrap_or_default()))
+    by(|member| member.email.as_deref().unwrap_or_default())
         .or_else(|| by(|member| member.name.trim()))
         .or_else(|| by(|member| member.name.split_whitespace().next().unwrap_or_default()))
+        .or_else(|| by(|member| member.account_id.as_str()))
 }
 
 /// How many bytes of `text` say `name`, whatever the case, when the word ends there.

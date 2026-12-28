@@ -102,13 +102,13 @@ test("the CLI mentions a member, and names the candidates when several share the
     });
 
     const posted = comment(
-      "@mei see `@Sam`, @types/node and [PAY-2](sigo://task/refund). @Sam Hill too",
+      `@mei see \`@Sam\`, @types/node and [PAY-2](sigo://task/refund). @Sam Hill and @${guest.accountId} too`,
     );
     expect(posted.code, posted.output).toBe(0);
     expect(JSON.parse(posted.stdout)).toMatchObject({
       queued: false,
       comment: {
-        body: `[@Mei Chen](sigo://member/${mei.accountId}) see \`@Sam\`, @types/node and [PAY-2](sigo://task/refund). [@Sam Hill](sigo://member/${sam.accountId}) too`,
+        body: `[@Mei Chen](sigo://member/${mei.accountId}) see \`@Sam\`, @types/node and [PAY-2](sigo://task/refund). [@Sam Hill](sigo://member/${sam.accountId}) and [@Sam Lake](sigo://member/${guest.accountId}) too`,
       },
     });
     const viewed = runSigoCapture(env, ["task", "view", "PAY-1", "--json"]);
