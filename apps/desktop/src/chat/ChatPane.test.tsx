@@ -137,18 +137,40 @@ test("a number that is typed answers nothing, and the words answer instead", asy
   expect(app.value(FIELD)).toBe("");
 });
 
-test("options start under the question while their numbers do not work", async () => {
+test("options keep their numbers and their place while the numbers do not work", async () => {
   const { app } = await openChat([{ view: asking("longPermission") }]);
   await app.waitFor("Yes, proceed");
-  const left = (selector: string) => app.layout(selector)?.x ?? Number.NaN;
-  // The padding of the question.
-  const question = left("chat-request-card") + 18;
   await leaveField(app);
-  await app.waitFor("text:1");
-  expect(left("text:Yes, proceed")).toBeGreaterThan(question);
+  await app.waitFor("label:Yes, proceed, key 1");
+  const left = app.layout("text:Yes, proceed")?.x;
   await app.type(FIELD, "x");
-  await app.waitUntil(() => !app.shows("text:1"));
-  expect(left("text:Yes, proceed")).toBe(question);
+  await app.waitUntil(() => !app.shows("label:Yes, proceed, key 1"));
+  expect(app.shows("text:1")).toBe(true);
+  expect(app.layout("text:Yes, proceed")?.x).toBe(left);
+});
+
+test("the numbers of a question work in a chat that opened before it was read", async () => {
+  const loading = { rows: [], view: view(null, { connection: "waiting" }) };
+  const { app, done } = await openChat([loading, { view: asking("options") }]);
+  await app.wait(READ);
+  await app.keyboard.press("cmd+shift+g");
+  await app.waitFor("label:Mark as unverified, key 1");
+  await app.wait(READ);
+  await app.keyboard.press("2");
+  await app.waitUntil(() => done().length === 1);
+  expect(app.value(FIELD)).toBe("");
+});
+
+test("a question leaves the keyboard to words that were typed while the chat opened", async () => {
+  const loading = { rows: [], view: view(null, { connection: "waiting" }) };
+  const { app, done } = await openChat([loading, { view: asking("options") }]);
+  await app.type(FIELD, "x");
+  await app.keyboard.press("cmd+shift+g");
+  await app.waitFor("id:chat-request-card");
+  await app.wait(READ);
+  await app.keyboard.press("2");
+  expect(done()).toEqual([]);
+  expect(app.shows("label:Mark as unverified, key 1")).toBe(false);
 });
 
 test("questions come one by one, go back, and are answered together", async () => {

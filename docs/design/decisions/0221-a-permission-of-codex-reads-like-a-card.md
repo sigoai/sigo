@@ -8,6 +8,8 @@ date: 2026-12-28
 # 0221 A permission from a terminal reads like a card: no keys of the agent, no command twice, no empty column
 
 > 2026-12-28, decided by the owner on a comparison of the real card of Codex and the board. Rule: [A5](../rules/answering.md). Board: [RequestCard](../RequestCard.dc.html), `longPermission`.
+>
+> Partly superseded by [0224](./0224-the-numbers-of-options-always-show-on-desktop.md) (2026-12-28): the numbers always show on Desktop, and the words no longer move.
 
 ## Background
 

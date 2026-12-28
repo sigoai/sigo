@@ -1,6 +1,6 @@
 import { type Accessor, computed, effect, signal, Text, View, split } from "nsh";
 
-import { Button, CapsuleButton } from "./Button.tsx";
+import { Button, CapsuleButton, IconButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 
 export interface NoticeAction {
@@ -19,8 +19,10 @@ export interface NoticeContent {
   readonly busy?: boolean;
   /** Opens the details, as an underlined link before the button. */
   readonly link?: NoticeAction | undefined;
-  /** The way back, and the only filled button. */
+  /** The way back. */
   readonly action?: NoticeAction | undefined;
+  /** Closes it by hand. Only for a notice that also leaves by itself. */
+  readonly onClose?: (() => void) | undefined;
 }
 
 export interface NoticeProps extends NoticeContent {
@@ -56,16 +58,26 @@ export function takeNoticeTurn(): Accessor<boolean> {
 }
 
 const linkButton = (link: NoticeAction) => <Button variant="link" size="sm" {...link} />;
-const actionButton = (action: NoticeAction) => <CapsuleButton tone="filled" {...action} />;
+const actionButton = (action: NoticeAction) => <CapsuleButton tone="plain" {...action} />;
 
-/** What a notice looks like: a sentence, what it means, and the way back. */
+/**
+ * What a notice looks like (decision 0223): one line in a capsule with the way back and a close
+ * button, or a card when a line explains it. The frame is the one of the card in a chat.
+ */
 export function NoticeCard(props: NoticeContent) {
+  const hasButton = () => props.action !== undefined || props.onClose !== undefined;
+  const shape = () =>
+    props.detail
+      ? `py-2 rounded-(--radius-panel) corner-squircle ${hasButton() ? "pr-2" : "pr-4"}`
+      : `py-1 rounded-(--radius-capsule) ${hasButton() ? "pr-1" : "pr-4"}`;
   return (
     <View
-      class={`min-h-[44px] max-w-[560px] flex-row items-center gap-3 py-2 pl-4 rounded-(--radius-card) corner-squircle bg-surface-popover border border-line-overlay shadow-lg ${props.action ? "pr-2" : "pr-4"}`}
+      class={`min-h-[36px] max-w-[560px] flex-row items-center gap-1 pl-4 bg-surface-popover border-[0.5px] border-line shadow-md ${shape()}`}
     >
-      {props.busy ? <Icon name="loader-2" size="sm" tone="muted" class="animate-spin" /> : null}
-      <View class="min-w-0 shrink flex-col gap-px">
+      {props.busy ? (
+        <Icon name="loader-2" size="sm" tone="muted" class="mr-1.5 animate-spin" />
+      ) : null}
+      <View class="mr-1 min-w-0 shrink flex-col gap-px">
         <Text class="text-(--text-body) leading-[18px] font-medium text-fg-on-popover truncate select-none">
           {props.text}
         </Text>
@@ -75,8 +87,18 @@ export function NoticeCard(props: NoticeContent) {
           </Text>
         ) : null}
       </View>
-      {props.link ? linkButton(props.link) : null}
+      {props.link ? <View class="mx-1 shrink-0">{linkButton(props.link)}</View> : null}
       {props.action ? actionButton(props.action) : null}
+      {props.onClose ? (
+        <IconButton
+          testID="notice-close"
+          icon="x"
+          iconSize="xs"
+          class="shrink-0 rounded-(--radius-capsule)"
+          accessibilityLabel="Close message"
+          onPress={props.onClose}
+        />
+      ) : null}
     </View>
   );
 }

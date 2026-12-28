@@ -101,7 +101,7 @@ export function List<T>(props: ListProps<T>) {
     "testID",
   ]);
   return (
-    <NshList each={props.each} {...passed}>
+    <NshList smoothWheel each={props.each} {...passed}>
       {props.children}
     </NshList>
   );

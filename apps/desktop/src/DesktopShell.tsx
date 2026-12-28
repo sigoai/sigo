@@ -14,6 +14,7 @@ import {
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
 import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
+import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
   CARD_GAP,
   SIDEBAR_OPEN_WIDTH,
@@ -97,6 +98,7 @@ export function DesktopShell(props: DesktopShellProps) {
       sidebarUserCollapsed: chrome().sidebarCollapsed,
       sidebarManualOverlayOpen: sidebarManualOverlayOpen(),
       rightRailOpen: chrome().filesRailOpen,
+      filesWidth: filesWidth(),
     }),
   );
 
@@ -372,6 +374,9 @@ export function DesktopShell(props: DesktopShellProps) {
 
           <DeskRightRailHost
             mode={rightRailMode}
+            width={() => narrowLayout().filesWidth}
+            maxWidth={() => narrowLayout().filesMaxWidth}
+            onResize={setFilesWidth}
             pageLeft={() => (sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP)}
             onClose={() => setRightRailOpenState(false)}
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}

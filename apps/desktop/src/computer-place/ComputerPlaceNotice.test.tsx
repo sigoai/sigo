@@ -35,6 +35,15 @@ test("it is not said again after a restart, until the computer had its place bac
   await app.waitUntil(() => !app.shows(NOTICE));
 });
 
+test("it can be closed by hand", async () => {
+  const app = await open(FIXTURE, at());
+  await app.press("Replaced");
+  await app.waitFor(TITLE);
+  await app.press("label:Close message");
+  await app.waitUntil(() => !app.shows(NOTICE));
+  expect(app.shows("Opened: 1")).toBe(false);
+});
+
 test("it waits for somebody to look at the main window", async () => {
   const app = await open(FIXTURE, at());
   await app.press("Focus");

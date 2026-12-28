@@ -25,7 +25,8 @@ function noticeDurationMs(variant: string): number {
  * What was just closed or opened again, with `Undo` (`MainUndoClose.dc.html` `offer`, `several`,
  * `space`, `fallback`, `partial`, `failed`, `stuck`; `DP-060..062`, `DU-012`).
  *
- * It hides itself after 5 seconds (8 for results), paused while hovered.
+ * It hides itself after 5 seconds (8 for results), paused while hovered. The close button does the
+ * same at once, so the programs end then (decision 0223).
  */
 export function UndoCloseToast(props: UndoCloseToastProps) {
   const toastState = computed(() => props.layout().undoToast);
@@ -79,6 +80,7 @@ export function UndoCloseToast(props: UndoCloseToastProps) {
             detail={current.detail}
             failed={current.variant === "failed" || current.variant === "stuck"}
             onHover={(over) => hovered.set(over)}
+            onClose={() => expire(current.seq)}
             action={
               current.canUndo
                 ? {

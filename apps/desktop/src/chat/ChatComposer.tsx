@@ -61,6 +61,15 @@ export function ChatComposer(props: ChatComposerProps) {
     const node = field();
     if (props.inFront() && node && !untracked(needsYou)) node.focus();
   });
+  // It opens before its state is read. A question that then turns out to wait takes the keyboard
+  // back, or its number keys would not work (rules A6 and A16).
+  const read = computed(() => chat.status() !== null);
+  effect(() => {
+    if (!read()) return;
+    untracked(() => {
+      if (chat.top() === "request" && props.takesKeys() && !composing()) field()?.blur();
+    });
+  });
 
   return (
     <View testID="chat-composer" class="w-full max-w-[720px] self-center gap-1 px-5 pb-2">

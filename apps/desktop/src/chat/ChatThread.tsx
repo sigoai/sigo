@@ -61,6 +61,7 @@ export function ChatThread(props: ChatThreadProps) {
     <View class="relative flex-1" selectable>
       <List
         ref={follow.list}
+        smoothWheel
         testID={`chat-list-${props.paneId}`}
         each={rows()}
         keyExtractor={(row) => row.id}

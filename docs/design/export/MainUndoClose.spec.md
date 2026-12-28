@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:5a0836e36dc2b172`
+- Source hash: `sha256:129c23a70923989b`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900

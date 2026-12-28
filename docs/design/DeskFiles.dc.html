@@ -184,6 +184,7 @@ class Component extends DCLogic {
     const isWindows = (this.props.titlebar ?? 'mac') === 'windows';
     const theme = this.props.theme ?? 'dark';
     const railOpen = this.props.rail !== false;
+    // The rail is drawn at its first width, 264px; the gap at its left drags it from 220 to 480px (decision 0222)
     // narrow: a 720px window (rule M15). The rail lies over the pane, below its title row, so the button that opened it still closes it
     const width = this.props.width ?? 'wide', narrow = width === 'narrow';
     const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : state === 'refused' ? 'collect.rs' : 'workbench-layout.tsx');

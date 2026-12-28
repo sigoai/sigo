@@ -69,7 +69,7 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     const theme = this.props.theme ?? 'dark';
     // question = Claude Code's question tool, whose options have descriptions (decision 0119); notSent = the answer did not leave
-    // many = several answers fit. several = the second of two questions, whose answer sends both. longList = more options than fit. permission = what the agent wants to run. longPermission = the same while the message field has the focus: no key works, so no number is shown and the words start under the question
+    // many = several answers fit. several = the second of two questions, whose answer sends both. longList = more options than fit. permission = what the agent wants to run. longPermission = the same while the message field has the focus: no key works, so the numbers are fainter and nothing moves (decision 0224)
     const mode = this.props.requestMode ?? 'options';
     const settled = this.props.settled === true || this.props.settled === 'true';
     const approval = mode.startsWith('approval');
@@ -106,9 +106,9 @@ class Component extends DCLogic {
       problem: 'margin: 2px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--danger);',
       note: 'margin: 10px 0 0; padding: 0 18px; font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
       // Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing
-      option: 'position: relative; background: transparent; width: 100%; min-height: 34px; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px ' + (typing ? 10 : 0) + 'px; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
+      option: 'position: relative; background: transparent; width: 100%; min-height: 34px; flex: none; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px 0; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
       // As wide as the + of the message field, so numbers, boxes and the + are one column and all the words start on one line
-      key: 'width: 30px; flex: none; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; color: var(--fg-subtle);',
+      key: 'width: 30px; flex: none; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; color: var(--fg-subtle);' + (typing ? ' opacity: .55;' : ''),
       optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;',
       optionDescription: 'font-size: 13px; line-height: 18px; color: var(--fg-muted);',
       settledQuestion: 'margin: 0; padding: 0 18px; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--fg-muted);',
@@ -130,7 +130,7 @@ class Component extends DCLogic {
     const box = (on) => (phone ? 'width: 22px; height: 22px;' : 'width: 16px; height: 16px; margin: 2px 7px;') + ' flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: ' + (phone ? '7px; ' : 'var(--radius-inner); ') + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);');
     // On the phone a hairline shows where one row ends, as no pointer lights it; on Desktop the numbers do that
     const line = phone ? 'position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat;' : '';
-    const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), line, key: phone ? '' : o.key, label: phone || !o.key ? o.text : o.text + ', key ' + o.key }));
+    const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), line, key: phone ? '' : o.key, label: phone || typing || !o.key ? o.text : o.text + ', key ' + o.key }));
     const expired = { 'approval-expired': 'This request is too old now. Nothing was restarted. The agent can ask again.', 'approval-unavailable': 'Mac mini no longer has this request. Nothing was restarted. The agent can ask again.' }[mode];
     return {
       s, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
@@ -139,7 +139,7 @@ class Component extends DCLogic {
       hasWait: !phone && !!this.props.waited && !many && !permission && mode !== 'several', waited: this.props.waited ?? '',
       question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?', longPermission: 'Would you like to run the following command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
       about: many ? 'You can choose more than one.' : typing ? 'Allow a read-only check of the containers and the free disk space on the server?' : permission ? 'Merge the pull request of SIGO-13' : '', command: typing ? LONG : permission ? 'gh pr merge 45 --squash --delete-branch' : '',
-      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many && !typing, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
+      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
       problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
       answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
       optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'margin: 14px -18px 0;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),
