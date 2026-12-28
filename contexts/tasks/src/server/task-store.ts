@@ -1,6 +1,7 @@
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
+  type WorkspaceSystemTxContext,
   type WorkspaceMutationContext,
 } from "@sigo/workspaces/server";
 
@@ -38,7 +39,8 @@ import {
   UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
-  formatOwnerClearedNote,
+  formatUnassignedNote,
+  memberAssignee,
   taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
@@ -131,6 +133,7 @@ import {
   parseStoredTaskRowFast,
   readStoredTask,
   toTaskRow,
+  storeAssignee,
 } from "./task-store-schema.ts";
 import {
   deletePrivateTaskViews,
@@ -274,7 +277,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
            UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
-         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
@@ -325,47 +328,15 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           seedDefaultStatuses(txCtx.tx, txCtx.now);
         });
       },
-      onMemberRemoved: async (ctx, event) => {
-        await ctx.runSystemTransaction((txCtx) => deletePrivateTaskViews(txCtx, event.accountId));
-        const affected = ctx.store.all(
-          `SELECT ${TASK_SELECT_COLUMNS}
-           FROM tasks
-           WHERE owner_id = ? AND deleted_at IS NULL`,
-          event.accountId,
-        );
-        if (affected.length === 0) return;
-
-        const memberLabel = event.previousName ?? event.accountId;
-        const note = formatOwnerClearedNote(memberLabel);
-
-        await ctx.runSystemTransaction((txCtx) => {
-          for (const raw of affected) {
-            const row = parseStoredTaskRow(raw);
-            txCtx.tx.run(
-              "UPDATE tasks SET owner_id = NULL, updated_at = ? WHERE id = ?",
-              txCtx.now,
-              row.id,
-            );
-            recordTaskEvent(txCtx, {
-              taskId: row.id,
-              kind: "owner_cleared",
-              actorAccountId: null,
-              actorName: null,
-              fromValue: event.accountId,
-              toValue: null,
-              previousOwnerName: event.previousName,
-              nextOwnerName: null,
-              note,
-              createdAt: txCtx.now,
-            });
-            const updatedTask = toTaskRow(
-              { ...row, owner_id: null, updated_at: txCtx.now },
-              txCtx.workspaceKey,
-              projectForTask(txCtx.tx, row),
-            );
-            emitTask(txCtx, updatedTask);
-          }
-        });
+      onMemberRemoved: (ctx, event) =>
+        ctx.runSystemTransaction((txCtx) => {
+          deletePrivateTaskViews(txCtx, event.accountId);
+          clearAssignments(txCtx, event, false);
+        }),
+      onMemberRoleChanged: async (ctx, event) => {
+        if (event.nextRole === "guest") {
+          await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
+        }
       },
     },
     onClearProjectReferences: (ctx, projectId) => {
@@ -386,4 +357,48 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       await purgeExpiredTaskBatches(ctx);
     },
   };
+}
+
+function clearAssignments(
+  txCtx: WorkspaceSystemTxContext,
+  event: { accountId: string; previousName: string | null },
+  demoted: boolean,
+): void {
+  const affected = txCtx.tx.all(
+    `SELECT ${TASK_SELECT_COLUMNS}
+           FROM tasks
+           WHERE assignee = ? AND deleted_at IS NULL`,
+    storeAssignee(memberAssignee(event.accountId)),
+  );
+  if (affected.length === 0) return;
+
+  const memberLabel = event.previousName ?? event.accountId;
+  const note = formatUnassignedNote(memberLabel, demoted);
+
+  for (const raw of affected) {
+    const row = parseStoredTaskRow(raw);
+    txCtx.tx.run(
+      "UPDATE tasks SET assignee = NULL, updated_at = ? WHERE id = ?",
+      txCtx.now,
+      row.id,
+    );
+    recordTaskEvent(txCtx, {
+      taskId: row.id,
+      kind: "unassigned",
+      actorAccountId: null,
+      actorName: null,
+      fromValue: event.accountId,
+      toValue: null,
+      previousAssigneeName: event.previousName,
+      nextAssigneeName: null,
+      note,
+      createdAt: txCtx.now,
+    });
+    const updatedTask = toTaskRow(
+      { ...row, assignee: null, updated_at: txCtx.now },
+      txCtx.workspaceKey,
+      projectForTask(txCtx.tx, row),
+    );
+    emitTask(txCtx, updatedTask);
+  }
 }

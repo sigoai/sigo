@@ -13,6 +13,7 @@ import {
   type TaskLabelRow,
   taskCompletionSchema,
   taskRowSchema,
+  taskAssigneeSchema,
   taskStatusRowSchema,
   type TaskCompletion,
   type TaskPriority,
@@ -74,7 +75,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     title,
     statusId,
     priority,
-    ownerId,
+    assignee,
     dueDate,
     descriptionMarkdown,
     descriptionSource,
@@ -90,6 +91,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   } = raw;
   const labelIds = Object.hasOwn(raw, "labelIds") ? raw.labelIds : [];
 
+  const parsedAssignee = taskAssigneeSchema.safeParse(assignee);
   if (
     typeof id !== "string" ||
     id.length === 0 ||
@@ -99,7 +101,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     typeof statusId !== "string" ||
     statusId.length === 0 ||
     !isValidTaskPriority(priority) ||
-    !isNullableString(ownerId) ||
+    !parsedAssignee.success ||
     !(dueDate === null || (typeof dueDate === "string" && dueDate.length === 10)) ||
     typeof descriptionMarkdown !== "string" ||
     !isValidDescriptionSource(descriptionSource) ||
@@ -127,7 +129,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     title,
     statusId,
     priority,
-    ownerId,
+    assignee: parsedAssignee.data,
     dueDate,
     descriptionMarkdown,
     descriptionSource,

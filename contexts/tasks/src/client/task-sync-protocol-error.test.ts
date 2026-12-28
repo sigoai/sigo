@@ -41,7 +41,7 @@ const row = (number: number): TaskRow => ({
   title: `Task ${String(number)}`,
   statusId: "status_planned",
   priority: "none",
-  ownerId: null,
+  assignee: null,
   dueDate: null,
   descriptionMarkdown: "",
   descriptionSource: "client",

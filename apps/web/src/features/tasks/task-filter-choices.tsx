@@ -1,6 +1,12 @@
 import {
-  canBeTaskOwner,
-  TASK_OWNER_ME,
+  assigneeAccountId,
+  memberAssignee,
+  sameAssignee,
+  type TaskAssignee,
+} from "@sigo/tasks/contract";
+import {
+  canBeTaskAssignee,
+  TASK_ASSIGNEE_ME,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
   type TaskListFilters,
@@ -13,6 +19,10 @@ import type { FilterChoice } from "./task-filter-button.tsx";
 import { TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
 import { DUE_DATE_OPTIONS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
+
+function matches(a: TaskAssignee | "me", b: TaskAssignee | "me") {
+  return a === "me" || b === "me" ? a === b : sameAssignee(a, b);
+}
 
 /** The filters picked from a plain menu: Owner, Priority, Due date and Project. */
 export function taskFilterChoices({
@@ -29,12 +39,13 @@ export function taskFilterChoices({
   /** Absent in the list of one Project, which cannot be filtered by Project. */
   readonly projects: readonly WorkspaceProject[] | undefined;
 }): readonly FilterChoice[] {
-  const ownerNames = (filters.ownerIds ?? []).map((id) =>
+  const ownerNames = (filters.assignees ?? []).map((id) =>
     id === null
       ? "Unassigned"
-      : id === TASK_OWNER_ME
+      : id === TASK_ASSIGNEE_ME
         ? "Me"
-        : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
+        : (members.find((member) => member.accountId === assigneeAccountId(id))?.name ??
+          "Former member"),
   );
   const priorityNames = (filters.priorities ?? []).map(
     (priority) => TASK_PRIORITY_LABELS[priority],
@@ -45,15 +56,20 @@ export function taskFilterChoices({
     projectFilterId === undefined
       ? undefined
       : (projects?.find((project) => project.id === projectFilterId)?.name ?? "Deleted Project");
-  const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
-  const toggleOwner = (id: string | null) =>
-    onFiltersChange({ ...filters, ownerIds: toggleInArray<string | null>(filters.ownerIds, id) });
+  const eligibleOwners = members.filter((member) => canBeTaskAssignee(member.role));
+  const selectedAssignees = filters.assignees ?? [];
+  const toggleOwner = (value: TaskAssignee | "me") => {
+    const assignees = selectedAssignees.some((a) => matches(a, value))
+      ? selectedAssignees.filter((a) => !matches(a, value))
+      : [...selectedAssignees, value];
+    onFiltersChange({ ...filters, assignees });
+  };
 
   const choices: FilterChoice[] = [
     {
       name: "Owner",
       summary: ownerNames.join(", "),
-      clear: () => onFiltersChange({ ...filters, ownerIds: undefined }),
+      clear: () => onFiltersChange({ ...filters, assignees: undefined }),
       items: (
         <>
           {eligibleOwners.some(({ accountId }) => accountId === currentAccountId) && (
@@ -61,9 +77,9 @@ export function taskFilterChoices({
               aria-label="Me"
               onSelect={(event) => {
                 event.preventDefault();
-                toggleOwner(TASK_OWNER_ME);
+                toggleOwner(TASK_ASSIGNEE_ME);
               }}
-              selected={filters.ownerIds?.includes(TASK_OWNER_ME) ?? false}
+              selected={filters.assignees?.includes(TASK_ASSIGNEE_ME) ?? false}
             >
               <TaskOwnerAvatar
                 name={members.find(({ accountId }) => accountId === currentAccountId)?.name ?? null}
@@ -79,19 +95,21 @@ export function taskFilterChoices({
               event.preventDefault();
               toggleOwner(null);
             }}
-            selected={filters.ownerIds?.includes(null) ?? false}
+            selected={filters.assignees?.includes(null) ?? false}
           >
             <TaskOwnerAvatar name={null} size="xs" withRole={false} />
             <span className="flex-1">Unassigned</span>
           </DropdownMenuItem>
           {eligibleOwners.map((member) => {
-            const selected = filters.ownerIds?.includes(member.accountId) ?? false;
+            const selected = selectedAssignees.some((a) =>
+              matches(a, memberAssignee(member.accountId)),
+            );
             return (
               <DropdownMenuItem
                 key={member.accountId}
                 onSelect={(event) => {
                   event.preventDefault();
-                  toggleOwner(member.accountId);
+                  toggleOwner(memberAssignee(member.accountId));
                 }}
                 selected={selected}
               >

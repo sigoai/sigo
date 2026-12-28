@@ -12,12 +12,12 @@ export const UNDO_TASK_BULK_MUTATION = "tasks.undoBulk";
 export const DELETE_MANY_TASKS_MUTATION = "tasks.deleteMany";
 
 export const taskBulkPatchSchema: z.ZodObject<
-  Pick<typeof updateTaskInputSchema.shape, "statusId" | "priority" | "ownerId">,
+  Pick<typeof updateTaskInputSchema.shape, "statusId" | "priority" | "assignee">,
   z.core.$strict
 > = updateTaskInputSchema.pick({
   statusId: true,
   priority: true,
-  ownerId: true,
+  assignee: true,
 });
 export type TaskBulkPatch = z.infer<typeof taskBulkPatchSchema>;
 export type TaskBulkField = keyof TaskBulkPatch;

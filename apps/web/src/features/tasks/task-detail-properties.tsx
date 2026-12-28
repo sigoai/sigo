@@ -1,3 +1,4 @@
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
@@ -49,7 +50,7 @@ export interface TaskDetailPropertiesProps {
   readonly onActivePickerChange: (picker: DetailPickerKind | null) => void;
   readonly onChangeStatus: (statusId: string) => void;
   readonly onChangePriority: (priority: TaskPriority) => void;
-  readonly onChangeOwner: (ownerId: string | null) => void;
+  readonly onChangeOwner: (accountId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly projects: readonly WorkspaceProject[];
   readonly project: WorkspaceProject | undefined;
@@ -81,8 +82,8 @@ export function TaskDetailPropertiesSidebar({
     statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const ownerMember = task.ownerId
-    ? members.find((member) => member.accountId === task.ownerId)
+  const ownerMember = assigneeAccountId(task.assignee)
+    ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
     : undefined;
   const ownerLabel = ownerMember?.name ?? "Unassigned";
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -178,7 +179,7 @@ export function TaskDetailPropertiesSidebar({
       <DetailPropertyRow label="Owner">
         {canMutate ? (
           <TaskOwnerPicker
-            value={task.ownerId}
+            value={assigneeAccountId(task.assignee)}
             members={members}
             open={activePicker === "owner"}
             onOpenChange={setOpen("owner")}
@@ -281,8 +282,8 @@ export function TaskDetailPropertyChips({
     statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const ownerMember = task.ownerId
-    ? members.find((member) => member.accountId === task.ownerId)
+  const ownerMember = assigneeAccountId(task.assignee)
+    ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
     : undefined;
   const ownerLabel = ownerMember?.name ?? "Unassigned";
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -372,7 +373,7 @@ export function TaskDetailPropertyChips({
       </li>
       <li>
         <TaskOwnerPicker
-          value={task.ownerId}
+          value={assigneeAccountId(task.assignee)}
           members={members}
           open={activePicker === "owner"}
           onOpenChange={setOpen("owner")}

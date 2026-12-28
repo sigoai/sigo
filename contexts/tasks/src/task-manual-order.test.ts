@@ -107,10 +107,20 @@ it("rejects stale Board Undo after ABA edits and Task restoration", async () => 
       kernel.executeMutation({ accountId, mutationId, type, payload });
     await mutate(CREATE_TASK_MUTATION, "create", { id: "task", title: "Task" });
     await mutate(MOVE_TASK_BOARD_MUTATION, "assigned", {
-      positions: [{ id: "task", ownerId: "bea" }],
+      positions: [{ id: "task", assignee: { kind: "member", accountId: "bea" } }],
     });
-    await mutate(UPDATE_TASK_MUTATION, "reassign", { id: "task", ownerId: "ada" }, "bea");
-    await mutate(UPDATE_TASK_MUTATION, "return", { id: "task", ownerId: "bea" }, "bea");
+    await mutate(
+      UPDATE_TASK_MUTATION,
+      "reassign",
+      { id: "task", assignee: { kind: "member", accountId: "ada" } },
+      "bea",
+    );
+    await mutate(
+      UPDATE_TASK_MUTATION,
+      "return",
+      { id: "task", assignee: { kind: "member", accountId: "bea" } },
+      "bea",
+    );
     await expect(
       mutate(MOVE_TASK_BOARD_MUTATION, "undo-assigned", { undoOperationId: "assigned" }),
     ).rejects.toThrow("since this operation");
@@ -246,10 +256,12 @@ it("moves status and Manual order atomically, including undo after an unrelated 
       tasks: [{ id: "task", statusId: "status_in_progress", manualOrderKey: "zV" }],
     });
     const dimensions = await mutation(MOVE_TASK_BOARD_MUTATION, "dimensions", {
-      positions: [{ id: "task", priority: "urgent", ownerId: "bea" }],
+      positions: [
+        { id: "task", priority: "urgent", assignee: { kind: "member", accountId: "bea" } },
+      ],
     });
     expect(dimensions.result).toMatchObject({
-      tasks: [{ id: "task", priority: "urgent", ownerId: "bea" }],
+      tasks: [{ id: "task", priority: "urgent", assignee: { kind: "member", accountId: "bea" } }],
     });
     await mutation(MOVE_TASK_BOARD_MUTATION, "undo-dimensions", { undoOperationId: "dimensions" });
     await mutation(UPDATE_TASK_MUTATION, "rename", { id: "task", title: "Renamed" }, "bea");

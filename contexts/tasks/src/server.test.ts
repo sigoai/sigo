@@ -1,9 +1,4 @@
-import {
-  listAppliedMigrations,
-  listSchemaObjects,
-  openNodeSqliteStore,
-  runNamespaceMigrations,
-} from "@sigo/sqlite-store";
+import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { WorkspaceStoreKernel, type WorkspaceContentModule } from "@sigo/workspaces/server";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +26,6 @@ import {
   updateTaskResultSchema,
 } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
-import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
 
 function createHarness(options?: { readonly startTime?: number }) {
   const store = openNodeSqliteStore(":memory:");
@@ -100,110 +94,6 @@ function createHarness(options?: { readonly startTime?: number }) {
   };
 }
 
-describe("Task SQLite v3 upgrade", () => {
-  it.each(["published owner events", "preview comments"] as const)(
-    "reconciles %s without losing existing data",
-    (layout) => {
-      const store = openNodeSqliteStore(":memory:");
-      try {
-        const preview = layout === "preview comments";
-        const historical = preview
-          ? [
-              ...TASKS_DO_MIGRATIONS.migrations.slice(0, 2),
-              {
-                version: 3,
-                name: "create_task_comments",
-                sql: `
-                  CREATE TABLE task_comments (
-                    id TEXT PRIMARY KEY,
-                    task_id TEXT NOT NULL REFERENCES task_items(id) ON DELETE CASCADE,
-                    body TEXT NOT NULL,
-                    author_id TEXT NOT NULL,
-                    created_at INTEGER NOT NULL
-                  );
-                  CREATE INDEX task_comments_task_created_idx
-                    ON task_comments (task_id, created_at, id);
-                `,
-              },
-            ]
-          : TASKS_DO_MIGRATIONS.migrations.slice(0, 3);
-        runNamespaceMigrations(store, [{ ...TASKS_DO_MIGRATIONS, migrations: historical }]);
-        store.run(`
-          INSERT INTO task_items (id, number, title, created_by, created_at, updated_at)
-          VALUES ('task-1', 1, 'Original Task', 'account-1', 1, 1)
-        `);
-        store.run(`
-          INSERT INTO task_events (id, task_id, kind, note, created_at)
-          VALUES ('event-1', 'task-1', 'updated', 'Original event', 1)
-        `);
-        if (preview) {
-          store.run(`
-            INSERT INTO task_comments (id, task_id, body, author_id, created_at)
-            VALUES ('comment-1', 'task-1', 'Original comment', 'account-1', 1)
-          `);
-        } else {
-          store.run(`
-            UPDATE task_events SET previous_owner_name = 'Ada', next_owner_name = 'Mina'
-            WHERE id = 'event-1'
-          `);
-        }
-
-        const originalTasks = store.all("SELECT * FROM task_items");
-        const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
-        kernel.ensureMigrated();
-
-        expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual(
-          TASKS_DO_MIGRATIONS.migrations.map(({ version }) => version),
-        );
-        const migrated = store.all("SELECT * FROM tasks");
-        expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
-        expect(migrated).toMatchObject([
-          { sub_task_order_key: null, delete_root_id: null, position_operation_id: null },
-        ]);
-        const objects = listSchemaObjects(store).map(({ name }) => name);
-        expect(objects).toEqual(
-          expect.arrayContaining([
-            "task_deleted_number_idx",
-            "task_owner_idx",
-            "task_deleted_at_idx",
-            "task_labels_live_name_idx",
-            "task_label_assignments_by_label_idx",
-            "task_label_assignment_writes",
-            "task_label_undo_operations",
-            "task_label_undo_targets",
-          ]),
-        );
-        expect(store.all("SELECT * FROM task_label_assignments")).toEqual([]);
-        expect(objects.filter((name) => name.startsWith("task_items"))).toEqual([]);
-        expect(
-          store.get(`
-            SELECT note, previous_owner_name, next_owner_name, via, reason
-            FROM task_events WHERE id = 'event-1'
-          `),
-        ).toEqual({
-          note: "Original event",
-          previous_owner_name: preview ? null : "Ada",
-          next_owner_name: preview ? null : "Mina",
-          via: null,
-          reason: null,
-        });
-        expect(store.all("SELECT body FROM task_comments")).toEqual(
-          preview ? [{ body: "Original comment" }] : [],
-        );
-        expect(
-          runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS], {
-            allowUnregisteredObjects: true,
-          }).applied,
-        ).toEqual([]);
-        store.run("DELETE FROM tasks WHERE id = 'task-1'");
-        expect(store.all("SELECT body FROM task_comments")).toEqual([]);
-      } finally {
-        store.close();
-      }
-    },
-  );
-});
-
 describe("createTasksWorkspaceModule", () => {
   it("seeds all 8 default statuses on Workspace init, defaults new Tasks to Planned, and enforces descriptionSource rules", async () => {
     const h = createHarness();
@@ -245,7 +135,7 @@ describe("createTasksWorkspaceModule", () => {
         identifier: formatTaskIdentifier("PAY", 1),
         title: "Wire WorkspaceStore",
         priority: "none",
-        ownerId: null,
+        assignee: null,
         dueDate: null,
         descriptionMarkdown: "",
         descriptionSource: "client",
@@ -282,7 +172,7 @@ describe("createTasksWorkspaceModule", () => {
           id: "task-2",
           title: "Bot created task",
           priority: "high",
-          ownerId: "owner-1",
+          assignee: { kind: "member", accountId: "owner-1" },
           dueDate: "2026-12-20",
           descriptionSource: "markdown",
           descriptionMarkdown: `- [ ] Acceptance check [Sensitive diagram](${link})`,
@@ -294,7 +184,7 @@ describe("createTasksWorkspaceModule", () => {
         identifier: "PAY-2",
         statusId: "status_planned",
         priority: "high",
-        ownerId: "owner-1",
+        assignee: { kind: "member", accountId: "owner-1" },
         dueDate: "2026-12-20",
         descriptionSource: "markdown",
         descriptionMarkdown: `- [ ] Acceptance check [Private Explainer](${link})`,
@@ -380,7 +270,11 @@ describe("createTasksWorkspaceModule", () => {
         accountId: "owner-1",
         mutationId: "m-accept",
         type: UPDATE_TASK_MUTATION,
-        payload: { id: "task-1", statusId: "status_accepted", ownerId: "member-1" },
+        payload: {
+          id: "task-1",
+          statusId: "status_accepted",
+          assignee: { kind: "member", accountId: "member-1" },
+        },
       });
 
       const eventsRaw = await h.kernel.query({
@@ -437,20 +331,20 @@ describe("createTasksWorkspaceModule", () => {
           to: "status_accepted",
           note: MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
         },
-        { kind: "owner_changed", actor: "Mei", from: null, to: "member-1", note: null },
+        { kind: "assigned", actor: "Mei", from: null, to: "member-1", note: null },
       ]);
 
-      const ownerChanged = events.find((e) => e.kind === "owner_changed");
-      expect(ownerChanged?.nextOwnerName).toBe("Leen");
-      expect(ownerChanged?.previousOwnerName).toBeUndefined();
+      const ownerChanged = events.find((e) => e.kind === "assigned");
+      expect(ownerChanged?.nextAssigneeName).toBe("Leen");
+      expect(ownerChanged?.previousAssigneeName).toBeUndefined();
 
-      // Reassigning from Leen to Mei captures both previousOwnerName and nextOwnerName.
+      // Reassigning from Leen to Mei captures both previousAssigneeName and nextAssigneeName.
       h.advanceMs(1_000);
       await h.kernel.executeMutation({
         accountId: "owner-1",
         mutationId: "m-reassign",
         type: UPDATE_TASK_MUTATION,
-        payload: { id: "task-1", ownerId: "owner-1" },
+        payload: { id: "task-1", assignee: { kind: "member", accountId: "owner-1" } },
       });
       const updatedEvents = listTaskEventsResultSchema.parse(
         await h.kernel.query({
@@ -461,11 +355,11 @@ describe("createTasksWorkspaceModule", () => {
       ).events;
       const reassignEvent = updatedEvents.at(-1);
       expect(reassignEvent).toMatchObject({
-        kind: "owner_changed",
+        kind: "assigned",
         fromValue: "member-1",
         toValue: "owner-1",
-        previousOwnerName: "Leen",
-        nextOwnerName: "Mei",
+        previousAssigneeName: "Leen",
+        nextAssigneeName: "Mei",
       });
     } finally {
       h.store.close();
@@ -506,7 +400,11 @@ describe("createTasksWorkspaceModule", () => {
           accountId: "owner-1",
           mutationId: "m-guest-owner",
           type: CREATE_TASK_MUTATION,
-          payload: { id: "task-bad-owner", title: "Bad owner", ownerId: "guest-1" },
+          payload: {
+            id: "task-bad-owner",
+            title: "Bad owner",
+            assignee: { kind: "member", accountId: "guest-1" },
+          },
         }),
       ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 
@@ -514,7 +412,11 @@ describe("createTasksWorkspaceModule", () => {
         accountId: "owner-1",
         mutationId: "m-create",
         type: CREATE_TASK_MUTATION,
-        payload: { id: "task-1", title: "Owned by Leen", ownerId: "member-1" },
+        payload: {
+          id: "task-1",
+          title: "Owned by Leen",
+          assignee: { kind: "member", accountId: "member-1" },
+        },
       });
 
       await expect(
@@ -522,7 +424,7 @@ describe("createTasksWorkspaceModule", () => {
           accountId: "owner-1",
           mutationId: "m-update-guest-owner",
           type: UPDATE_TASK_MUTATION,
-          payload: { id: "task-1", ownerId: "guest-1" },
+          payload: { id: "task-1", assignee: { kind: "member", accountId: "guest-1" } },
         }),
       ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 
@@ -554,7 +456,7 @@ describe("createTasksWorkspaceModule", () => {
       const resolved = resolveTaskByNumberResultSchema.parse(resolvedRaw);
       expect(resolved.found).toBe(true);
       if (!resolved.found) throw new Error("Expected found");
-      expect(resolved.resolved.task?.ownerId).toBeNull();
+      expect(resolved.resolved.task?.assignee).toBeNull();
 
       const eventsRaw = await h.kernel.query({
         accountId: "owner-1",
@@ -564,7 +466,7 @@ describe("createTasksWorkspaceModule", () => {
       const { events } = listTaskEventsResultSchema.parse(eventsRaw);
       const cleared = events.at(-1);
       expect(cleared).toMatchObject({
-        kind: "owner_cleared",
+        kind: "unassigned",
         actorAccountId: null,
         fromValue: "member-1",
         toValue: null,

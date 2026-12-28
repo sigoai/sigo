@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   TASK_PRIORITY_LABELS,
   resolveTaskStatus,
@@ -41,14 +42,14 @@ export function taskListRowActions({
     updateTask(task, { priority }, `${ref} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
   }
 
-  function handleChangeOwner(task: TaskRow, ownerId: string | null) {
+  function handleChangeOwner(task: TaskRow, accountId: string | null) {
     closePicker();
-    if (task.ownerId === ownerId) return;
+    if (assigneeAccountId(task.assignee) === accountId) return;
     const ref = formatTaskRefForToast(task, workspaceKey);
-    const ownerName = ownerId ? (memberNameById.get(ownerId) ?? "member") : null;
+    const ownerName = accountId ? (memberNameById.get(accountId) ?? "member") : null;
     updateTask(
       task,
-      { ownerId },
+      { assignee: memberAssignee(accountId) },
       ownerName ? `${ref} assigned to ${ownerName}` : `${ref} unassigned`,
     );
   }

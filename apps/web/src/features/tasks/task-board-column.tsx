@@ -46,7 +46,7 @@ export function BoardColumnHeading({
       {group.dimension === "priority" && (
         <TaskPriorityIcon priority={(group.value ?? "none") as TaskPriority} size="sm" />
       )}
-      {group.dimension === "owner" && (
+      {group.dimension === "assignee" && (
         <TaskOwnerAvatar
           name={group.value ? (memberNameById.get(group.value) ?? name) : null}
           size="sm"

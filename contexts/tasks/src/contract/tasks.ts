@@ -1,6 +1,7 @@
 import { descriptionConversionSourceSchema } from "@sigo/collab/schema";
 import { z } from "zod";
 
+import { taskAssigneeSchema } from "../domain/assignee.ts";
 import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskEventSchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
@@ -53,7 +54,7 @@ export const taskRowSchema: z.ZodObject<{
   title: z.ZodString;
   statusId: z.ZodString;
   priority: typeof taskPrioritySchema;
-  ownerId: z.ZodNullable<z.ZodString>;
+  assignee: typeof taskAssigneeSchema;
   dueDate: z.ZodNullable<z.ZodString>;
   descriptionMarkdown: z.ZodString;
   descriptionSource: typeof taskDescriptionSourceSchema;
@@ -74,7 +75,7 @@ export const taskRowSchema: z.ZodObject<{
   title: z.string(),
   statusId: taskStatusIdSchema,
   priority: taskPrioritySchema,
-  ownerId: taskAccountIdSchema.nullable(),
+  assignee: taskAssigneeSchema,
   dueDate: taskDueDateSchema.nullable(),
   descriptionMarkdown: z.string(),
   descriptionSource: taskDescriptionSourceSchema,
@@ -116,7 +117,7 @@ export const createTaskInputSchema: z.ZodObject<{
   title: z.ZodString;
   statusId: z.ZodOptional<z.ZodString>;
   priority: z.ZodOptional<typeof taskPrioritySchema>;
-  ownerId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  assignee: z.ZodOptional<typeof taskAssigneeSchema>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   descriptionSource: z.ZodOptional<typeof taskDescriptionSourceSchema>;
   descriptionMarkdown: z.ZodOptional<z.ZodString>;
@@ -126,12 +127,12 @@ export const createTaskInputSchema: z.ZodObject<{
   parentRecovery: z.ZodOptional<typeof taskParentRecoveryHintSchema>;
   labelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
   restoreLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
-}> = z.object({
+}> = z.strictObject({
   id: taskIdSchema,
   title: taskTitleSchema,
   statusId: taskStatusIdSchema.optional(),
   priority: taskPrioritySchema.optional(),
-  ownerId: taskAccountIdSchema.nullable().optional(),
+  assignee: taskAssigneeSchema.optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   descriptionSource: taskDescriptionSourceSchema.optional(),
   descriptionMarkdown: z.string().max(524_288).optional(),
@@ -233,7 +234,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   title: z.ZodOptional<z.ZodString>;
   statusId: z.ZodOptional<z.ZodString>;
   priority: z.ZodOptional<typeof taskPrioritySchema>;
-  ownerId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  assignee: z.ZodOptional<typeof taskAssigneeSchema>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   labelOperationId: z.ZodOptional<typeof taskLabelOperationIdSchema>;
@@ -244,7 +245,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   title: taskTitleSchema.optional(),
   statusId: taskStatusIdSchema.optional(),
   priority: taskPrioritySchema.optional(),
-  ownerId: taskAccountIdSchema.nullable().optional(),
+  assignee: taskAssigneeSchema.optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
   labelOperationId: taskLabelOperationIdSchema.optional(),

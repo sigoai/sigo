@@ -45,7 +45,7 @@ export function TaskListGroupHeader({
         {column.group.dimension === "priority" && priority.success && (
           <TaskPriorityIcon priority={priority.data} size="sm" />
         )}
-        {column.group.dimension === "owner" && (
+        {column.group.dimension === "assignee" && (
           <TaskOwnerAvatar name={column.group.value === null ? null : label} size="sm" />
         )}
         <span className="truncate">{label}</span>

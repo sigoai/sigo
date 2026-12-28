@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { CREATE_TASK_MUTATION, createTaskResultSchema } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
-it("inherits only eligible sub-task defaults and preserves explicit values", async () => {
+it("inherits the parent assignee and priority and preserves explicit values", async () => {
   const store = openNodeSqliteStore(":memory:");
   const kernel = new WorkspaceStoreKernel({
     verifyOutgoing: true,
@@ -37,35 +37,41 @@ it("inherits only eligible sub-task defaults and preserves explicit values", asy
     }
 
     await create("mine", {
-      ownerId: "owner-1",
+      assignee: { kind: "member", accountId: "owner-1" },
       priority: "high",
       statusId: "status_in_review",
       dueDate: "2026-12-20",
     });
     expect(await create("my-child", { parentTaskId: "mine" })).toMatchObject({
-      ownerId: "owner-1",
+      assignee: { kind: "member", accountId: "owner-1" },
       priority: "high",
       statusId: "status_planned",
       dueDate: null,
     });
-    await create("theirs", { ownerId: "member-1", priority: "medium" });
+    await create("theirs", {
+      assignee: { kind: "member", accountId: "member-1" },
+      priority: "medium",
+    });
     expect(await create("first-other", { parentTaskId: "theirs" })).toMatchObject({
-      ownerId: null,
+      assignee: { kind: "member", accountId: "member-1" },
       priority: "medium",
     });
     await create("second-other", { parentTaskId: "theirs" }, "member-1");
     expect(await create("mixed-siblings", { parentTaskId: "theirs" })).toMatchObject({
-      ownerId: null,
+      assignee: { kind: "member", accountId: "member-1" },
     });
-    await create("unanimous", { ownerId: "member-1", priority: "low" });
+    await create("unanimous", {
+      assignee: { kind: "member", accountId: "member-1" },
+      priority: "low",
+    });
     await create("unanimous-first", { parentTaskId: "unanimous" }, "member-1");
     expect(await create("unanimous-second", { parentTaskId: "unanimous" })).toMatchObject({
-      ownerId: "member-1",
+      assignee: { kind: "member", accountId: "member-1" },
       priority: "low",
     });
     expect(
-      await create("explicit", { parentTaskId: "unanimous", ownerId: null, priority: "none" }),
-    ).toMatchObject({ ownerId: null, priority: "none" });
+      await create("explicit", { parentTaskId: "unanimous", assignee: null, priority: "none" }),
+    ).toMatchObject({ assignee: null, priority: "none" });
   } finally {
     store.close();
   }

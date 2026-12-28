@@ -3,20 +3,18 @@
 //!
 //! An agent reads every line printed here and does what it says, so each error names the next step.
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Args;
 use serde::Serialize;
 use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
-use sigo_host_state::SocketPermissionError;
 use sigo_protocol::bots::v1::{AttemptReportOutcome, BotsServiceClient, ReportAttemptRequest};
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::{DomainError, ErrorKind};
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::failure::rpc_failure;
+use crate::failure::{rpc_failure, sandbox_blocked};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
@@ -107,19 +105,8 @@ async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), Cl
 }
 
 fn not_connected(error: &LocalClientError) -> CliError {
-    let blocked = match error {
-        LocalClientError::Connect(error)
-        | LocalClientError::Permissions(SocketPermissionError::Unreadable(error)) => {
-            error.kind() == io::ErrorKind::PermissionDenied
-        }
-        _ => false,
-    };
-    if blocked {
-        return CliError::new(
-            ErrorCode::Failed,
-            "Not reported. A sandbox blocked the connection to Sigo.",
-            "Ask for permission to run the same command again outside the sandbox.",
-        );
+    if let Some(blocked) = sandbox_blocked(error, "Not reported. ") {
+        return blocked;
     }
     CliError::new(
         ErrorCode::ComputerOffline,
@@ -176,6 +163,8 @@ pub(crate) fn unreadable(args: &[String], error: &clap::Error) -> Option<CliErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_host_state::SocketPermissionError;
+    use std::io;
 
     #[test]
     fn a_blocked_connection_names_the_sandbox_and_a_missing_one_does_not() {

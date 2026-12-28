@@ -3,6 +3,7 @@ import { WORKSPACE_MUTATION_RETENTION_MS } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { allocateManualOrderKeys } from "../contract/task-manual-order.ts";
+import { taskAssigneeSchema, type TaskAssignee } from "../domain/assignee.ts";
 import { taskPrioritySchema, type TaskPriority } from "../domain/priority.ts";
 import { fieldWriteSchema, type TaskFieldWrite, type TaskField } from "./task-status-writes.ts";
 
@@ -14,8 +15,8 @@ interface ReceiptPosition {
   nextStatusId?: string | undefined;
   previousPriority?: TaskPriority | undefined;
   nextPriority?: TaskPriority | undefined;
-  previousOwnerId?: string | null | undefined;
-  nextOwnerId?: string | null | undefined;
+  previousAssignee?: TaskAssignee | undefined;
+  nextAssignee?: TaskAssignee | undefined;
   previousProjectId?: string | null | undefined;
   nextProjectId?: string | null | undefined;
   changedLabels?: boolean | undefined;
@@ -30,8 +31,8 @@ export const receiptPositionSchema: z.ZodType<ReceiptPosition> = z.object({
   nextStatusId: z.string().optional(),
   previousPriority: taskPrioritySchema.optional(),
   nextPriority: taskPrioritySchema.optional(),
-  previousOwnerId: z.string().nullable().optional(),
-  nextOwnerId: z.string().nullable().optional(),
+  previousAssignee: taskAssigneeSchema.optional(),
+  nextAssignee: taskAssigneeSchema.optional(),
   previousProjectId: z.string().nullable().optional(),
   nextProjectId: z.string().nullable().optional(),
   changedLabels: z.boolean().optional(),
@@ -39,7 +40,7 @@ export const receiptPositionSchema: z.ZodType<ReceiptPosition> = z.object({
     .object({
       statusId: fieldWriteSchema.nullable(),
       priority: fieldWriteSchema.nullable(),
-      ownerId: fieldWriteSchema.nullable(),
+      assignee: fieldWriteSchema.nullable(),
       projectId: fieldWriteSchema.nullable(),
     })
     .optional(),

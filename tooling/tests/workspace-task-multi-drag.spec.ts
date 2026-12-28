@@ -42,20 +42,20 @@ async function verifyMultiDrag(
     const oldest = await create({
       title: "Reconcile failed payouts",
       statusId: "status_in_progress",
-      ownerId: null,
+      assignee: null,
     });
     const middle = await create({
       title: "Check Apple Pay fallback",
-      ownerId: fixture.member.accountId,
+      assignee: { kind: "member", accountId: fixture.member.accountId },
     });
     const newest = await create({
       title: "Write the webhook contract",
-      ownerId: fixture.member.accountId,
+      assignee: { kind: "member", accountId: fixture.member.accountId },
     });
     const existing = await create({
       title: "Audit CSV export",
       statusId: "status_backlog",
-      ownerId: fixture.owner.accountId,
+      assignee: { kind: "member", accountId: fixture.owner.accountId },
     });
     const page = await fixture.openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();

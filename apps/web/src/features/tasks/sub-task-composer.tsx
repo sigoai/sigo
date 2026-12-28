@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   MAX_CREATE_TASK_BATCH_SIZE,
   findTaskStatusByRole,
@@ -95,7 +96,7 @@ export function SubTaskComposer({
       description: draft.description,
       statusId: draft.statusId,
       priority: draft.priority,
-      ownerId: draft.ownerId,
+      assignee: draft.assignee,
       dueDate: draft.dueDate,
       ...(draft.labelIds?.length && { labelIds: draft.labelIds }),
     });
@@ -217,9 +218,9 @@ export function SubTaskComposer({
           onChange={(priority) => updateDraft({ priority })}
         />
         <TaskOwnerPicker
-          value={draft.ownerId}
+          value={assigneeAccountId(draft.assignee)}
           members={members}
-          onChange={(ownerId) => updateDraft({ ownerId })}
+          onChange={(accountId) => updateDraft({ assignee: memberAssignee(accountId) })}
         />
         <span className="flex-1" />
         {!paste && (

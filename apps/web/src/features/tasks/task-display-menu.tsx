@@ -42,7 +42,7 @@ const SWIMLANE_OPTIONS = [
   { value: null, label: "None" },
   { value: "status", label: "Status" },
   { value: "priority", label: "Priority" },
-  { value: "owner", label: "Owner" },
+  { value: "assignee", label: "Owner" },
   { value: "label", label: "Label" },
   { value: "project", label: "Project" },
 ] as const;
@@ -112,9 +112,9 @@ export function TaskDisplayMenu({
                 Priority
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem
-                value="owner"
-                disabled={disabledDimension === "owner"}
-                onSelect={() => onGroupingChange("owner")}
+                value="assignee"
+                disabled={disabledDimension === "assignee"}
+                onSelect={() => onGroupingChange("assignee")}
               >
                 Owner
               </DropdownMenuRadioItem>

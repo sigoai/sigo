@@ -1,3 +1,4 @@
+import { taskAssigneeSchema } from "@sigo/tasks/contract";
 import {
   DEFAULT_TASK_STATUSES,
   findTaskStatusByRole,
@@ -29,7 +30,7 @@ export const newTaskDraftSchema = z.object({
   description: z.string(),
   statusId: z.string().min(1),
   priority: taskPrioritySchema,
-  ownerId: z.string().min(1).nullable(),
+  assignee: taskAssigneeSchema,
   dueDate: taskDueDateSchema.nullable(),
   projectId: z.string().min(1).nullable().optional(),
   labelIds: labelIdsSchema.optional(),
@@ -51,7 +52,7 @@ export function createBlankNewTaskDraft(
     description: "",
     statusId: defaultStatusId,
     priority: "none",
-    ownerId: null,
+    assignee: null,
     dueDate: null,
   };
 }
@@ -75,7 +76,7 @@ export function hasNewTaskDraftContent(
     draft.description.trim().length > 0 ||
     draft.statusId !== defaultStatusId ||
     draft.priority !== "none" ||
-    draft.ownerId !== null ||
+    draft.assignee !== null ||
     draft.dueDate !== null ||
     Boolean(draft.labelIds?.length) ||
     (draft.projectId ?? null) !== initialProjectId

@@ -38,6 +38,7 @@ import {
   type BoardPlacement,
 } from "./task-board-selection.ts";
 import { TaskBoardGrid, toggleCollapsedLane } from "./task-board-swimlanes.tsx";
+import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
@@ -184,12 +185,12 @@ export function ProjectTaskKanban({
       canMutate,
       labels,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
-      hideOwner: column.group.dimension === "owner" || column.lane?.dimension === "owner",
+      hideOwner: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
       excludedLabelId:
         column.label?.id ??
         (column.lane?.dimension.startsWith("label") ? (column.lane.value ?? undefined) : undefined),
       now,
-      ownerName: task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null,
+      ownerName: assigneeName(task.assignee, memberNameById),
       onOpen: () => onOpenTask(task),
       onChangeStatus: (id) => onChangeStatus(task, id),
     };

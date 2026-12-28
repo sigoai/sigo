@@ -1,8 +1,9 @@
+import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
   DEFAULT_TASK_STATUSES,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
-  canBeTaskOwner,
+  canBeTaskAssignee,
   compareTasksByOrdering,
   orderTaskStatusesForBoard,
   resolveTaskStatus,
@@ -169,9 +170,9 @@ export function projectTaskBoardColumns(request: TaskBoardProjectionRequest): Ta
         all.filter((task) => task.priority === priority),
       ),
     );
-  } else if (grouping === "owner") {
+  } else if (grouping === "assignee") {
     const eligible = (members ?? [])
-      .filter(({ role }) => canBeTaskOwner(role))
+      .filter(({ role }) => canBeTaskAssignee(role))
       .toSorted(
         (a, b) =>
           Number(b.accountId === currentAccountId) - Number(a.accountId === currentAccountId) ||
@@ -182,24 +183,27 @@ export function projectTaskBoardColumns(request: TaskBoardProjectionRequest): Ta
       column(
         accountId,
         accountId === currentAccountId ? "You" : name,
-        all.filter((task) => task.ownerId === accountId),
+        all.filter((task) => assigneeAccountId(task.assignee) === accountId),
       ),
     );
     for (const id of new Set(
-      all.flatMap(({ ownerId }) => (ownerId !== null && !ids.has(ownerId) ? [ownerId] : [])),
+      all.flatMap(({ assignee }) => {
+        const id = assigneeAccountId(assignee);
+        return id !== null && !ids.has(id) ? [id] : [];
+      }),
     ))
       columns.push(
         column(
           id,
           members?.find(({ accountId }) => accountId === id)?.name ?? "Former member",
-          all.filter((task) => task.ownerId === id),
+          all.filter((task) => assigneeAccountId(task.assignee) === id),
         ),
       );
     columns.push(
       column(
         null,
         "No owner",
-        all.filter((task) => task.ownerId === null),
+        all.filter((task) => assigneeAccountId(task.assignee) === null),
       ),
     );
   } else if (grouping === "project") {

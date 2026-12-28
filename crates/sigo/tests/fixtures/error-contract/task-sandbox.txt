@@ -1,0 +1,7 @@
+list | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+view | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+create | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+edit | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+done | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+comment | 1 |  | A sandbox blocked the connection to Sigo.\nNext: Ask for permission to run the same command again outside the sandbox.
+json | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"A sandbox blocked the connection to Sigo.","next":"Ask for permission to run the same command again outside the sandbox."}} | 
