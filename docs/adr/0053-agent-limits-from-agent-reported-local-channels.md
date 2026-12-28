@@ -12,7 +12,7 @@ Date: 2026-12-10. This builds on [ADR-0012](./0012-chat-view-from-agent-transcri
 
 People open Claude Code, Codex, and Antigravity (`agy`) from the Create menu on each of their computers, and each vendor subscription caps them with rolling windows (a 5-hour session window and a weekly window). They want one place in Sigo that shows how much of each **Agent limit** is left.
 
-Comparable products get these numbers by acting with the user's vendor login: Orca reads the Claude OAuth token from the macOS Keychain and calls Anthropic's usage endpoint, and starts `codex app-server` or calls the ChatGPT backend with the Codex login; t3code asks the Claude Agent SDK (`get_usage`) and `codex app-server`. Anthropic does not allow third-party products to use a Pro/Max login outside its own runtime, and OpenAI states that app-server authentication was never permitted for commercial or hosted services. Sigo is a commercial product, so it cannot take those paths.
+Comparable products get these numbers by acting with the user's vendor login: one reads the Claude OAuth token from the macOS Keychain and calls Anthropic's usage endpoint, and starts `codex app-server` or calls the ChatGPT backend with the Codex login; t3code asks the Claude Agent SDK (`get_usage`) and `codex app-server`. Anthropic does not allow third-party products to use a Pro/Max login outside its own runtime, and OpenAI states that app-server authentication was never permitted for commercial or hosted services. Sigo is a commercial product, so it cannot take those paths.
 
 ## Decision
 
@@ -33,8 +33,8 @@ Comparable products get these numbers by acting with the user's vendor login: Or
 
 ## Considered Options
 
-- **Call vendor usage endpoints with the user's login (Orca, t3code).** Fresh numbers without running a turn, but it uses consumer logins outside the vendors' runtimes, which Anthropic and OpenAI do not allow for a commercial product.
-- **Write Sigo's `statusLine` into the user's global `~/.claude/settings.json` (Orca).** It would also cover `claude` started by hand, but every tool competes for that single key and it edits the user's global configuration. Limits are per account, so any one Sigo-launched session already refreshes the reading.
+- **Call vendor usage endpoints with the user's login (t3code and others).** Fresh numbers without running a turn, but it uses consumer logins outside the vendors' runtimes, which Anthropic and OpenAI do not allow for a commercial product.
+- **Write Sigo's `statusLine` into the user's global `~/.claude/settings.json`.** It would also cover `claude` started by hand, but every tool competes for that single key and it edits the user's global configuration. Limits are per account, so any one Sigo-launched session already refreshes the reading.
 - **`claude -p "/usage"`.** It drives Claude headlessly with a subscription login, which Anthropic does not allow for third-party products.
 - **Merge computers that share a vendor account.** It would need the vendor account identity, which only the credentials hold.
 

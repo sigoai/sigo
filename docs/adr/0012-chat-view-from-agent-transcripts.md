@@ -4,7 +4,7 @@ status: superseded by ADR-0086
 
 # Chat View: Always a View of a Core Terminal, Fed by Transcripts or a Chat Bridge
 
-Sigo positions itself as an AI workbench built on Herdr ([ADR-0055](./0055-ai-workbench-positioning.md); originally framed as an "ADE"). Agent terminals can switch between the terminal view (TUI) and a [Chat view](../../GLOSSARY.md) with message bubbles, Markdown, collapsible tool calls, and a bottom composer. This matters most on mobile, where a 40-column terminal plus IME is cramped. Products like t3code and Orca get a richer chat by having the app itself run the agent through a structured protocol. This ADR decides how far Sigo follows them. The deciding constraints are each vendor's rules for third-party products, and the preference for a stable, efficient design over feature parity: gaps that follow from these physical limits are accepted.
+Sigo positions itself as an AI workbench built on Herdr ([ADR-0055](./0055-ai-workbench-positioning.md); originally framed as an "ADE"). Agent terminals can switch between the terminal view (TUI) and a [Chat view](../../GLOSSARY.md) with message bubbles, Markdown, collapsible tool calls, and a bottom composer. This matters most on mobile, where a 40-column terminal plus IME is cramped. Products like t3code get a richer chat by having the app itself run the agent through a structured protocol. This ADR decides how far Sigo follows them. The deciding constraints are each vendor's rules for third-party products, and the preference for a stable, efficient design over feature parity: gaps that follow from these physical limits are accepted.
 
 Facts verified locally and against vendor docs (2026-11-27, see [agent chat sources research](../research/agent-chat-sources.md); updated 2026-12-08/09, with the [chat view prototype findings](../prototypes/chat-view/FINDINGS.md)):
 
@@ -70,7 +70,7 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 
 ## Considered options
 
-- **Sigo runs protocol sessions itself, outside core** (the t3code/Orca model). Rejected: the agent process would live in Companion, so quitting Sigo or restarting Companion would cut running turns. It could not sit in `LayoutSnapshot`, which takes only standard fields. Inbox would need a second source, and remote machines could not run it. A Chat bridge inside a core terminal gets all of these from existing terminal machinery.
+- **Sigo runs protocol sessions itself, outside core** (the t3code model). Rejected: the agent process would live in Companion, so quitting Sigo or restarting Companion would cut running turns. It could not sit in `LayoutSnapshot`, which takes only standard fields. Inbox would need a second source, and remote machines could not run it. A Chat bridge inside a core terminal gets all of these from existing terminal machinery.
 - **Attach Sigo to `codex app-server` as a second client beside the Codex TUI.** Technically supported, but rejected: OpenAI does not permit app-server authentication for commercial or hosted services, and Sigo's official service is paid and hosts cloud environments. Revisit through OpenAI's Sign in with ChatGPT partner program.
 - **Claude Agent SDK or `claude -p`.** Forbidden with subscription logins. With API keys it is allowed but serves few users and carries branding rules, so it is dropped.
 - **Map Codex terminals through `logs_2.sqlite` process IDs.** Rejected: it is a private, pruned schema, and a plain `codex` attaches to the shared daemon, so the process ID identifies the daemon rather than the terminal.

@@ -39,7 +39,7 @@ Measured on agy 1.5.32 and codex-cli 0.177.4; the probes and their findings (`do
 
 ## Considered Options
 
-- **Keep a protocol process per conversation (ACP, `codex app-server`, Claude stream-json), as Orca's structured sessions do.** It gives token streaming, structured permission options and settings. Rejected: the agent's interface and a protocol process cannot write one conversation at once (both [ADR-0012](./0012-chat-view-from-agent-transcripts.md) and Orca verified that the later writer silently drops the other's turn). Switching views would therefore mean closing one process and resuming or forking in the other. Hand-typed agents would have no Chat, and the terminal view would not be the agent's own.
+- **Keep a protocol process per conversation (ACP, `codex app-server`, Claude stream-json), as some comparable products do.** It gives token streaming, structured permission options and settings. Rejected: the agent's interface and a protocol process cannot write one conversation at once ([ADR-0012](./0012-chat-view-from-agent-transcripts.md) verified that the later writer silently drops the other's turn). Switching views would therefore mean closing one process and resuming or forking in the other. Hand-typed agents would have no Chat, and the terminal view would not be the agent's own.
 - **Keep the bridge for agy only.** Rejected: two mechanisms for one feature, and agy would remain the agent whose terminal is not its own.
 - **Match a hand-typed daemon-mode Codex to a rollout by folder and start time.** Rejected: a wrong match shows another conversation in Chat, which is worse than no Chat.
 

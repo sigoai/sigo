@@ -1,18 +1,18 @@
 # Sigo macOS DMG packaging research
 
-Research date: 2026-11-30. Scope: standalone DMGs for Apple Silicon and Intel, GitHub Actions triggered by version tags, and signing and notarization on demand. Upstream workflow references are pinned to fixed commits.
+Research date: 2026-11-30. Scope: standalone DMGs for Apple Silicon and Intel, GitHub Actions triggered by version tags, and signing and notarization on demand. Freelens workflow references are pinned to fixed commits.
 
-## How Orca and Freelens do it
+## How two Electron apps do it
 
-### Orca's qualification build
+### A qualification build
 
-`release-mac-build.yml` provides `qualification_only`, which runs signing and notarization tests for both architectures. This mode passes `--publish never` to the packaging command and stores the DMG, ZIP, and update metadata as Actions artifacts. The config specifies a DMG and a ZIP for each architecture, and the DMG file name includes the architecture. [Manual build inputs](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/.github/workflows/release-mac-build.yml#L5-L25) · [Packaging and upload](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/.github/workflows/release-mac-build.yml#L295-L354) · [Artifact config](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/config/electron-builder.config.cjs#L835-L853)
+The first app has a manual build mode that runs signing and notarization tests for both architectures. This mode passes `--publish never` to the packaging command and stores the DMG, ZIP, and update metadata as Actions artifacts. The config specifies a DMG and a ZIP for each architecture, and the DMG file name includes the architecture.
 
 `--publish never` is chosen explicitly, and artifacts are downloaded from Actions. When only an installer is needed, only the DMG can be produced. [electron-builder DMG docs](https://www.electron.build/v26/docs/dmg/)
 
-### Orca's ad hoc release
+### An ad hoc release
 
-Before signing, `adhoc-mac-build.yml` resolves the requested branch or tag to a fixed commit and rejects PR refs. The two architecture jobs each run signing and ticket checks, and then a separate publish step uploads the artifacts to a Release in `stablyai/orca-adhoc`. [Ref validation](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/.github/workflows/adhoc-mac-build.yml#L28-L96) · [Packaging and signing checks](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/.github/workflows/adhoc-mac-build.yml#L433-L464) · [Publish step](https://github.com/stablyai/orca/blob/cd37e28697192e67aa9037b7ada82265392c303f/.github/workflows/adhoc-mac-build.yml#L587-L599)
+Before signing, a second workflow of the same app resolves the requested branch or tag to a fixed commit and rejects PR refs. The two architecture jobs each run signing and ticket checks, and then a separate publish step uploads the artifacts to a Release in a separate repository.
 
 A manual trigger can also write a Release. Signing credentials should be limited to trusted refs, and an artifact workflow only needs to read the repository.
 

@@ -15,7 +15,7 @@ date: 2026-12-03
 
 The PRD in SIGO-309 proposes Sigo Bots: a resident agent that receives external events, dispatches agents to do work, and hands back verifiable results. There are two kinds of reference products:
 
-- Orca's Bot follows a computer, and one Bot can have multiple sessions;
+- In one comparable product, a Bot follows a computer, and one Bot can have multiple sessions;
 - Grok Bot is an always-on chat partner, and one Bot has only one session.
 
 Before drawing the boards, we first need to settle the Bot's classification, session structure, and unit of work.

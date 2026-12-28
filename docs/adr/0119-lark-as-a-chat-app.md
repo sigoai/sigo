@@ -4,11 +4,11 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups as Orca has them, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. Not implemented yet. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. Not implemented yet. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
-ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer, and Orca has turned it off there. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
+ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
-Platform facts are from the official Lark and Feishu documentation, read on 2026-12-28. What was compared with Orca was read in its source at `da9be680`. A real app on Lark international was tried on 2026-12-28; see [Verified with a real app](#verified-with-a-real-app).
+Platform facts are from the official Lark and Feishu documentation, read on 2026-12-28. Comparisons with another agent tool are from reading its source. A real app on Lark international was tried on 2026-12-28; see [Verified with a real app](#verified-with-a-real-app).
 
 ## Decision
 
@@ -31,7 +31,7 @@ Platform facts are from the official Lark and Feishu documentation, read on 2026
 - **Setup can be left and resumed.** The account's row in Settings names the step that is missing, including a version that waits for an administrator.
 - **One app serves one Bot on one computer.** Lark gives each event to one random client of the app, so a second program with the same app takes some of the messages. Sigo cannot detect that, and setup says so. Moving a Bot leaves the App Secret behind, as ADR-0109 has it for every credential.
 
-**The permissions to import** are the ones Orca imports, by the owner's decision of 2026-12-28:
+**The permissions to import** are the ones another agent tool imports for the same purpose, by the owner's decision of 2026-12-28:
 
 | Permission                         | For                                                              |
 | ---------------------------------- | ---------------------------------------------------------------- |
@@ -47,7 +47,7 @@ Platform facts are from the official Lark and Feishu documentation, read on 2026
 | `im:chat.members:read`             | Who is in a group                                                |
 | `im:chat.members:bot_access`       | The events of being added to and removed from a group            |
 
-Orca also imports `im:message.group_at_msg.include_bot:readonly`, for mentions written by another bot. Sigo does not answer other bots, so it is left out.
+That tool also imports `im:message.group_at_msg.include_bot:readonly`, for mentions written by another bot. Sigo does not answer other bots, so it is left out.
 
 The events are `im.message.receive_v1`, `im.chat.member.bot.added_v1` and `im.chat.member.bot.deleted_v1`, and the callback is `card.action.trigger`.
 
@@ -96,7 +96,7 @@ ADR-0109 stands: a `Guardrail`, a `Review` and a proposed Task are answered on a
 - **The chat apps are an `enum`,** matched exhaustively. There is no trait object and no way to load one from outside: the set is closed, and code that holds a chat account's credentials can speak as the owner.
 - **Ids are opaque strings with a type each** (chat, thread, message, person), parsed at the edge of a platform module. The core never does arithmetic on one or reads a meaning out of it. That a Telegram group has a negative id is known in `telegram` only.
 - **What only one platform has stays in its module and its own type:** the webhook conflict and the group upgrade of Telegram, the region and the missing permissions of Lark. The core sees the account's state and the next action.
-- **The long connection is written here** on `tokio-tungstenite` and `prost`, which the workspace has already. It is one small frame format. Orca's client (MIT) is the reference for its tests. No Lark SDK is added.
+- **The long connection is written here** on `tokio-tungstenite` and `prost`, which the workspace has already. It is one small frame format. An existing MIT-licensed client is the reference for its tests. No Lark SDK is added.
 - **Setup lives in the shared headless code of the `chat-apps` context,** as a state machine with one variant per step. Web and Mobile draw it. No Desktop-native code is planned, since the Chat apps section is not drawn in NSH.
 
 ### Contracts (P4)
@@ -128,8 +128,8 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 ## Considered options
 
 - **Every message needs a mention** (ADR-0109). Replaced: it is tiresome in a thread one has with the Bot, and with Telegram's privacy mode off the computer already receives and discards a group's messages.
-- **A list of invited people who may go on without a mention** (Orca). Rejected: having mentioned the Bot in the thread says the same without a list to keep.
-- **Answer other bots that mention it** (Orca, when invited). Rejected: two bots can keep each other busy.
+- **A list of invited people who may go on without a mention**. Rejected: having mentioned the Bot in the thread says the same without a list to keep.
+- **Answer other bots that mention it**. Rejected: two bots can keep each other busy.
 - **Stream the answer into a card.** Rejected above. Lark supports it if this turns out wrong.
 - **A second set of tables and calls for Lark.** Rejected: pairing, admission and delivery would exist twice, and they are the parts that must not differ.
 - **A trait per platform, or plugins.** Rejected: three known platforms, all written here.
@@ -137,7 +137,7 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 
 ## Verified with a real app
 
-Tried on 2026-12-28 on Lark international, with a one-off script and no product code (SIGO-1410). The app was the owner's existing custom app, which Orca had connected: 185 permissions, without `im:message.group_msg`. Orca was closed for the run. The owner's messages were sent with the owner's own token.
+Tried on 2026-12-28 on Lark international, with a one-off script and no product code (SIGO-1410). The app was the owner's existing custom app, which another agent tool had connected: 185 permissions, without `im:message.group_msg`. That tool was closed for the run. The owner's messages were sent with the owner's own token.
 
 **Receiving**
 
@@ -163,15 +163,15 @@ Tried on 2026-12-28 on Lark international, with a one-off script and no product 
 
 - `GET /application/v6/applications/:app_id` returns the callback mode and the callbacks (`callback_info`), a field that neither site documents, and `status`. It returns nothing about the event mode. `GET .../app_versions` returns the events of each version. Both need `application:application:self_manage`.
 - `GET /application/v6/scopes` lists the granted permissions and needs no permission.
-- No call that sets the event mode or the callbacks, or publishes a version, was found in the documentation of either site, in `larksuite/cli` or in Orca. None was tried. Step 3 of setup stays as it is.
+- No call that sets the event mode or the callbacks, or publishes a version, was found in the documentation of either site, in `larksuite/cli` or in the source of that tool. None was tried. Step 3 of setup stays as it is.
 
 **Permissions**
 
-- The list is Orca's, which runs on the same app. Sending, replying in a thread, changing a card, reacting, reading the direct chat and reading a quoted message all worked. That each permission is needed could not be shown on an app with 185 of them.
+- The list is the one of the agent tool that runs on the same app. Sending, replying in a thread, changing a card, reacting, reading the direct chat and reading a quoted message all worked. That each permission is needed could not be shown on an app with 185 of them.
 
 **The console**
 
-- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator, as in Orca. Orca's setup names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. SIGO-1413 checks them when it draws the links.
+- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator. The setup of that tool names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. SIGO-1413 checks them when it draws the links.
 
 **Errors**
 
