@@ -31,6 +31,7 @@ import {
   WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
+import { useKnownMembers } from "./known-members.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
   WorkspaceNewProjectButton,
@@ -136,6 +137,8 @@ function SignedInWorkspacesView({
   const detail = useWorkspace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
   const membersQuery = useWorkspaceMembers(api, watchedId ?? "", { enabled: Boolean(watchedId) });
 
+  const members = useKnownMembers(api, watchedId, membersQuery);
+
   useEffect(() => {
     if (!watchedId) return;
     // TanStack Query v5 only listens to `visibilitychange`; desktop/web window focus also refetches (ADR-0052).
@@ -225,7 +228,6 @@ function SignedInWorkspacesView({
       : showProjects
         ? "Projects"
         : "Tasks";
-  const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status = resolveWorkspacesViewStatus({
     hasActiveWorkspace: Boolean(activeWorkspace),

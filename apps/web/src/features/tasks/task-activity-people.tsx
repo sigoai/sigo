@@ -1,7 +1,7 @@
 import type { TaskComment } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 
-/** Names of the current members by Account id. Empty while the roster is not known, as it is offline. */
+/** Names of the current members by Account id. Empty while this device does not know them. */
 export type TaskActivityRoster = ReadonlyMap<string, string>;
 
 export function taskActivityRoster(members: readonly WorkspaceMember[]): TaskActivityRoster {
