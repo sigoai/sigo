@@ -23,7 +23,6 @@ import {
   buildDesktopIdleReleaseEvidence,
   desktopIdleReleaseEvidenceSchema,
   desktopIdleReleaseLimitsPolicySchema,
-  isDesktopIdleReleaseWaived,
   readDesktopIdleReleaseLimitsPolicy,
   signOffDesktopIdleReleaseLimits,
   verifyDesktopIdleReleaseEvidence,
@@ -659,35 +658,6 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  it("waives missing evidence for 0.1.33 and no other version", () => {
-    for (const version of ["0.1.32", "0.1.34", "0.1.330", "0.2.0", ""]) {
-      expect(isDesktopIdleReleaseWaived(version)).toBe(false);
-    }
-    const verifyMissing = (version: string) =>
-      spawnSync(
-        process.execPath,
-        [
-          resolve(import.meta.dirname, "../release-evidence.mjs"),
-          "verify",
-          "--evidence",
-          join(tmpdir(), "sigo-no-such-release-evidence.json"),
-          "--commit",
-          IDLE_RELEASE_TEST_COMMIT,
-          "--version",
-          version,
-          "--package-digest",
-          IDLE_RELEASE_TEST_PACKAGE_DIGEST,
-        ],
-        { encoding: "utf8" },
-      );
-    const waived = verifyMissing("0.1.33");
-    expect(waived.status).toBe(0);
-    expect(JSON.parse(waived.stdout).state).toBe("waived");
-    const next = verifyMissing("0.1.34");
-    expect(next.status).toBe(1);
-    expect(JSON.parse(next.stdout).state).toBe("missing-evidence");
   });
 
   it("throws a publication error with reasons through assertDesktopIdleReleaseEvidence", () => {

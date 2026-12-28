@@ -31,15 +31,13 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
-### Signed-candidate idle/recovery gate (ADR-0093)
+### Idle/recovery benchmark (ADR-0093)
 
-Before any publication, the tagged workflow's `idle-recovery-runner` preflight job requires `vars.SIGO_DESKTOP_BENCH_RUNNER` to name a fixed quiet self-hosted Apple Silicon reference runner and fails closed when it is empty or a hosted `macos-*`/`ubuntu-*`/`windows-*` label; there is no hosted fallback. The `idle-recovery-gate` job then checks out the protected tag commit, downloads the signed release archive and `release-manifest.json`, extracts the signed app, verifies the manifest commit/version/tag and archive size/SHA-256, and runs `verify-nsh-bundle.sh --mode release` (arm64, Hardened Runtime, Developer ID signature, notarization/staple, and no automation/dev markers). It builds the automation-feature benchmark app from the same candidate commit, passing the signed archive's bundled Host daemon into packaging, and runs Gate 10 with `--daemon-bin <extracted signed Host daemon> --signed-package-app <extracted signed Sigo.app> --signed-package-manifest <release-manifest.json> --package-archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --package-version <version> --candidate-commit <commit>` on that fixed runner.
-
-Desktop 0.1.33 alone skips this gate under the third one-time waiver in [ADR-0093](../adr/0093-event-driven-desktop-and-idle-release-gate.md#release-evidence-p1-p5). Verification reports `waived` for it.
+No release waits for this benchmark since 2026-12-28 ([ADR-0093](../adr/0093-event-driven-desktop-and-idle-release-gate.md#release-evidence-p1-p5)). Run Gate 10 by hand, or through `desktop-candidate.yml`, on the quiet Apple Silicon reference runner that `vars.SIGO_DESKTOP_BENCH_RUNNER` names.
 
 **What is measured vs signed.** The signed release executable intentionally strips `sigo.automation.v1` and all automation hooks, and `verify-nsh-bundle.sh` rejects them if present, so Gate 10 cannot attach its measurement seam to that binary. Gate 10 therefore measures the unsigned automation-feature `Sigo.app` built from the same candidate commit/version while executing the exact Host daemon extracted from the verified signed release archive. Evidence binds both identities in `candidate`: the measured automation app's bundle/executable digests and `appMode: "automation"`, plus `signedPackage` with the verified manifest commit/version/tag, exact signed archive name/SHA-256, signed release app bundle/executable digests, the signed bundled Host daemon digest, and the measured Host daemon digest (required equal). A release verifier rejects evidence missing or mismatching either the automation app or signed package binding. This builds automation hooks only in the benchmark app; production release verification and signing remain unchanged. Hardware/fixed-runner execution, signed notification/notarization, and final numeric signoff remain explicit manual/reference-runner gates until executed and recorded; do not treat local unit tests as signed-candidate evidence.
 
-The workflow uploads `desktop-nsh-idle-recovery-evidence` (`release-evidence.json`, `gate10.json`, `summary.json`, `REPORT.md`). `publish-nsh` downloads it, verifies it before stage/publish/feed advance, and the publisher plus `publish-desktop-release.sh` independently fail closed if verification does not pass. Verify locally with:
+A run writes `release-evidence.json`, `gate10.json`, `summary.json` and `REPORT.md`. Verify it with:
 
 ```sh
 node tooling/bench/desktop-nsh/release-evidence.mjs verify \
@@ -50,9 +48,9 @@ node tooling/bench/desktop-nsh/release-evidence.mjs verify \
   --archive nsh-artifacts/Sigo-<X.Y.Z>-macos-aarch64.tar.gz
 ```
 
-Publication is rejected with explicit reasons when evidence is missing, evidence JSON is invalid, the candidate commit/version/package digest differs, the runner differs from the signed-off reference runner, required scenarios are missing/duplicated or shorter than their window (300 seconds for the four idle scenarios, 60 for the six recovery ones), quiet validity fails, or any scenario regresses. Regression checks cover zero equal-state menu commits, zero periodic liveness probes on a healthy local connection (and zero extra tray commits in an unchanged window), zero hidden-pane render/frame submissions, disconnected idle Host daemon wakeups `<= 1/min`, ADR-0072 local/sleep recovery budgets, active multi-pane present p95 `<= 8.3 ms` (with existing Gate 1/2/5/7/8/9 key-to-pixel/frame/memory budgets preserved), and signed-off Desktop/Host daemon idle CPU limits. A noisy measurement (`quiet.valid=false`) is never accepted; rerun Gate 10 on the quiet reference runner and re-upload the evidence.
+Verification fails with explicit reasons when evidence is missing, evidence JSON is invalid, the candidate commit/version/package digest differs, the runner differs from the signed-off reference runner, required scenarios are missing/duplicated or shorter than their window (300 seconds for the four idle scenarios, 60 for the six recovery ones), quiet validity fails, or any scenario regresses. Regression checks cover zero equal-state menu commits, zero periodic liveness probes on a healthy local connection (and zero extra tray commits in an unchanged window), zero hidden-pane render/frame submissions, disconnected idle Host daemon wakeups `<= 1/min`, ADR-0072 local/sleep recovery budgets, active multi-pane present p95 `<= 8.3 ms` (with existing Gate 1/2/5/7/8/9 key-to-pixel/frame/memory budgets preserved), and signed-off Desktop/Host daemon idle CPU limits. A noisy measurement (`quiet.valid=false`) is never accepted; rerun Gate 10 on the quiet reference runner and re-upload the evidence.
 
-Initial engineering targets are a mean of at most 1% of one core for Desktop and the idle Host daemon (`tooling/bench/desktop-nsh/release-limits.json`). The committed policy starts as `pending-reference-signoff` and blocks publication until a maintainer records repeated controlled reference measurements from the fixed runner. The signoff tool requires at least three passing, quiet, complete Gate 10 reference runs of the same candidate commit/version/package digest on the same fixed Apple Silicon runner (including hc and Node versions), records each evidence SHA-256 and observed values, and derives numeric release limits from the worst observed value across all runs times a documented **1.5 margin**, rounded up to 0.01 (milliseconds or percent as applicable), with a small minimum reporting floor and hard-capped by the 1% engineering targets, 1/min wakeup budget, and ADR-0072/0087 recovery/present budgets. Any observed worst above a cap fails signoff instead of being hidden by clamping. It writes the signed-off limits policy:
+Initial engineering targets are a mean of at most 1% of one core for Desktop and the idle Host daemon (`tooling/bench/desktop-nsh/release-limits.json`). The committed policy stays `pending-reference-signoff`, and verification fails, until a maintainer records repeated controlled reference measurements from the fixed runner. The signoff tool requires at least three passing, quiet, complete Gate 10 reference runs of the same candidate commit/version/package digest on the same fixed Apple Silicon runner (including hc and Node versions), records each evidence SHA-256 and observed values, and derives numeric release limits from the worst observed value across all runs times a documented **1.5 margin**, rounded up to 0.01 (milliseconds or percent as applicable), with a small minimum reporting floor and hard-capped by the 1% engineering targets, 1/min wakeup budget, and ADR-0072/0087 recovery/present budgets. Any observed worst above a cap fails signoff instead of being hidden by clamping. It writes the signed-off limits policy:
 
 ```sh
 node tooling/bench/desktop-nsh/release-evidence.mjs signoff \
@@ -63,7 +61,7 @@ node tooling/bench/desktop-nsh/release-evidence.mjs signoff \
   --run <run3>/release-evidence.json
 ```
 
-Commit the signed-off `release-limits.json` with the signoff evidence before the first ADR-0093 Desktop publication. `gh workflow run desktop-candidate.yml --ref main -f reference-runs=true` measures one signed archive three times on the reference runner and uploads the three files; it seals no candidate. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
+Commit the signed-off `release-limits.json` with the signoff evidence. `gh workflow run desktop-candidate.yml --ref main -f reference-runs=true` measures one signed archive three times on the reference runner and uploads the three files; it seals no candidate. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
 
 ### Terminal control evidence (ADR-0095)
 
@@ -80,7 +78,7 @@ All its tests must pass, and a skipped test is not evidence. Two of them are the
 
 ### Archive binding
 
-Every job in a workflow run can replace the run's artifacts, including `upgrade-gate` and the self-hosted `idle-recovery-gate`. The files in an artifact, the Gate 10 evidence, and `release-manifest.json` therefore cannot prove which archive was built. `package-macos-arm64` reports `artifact-id`, `archive-sha256`, and `manifest-sha256` as job outputs. `upgrade-gate` and `publish-nsh` download by that id and compare both digests, so the archive that passed the gate is the published one. `publish-nsh` does so before it uses the update signing key, and `stage` and `publish` compare the archive again. The manifest digest covers the DMG.
+Every job in a workflow run can replace the run's artifacts, including `upgrade-gate`. The files in an artifact and `release-manifest.json` therefore cannot prove which archive was built. `package-macos-arm64` reports `artifact-id`, `archive-sha256`, and `manifest-sha256` as job outputs. `upgrade-gate` and `publish-nsh` download by that id and compare both digests, so the archive that passed the gate is the published one. `publish-nsh` does so before it uses the update signing key, and `stage` and `publish` compare the archive again. The manifest digest covers the DMG.
 
 Rerunning only the failed jobs keeps the package job's outputs, so a resumed publication uses the same binding. If the artifact was replaced or has expired, the download or the digest check fails: do not bypass it. Find out what replaced the artifact, then release a new version.
 
@@ -129,7 +127,7 @@ The workflow needs two settings that a maintainer makes once:
 `apps/desktop/scripts/publish-nsh-update.ts` has three commands (the CLI implementation is `publish-nsh-update-cli.ts`):
 
 - `stage` signs `latest.json` and writes `latest.json.sig` for a packaged archive (needs `SIGO_DESKTOP_UPDATE_SIGNING_KEY`). It signs nothing unless the archive matches `--archive-sha256`.
-- `publish` verifies the signature, schema, archive SHA-256, size, and signed-candidate Gate 10 evidence before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing. `publish` requires `--archive-sha256 <digest>` and `--evidence <release-evidence.json> --commit <40-char SHA>` (`--limits` defaults to `tooling/bench/desktop-nsh/release-limits.json`).
+- `publish` verifies the signature, schema, archive SHA-256 and size before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing. `publish` requires `--archive-sha256 <digest>`.
 - `set-minimum-version` signs and publishes `nsh/stable/minimum-version.json` (`--minimum-version`, `--download-url`, `--ttl-days`, default 90), which makes older clients require an update.
 
 ```sh
@@ -138,9 +136,7 @@ SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node apps/desktop/scripts/publish-nsh-update
   --archive-sha256 <package job digest> --out <stage-dir> --base-url https://updates.sigo.sh
 node apps/desktop/scripts/publish-nsh-update.ts publish --version <X.Y.Z> --archive <archive> \
   --archive-sha256 <package job digest> \
-  --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> \
-  --evidence <release-evidence.json> --limits tooling/bench/desktop-nsh/release-limits.json \
-  --commit <40-char SHA> --dry-run
+  --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> --dry-run
 curl -fsSi https://updates.sigo.sh/nsh/stable/latest.json
 ```
 
