@@ -8,6 +8,7 @@ import {
 import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   formatTaskIdentifier,
+  assigneeAccountId,
   type TaskEventKind,
   type TaskRow,
   type TaskStatusMoveNotice,
@@ -19,7 +20,7 @@ import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-stat
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import {
   assertActiveProject,
-  assertValidOwner,
+  assertValidAssignee,
   buildDeletedTaskConflictError,
   emitTask,
   emitTaskCompletion,
@@ -31,6 +32,8 @@ import {
   ensureStatusesPresent,
   readStatusById,
   readStoredTask,
+  parseAssignee,
+  storeAssignee,
   toTaskRow,
   type StoredTaskRow,
 } from "./task-store-schema.ts";
@@ -51,7 +54,7 @@ export function applyTaskUpdate(
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
-    input.ownerId !== undefined ||
+    input.assignee !== undefined ||
     input.dueDate !== undefined ||
     input.projectId !== undefined ||
     input.addLabelIds !== undefined ||
@@ -82,8 +85,8 @@ export function applyTaskUpdate(
     }
     nextStatusRow = resolvedStatusWrite.status;
   }
-  if (input.ownerId !== undefined) {
-    assertValidOwner(ctx, input.ownerId);
+  if (input.assignee !== undefined) {
+    assertValidAssignee(ctx, input.assignee);
   }
   // Per-field LWW: only fields explicitly present in the patch overwrite existing columns.
   const nextTitle = input.title ?? existing.title;
@@ -92,7 +95,8 @@ export function applyTaskUpdate(
       ? (resolvedStatusWrite?.status.id ?? input.statusId)
       : existing.status_id;
   const nextPriority = input.priority ?? existing.priority;
-  const nextOwnerId = input.ownerId !== undefined ? input.ownerId : existing.owner_id;
+  const nextAssignee =
+    input.assignee !== undefined ? storeAssignee(input.assignee) : existing.assignee;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
   const parentTaskId = existing.parent_task_id;
   const previousProjectId = projectForTask(ctx.tx, existing);
@@ -108,8 +112,8 @@ export function applyTaskUpdate(
     readonly kind: TaskEventKind;
     readonly fromValue: string | null;
     readonly toValue: string | null;
-    readonly previousOwnerName?: string | null | undefined;
-    readonly nextOwnerName?: string | null | undefined;
+    readonly previousAssigneeName?: string | null | undefined;
+    readonly nextAssigneeName?: string | null | undefined;
     readonly note: string | null;
   }> = [];
 
@@ -138,17 +142,15 @@ export function applyTaskUpdate(
       note: null,
     });
   }
-  if (nextOwnerId !== existing.owner_id) {
-    const previousOwnerName = existing.owner_id
-      ? (ctx.getMember(existing.owner_id)?.name ?? null)
-      : null;
-    const nextOwnerName = nextOwnerId ? (ctx.getMember(nextOwnerId)?.name ?? null) : null;
+  if (nextAssignee !== existing.assignee) {
+    const fromValue = assigneeAccountId(parseAssignee(existing.assignee));
+    const toValue = assigneeAccountId(parseAssignee(nextAssignee));
     events.push({
-      kind: "owner_changed",
-      fromValue: existing.owner_id,
-      toValue: nextOwnerId,
-      previousOwnerName,
-      nextOwnerName,
+      kind: toValue === null ? "unassigned" : "assigned",
+      fromValue,
+      toValue,
+      previousAssigneeName: fromValue ? ctx.getMember(fromValue)?.name : null,
+      nextAssigneeName: toValue ? ctx.getMember(toValue)?.name : null,
       note: null,
     });
   }
@@ -186,13 +188,13 @@ export function applyTaskUpdate(
 
   ctx.tx.run(
     `UPDATE tasks
-     SET title = ?, status_id = ?, priority = ?, owner_id = ?, due_date = ?,
+     SET title = ?, status_id = ?, priority = ?, assignee = ?, due_date = ?,
          project_id = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
     nextPriority,
-    nextOwnerId,
+    nextAssignee,
     nextDueDate,
     parentTaskId === null ? nextProjectId : null,
     ctx.now,
@@ -203,8 +205,8 @@ export function applyTaskUpdate(
     recordTaskFieldWrite(ctx, existing.id, "statusId", existing.status_id);
   if (nextPriority !== existing.priority)
     recordTaskFieldWrite(ctx, existing.id, "priority", existing.priority);
-  if (nextOwnerId !== existing.owner_id)
-    recordTaskFieldWrite(ctx, existing.id, "ownerId", existing.owner_id);
+  if (nextAssignee !== existing.assignee)
+    recordTaskFieldWrite(ctx, existing.id, "assignee", existing.assignee);
   if (nextProjectId !== previousProjectId)
     recordTaskFieldWrite(ctx, existing.id, "projectId", previousProjectId);
 
@@ -217,8 +219,8 @@ export function applyTaskUpdate(
       actorName: ctx.actorName,
       fromValue: ev.fromValue,
       toValue: ev.toValue,
-      previousOwnerName: ev.previousOwnerName ?? null,
-      nextOwnerName: ev.nextOwnerName ?? null,
+      previousAssigneeName: ev.previousAssigneeName ?? null,
+      nextAssigneeName: ev.nextAssigneeName ?? null,
       note: ev.note,
       createdAt: ctx.now,
     });
@@ -236,7 +238,7 @@ export function applyTaskUpdate(
     title: nextTitle,
     status_id: nextStatusId,
     priority: nextPriority,
-    owner_id: nextOwnerId,
+    assignee: nextAssignee,
     due_date: nextDueDate,
     project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,

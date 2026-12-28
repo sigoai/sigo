@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
+import { migrateTaskAssignees } from "./task-assignee-migration.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import {
@@ -401,6 +402,11 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           deleted_at INTEGER
         );
       `,
+    },
+    {
+      version: 31,
+      name: "task_assignee",
+      sql: migrateTaskAssignees,
     },
   ],
 };

@@ -1,5 +1,6 @@
 import { officialWebOriginForService } from "@sigo/accounts/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
+import { assigneeAccountId, type TaskAssignee } from "@sigo/tasks/contract";
 import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
@@ -237,4 +238,9 @@ export function formatTaskDetailRelativeTime(
   const diffDays = Math.floor(diffHr / 24);
   if (diffDays < 30) return `${String(diffDays)}d ago`;
   return formatTaskDetailDate(timestampMs);
+}
+
+export function assigneeName(assignee: TaskAssignee, members: ReadonlyMap<string, string>) {
+  const id = assigneeAccountId(assignee);
+  return id === null ? null : (members.get(id) ?? "Former member");
 }

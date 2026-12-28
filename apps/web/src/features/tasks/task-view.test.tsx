@@ -23,7 +23,12 @@ afterEach(() => {
 
 const TASKS = [
   makeTask({ id: "bug", title: "Broken refund", labelIds: ["bug"], priority: "high" }),
-  makeTask({ id: "mine", title: "My launch note", ownerId: "acc-zio", priority: "low" }),
+  makeTask({
+    id: "mine",
+    title: "My launch note",
+    assignee: { kind: "member", accountId: "acc-zio" },
+    priority: "low",
+  }),
   makeTask({ id: "idea", title: "Dark receipts", statusId: "status_backlog" }),
 ];
 

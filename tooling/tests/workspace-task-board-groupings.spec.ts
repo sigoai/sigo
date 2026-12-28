@@ -41,7 +41,7 @@ async function verifyGroupings(browser: Browser, platform: ProjectPlatform) {
       id,
       title,
       priority: "high",
-      ownerId: fixture.member.accountId,
+      assignee: { kind: "member", accountId: fixture.member.accountId },
       projectId: payments,
       labelIds: ["bug"],
     });

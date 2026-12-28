@@ -65,7 +65,7 @@ describe("useTaskPaletteSource", () => {
       title: "Fix Safari pay click",
       statusId: "status_old_doing",
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
       descriptionMarkdown: "",
       descriptionSource: "client",

@@ -91,7 +91,7 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
         statusId,
         priority,
         labelIds,
-        ownerId: id === "saved" ? null : fixture.member.accountId,
+        assignee: id === "saved" ? null : { kind: "member", accountId: fixture.member.accountId },
         ...(id === "click-task" || id === "fallback" ? { parentTaskId: "safari-task" } : {}),
       });
     }

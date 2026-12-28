@@ -2,7 +2,7 @@ import {
   queryTasks,
   resolveTaskStatus,
   selectSubTaskProgress,
-  TASK_OWNER_ME,
+  TASK_ASSIGNEE_ME,
   type SubTaskDisplayMode,
   type TaskRow,
   type TaskStatusRow,
@@ -75,7 +75,7 @@ function task(number: number, title: string, fields: Partial<TaskRow> = {}): Tas
     title,
     statusId: "status_in_progress",
     priority: "high",
-    ownerId: "mei",
+    assignee: { kind: "member", accountId: "mei" },
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",
@@ -94,7 +94,7 @@ function task(number: number, title: string, fields: Partial<TaskRow> = {}): Tas
 }
 
 const TASKS = [
-  task(40, "Safari checkout fixes", { ownerId: null }),
+  task(40, "Safari checkout fixes", { assignee: null }),
   task(41, "Fix Safari pay click", {
     parentTaskId: "40",
     subTaskOrderKey: "a0",
@@ -157,7 +157,7 @@ function TaskListExample({
   const groups = queryTasks({
     tasks: TASKS,
     statuses: STATUSES,
-    filters: mine ? { ownerIds: [TASK_OWNER_ME] } : {},
+    filters: mine ? { assignees: [TASK_ASSIGNEE_ME] } : {},
     currentAccountId: MEI.accountId,
     list: { subTasks: mode, collapsedTaskIds: collapsed },
   }).groups;

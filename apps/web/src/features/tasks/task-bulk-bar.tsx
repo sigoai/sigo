@@ -1,3 +1,4 @@
+import { assigneeAccountId, memberAssignee, sameAssignee } from "@sigo/tasks/contract";
 import {
   planTaskLabelEdits,
   TASK_UPDATE_MANY_LIMIT,
@@ -25,6 +26,13 @@ function sharedValue<K extends keyof TaskRow>(
 ): TaskRow[K] | undefined {
   const first = tasks[0]?.[field];
   return tasks.every((task) => task[field] === first) ? first : undefined;
+}
+
+function sharedAssignee(tasks: readonly TaskRow[]) {
+  const first = tasks[0];
+  if (!first || !tasks.every((task) => sameAssignee(task.assignee, first.assignee)))
+    return undefined;
+  return assigneeAccountId(first.assignee);
 }
 
 function sharedStatusId(
@@ -144,12 +152,12 @@ export function TaskBulkBar({
             trigger={actionButton("Labels", "L", <Tag aria-hidden="true" className={icon} />)}
           />
           <TaskOwnerPicker
-            value={sharedValue(tasks, "ownerId")}
+            value={sharedAssignee(tasks)}
             members={members}
             side="top"
             open={picker === "owner"}
             onOpenChange={(open) => setPicker(open ? "owner" : null)}
-            onChange={(ownerId) => edit({ ownerId }, "Owner")}
+            onChange={(accountId) => edit({ assignee: memberAssignee(accountId) }, "Owner")}
             trigger={actionButton("Owner", "A", <UserRound aria-hidden="true" className={icon} />)}
           />
           <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-overlay" />

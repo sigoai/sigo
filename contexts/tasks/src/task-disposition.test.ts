@@ -277,9 +277,16 @@ it("shows open descendants of hidden closed rows, in order and without cycling",
 it("restores each bulk field and rejects the whole Undo after an ABA edit", async () => {
   const fixture = await startTaskStore();
   try {
-    const first = await fixture.create("first", { priority: "low", ownerId: "owner" });
+    const first = await fixture.create("first", {
+      priority: "low",
+      assignee: { kind: "member", accountId: "owner" },
+    });
     const second = await fixture.create("second", { statusId: "status_backlog" });
-    const patch = { statusId: "status_in_progress", priority: "high", ownerId: "other-member" };
+    const patch = {
+      statusId: "status_in_progress",
+      priority: "high",
+      assignee: { kind: "member", accountId: "other-member" },
+    };
     const update = () =>
       fixture.mutate("tasks.updateMany", {
         ids: [first.id, second.id],
@@ -298,10 +305,10 @@ it("restores each bulk field and rejects the whole Undo after an ABA edit", asyn
         id: first.id,
         title: "New title",
         priority: "low",
-        ownerId: "owner",
+        assignee: { kind: "member", accountId: "owner" },
         statusId: "status_planned",
       },
-      { id: second.id, priority: "none", ownerId: null, statusId: "status_backlog" },
+      { id: second.id, priority: "none", assignee: null, statusId: "status_backlog" },
     ]);
     await expect(undo(bulk.mutationId)).rejects.toMatchObject({ code: "CONFLICT" });
 

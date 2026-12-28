@@ -104,7 +104,7 @@ describe("NewTaskDialog", () => {
       description: "",
       statusId: "status_planned",
       priority: "none",
-      ownerId: null,
+      assignee: null,
       dueDate: null,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -270,7 +270,7 @@ describe("NewTaskDialog", () => {
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Assigned task",
-        ownerId: "acc-mei",
+        assignee: { kind: "member", accountId: "acc-mei" },
       }),
     );
   });

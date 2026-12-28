@@ -1,7 +1,7 @@
 import {
   TASK_PRIORITY_LABELS,
   UNKNOWN_TASK_EVENT_ACTION,
-  formatOwnerClearedNote,
+  formatUnassignedNote,
   formatTaskEventSummary,
   type TaskActivityEvent,
   type TaskActivityEntry,
@@ -78,10 +78,10 @@ function formatActivityLine(
     readonly hasRoster: boolean;
   },
 ): FormattedActivityLine {
-  if (event.kind === "owner_cleared") {
+  if (event.kind === "unassigned" && event.actorAccountId === null) {
     const rawNote =
       event.note ??
-      formatOwnerClearedNote(
+      formatUnassignedNote(
         (event.fromValue ? options.memberNames.get(event.fromValue) : undefined) ??
           event.actorName ??
           "Former member",
@@ -157,14 +157,15 @@ function formatActivityLine(
       actionText = `set priority to ${label}`;
       break;
     }
-    case "owner_changed": {
+    case "unassigned":
+    case "assigned": {
       if (event.toValue === null) {
         actionText = "cleared the Task owner";
       } else {
         const isDepartedAssignee = options.hasRoster && !options.activeMemberIds.has(event.toValue);
-        const assigneeName = memberLabel(event.toValue, event.nextOwnerName);
+        const assigneeName = memberLabel(event.toValue, event.nextAssigneeName);
         actionText = `assigned to ${assigneeName}`;
-        targetFormerMember = isDepartedAssignee && Boolean(event.nextOwnerName?.trim());
+        targetFormerMember = isDepartedAssignee && Boolean(event.nextAssigneeName?.trim());
       }
       break;
     }

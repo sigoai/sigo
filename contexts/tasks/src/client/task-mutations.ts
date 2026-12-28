@@ -31,6 +31,7 @@ import {
   type TaskPriority,
   type TaskLabelChanges,
   type TaskRow,
+  type TaskAssignee,
 } from "../contract.ts";
 import { taskDeletionRows } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
@@ -40,7 +41,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly title: string;
   readonly statusId?: string | undefined;
   readonly priority?: TaskPriority | undefined;
-  readonly ownerId?: string | null | undefined;
+  readonly assignee?: TaskAssignee | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | null | undefined;
@@ -79,12 +80,13 @@ export function createTaskOptimistically(
     findTaskStatusByRole(statusRows, "new_task")?.id ??
     findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ??
     "";
-  const priority = input.priority ?? "none";
-  const ownerId = input.ownerId ?? null;
+
   const dueDate = input.dueDate ?? null;
   const collection = session.getCollection(tasksCollectionDescriptor);
   const parentTaskId = input.parentTaskId ?? null;
   const parent = parentTaskId === null ? undefined : collection.get(parentTaskId);
+  const priority = input.priority ?? parent?.priority ?? "none";
+  const assignee = input.assignee === undefined ? (parent?.assignee ?? null) : input.assignee;
   const projectId = parentTaskId === null ? (input.projectId ?? null) : (parent?.projectId ?? null);
 
   const subTaskOrderKey =
@@ -105,7 +107,7 @@ export function createTaskOptimistically(
     title: trimmedTitle,
     statusId,
     priority,
-    ownerId,
+    assignee,
     dueDate,
     descriptionMarkdown: "",
     descriptionSource: "client",
@@ -128,7 +130,7 @@ export function createTaskOptimistically(
     title: trimmedTitle,
     ...(input.statusId !== undefined && { statusId: input.statusId }),
     ...(input.priority !== undefined && { priority: input.priority }),
-    ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
+    ...(input.assignee !== undefined && { assignee: input.assignee }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
@@ -173,7 +175,7 @@ export interface UpdateTaskOptimisticallyInput {
   readonly title?: string | undefined;
   readonly statusId?: string | undefined;
   readonly priority?: TaskPriority | undefined;
-  readonly ownerId?: string | null | undefined;
+  readonly assignee?: TaskAssignee | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
   readonly labelOperationId?: string | undefined;
@@ -243,7 +245,7 @@ export function updateTaskOptimistically(
     ...(trimmedTitle !== undefined && { title: trimmedTitle }),
     ...(input.statusId !== undefined && { statusId: input.statusId }),
     ...(input.priority !== undefined && { priority: input.priority }),
-    ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
+    ...(input.assignee !== undefined && { assignee: input.assignee }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
   };

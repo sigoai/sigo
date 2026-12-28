@@ -122,7 +122,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         title: "Fix Safari pay click",
         statusId: "status_planned",
         priority: "high",
-        ownerId: mei.accountId,
+        assignee: { kind: "member", accountId: mei.accountId },
         dueDate: "2026-12-12",
         descriptionSource: "markdown",
         descriptionMarkdown: [
@@ -140,7 +140,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         title: "Checkout button redesign",
         statusId: "status_in_review",
         priority: "medium",
-        ownerId: departing.accountId,
+        assignee: { kind: "member", accountId: departing.accountId },
         descriptionSource: "markdown",
         descriptionMarkdown:
           "Double click guard with quasar-offline-token kept for Safari 17 webviews.",
@@ -656,7 +656,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       {
         title: "Safari checkout fixes",
         priority: "high",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         statusId: "status_in_review",
       },
     );

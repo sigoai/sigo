@@ -15,7 +15,7 @@ import { ActivityEventRow } from "./task-activity-event-row.tsx";
 
 // Task Activity system timeline matching DeskTaskDetail (Decision 0066, 0072, 0124; SIGO-654):
 // fetches & caches on demand via `listTaskEvents`, renders all system event kinds including
-// `owner_cleared` and `marked accepted without review`, collapses runs of > 3 consecutive
+// `unassigned` and `marked accepted without review`, collapses runs of > 3 consecutive
 // system lines into "Show N earlier events", and labels departed members `Former member`.
 
 export interface TaskActivityTimelineProps {

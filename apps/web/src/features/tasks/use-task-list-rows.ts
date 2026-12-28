@@ -75,7 +75,7 @@ export function useTaskListRows({
       ? flattenLabelSections(labelSections)
       : grouping === "project" && !isProjectList
         ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined, ordering)
-        : columns && (grouping === "priority" || grouping === "owner")
+        : columns && (grouping === "priority" || grouping === "assignee")
           ? flattenPropertyColumns(columns, ordering, presentation)
           : flattenGroups(groups, expandedClosed);
     return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };

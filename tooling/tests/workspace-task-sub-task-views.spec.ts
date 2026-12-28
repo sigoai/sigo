@@ -33,7 +33,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
         title: "Fix Safari pay click",
         statusId: "status_in_review",
         parentTaskId: rootId,
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         priority: "urgent",
       },
       {
@@ -62,7 +62,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
         title: "Safari 16 Apple Pay sheet fallback",
         statusId: "status_planned",
         parentTaskId: rootId,
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
       },
       {
         id: crypto.randomUUID(),

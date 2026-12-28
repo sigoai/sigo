@@ -102,7 +102,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
       for (let index = 1; index <= input.count; index += 1) {
         const statusId = STATUS_CYCLE[(index - 1) % STATUS_CYCLE.length] ?? "status_planned";
         const priority = PRIORITY_CYCLE[(index - 1) % PRIORITY_CYCLE.length] ?? "none";
-        const ownerId =
+        const assignedAccountId =
           index % 3 === 0
             ? null
             : (input.ownerAccountIds[(index - 1) % input.ownerAccountIds.length] ?? primaryOwner);
@@ -126,7 +126,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 
         sql.exec(
           `INSERT OR REPLACE INTO tasks (
-            id, number, title, status_id, priority, owner_id, due_date,
+            id, number, title, status_id, priority, assignee, due_date,
             description_markdown, description_source, project_id, parent_task_id, sub_task_order_key, manual_order_key,
             created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
@@ -135,7 +135,9 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           title,
           statusId,
           priority,
-          ownerId,
+          assignedAccountId
+            ? JSON.stringify({ kind: "member", accountId: assignedAccountId })
+            : null,
           dueDate,
           descriptionMarkdown,
           index % 2 === 1 && !parentTaskId ? (input.projectId ?? null) : null,

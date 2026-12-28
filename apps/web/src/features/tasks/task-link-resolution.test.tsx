@@ -61,7 +61,7 @@ function makeTask(
     identifier: "PAY-41",
     statusId: "status_planned",
     priority: "high",
-    ownerId: "acc-mei",
+    assignee: { kind: "member", accountId: "acc-mei" },
     dueDate: null,
     descriptionMarkdown: "",
     descriptionSource: "client",

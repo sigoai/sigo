@@ -5,7 +5,8 @@ import {
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
-import { canBeTaskOwner } from "../domain/permissions.ts";
+import { memberAssignee, sameAssignee } from "../domain/assignee.ts";
+import { canBeTaskAssignee } from "../domain/permissions.ts";
 import { TASK_PRIORITY_LABELS, taskPrioritySchema } from "../domain/priority.ts";
 import {
   isCanonicalTaskStatus,
@@ -38,13 +39,13 @@ export const taskBoardPositionSchema: z.ZodObject<
     anchors: z.ZodOptional<typeof manualOrderAnchorsSchema>;
   } & Pick<
     typeof updateTaskInputSchema.shape,
-    "statusId" | "priority" | "ownerId" | "projectId" | "addLabelIds" | "removeLabelIds"
+    "statusId" | "priority" | "assignee" | "projectId" | "addLabelIds" | "removeLabelIds"
   >,
   z.core.$strict
 > = manualTaskOrderPositionSchema.partial({ manualOrderKey: true }).extend({
   statusId: updateTaskInputSchema.shape.statusId,
   priority: updateTaskInputSchema.shape.priority,
-  ownerId: updateTaskInputSchema.shape.ownerId,
+  assignee: updateTaskInputSchema.shape.assignee,
   projectId: updateTaskInputSchema.shape.projectId,
   addLabelIds: updateTaskInputSchema.shape.addLabelIds,
   removeLabelIds: updateTaskInputSchema.shape.removeLabelIds,
@@ -74,7 +75,7 @@ export type TaskBoardMoveResult = z.infer<typeof taskBoardMoveResultSchema>;
 export type TaskBoardGrouping =
   | "status"
   | "priority"
-  | "owner"
+  | "assignee"
   | "project"
   | "label"
   | `label-group:${string}`;
@@ -84,7 +85,7 @@ export function taskBoardDimension(grouping: TaskBoardGrouping): TaskBoardDimens
   switch (grouping) {
     case "status":
     case "priority":
-    case "owner":
+    case "assignee":
     case "project":
     case "label":
       return grouping;
@@ -246,12 +247,12 @@ function planGroupChange(
     patch.priority = priority.data;
     return { preview: `Priority \u2192 ${TASK_PRIORITY_LABELS[priority.data]}` };
   }
-  if (dimension === "owner") {
-    if (task.ownerId === value) return {};
+  if (dimension === "assignee") {
+    if (sameAssignee(task.assignee, memberAssignee(value))) return {};
     const member = request.members?.find((member) => member.accountId === value);
-    if (value !== null && (!member || !canBeTaskOwner(member.role)))
+    if (value !== null && (!member || !canBeTaskAssignee(member.role)))
       return { denied: "Owner is no longer available" };
-    patch.ownerId = value;
+    patch.assignee = memberAssignee(value);
     return { preview: `Owner \u2192 ${member?.name ?? "No owner"}` };
   }
   if (dimension === "project") {

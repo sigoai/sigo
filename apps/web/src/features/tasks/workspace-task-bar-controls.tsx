@@ -393,7 +393,7 @@ export function WorkspaceTaskCapture() {
           title: payload.title,
           statusId: payload.statusId,
           priority: payload.priority,
-          ownerId: payload.ownerId,
+          assignee: payload.assignee,
           dueDate: payload.dueDate,
           projectId: payload.projectId,
           labelIds: payload.labelIds,

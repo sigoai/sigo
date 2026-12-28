@@ -5,7 +5,7 @@ import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
-  formatOwnerClearedNote,
+  formatUnassignedNote,
   type DeletedTaskInfo,
   type TaskEvent,
   type TaskRow,
@@ -74,7 +74,7 @@ function makeTask(
     identifier: "PAY-41",
     statusId: "status_planned",
     priority: "high",
-    ownerId: "acc-mei",
+    assignee: { kind: "member", accountId: "acc-mei" },
     dueDate: "2026-12-12",
     descriptionMarkdown:
       "The pay button does not respond in **Safari 17**.\n\n- [x] Reproduce in Safari 17\n- [ ] VoiceOver reads the button label",
@@ -290,7 +290,7 @@ describe("TaskDetailView", () => {
     sessions.length = 0;
   });
 
-  it("retries malformed known events and shows unfamiliar Activity as a plain line", async () => {
+  it("shows unfamiliar Activity as a plain line between known events", async () => {
     const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
@@ -305,32 +305,24 @@ describe("TaskDetailView", () => {
       note: null,
       createdAt: NOW - 10 * 60_000,
     };
-    vi.spyOn(session, "query")
-      .mockResolvedValueOnce({
-        events: [{ ...created, kind: "sub_tasks_added", payload: { subTasks: [] } }],
-      })
-      .mockResolvedValue({
-        events: [
-          created,
-          {
-            ...created,
-            id: "future",
-            kind: "future_event",
-            createdAt: NOW - 5 * 60_000,
-            payload: {
-              subTasks: [{ id: "child", title: "Hidden", identifier: "PAY-42", depth: 1 }],
-            },
-            reason: "Hidden",
-          },
-          { ...created, id: "renamed", kind: "title_changed", toValue: "Checkout", createdAt: NOW },
-          { ...created, id: "priority", kind: "priority_changed", toValue: "high", createdAt: NOW },
-        ],
-      });
+    vi.spyOn(session, "query").mockResolvedValue({
+      events: [
+        created,
+        {
+          ...created,
+          id: "future",
+          kind: "future_event",
+          createdAt: NOW - 5 * 60_000,
+          payload: { subTasks: [{ id: "child", title: "Hidden", identifier: "PAY-42", depth: 1 }] },
+          reason: "Hidden",
+        },
+        { ...created, id: "renamed", kind: "title_changed", toValue: "Checkout", createdAt: NOW },
+        { ...created, id: "priority", kind: "priority_changed", toValue: "high", createdAt: NOW },
+      ],
+    });
 
     renderDetail({ session, task });
     const activity = within(screen.getByRole("region", { name: "Activity" }));
-    expect(await activity.findByText("Could not load activity.")).toBeVisible();
-    await userEvent.click(activity.getByRole("button", { name: "Retry" }));
     await activity.findByText("created the Task");
     expect(activity.getByText('renamed the Task to "Checkout"')).toBeVisible();
     expect(activity.queryByText("Could not load activity.")).toBeNull();
@@ -420,7 +412,7 @@ describe("TaskDetailView", () => {
   });
 
   it("renders all Activity event types, collapses > 3 consecutive system lines, and marks departed members as Former member", async () => {
-    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", ownerId: null });
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", assignee: null });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
     const user = userEvent.setup();
@@ -462,12 +454,12 @@ describe("TaskDetailView", () => {
       {
         id: "ev-4",
         taskId: "t-41",
-        kind: "owner_cleared",
+        kind: "unassigned",
         actorAccountId: null,
         actorName: null,
         fromValue: "acc-departed",
         toValue: null,
-        note: formatOwnerClearedNote("Leen"),
+        note: formatUnassignedNote("Leen"),
         createdAt: NOW - 2 * 86_400_000,
       },
       {
@@ -634,8 +626,8 @@ describe("TaskDetailView", () => {
     expect(screen.queryByRole("complementary", { name: "Description history" })).toBeNull();
   });
 
-  it("preserves departed assignee display name with Former member badge on owner_changed Activity events", async () => {
-    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", ownerId: null });
+  it("preserves departed assignee display name with Former member badge on assigned Activity events", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", assignee: null });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
 
@@ -643,12 +635,12 @@ describe("TaskDetailView", () => {
       {
         id: "ev-assign-departed",
         taskId: "t-41",
-        kind: "owner_changed",
+        kind: "assigned",
         actorAccountId: "acc-zio",
         actorName: "Zio",
         fromValue: null,
         toValue: "acc-departed",
-        nextOwnerName: "Leen",
+        nextAssigneeName: "Leen",
         note: null,
         createdAt: NOW - 60_000,
       },

@@ -13,8 +13,8 @@ export function canMutateTasks(role: WorkspaceRole): boolean {
   return role === "owner" || role === "member";
 }
 
-/** Only active Workspace Owners and Members may be assigned as a Task owner (never Guests). */
-export function canBeTaskOwner(role: WorkspaceRole | null): boolean {
+/** Only active Workspace Owners and Members may be assigned as a Task assignee (never Guests). */
+export function canBeTaskAssignee(role: WorkspaceRole | null): boolean {
   return role === "owner" || role === "member";
 }
 

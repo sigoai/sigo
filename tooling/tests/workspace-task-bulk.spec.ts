@@ -111,12 +111,15 @@ async function verifySelection(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press("a");
     await page.getByRole("menuitem", { name: "Mei (you)", exact: true }).click();
     await expect
-      .poll(async () => (await readTask(fixture, child)).ownerId)
-      .toBe(fixture.member.accountId);
-    expect((await readTask(fixture, first)).ownerId).toBe(fixture.member.accountId);
+      .poll(async () => (await readTask(fixture, child)).assignee)
+      .toEqual({ kind: "member", accountId: fixture.member.accountId });
+    expect((await readTask(fixture, first)).assignee).toEqual({
+      kind: "member",
+      accountId: fixture.member.accountId,
+    });
     await notice.getByRole("button", { name: /^Undo/ }).click();
-    await expect.poll(async () => (await readTask(fixture, first)).ownerId).toBeNull();
-    expect((await readTask(fixture, child)).ownerId).toBeNull();
+    await expect.poll(async () => (await readTask(fixture, first)).assignee).toBeNull();
+    expect((await readTask(fixture, child)).assignee).toBeNull();
 
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
@@ -201,45 +204,45 @@ async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform
         title: "Fix Safari pay click",
         statusId: "status_in_review",
         priority: "high",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         labelIds: ["bug", "safari"],
       }),
       createTask(fixture, {
         title: "Safari checkout fixes",
         statusId: "status_in_progress",
         priority: "high",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         labelIds: ["bug", "checkout", "safari"],
       }),
       createTask(fixture, {
         title: "Refund flow for partial captures",
         statusId: "status_in_progress",
         priority: "high",
-        ownerId: fixture.owner.accountId,
+        assignee: { kind: "member", accountId: fixture.owner.accountId },
         labelIds: ["feature", "checkout", "payouts", "refund"],
       }),
       createTask(fixture, {
         title: "Apple Pay on web checkout",
         priority: "high",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         labelIds: ["feature", "checkout"],
       }),
       createTask(fixture, {
         title: "Safari 16 Apple Pay sheet fallback",
         priority: "medium",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         labelIds: ["bug", "reproduction", "safari"],
       }),
       createTask(fixture, {
         title: "Reconcile failed payouts",
         priority: "medium",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
         labelIds: ["bug", "payouts"],
       }),
       createTask(fixture, {
         title: "Remove the legacy coupon table",
         priority: "low",
-        ownerId: fixture.member.accountId,
+        assignee: { kind: "member", accountId: fixture.member.accountId },
       }),
       createTask(fixture, {
         title: "Saved cards for returning customers",
