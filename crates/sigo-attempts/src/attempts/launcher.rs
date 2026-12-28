@@ -59,9 +59,10 @@ impl AttemptExecutor for AttemptLauncher {
             AttemptEffect::StartTerminal {
                 terminal,
                 directory,
+                dispatch,
             } => Box::pin(async move {
                 let attempt = terminal.label().clone();
-                match self.start(effect, &attempt, directory).await {
+                match self.start(effect, &attempt, directory, dispatch).await {
                     Ok(()) => EffectOutcome::Saw(SystemEvent::Started { attempt }),
                     Err(NotStarted::Failed(reason)) => {
                         EffectOutcome::Saw(SystemEvent::StartFailed { attempt, reason })
@@ -132,6 +133,7 @@ impl AttemptLauncher {
         effect: &PendingEffect,
         attempt: &AttemptId,
         directory: &WorkDirectory,
+        dispatch: &crate::DispatchSource,
     ) -> Result<(), NotStarted> {
         let earlier = self.attempts.launch_of(attempt).await.map_err(wait_for)?;
         let core = match &earlier {
@@ -152,7 +154,20 @@ impl AttemptLauncher {
             return watch_start(&core, &found.address).await;
         }
 
-        let (task, feedback, driver) = self.asked_of(effect, attempt).await.map_err(wait_for)?;
+        let (task, feedback) = self.asked_of(effect, attempt).await.map_err(wait_for)?;
+        let (bot_id, driver) = match dispatch {
+            crate::DispatchSource::Original { bot, agent_driver } => (bot, agent_driver.clone()),
+            crate::DispatchSource::Assignee => {
+                let id = effect.bot().map_err(wait_for)?;
+                let profile = self
+                    .profiles
+                    .profile(id)
+                    .await
+                    .map_err(wait_for)?
+                    .ok_or_else(|| wait_for(AttemptsError::NotFound))?;
+                (id, profile.agent_driver)
+            }
+        };
         let agent = Agent::of_driver(&driver).ok_or_else(|| {
             NotStarted::Failed(
                 "Sigo can start only Claude Code or Codex for a Task. Choose one of them as the \
@@ -218,10 +233,7 @@ impl AttemptLauncher {
             .map_err(wait_for)?;
 
         let mut labels = BTreeMap::from([
-            (
-                SIGO_BOT_LABEL.to_owned(),
-                effect.bot().map_err(wait_for)?.to_string(),
-            ),
+            (SIGO_BOT_LABEL.to_owned(), bot_id.to_string()),
             (
                 SIGO_BOT_ATTEMPT_LABEL.to_owned(),
                 attempt.as_str().to_owned(),
@@ -336,19 +348,13 @@ impl AttemptLauncher {
         Ok(snapshot(&self.state_dir, directory, &name, SNAPSHOT_TIMEOUT).await)
     }
 
-    /// What the Attempt asks for, what earlier agents were asked to change, and the coding agent of
-    /// its Bot.
+    /// What the Attempt asks for and what earlier agents were asked to change.
     async fn asked_of(
         &self,
         effect: &PendingEffect,
         attempt: &AttemptId,
-    ) -> Result<(TaskRequirements, Vec<String>, String), AttemptsError> {
+    ) -> Result<(TaskRequirements, Vec<String>), AttemptsError> {
         let requirements = self.attempts.requirements_of(&effect.task, attempt).await?;
-        let bot = self
-            .profiles
-            .profile(effect.bot()?)
-            .await?
-            .ok_or(AttemptsError::NotFound)?;
         let task = effect.task.clone();
         let feedback = self
             .attempts
@@ -357,7 +363,7 @@ impl AttemptLauncher {
                 Attempts::feedback_of(conn, &work.attempts)
             })
             .await?;
-        Ok((requirements, feedback, bot.agent_driver))
+        Ok((requirements, feedback))
     }
 
     async fn store_terminal(

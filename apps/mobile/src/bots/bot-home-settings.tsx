@@ -161,18 +161,24 @@ export function BotHomeSettings({
           {bot.status === "paused" ? "Resume Bot" : "Pause Bot"}
         </Button>
         {confirmDelete ? (
-          <View className="flex-row gap-2">
-            <Button variant="secondary" full onPress={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              full
-              testID="bot-home-delete-confirm"
-              onPress={() => void change("actions", `delete ${bot.name}`, onDeleteBot)}
-            >
-              Confirm delete
-            </Button>
+          <View className="gap-2">
+            <Text testID="bot-home-delete-description" className="text-body text-fg-muted">
+              Its Tasks are assigned to you. Work in progress continues. Its conversation and memory
+              are deleted.
+            </Text>
+            <View className="flex-row gap-2">
+              <Button variant="secondary" full onPress={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                full
+                testID="bot-home-delete-confirm"
+                onPress={() => void change("actions", `delete ${bot.name}`, onDeleteBot)}
+              >
+                Confirm delete
+              </Button>
+            </View>
           </View>
         ) : (
           <Button

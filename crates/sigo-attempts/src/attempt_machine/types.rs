@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 pub use sigo_tasks::{DeliveryRevision, ReviewStatus, RevisionNumber, TaskOutcome};
 pub use sigo_types::id::{AttemptId, EvidenceId};
-use sigo_types::id::{ChatRequestId, CliSessionId, IdError, TerminalRef};
+use sigo_types::id::{BotId, ChatRequestId, CliSessionId, IdError, TerminalRef};
 use thiserror::Error;
 
 /// Times the Bot may send work back before a person sees it.
@@ -604,6 +604,15 @@ pub enum TaskDisplay {
     Canceled,
 }
 
+/// A Bot normally supplies the driver at launch. If it was deleted while the launch
+/// waited, the original dispatcher identifies the terminal and supplies the driver.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DispatchSource {
+    Assignee,
+    Original { bot: BotId, agent_driver: String },
+}
+
 /// Something to carry out after the transition is stored. Each can be checked before it is
 /// repeated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -614,6 +623,7 @@ pub enum AttemptEffect {
     StartTerminal {
         terminal: BotTerminal,
         directory: WorkDirectory,
+        dispatch: DispatchSource,
     },
     /// Type the Task's requirements at the agent's next empty input.
     GiveRequirements {

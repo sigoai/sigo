@@ -694,6 +694,7 @@ fn start_terminal(
     Ok(vec![AttemptEffect::StartTerminal {
         terminal,
         directory,
+        dispatch: super::types::DispatchSource::Assignee,
     }])
 }
 

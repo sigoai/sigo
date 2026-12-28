@@ -270,6 +270,16 @@ impl LocalTasks {
         Ok(())
     }
 
+    /// Release the remaining Tasks of a deleted Bot, including closed Tasks and those
+    /// without work. Open work must first go through the Attempt handover.
+    pub fn release_bot(conn: &Connection, bot: &BotId) -> Result<(), LocalTaskError> {
+        conn.execute(
+            "UPDATE task_tasks SET assignee_bot = NULL WHERE assignee_bot = ?1",
+            [bot.as_str()],
+        )?;
+        Ok(())
+    }
+
     /// What the Task asked for at `version`, also after later edits.
     pub fn requirements(
         &self,

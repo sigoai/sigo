@@ -147,6 +147,19 @@ impl Foreman {
         listed.await.unwrap().tasks.remove(0)
     }
 
+    async fn personal_task(&self) -> LocalTask {
+        let mut tasks = self
+            .client
+            .list_local_tasks(&ListLocalTasksRequest::default(), RpcCallOptions::default())
+            .await
+            .unwrap()
+            .tasks;
+        assert_eq!(tasks.len(), 1);
+        let task = tasks.remove(0);
+        assert!(task.bot_id.is_empty());
+        task
+    }
+
     /// The Task once its last Attempt is in `state`.
     async fn until(&self, state: TaskAttemptState) -> LocalTask {
         eventually(&format!("an Attempt in {state:?}"), async || {
@@ -429,7 +442,7 @@ fn an_effect_that_is_handed_out_again_starts_no_second_agent() {
             let foreman = foreman
                 .restart(&bench, || {
                     let effect = serde_json::json!({
-                        "start_terminal": { "terminal": "a1", "directory": directory }
+                        "start_terminal": { "terminal": "a1", "directory": directory, "dispatch": "assignee" }
                     });
                     let db = rusqlite::Connection::open(db).unwrap();
                     db.execute_batch(
@@ -738,9 +751,9 @@ fn a_terminal_that_an_older_sigo_started_stops_with_its_task() {
 }
 
 #[test]
-fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
+fn deleting_the_last_bot_while_the_core_is_away_leaves_the_terminal_running() {
     isolated(
-        a_bot_is_deleted_only_once_its_terminals_are_stopped,
+        deleting_the_last_bot_while_the_core_is_away_leaves_the_terminal_running,
         async |bench| {
             let foreman = Foreman::new(&bench).await;
             let agent = bench.next_agent([Step::Quiet]);
@@ -749,18 +762,46 @@ fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
                 .await;
             agent.event("quiet").await;
             foreman.until(TaskAttemptState::Running).await;
-
-            // A new service has no session to the core that it could still use.
             let mut away = None;
             let foreman = foreman
                 .restart(&bench, || away = Some(CoreAway::new()))
                 .await;
-            assert_eq!(code(foreman.delete_bot().await), "core_unavailable");
-            assert_eq!(foreman.show().await.state(), LocalTaskState::Canceled);
-
-            drop(away);
             foreman.delete_bot().await.unwrap();
-            assert_eq!(terminal_of(&bench, "a1")["state"], "finished");
+            drop(away);
+            let foreman = foreman.restart(&bench, || {}).await;
+            let personal = foreman.personal_task().await;
+            assert_eq!(personal.attempts[0].id, "a1");
+            assert_eq!(personal.attempts[0].state(), TaskAttemptState::Running);
+            assert_eq!(terminal_of(&bench, "a1")["state"], "live");
+            assert_eq!(foreman.cancel().await.state(), LocalTaskState::Canceled);
+            until_finished(&bench, "a1").await;
+            foreman.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_queued_attempt_starts_after_its_bot_is_deleted() {
+    isolated(
+        a_queued_attempt_starts_after_its_bot_is_deleted,
+        async |bench| {
+            let away = CoreAway::new();
+            let foreman = Foreman::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            foreman
+                .dispatch("a1", WorkDirectory::Named(bench.repo("app")))
+                .await;
+            assert_eq!(
+                foreman.until_core(false).await.attempts[0].state(),
+                TaskAttemptState::Queued
+            );
+            foreman.delete_bot().await.unwrap();
+            let foreman = foreman.restart(&bench, || drop(away)).await;
+            agent.event("started").await;
+            let personal = foreman.personal_task().await;
+            assert_eq!(personal.attempts[0].id, "a1");
+            foreman.cancel().await;
+            until_finished(&bench, "a1").await;
             foreman.stop().await;
         },
     );

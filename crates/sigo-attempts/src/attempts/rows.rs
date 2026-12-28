@@ -331,6 +331,7 @@ impl Rows<'_> {
             if let AttemptEffect::StartTerminal {
                 terminal,
                 directory,
+                ..
             } = effect
             {
                 self.conn.execute(

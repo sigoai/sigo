@@ -104,6 +104,9 @@ describe("Bot home says when a change did not land", () => {
     await act(async () => byTestId(root, "bot-home-pause-toggle").props.onPress());
     expect(byTestId(root, "bot-home-settings-error").props.children).toContain("pause Iris");
     act(() => byTestId(root, "bot-home-delete-button").props.onPress());
+    expect(byTestId(root, "bot-home-delete-description").props.children).toContain(
+      "Its Tasks are assigned to you. Work in progress continues.",
+    );
     await act(async () => byTestId(root, "bot-home-delete-confirm").props.onPress());
     expect(byTestId(root, "bot-home-settings-error").props.children).toContain("delete Iris");
 

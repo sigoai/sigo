@@ -133,6 +133,9 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     expect(onDelete).not.toHaveBeenCalled();
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm.textContent).toContain("Delete Iris?");
+    expect(confirm.textContent).toContain(
+      "Its Tasks are assigned to you. Work in progress continues.",
+    );
     await user.click(screen.getByRole("button", { name: "Delete Bot" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
   });

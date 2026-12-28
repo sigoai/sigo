@@ -6,12 +6,12 @@ use std::time::Duration;
 use serde_json::json;
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CheckLendableRequest,
-    CheckLendableResponse, CreateBotRequest, CreateBotResponse, LendTerminalRequest,
-    LendTerminalResponse, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
-    LocalTask, LocalTaskState, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
-    TakeBackTerminalRequest, TakeBackTerminalResponse, TaskAttemptState,
-    bots_service::methods as bots_methods,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, AgentRequestState, BotAvatar,
+    CheckLendableRequest, CheckLendableResponse, CreateBotRequest, CreateBotResponse,
+    DeleteBotRequest, DeleteBotResponse, LendTerminalRequest, LendTerminalResponse,
+    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
+    RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse, TakeBackTerminalRequest,
+    TakeBackTerminalResponse, TaskAttemptState, bots_service::methods as bots_methods,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -123,6 +123,92 @@ fn creates(repository: &Path) -> Reply {
             json!({ "title": "Fix the login page", "repository": repository }),
         )
         .say("On it.")
+}
+
+#[test]
+fn deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart() {
+    isolated(
+        deleting_the_last_bot_hands_the_live_question_to_the_owner_across_restart,
+        async |bench| {
+            let state_dir = bench.state_dir();
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&state_dir).await;
+            detect_brain(&local).await;
+            let bot = create_bot(&local).await;
+            let agent = bench.next_agent([
+                Step::ask("Which browser?", &["Firefox", "Safari"]),
+                Step::report_done("Tested Safari"),
+                Step::Stop,
+            ]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let judge = bench.brain_replies(&Reply::when("Which browser?").hang());
+            say(&local, &bot, "Fix the login page").await;
+            agent.event("asked").await;
+            judge.event("prompted").await;
+            let working = task(&local, &bot, "the agent at work", |task| {
+                task.attempts[0].state() == TaskAttemptState::Running
+                    && task
+                        .agent_requests
+                        .iter()
+                        .any(|request| request.state() == AgentRequestState::WithBot)
+            })
+            .await;
+            let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+            let deleted: DeleteBotResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::DELETE_BOT,
+                    &DeleteBotRequest { bot_id: bot },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert!(deleted.deleted);
+            local.close();
+            daemon.stop();
+
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&state_dir).await;
+            let personal = task(&local, "", "work without a Bot", |task| {
+                task.attempts[0].state() == TaskAttemptState::Running
+            })
+            .await;
+            assert_eq!(personal.id, working.id);
+            assert_eq!(personal.attempts[0].id, working.attempts[0].id);
+            assert!(personal.bot_id.is_empty());
+            assert!(personal.open_decisions.is_empty());
+            assert!(personal.agent_requests.is_empty());
+            assert_eq!(bench.terminal(&address)["state"], "live");
+            bench.hc(&["keys", &address, "2"]);
+            assert_eq!(agent.event("answered").await["label"], "Safari");
+            let shown = task(&local, "", "the owner's Review", |task| {
+                task.state() == LocalTaskState::NeedsYou
+            })
+            .await;
+            assert_eq!(shown.revisions.len(), 1);
+            assert_eq!(shown.revisions[0].summary, "Tested Safari");
+            let accepted: AcceptDeliveryResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::ACCEPT_DELIVERY,
+                    &AcceptDeliveryRequest {
+                        task_id: shown.id,
+                        revision: 1,
+                        operation_id: "by-owner".to_owned(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(accepted.task.unwrap().state(), LocalTaskState::Done);
+            eventually("the Bot terminal to stop", async || {
+                (bench.terminal(&address)["state"] == "finished").then_some(())
+            })
+            .await;
+            local.close();
+            daemon.stop();
+        },
+    );
 }
 
 #[test]

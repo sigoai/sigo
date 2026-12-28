@@ -459,27 +459,11 @@ impl BotsServiceState {
         Ok(bot)
     }
 
-    /// Ends the work of a Bot that is about to be deleted and stops the terminals it started.
-    pub(crate) async fn stop_bot_terminals(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
-        let (Ok(work), Some(executor)) = (&self.local_tasks, &self.attempt_executor) else {
-            return Ok(());
-        };
-        for task in work.end_work_of(bot_id).await? {
-            work.attempts.carry_out(&task, &**executor).await?;
-        }
-        Ok(())
-    }
-
     pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
-        let deleted = match &self.local_tasks {
-            Ok(work) => work.delete_bot(bot_id, self.migration.clone()).await?,
-            Err(_) => {
-                self.core
-                    .bot_store
-                    .delete_with_extensions(bot_id, self.migration.clone())
-                    .await?
-            }
-        };
+        let deleted = self
+            .local_tasks()?
+            .delete_bot(bot_id, self.migration.clone())
+            .await?;
         if !deleted {
             return Err(AttemptsError::Task(BotError::NotFound.into_domain_error()));
         }
