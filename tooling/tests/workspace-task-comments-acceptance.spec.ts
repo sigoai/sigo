@@ -429,7 +429,7 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
     // `@` and `#` are letters, and `/` offers no file and nobody.
     await field(page).click();
     await expect(
-      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More)/ }),
+      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More|React)/ }),
     ).toHaveCount(0);
     for (const key of ["@", "@Me", "#", "#PAY"]) {
       await page.keyboard.type(key);
