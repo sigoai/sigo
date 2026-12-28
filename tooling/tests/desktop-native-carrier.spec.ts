@@ -40,6 +40,7 @@ import {
   type FakeConnectorService,
 } from "./fake-connector-service.ts";
 import { compiledSigo, runDevices, trustNewDevices } from "./host-daemon-fixture.ts";
+import { placeIcon } from "./web-shell-page.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
 // 1. S1 real-core `@desktop-native` DP-137: Bots, Routines, and Connectors operate
@@ -570,9 +571,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await routeGitHub(page, github);
     await page.goto(site.entry);
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(placeIcon(page, "Bots")).toBeVisible({ timeout: 20_000 });
     const bearer = await page.evaluate(() => {
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);

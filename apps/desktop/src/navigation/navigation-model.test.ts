@@ -141,7 +141,7 @@ function onReturn(
 }
 
 const here = { ...bots, newBotRoute: "/?bot=new&env=mac" };
-const nobody = { ...here, bots: [], firstBot: undefined };
+const nobody = { ...here, bots: [] };
 
 test("the app opens on the page it was left on", () => {
   const left = { bots: "/?bot=iris&env=mac", workspaces: "/?workspaces=pay&task=PAY-1" };
