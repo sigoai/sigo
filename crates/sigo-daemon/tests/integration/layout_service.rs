@@ -627,3 +627,130 @@ async fn the_plain_name_of_an_agent_starts_it_with_what_its_chat_needs() {
     daemon.stop().await;
     let _ = fs::remove_dir_all(&state_dir);
 }
+
+fn run_git(cwd: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .current_dir(cwd)
+        .status()
+        .expect("run git");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+/// Git that hangs, as on a busy computer, must not hold the layout: `ReadLayout` answers, and
+/// `WatchLayout` sends the repository once Git is through.
+#[tokio::test]
+async fn layout_is_read_while_git_hangs_and_the_repository_follows_on_real_core() {
+    let Some(hc) = find_hc() else {
+        return;
+    };
+    let core = IsolatedHc::start(hc);
+    let state_dir = temp_dir("sigo-layout-git-state");
+    let repo = core.root.join("repo");
+    fs::create_dir(&repo).unwrap();
+    run_git(&repo, &["init", "-q", "-b", "main"]);
+    run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    // Git blocks on the FIFO that its config includes.
+    let gate = core.root.join("gate");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&gate)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let config = repo.join(".git/config");
+    let plain_config = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!("{plain_config}[include]\n\tpath = {}\n", gate.display()),
+    )
+    .unwrap();
+
+    let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
+        .await
+        .expect("connect core");
+    let core_id = core_session.core_id().to_string();
+    let doc = json!({
+        "x-herdr-version": 3,
+        "spaces": [{ "id": "sp1", "name": "repo", "folder": repo.to_string_lossy(), "tabs": [] }],
+        "focus": { "space": "sp1" }
+    });
+    core_session
+        .doc_set("herdr-app", 0, doc)
+        .await
+        .expect("seed herdr-app");
+    let daemon = start_host(&core, &state_dir).await;
+    let (session, rpc) = connect_rpc(&daemon.socket_path).await;
+
+    let started = std::time::Instant::now();
+    let read: ReadLayoutResponse = rpc
+        .unary(
+            layout_methods::READ_LAYOUT,
+            &ReadLayoutRequest {
+                core_id: core_id.clone(),
+                create_operation_id: None,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("ReadLayout while Git hangs");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "ReadLayout waited {:?} for Git",
+        started.elapsed()
+    );
+    assert_eq!(read.snapshot.expect("snapshot").version, 1);
+    assert_eq!(read.pending_repositories, ["sp1"]);
+
+    let mut watch = rpc
+        .open_call(layout_methods::WATCH_LAYOUT, RpcCallOptions::default())
+        .expect("WatchLayout");
+    watch
+        .send_request(&WatchLayoutRequest {
+            core_ids: vec![core_id],
+            resume_cursor: None,
+        })
+        .await
+        .expect("send WatchLayoutRequest");
+    watch.close_requests();
+    let first = tokio::time::timeout(
+        Duration::from_secs(3),
+        watch.recv_response::<WatchLayoutResponse>(),
+    )
+    .await
+    .expect("the first frame does not wait for Git")
+    .expect("first frame ok")
+    .expect("first frame");
+    assert_eq!(first.pending_repositories, ["sp1"]);
+
+    // Lets the Git that waits go on, and every later one read an empty file.
+    let open_gate = gate.clone();
+    tokio::task::spawn_blocking(move || {
+        let writer = fs::OpenOptions::new().write(true).open(&open_gate).unwrap();
+        let empty = open_gate.with_extension("empty");
+        fs::write(&empty, "").unwrap();
+        fs::rename(&empty, &open_gate).unwrap();
+        drop(writer);
+    })
+    .await
+    .unwrap();
+
+    let followed = tokio::time::timeout(
+        Duration::from_secs(20),
+        watch.recv_response::<WatchLayoutResponse>(),
+    )
+    .await
+    .expect("the repository follows")
+    .expect("second frame ok")
+    .expect("second frame");
+    assert_eq!(followed.pending_repositories, Vec::<String>::new());
+    let repository: Value = serde_json::from_str(&followed.repositories_json["sp1"]).unwrap();
+    assert_eq!(repository["branch"], "main");
+
+    session.close("test done");
+    core_session.close("test done");
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(&state_dir);
+}

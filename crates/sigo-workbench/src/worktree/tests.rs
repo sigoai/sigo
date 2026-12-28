@@ -30,6 +30,88 @@ fn run_git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// Reads the folders of `doc` and waits for Git, however busy this computer is.
+async fn settled_repositories(doc: &Value) -> HashMap<String, String> {
+    let reads = RepositoryReads::default();
+    let first = reads.refresh(Some(doc), &HashMap::new()).await;
+    let last = if first.settled {
+        first
+    } else {
+        settle(&reads, doc).await
+    };
+    assert_eq!(last.pending, Vec::<String>::new());
+    last.repositories_json
+}
+
+async fn settle(reads: &RepositoryReads, doc: &Value) -> RepositoryProjection {
+    let settled = async {
+        loop {
+            let known = reads.known(Some(doc), &HashMap::new());
+            if known.settled {
+                return known;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(40), settled)
+        .await
+        .expect("Git reads finish")
+}
+
+/// Git waits on a FIFO in the config of `stuck`, as it waits for a busy disk.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_where_git_hangs_does_not_hold_the_layout() {
+    let root = temp_dir("sigo-wt-stuck");
+    let stuck = root.join("stuck");
+    run_git(
+        &root,
+        &["init", "-q", "-b", "main", stuck.to_str().unwrap()],
+    );
+    fs::write(stuck.join("a.txt"), "a\n").unwrap();
+    run_git(&stuck, &["add", "a.txt"]);
+    run_git(&stuck, &["commit", "-q", "-m", "init"]);
+    let fifo = root.join("fifo");
+    assert!(
+        StdCommand::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let config = stuck.join(".git/config");
+    let plain_config = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!("{plain_config}[include]\n\tpath = {}\n", fifo.display()),
+    )
+    .unwrap();
+    let doc = serde_json::json!({
+        "spaces": [{ "id": "sp-stuck", "folder": stuck.to_str().unwrap(), "tabs": [] }]
+    });
+
+    let reads = RepositoryReads::default();
+    let started = Instant::now();
+    let first = reads.refresh(Some(&doc), &HashMap::new()).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the answer waited {:?} for Git",
+        started.elapsed()
+    );
+    assert_eq!(first.pending, ["sp-stuck"]);
+    assert!(!first.settled);
+
+    // A request made after the repair shares the running read and gets the read after it.
+    fs::write(&config, plain_config).unwrap();
+    reads.refresh(Some(&doc), &HashMap::new()).await;
+    let last = settle(&reads, &doc).await;
+    assert_eq!(last.pending, Vec::<String>::new());
+    let projected: Value = serde_json::from_str(&last.repositories_json["sp-stuck"]).unwrap();
+    assert_eq!(projected["branch"], "main");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[tokio::test]
 async fn hardened_add_new_worktree_blocks_hooks_and_resolves_from_linked_worktree() {
     let root = temp_dir("sigo-wt-hardened");
@@ -93,8 +175,7 @@ async fn hardened_add_new_worktree_blocks_hooks_and_resolves_from_linked_worktre
             }
         ]
     });
-    let (repos, pending) = project_space_repositories(Some(&doc), &HashMap::new()).await;
-    assert_eq!(pending, Vec::<String>::new());
+    let repos = settled_repositories(&doc).await;
     let main_proj: Value = serde_json::from_str(&repos["sp-main"]).unwrap();
     assert_eq!(main_proj["branch"], "main");
     assert_eq!(main_proj["checkout"]["linked"], false);
@@ -384,7 +465,7 @@ async fn an_embedded_bare_repository_is_no_place_and_a_bare_main_repository_keep
     );
     let tree = tree.to_str().unwrap();
     let doc = serde_json::json!({ "spaces": [{ "id": "sp", "folder": tree, "tabs": [] }] });
-    let (repos, _) = project_space_repositories(Some(&doc), &HashMap::new()).await;
+    let repos = settled_repositories(&doc).await;
     let projected: Value = serde_json::from_str(&repos["sp"]).unwrap();
     assert_eq!(projected["checkout"]["branch"], "topic");
 

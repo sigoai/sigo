@@ -20,6 +20,7 @@ use super::{
     route_terminal_address, run_session_terminal, select_machine_by_id, settled_response,
     strip_machine_address, terminal_created_response, watch, write_layout_doc,
 };
+use crate::worktree::RepositoryReads;
 use sigo_types::id::{CoreId, LayoutIntentId, TerminalId};
 
 impl LayoutManager {
@@ -30,6 +31,7 @@ impl LayoutManager {
             feeds: Arc::new(StdMutex::new(HashMap::new())),
             topic_replays: Arc::new(StdMutex::new(HashMap::new())),
             creates: Arc::new(StdMutex::new(HashMap::new())),
+            repositories: RepositoryReads::default(),
         }
     }
 

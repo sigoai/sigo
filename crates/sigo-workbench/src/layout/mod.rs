@@ -39,6 +39,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use crate::config::{Config, DocInvalidationReason};
+use crate::worktree::{RepositoryProjection, RepositoryReads};
 
 const HERDR_SPACE_LABEL: &str = "herdr.space";
 const HERDR_TAB_LABEL: &str = "herdr.tab";
@@ -288,6 +289,7 @@ pub struct LayoutManager {
     feeds: Arc<StdMutex<HashMap<CoreId, Arc<CoreLayoutFeed>>>>,
     topic_replays: Arc<StdMutex<HashMap<Vec<CoreId>, LayoutTopicReplay>>>,
     creates: Arc<StdMutex<HashMap<(CoreId, LayoutIntentId), CreateProgress>>>,
+    repositories: RepositoryReads,
 }
 
 #[derive(Clone)]
