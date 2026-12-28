@@ -156,3 +156,40 @@ it("has a text in one place when it comes back before the outbox had it", () => 
   expect(textOf(drafts)).toBe("Refused");
   expect(drafts.sending()).toEqual([]);
 });
+
+it("puts a refused text back with its files, and they stay the last lines", () => {
+  const drafts = taskCommentDrafts(scope);
+  const line = (id: string) => `[${id}.zip](/v1/workspaces/ws/attachments/${id}-of-comment "1 KB")`;
+  drafts.write("task:pay-41", "pay-41", `Typed since\n\n${line("new")}`);
+  drafts.giveBack({
+    mutationId: "refused",
+    target: "task:pay-41",
+    taskId: "pay-41",
+    text: `Refused\n\n${line("old")}`,
+    problem: "Not posted.",
+  });
+  drafts.giveBack({
+    mutationId: "refused-later",
+    target: "task:pay-41",
+    taskId: "pay-41",
+    text: line("later"),
+    problem: "Not posted.",
+  });
+  expect(drafts.getState()["task:pay-41"]?.text).toBe(
+    ["Refused", "Typed since", line("new"), line("old"), line("later")].join("\n\n"),
+  );
+});
+
+it("stops what is still uploading when the person signs out", () => {
+  const drafts = taskCommentDrafts(scope);
+  const onDone = vi.fn();
+  drafts.uploads.start(
+    "task:pay-41",
+    new File(["x"], "a.zip"),
+    () => new Promise(() => {}),
+    onDone,
+  );
+  expect(taskCommentDrafts(scope).uploads.getState()).toHaveLength(1);
+  clearAllTaskCommentDrafts(serviceOrigin);
+  expect(drafts.uploads.getState()).toEqual([]);
+});

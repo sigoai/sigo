@@ -3,6 +3,11 @@ import { useStore } from "@sigo/state/react";
 import { uuidv7 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
+import {
+  joinCommentAttachments,
+  splitCommentAttachments,
+} from "../comments/comment-attachments.ts";
+import { createCommentUploads, type CommentUploads } from "../comments/comment-uploads.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // Comments that are being written on this device (decision 0215, ADR-0112). One value holds all drafts of one person in
@@ -71,6 +76,8 @@ export interface TaskCommentDraftStore extends Pick<
   PersistedStore<TaskCommentDrafts>,
   "getState" | "getInitialState" | "subscribe"
 > {
+  /** The files on their way to a field. A draft has them once they are at the Service. */
+  readonly uploads: CommentUploads;
   /** Keeps what a field holds. Empty text removes the draft. */
   write(target: TaskCommentDraftTarget, taskId: string, text: string): void;
   /** Lets go of a draft, whatever field it had. */
@@ -101,6 +108,7 @@ const draftStorage: SyncKeyValueStorage = {
 };
 
 const stores = new Map<string, PersistedStore<StoredTaskComments>>();
+const uploadsOf = new Map<string, CommentUploads>();
 
 function persistedDrafts(scope: TaskCommentDraftScope): {
   readonly name: string;
@@ -136,13 +144,19 @@ function withReturned(
   before: TaskCommentDraft | undefined,
   { mutationId, taskId, text, problem }: ReturnedTaskComment,
 ): TaskCommentDraft {
-  const earlier = before?.text.slice(0, before.returned?.length ?? 0) ?? "";
-  const typed = before?.text.slice(earlier.length).replace(/^\n+/, "") ?? "";
-  const returned = earlier ? `${earlier}\n\n${text}` : text;
+  // The files of both stay the last lines of the draft.
+  const back = splitCommentAttachments(text);
+  const held = splitCommentAttachments(before?.text ?? "");
+  const earlier = held.text.slice(0, before?.returned?.length ?? 0);
+  const typed = held.text.slice(earlier.length).replace(/^\n+/, "");
+  const returned = [earlier, back.text].filter(Boolean).join("\n\n");
   return {
     id: before?.id ?? uuidv7(),
     taskId: before?.taskId ?? taskId,
-    text: typed ? `${returned}\n\n${typed}` : returned,
+    text: joinCommentAttachments([returned, typed].filter(Boolean).join("\n\n"), [
+      ...held.attachments,
+      ...back.attachments,
+    ]),
     returned: {
       mutationIds: [...(before?.returned?.mutationIds ?? []), mutationId],
       length: returned.length,
@@ -170,6 +184,8 @@ function without(sending: readonly SendingTaskComment[], id: string): SendingTas
 /** The drafts of one person in one Workspace. The same scope always gives the same drafts. */
 export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraftStore {
   const { name, store } = persistedDrafts(scope);
+  const uploads = uploadsOf.get(name) ?? createCommentUploads();
+  uploadsOf.set(name, uploads);
   function keep(next: StoredTaskComments): void {
     if (Object.keys(next.drafts).length > 0 || next.sending.length > 0) store.setState(next);
     else store.clear();
@@ -180,6 +196,7 @@ export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraf
     if (before) keep({ drafts: others, sending });
   }
   return {
+    uploads,
     getState: () => store.getState().drafts,
     getInitialState: () => store.getInitialState().drafts,
     subscribe: (listener) =>
@@ -228,6 +245,8 @@ export function useTaskCommentDraft(
 }
 
 function clearDrafts(prefix: string): void {
+  // What is still on its way must not become a draft again.
+  for (const [name, uploads] of uploadsOf) if (name.startsWith(prefix)) uploads.stop();
   // Text that storage refused is only in its store.
   const names = new Set(stores.keys());
   try {

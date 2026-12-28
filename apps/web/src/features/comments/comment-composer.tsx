@@ -10,6 +10,8 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent,
+  type DragEvent,
   type FocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -20,6 +22,15 @@ import { collabCodeHighlightPluginKey } from "../documents/collab-code-highlight
 import { DocumentSlashMenu } from "../documents/document-slash-menu.tsx";
 import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../tasks/task-undo-stack.ts";
+import {
+  AttachButton,
+  AttachmentPicker,
+  CommentAttachmentRows,
+  pastedFiles,
+  uploadsProblem,
+  type CommentAttachmentField,
+} from "./comment-attachment-field.tsx";
+import { joinCommentAttachments, splitCommentAttachments } from "./comment-attachments.ts";
 import { commentMarkdown } from "./comment-text.ts";
 
 export interface CommentComposerProps {
@@ -35,6 +46,8 @@ export interface CommentComposerProps {
   readonly onCancel?: (() => void) | undefined;
   /** Why the text was not posted. */
   readonly problem?: string | undefined;
+  /** Takes files. The ones that are there are the last lines of `value`. */
+  readonly attachments?: CommentAttachmentField | undefined;
   readonly autoFocus?: boolean | undefined;
 }
 
@@ -60,6 +73,11 @@ function insertBefore(editor: Editor, markdown: string) {
   );
 }
 
+/** Without this the browser does not let go of a file here. */
+function allowFiles(event: DragEvent<HTMLDivElement>) {
+  if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+}
+
 /** The field for a comment, a reply, or an edit, for one person (TaskActivity board, decision 0215). */
 export function CommentComposer({
   label,
@@ -69,25 +87,65 @@ export function CommentComposer({
   onSubmit,
   onCancel,
   problem,
+  attachments: files,
   autoFocus = false,
 }: CommentComposerProps) {
+  const { text, attachments } = splitCommentAttachments(value);
+  const uploads = files?.uploads ?? [];
   const container = useRef<HTMLDivElement>(null);
   const problemId = useId();
   const [focused, setFocused] = useState(false);
   const [inTable, setInTable] = useState(false);
-  const slash = useSlashMenu({ containerRef: container });
+  const picker = useRef<HTMLInputElement>(null);
+  const pick = () => picker.current?.click();
+  const slash = useSlashMenu({
+    containerRef: container,
+    ...(files && { onPickImage: pick }),
+  });
   /** The text the editor holds, which `value` follows a render later. */
-  const held = useRef(value);
+  const held = useRef(text);
+  const attached = useRef(attachments);
+  /** Why some files were left out. */
+  const [leftOut, setLeftOut] = useState<string>();
+  /** The uploads that somebody did not want to wait for. */
+  const [hurried, setHurried] = useState<readonly number[]>([]);
+  const waitsFor = uploads.some(({ id }) => hurried.includes(id))
+    ? uploadsProblem(uploads)
+    : undefined;
 
   const length = value.trim().length;
   const excess = length - MAX_TASK_COMMENT_LENGTH;
-  const sendable = length > 0 && excess <= 0;
-  const open = focused || length > 0;
+  const sendable = (length > 0 || uploads.length > 0) && excess <= 0;
+  const open = focused || length > 0 || uploads.length > 0;
 
   function submit() {
-    const markdown = held.current.trim();
+    if (uploads.length > 0) {
+      setHurried(uploads.map(({ id }) => id));
+      return;
+    }
+    const markdown = joinCommentAttachments(held.current.trim(), attached.current);
     if (markdown.length === 0 || markdown.length > MAX_TASK_COMMENT_LENGTH) return;
     onSubmit(markdown);
+  }
+
+  function attach(chosen: readonly File[]) {
+    if (files && chosen.length > 0) setLeftOut(files.attach(chosen));
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLDivElement>) {
+    const pasted = files ? pastedFiles(event.clipboardData) : [];
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    attach(pasted);
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    // A browser opens a dropped file in place of the page, and the text with it.
+    event.preventDefault();
+    event.stopPropagation();
+    attach([...event.dataTransfer.files]);
   }
 
   /**
@@ -122,7 +180,8 @@ export function CommentComposer({
     const markdown = commentMarkdown(editor.state.doc);
     if (markdown === held.current) return;
     held.current = markdown;
-    onValueChange(markdown);
+    setLeftOut(undefined);
+    onValueChange(joinCommentAttachments(markdown, attached.current));
   }
 
   function onSelection(editor: Editor) {
@@ -142,7 +201,7 @@ export function CommentComposer({
   ]);
   const editor = useEditor({
     extensions,
-    ...(value && { content: markdownToProseMirrorJson(value) }),
+    ...(text && { content: markdownToProseMirrorJson(text) }),
     ...(autoFocus && { autofocus: "end" as const }),
     editorProps: {
       attributes: {
@@ -152,12 +211,6 @@ export function CommentComposer({
         "data-slot": "comment-editor",
       },
       handleKeyDown: (_view, event) => handlers.current.onKeyDown(event),
-      handleDrop: (_view, event) => {
-        // A browser opens a dropped file in place of the page, and the text with it.
-        const hasFiles = (event.dataTransfer?.files.length ?? 0) > 0;
-        if (hasFiles) event.preventDefault();
-        return hasFiles;
-      },
     },
     onUpdate: ({ editor: current }) => {
       handlers.current.onChange(current);
@@ -168,13 +221,16 @@ export function CommentComposer({
 
   // Another text came from outside: the draft was sent, discarded, or given back.
   useLayoutEffect(() => {
-    if (!editor || editor.isDestroyed || value === held.current) return;
+    attached.current = splitCommentAttachments(value).attachments;
+    if (!editor || editor.isDestroyed || text === held.current) return;
     const written = held.current;
-    held.current = value;
-    if (written && value.endsWith(written))
-      insertBefore(editor, value.slice(0, -written.length).trimEnd());
-    else replaceText(editor, value);
-  }, [editor, value]);
+    held.current = text;
+    if (written && text.endsWith(written))
+      insertBefore(editor, text.slice(0, -written.length).trimEnd());
+    else replaceText(editor, text);
+  }, [editor, text, value]);
+
+  const said = waitsFor ?? leftOut ?? problem;
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
     if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
@@ -188,7 +244,11 @@ export function CommentComposer({
       onKeyDownCapture={onPostKey}
       onFocus={() => setFocused(true)}
       onBlur={onBlur}
+      onPasteCapture={onPaste}
+      onDragOver={allowFiles}
+      onDropCapture={onDrop}
     >
+      {files && <AttachmentPicker inputRef={picker} onPick={attach} />}
       <div data-open={open} className="sigo-comment-field rounded-row bg-fill-faint">
         {inTable && focused && (
           <div className="px-2 pt-2">
@@ -198,8 +258,23 @@ export function CommentComposer({
         <div className="sigo-collab-editor sigo-comment-text">
           <EditorContent editor={editor} />
         </div>
+        <CommentAttachmentRows
+          attachments={attachments}
+          onRemove={(index) => {
+            onValueChange(joinCommentAttachments(held.current, attachments.toSpliced(index, 1)));
+            editor?.commands.focus();
+          }}
+          uploads={uploads}
+          onRetryUpload={(id) => files?.retry(id)}
+          onRemoveUpload={(id) => {
+            files?.remove(id);
+            editor?.commands.focus();
+          }}
+        />
         {open && (
-          <div className="flex items-center justify-end gap-1.5 p-2">
+          <div className="flex items-center gap-1.5 p-2">
+            {files && <AttachButton onPress={pick} />}
+            <span className="flex-1" />
             {onCancel && (
               <Button variant="ghost" className={BUTTON_CLASS} onClick={onCancel}>
                 Cancel
@@ -209,7 +284,7 @@ export function CommentComposer({
               variant="secondary"
               className={cn(BUTTON_CLASS, "disabled:text-fg-disabled disabled:opacity-100")}
               disabled={!sendable}
-              aria-describedby={excess > 0 || problem ? problemId : undefined}
+              aria-describedby={excess > 0 || said ? problemId : undefined}
               aria-keyshortcuts={isAppleTaskKeyboard ? "Meta+Enter" : "Control+Enter"}
               onClick={() => {
                 submit();
@@ -232,9 +307,9 @@ export function CommentComposer({
           {/* Said once, not again with every key. */}
           <span aria-live="off">{`Remove ${excess.toLocaleString("en-US")}.`}</span>
         </p>
-      ) : problem ? (
+      ) : said ? (
         <p role="alert" id={problemId} className={PROBLEM_CLASS}>
-          {problem}
+          {said}
         </p>
       ) : null}
     </div>

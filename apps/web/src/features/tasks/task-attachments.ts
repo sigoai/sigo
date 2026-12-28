@@ -49,18 +49,14 @@ export function validateAttachmentFile(file: File): string | null {
   return null;
 }
 
-/** Uploads an image attachment to `POST /v1/workspaces/:id/attachments` with upload progress reporting. */
+/** Uploads a file of any type to `POST /v1/workspaces/:id/attachments` with upload progress reporting. */
 export async function uploadWorkspaceAttachment(
   options: UploadWorkspaceAttachmentOptions,
 ): Promise<WorkspaceAttachmentUploadResponse> {
-  const validationError = validateAttachmentFile(options.file);
-  if (validationError) {
-    throw new Error(validationError);
-  }
-
   const token = await options.getToken();
   const url = `${options.serviceOrigin}${workspaceAttachmentUploadPath(options.workspaceId)}`;
   const filename = options.file.name || "pasted-image.png";
+  const contentType = options.file.type || "application/octet-stream";
 
   if (typeof XMLHttpRequest !== "undefined") {
     return new Promise<WorkspaceAttachmentUploadResponse>((resolve, reject) => {
@@ -111,7 +107,7 @@ export async function uploadWorkspaceAttachment(
 
       xhr.open("POST", url);
       xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-      xhr.setRequestHeader("Content-Type", options.file.type);
+      xhr.setRequestHeader("Content-Type", contentType);
       xhr.setRequestHeader("X-Filename", encodeURIComponent(filename));
       xhr.send(options.file);
     });
@@ -121,7 +117,7 @@ export async function uploadWorkspaceAttachment(
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
-      "Content-Type": options.file.type,
+      "Content-Type": contentType,
       "X-Filename": encodeURIComponent(filename),
     },
     body: options.file,
@@ -155,13 +151,17 @@ export function extractWorkspaceAttachmentPath(src: string, serviceOrigin: strin
   return null;
 }
 
-/** Fetches an authenticated Workspace attachment and returns a revocable browser Object URL. */
-export async function fetchWorkspaceAttachmentObjectUrl(options: {
+interface FetchWorkspaceAttachmentOptions {
   readonly serviceOrigin: string;
   readonly attachmentPath: string;
   readonly getToken: () => Promise<string>;
   readonly signal?: AbortSignal | undefined;
-}): Promise<{ readonly objectUrl: string; readonly revoke: () => void }> {
+}
+
+/** Fetches an attachment with the credential of the Account. */
+export async function fetchWorkspaceAttachment(
+  options: FetchWorkspaceAttachmentOptions,
+): Promise<Blob> {
   const token = await options.getToken();
   const response = await fetch(`${options.serviceOrigin}${options.attachmentPath}`, {
     method: "GET",
@@ -171,7 +171,14 @@ export async function fetchWorkspaceAttachmentObjectUrl(options: {
   if (!response.ok) {
     throw new Error(`Attachment unavailable (${String(response.status)}).`);
   }
-  const blob = await response.blob();
+  return response.blob();
+}
+
+/** Fetches an authenticated Workspace attachment and returns a revocable browser Object URL. */
+export async function fetchWorkspaceAttachmentObjectUrl(
+  options: FetchWorkspaceAttachmentOptions,
+): Promise<{ readonly objectUrl: string; readonly revoke: () => void }> {
+  const blob = await fetchWorkspaceAttachment(options);
   const objectUrl = URL.createObjectURL(blob);
   return {
     objectUrl,

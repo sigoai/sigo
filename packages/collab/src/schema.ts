@@ -448,6 +448,7 @@ export {
   formatTaskDescriptionRoomId,
   getCollabSizeStatus,
   isInlineAttachmentType,
+  readAttachmentPath,
   isValidWorkspaceAttachmentId,
   isWithinCollabSizeLimit,
   measureYjsStateBytes,

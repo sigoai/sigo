@@ -53,6 +53,7 @@ import { useTaskDescriptionConversions } from "./use-task-description-conversion
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
 import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
+import { WorkspaceCommentFiles } from "./workspace-comment-files.tsx";
 
 export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
   if (props.sessionOverride) {
@@ -399,7 +400,18 @@ function ActiveWorkspaceTasksSyncProvider({
         }
       : null;
 
-  return <WorkspaceTasksContext value={value}>{children}</WorkspaceTasksContext>;
+  return (
+    <WorkspaceTasksContext value={value}>
+      <WorkspaceCommentFiles
+        serviceOrigin={serviceOrigin}
+        workspaceId={workspaceId ?? ""}
+        getToken={getAuthToken}
+        isOffline={isOffline}
+      >
+        {children}
+      </WorkspaceCommentFiles>
+    </WorkspaceTasksContext>
+  );
 }
 
 export function useWorkspaceTasksSession(): WorkspaceTasksContextValue {

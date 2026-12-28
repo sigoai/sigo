@@ -1,4 +1,3 @@
-import { createStore } from "@sigo/state";
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
@@ -8,16 +7,16 @@ import {
 } from "@sigo/tasks/contract";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { CommentFilesContext } from "../../features/comments/comment-files.ts";
+import type { CommentUpload } from "../../features/comments/comment-uploads.ts";
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
-import type {
-  TaskCommentDraftStore,
-  TaskCommentDrafts,
-} from "../../features/tasks/task-comment-drafts.ts";
+import type { TaskCommentDrafts } from "../../features/tasks/task-comment-drafts.ts";
 import type { PointedComment } from "../../features/tasks/task-comment-thread.tsx";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { CUSTOMER_SEES, FILES, draftsOf } from "./task-activity-files.ts";
 
 // The Activity of a Task (TaskActivity board, decision 0215), at the 680px of the board and with its words.
 
@@ -176,26 +175,19 @@ const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
 const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([REPLY_ID]);
 
-/** Drafts that end with the page. */
-function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
-  const store = createStore<TaskCommentDrafts>(() => initial);
-  return {
-    getState: store.getState,
-    getInitialState: store.getInitialState,
-    subscribe: store.subscribe,
-    write(target, taskId, text) {
-      const { [target]: _before, ...others } = store.getState();
-      store.setState(text ? { ...others, [target]: { id: target, taskId, text } } : others, true);
-    },
-    discard: noop,
-    send: (target, taskId, text) => ({ id: target, target, taskId, text }),
-    sent: noop,
-    sending: () => [],
-    giveBack: () => false,
-  };
-}
-
+const UPLOADING: CommentUpload = {
+  id: 1,
+  target: `task:${TASK.id}`,
+  name: "voiceover.mov",
+  percent: 64,
+  failed: false,
+};
 const NOTHING_WRITTEN: TaskCommentDrafts = {};
+
+const ATTACHED: readonly TaskDiscussionThread[] = [
+  ...TALK.slice(0, 1),
+  thread([said("Mei", CUSTOMER_SEES, 40 * MINUTE)]),
+];
 const REFUSED: TaskCommentDrafts = {
   [`task:${TASK.id}`]: {
     id: "refused",
@@ -214,38 +206,42 @@ function Activity({
   offline = false,
   pointed,
   written = NOTHING_WRITTEN,
+  uploading,
   editingId,
 }: {
+  readonly uploading?: readonly CommentUpload[];
   readonly pointed?: PointedComment;
   readonly threads?: readonly TaskDiscussionThread[];
   readonly offline?: boolean;
   readonly written?: TaskCommentDrafts;
   readonly editingId?: string;
 }) {
-  const [drafts] = useState(() => draftsOf(written));
+  const [drafts] = useState(() => draftsOf(written, uploading ?? []));
   return (
     <div className="w-170">
-      <TaskActivityView
-        task={TASK}
-        history={{ events: [CREATED], retry: noop }}
-        threads={threads}
-        statuses={DEFAULT_TASK_STATUSES}
-        reader={{
-          accountId: ME,
-          roster: ROSTER,
-          isOffline: offline,
-          canPost: true,
-          drafts,
-          now: NOW,
-          actionsFor: ACTIONS,
-          editing: editingOf(editingId),
-        }}
-        loading={false}
-        settled
-        pointed={pointed}
-        complete
-        onPost={noop}
-      />
+      <CommentFilesContext value={FILES}>
+        <TaskActivityView
+          task={TASK}
+          history={{ events: [CREATED], retry: noop }}
+          threads={threads}
+          statuses={DEFAULT_TASK_STATUSES}
+          reader={{
+            accountId: ME,
+            roster: ROSTER,
+            isOffline: offline,
+            canPost: true,
+            drafts,
+            now: NOW,
+            actionsFor: ACTIONS,
+            editing: editingOf(editingId),
+          }}
+          loading={false}
+          settled
+          pointed={pointed}
+          complete
+          onPost={noop}
+        />
+      </CommentFilesContext>
     </div>
   );
 }
@@ -352,8 +348,16 @@ export const taskActivityEntries = {
             "VoiceOver reads the label but not the price yet. Two things to check:\n\n- iPhone, with the address form open\n- iPad, with a keyboard"
           }
         >
-          <Activity />
+          <Activity uploading={[UPLOADING]} />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-attachments": {
+    covers: [],
+    render: () => (
+      <GalleryState title="An image and a file" code="state=attachments">
+        <Activity threads={ATTACHED} />
       </GalleryState>
     ),
   },

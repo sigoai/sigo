@@ -40,6 +40,7 @@ export function useTaskCommentEditing(taskId: string): TaskCommentEditing {
     open: (id) => setAsked((before) => new Set([...before, id])),
     close(id) {
       setAsked((before) => new Set([...before].filter((other) => other !== id)));
+      drafts.uploads.stop(`${DRAFT_OF_COMMENT}${id}`);
       drafts.write(`${DRAFT_OF_COMMENT}${id}`, taskId, "");
     },
     save({ id, body }, markdown) {

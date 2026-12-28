@@ -6,6 +6,7 @@ import {
   type TaskCommentDraftStore,
   type TaskCommentDraftTarget,
 } from "./task-comment-drafts.ts";
+import { useTaskCommentAttachments } from "./use-task-comment-attachments.ts";
 
 /** A field for a comment or a reply. Its text is the draft of `target` on this device. */
 export function TaskCommentField({
@@ -34,10 +35,11 @@ export function TaskCommentField({
 }) {
   const draft = useTaskCommentDraft(drafts, target);
   const text = draft?.text ?? "";
+  const attachments = useTaskCommentAttachments({ drafts, target, taskId, value: text });
 
   function onBlur({ currentTarget, relatedTarget }: FocusEvent<HTMLDivElement>) {
     // The field keeps the focus of the page while another window has the keyboard.
-    if (text || currentTarget.contains(relatedTarget)) return;
+    if (text || attachments?.uploads.length || currentTarget.contains(relatedTarget)) return;
     if (currentTarget.contains(document.activeElement)) return;
     onLeaveEmpty?.();
   }
@@ -57,6 +59,7 @@ export function TaskCommentField({
             ? "Update Sigo to post this. Your text is still here."
             : draft?.returned?.problem
         }
+        attachments={attachments}
         autoFocus={autoFocus}
       />
     </div>

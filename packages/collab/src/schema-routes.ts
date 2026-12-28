@@ -163,6 +163,14 @@ export function readWorkspaceAttachmentRoute(
   return undefined;
 }
 
+/** The path of an attachment as the Service writes it, or undefined for every other address. */
+export function readAttachmentPath(url: string): string | undefined {
+  const route = readWorkspaceAttachmentRoute(url);
+  return route?.mode === "get"
+    ? workspaceAttachmentPath(route.workspaceId, route.attachmentId)
+    : undefined;
+}
+
 function decodeSegment(segment: string): string | undefined {
   try {
     const decoded = decodeURIComponent(segment);

@@ -7819,8 +7819,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
+          "what": "No `Following` or reactions in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1382).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7869,8 +7869,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
+          "what": "No `Following` or reactions in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1382).",
           "ticket": "SIGO-1369"
         },
         {
@@ -7928,8 +7928,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
+          "what": "No `Following` or reactions in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1382).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7978,8 +7978,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
-          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
+          "what": "No `Following` or reactions in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1382).",
           "ticket": "SIGO-1369"
         },
         {
@@ -10329,14 +10329,6 @@
           "state": {
             "state": "writing"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "writing"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10381,14 +10373,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10421,14 +10405,6 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
         },
         {
           "state": {
@@ -10577,14 +10553,6 @@
           "state": {
             "state": "editing"
           },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "editing"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10696,7 +10664,29 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|unread"
+        "state": "attachments"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attachments"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|reacting|unread"
       },
       "platform": "desktop",
       "target": {
@@ -10766,14 +10756,6 @@
           "state": {
             "state": "writing"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "writing"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10818,14 +10800,6 @@
           "state": {
             "state": "replying"
           },
-          "what": "The field has no `Attach a file` button and no file that uploads.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "replying"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -10858,14 +10832,6 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
-        },
-        {
-          "state": {
-            "state": "refused"
-          },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
         },
         {
           "state": {
@@ -11014,14 +10980,6 @@
           "state": {
             "state": "editing"
           },
-          "what": "The field has no `Attach a file` button.",
-          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
-          "ticket": "SIGO-1381"
-        },
-        {
-          "state": {
-            "state": "editing"
-          },
           "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
           "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1379"
@@ -11133,7 +11091,29 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|unread"
+        "state": "attachments"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-attachments",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attachments"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|reacting|unread"
       },
       "platform": "web",
       "target": {

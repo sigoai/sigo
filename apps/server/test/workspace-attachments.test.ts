@@ -243,7 +243,7 @@ describe("Workspace attachment R2 endpoints", () => {
     const larger = await upload(guest, new Uint8Array(most + 1), type);
     expect(larger.status).toBe(413);
     expect(await larger.json()).toMatchObject({ error: "attachment_too_large" });
-    expect((await upload(guest, "")).status).toBeGreaterThanOrEqual(400);
+    expect((await upload(guest, "", type)).status).toBeGreaterThanOrEqual(400);
 
     const { objects } = await (
       await service.r2()

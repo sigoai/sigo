@@ -1,4 +1,4 @@
-import { normalizeCalloutVariant } from "@sigo/collab/schema";
+import { normalizeCalloutVariant, readAttachmentPath } from "@sigo/collab/schema";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import {
   useLayoutEffect,
@@ -15,9 +15,35 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { ReplyCodeBlock } from "../../ui/code/markdown-pre.tsx";
 import { safeUrl } from "../../ui/code/reply-links.ts";
 import { CalloutIcon } from "../documents/collab-block-views.tsx";
+import {
+  CommentAttachmentList,
+  CommentImage,
+  useSaveCommentFile,
+} from "./comment-attachment-list.tsx";
+import { splitCommentAttachments } from "./comment-attachments.ts";
 import { commentTree } from "./comment-tree.ts";
 
+/** An upload in the middle of a sentence. The page cannot open its address without the credential. */
+function FileLink({ url, children }: { readonly url: string; readonly children?: ReactNode }) {
+  const name = typeof children === "string" ? children : "file";
+  const { save } = useSaveCommentFile(name, url);
+  if (!save) return <span>{children}</span>;
+  return (
+    <button
+      type="button"
+      data-slot="comment-file-link"
+      title="Download"
+      onClick={save}
+      className="cursor-pointer border-0 bg-transparent p-0 text-left text-accent underline underline-offset-2"
+    >
+      {children}
+    </button>
+  );
+}
+
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
+  const upload = readAttachmentPath(href);
+  if (upload) return <FileLink url={upload}>{children}</FileLink>;
   const url = safeUrl(href)?.href;
   if (!url) return <span>{children}</span>;
   return (
@@ -55,9 +81,15 @@ function Checkbox({ checked, "aria-label": label }: ComponentPropsWithoutRef<"in
   return <input type="checkbox" checked={checked} disabled readOnly aria-label={label} />;
 }
 
+/** An upload between the lines of the text. Other images are links, so that nobody learns who reads them. */
+function Picture({ src = "", alt = "" }: ComponentPropsWithoutRef<"img">) {
+  return <CommentImage url={src} name={alt || "image"} />;
+}
+
 const COMPONENTS: Partial<Components> = {
   a: Link,
   aside: Callout,
+  img: Picture,
   input: Checkbox,
   pre: ({ children }) => <ReplyCodeBlock>{children}</ReplyCodeBlock>,
   table: Table,
@@ -91,15 +123,24 @@ function scrollParent(element: Element): Element | null {
   return scrollParent(parent);
 }
 
-/** The Markdown text of a comment, read only (TaskActivity board, decision 0215). */
-export function CommentBody({
-  markdown,
-  whole = false,
-}: {
+interface CommentBodyProps {
   readonly markdown: string;
   /** Someone was led to this comment, so it is not cut. */
   readonly whole?: boolean;
-}) {
+}
+
+/** The Markdown text of a comment, read only, and its files (TaskActivity board, decision 0215). */
+export function CommentBody({ markdown, whole = false }: CommentBodyProps) {
+  const { text, attachments } = splitCommentAttachments(markdown);
+  return (
+    <>
+      {text && <CommentText markdown={text} whole={whole} />}
+      <CommentAttachmentList attachments={attachments} />
+    </>
+  );
+}
+
+function CommentText({ markdown, whole = false }: CommentBodyProps) {
   const { content, long } = useIsLong();
   const toggle = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(whole);

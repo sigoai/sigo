@@ -3,6 +3,7 @@ import {
   mentionDisplayText,
   normalizeCalloutVariant,
   normalizeCollabMentionKind,
+  readAttachmentPath,
 } from "@sigo/collab/schema";
 import type { JSONContent } from "@tiptap/core";
 import type { Element, ElementContent, Properties, Root } from "hast";
@@ -180,6 +181,8 @@ function blockElement(node: JSONContent): ElementContent {
       // Not loaded: that would tell its server who reads the comment.
       const src = stringAttr(node, "src");
       const name = stringAttr(node, "alt") || src;
+      const upload = readAttachmentPath(src);
+      if (upload) return element("img", [], { src: upload, alt: stringAttr(node, "alt") });
       return element("p", [safeUrl(src) ? element("a", [text(name)], { href: src }) : text(name)]);
     }
     default:
