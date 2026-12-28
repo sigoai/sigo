@@ -164,13 +164,7 @@ pub(crate) fn record_proposal_lines(
     }
     let (kind, pr) = match first.map(|attempt| &attempt.status) {
         Some(AttemptStatus::Ended(AttemptEnd::Delivered(evidence))) => {
-            let summary = conn
-                .query_row(
-                    "SELECT summary FROM bot_delivery_evidence WHERE id = ?1",
-                    [evidence.as_str()],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?;
+            let summary = sigo_tasks::LocalTasks::summary(conn, evidence.as_str())?;
             (
                 "delivered",
                 summary

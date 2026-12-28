@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-pub use sigo_tasks::{RevisionNumber, TaskOutcome};
+pub use sigo_tasks::{DeliveryRevision, ReviewStatus, RevisionNumber, TaskOutcome};
 pub use sigo_types::id::AttemptId;
 use sigo_types::id::{ChatRequestId, IdError, TerminalRef};
 use thiserror::Error;
@@ -291,29 +291,6 @@ pub struct AgentRequest {
 pub struct FailureQuestion {
     pub attempt: AttemptId,
     pub status: AnswerStatus,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum ReviewStatus {
-    Open,
-    Accepted,
-    ChangesRequested,
-    /// A newer revision was presented.
-    Superseded {
-        by: RevisionNumber,
-    },
-    /// The Task was canceled.
-    Expired,
-}
-
-/// A result the Bot presented, with its `Review`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeliveryRevision {
-    pub number: RevisionNumber,
-    /// The Attempt that delivered it.
-    pub attempt: AttemptId,
-    pub review: ReviewStatus,
 }
 
 /// The work done on one Task: everything a transition depends on, and nothing else.

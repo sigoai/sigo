@@ -18,7 +18,7 @@ use sigo_types::id::TaskId;
 use thiserror::Error;
 use tokio::sync::watch;
 
-use super::result_branch::{accepted_result, has_a_branch, needs_a_branch};
+use super::result_branch::{SnapshotState, accepted_result, has_a_branch, needs_a_branch};
 use super::worktree::{WORKTREES_FOLDER, git_words};
 use super::{Attempts, AttemptsError, KeptWorktree, Rows};
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, TaskOutcome, WorkDirectory};
@@ -320,7 +320,9 @@ async fn is_on_a_branch(now: &Snapshot) -> bool {
 async fn kept(worktree: Worktree, seen: Seen, reason: String) -> KeptWorktree {
     let base = worktree.accepted.or(worktree.start);
     let changes = match (&base, seen.now) {
-        (Some(base), Baseline::Taken(now)) => Changes::between(base, now, SNAPSHOT_TIMEOUT).await,
+        (Some(base), Baseline::Taken(now)) => {
+            crate::evidence::changes::between(base, now, SNAPSHOT_TIMEOUT).await
+        }
         _ => Changes::NotCaptured {
             why: "Sigo cannot tell what changed.".to_owned(),
         },

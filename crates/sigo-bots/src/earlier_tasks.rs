@@ -100,7 +100,16 @@ pub(crate) fn import(
             params![result.to_string(), bot.as_str(), now_ms],
         )?;
     }
+    // Migration 11 is immutable. Reuse it on temporary delivery tables, then apply
+    // the same transfer as migration 22 before the imported work becomes visible.
+    conn.execute_batch("
+        CREATE TEMP TABLE bot_delivery_evidence (id, attempt_id, summary, captured_at, changes, commands, checks);
+        CREATE TEMP TABLE bot_delivery_revisions (task_id, number, attempt_id, review, presented_at, answered_at);
+        CREATE TEMP TABLE bot_delivery_patches (attempt_id, path, patch);
+        CREATE TEMP TABLE bot_delivery_previews (attempt_id, preview);
+    ")?;
     conn.execute_batch(CONVERT)?;
+    conn.execute_batch(include_str!("store/move_deliveries.sql"))?;
     conn.execute_batch(DROP_SNAPSHOT_TABLES)
 }
 

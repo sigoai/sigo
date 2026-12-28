@@ -1252,7 +1252,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
         .sqlite()
         .read(|conn| {
             Ok(
-                conn.query_row("SELECT patch FROM bot_delivery_patches", [], |row| {
+                conn.query_row("SELECT patch FROM task_delivery_patches", [], |row| {
                     row.get(0)
                 })?,
             )

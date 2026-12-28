@@ -229,7 +229,7 @@ fn write_attempt(
         }
         (AttemptTerminal::Bot(_), None) => "in the terminal of an earlier Attempt".to_owned(),
     };
-    let evidence = Attempts::evidence_in(conn, &attempt.id)?;
+    let evidence = sigo_tasks::LocalTasks::evidence(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
         AttemptStatus::Queued if Attempts::waits_for_place(conn, &attempt.id)? => {
             ("waits for a free place, and Sigo starts it by itself", None)

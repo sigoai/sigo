@@ -112,7 +112,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+            |_, _, _| Ok(()),
         )
         .await
     }
@@ -137,7 +137,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
+            |_, _, _| Ok(()),
         )
         .await
     }
@@ -289,10 +289,10 @@ impl LocalTaskWork {
                 .revisions
                 .iter()
                 .map(|revision| {
-                    let summary = Attempts::evidence_in(conn, &revision.attempt)?
+                    let summary = sigo_tasks::LocalTasks::evidence(conn, &revision.attempt)?
                         .map_or_else(String::new, |evidence| evidence.summary);
                     let (presented_at, answered_at) =
-                        Attempts::review_times_in(conn, id, revision.number)?;
+                        sigo_tasks::LocalTasks::review_times(conn, id, revision.number)?;
                     Ok(TaskDeliveryRevision {
                         number: revision.number.0,
                         attempt_id: revision.attempt.as_str().to_owned(),
@@ -456,7 +456,7 @@ fn show_attempt(
             AttemptStatus::WaitingForLimit { resets_at_ms } => Some(resets_at_ms),
             _ => None,
         },
-        evidence: match Attempts::evidence_in(conn, &attempt.id)? {
+        evidence: match sigo_tasks::LocalTasks::evidence(conn, &attempt.id)? {
             Some(evidence) => Some(DeliveryEvidence {
                 preview: shown_preview(conn, &attempt.id, task_title)?,
                 ..show_evidence(evidence)

@@ -139,7 +139,7 @@ fn before(
             before.directory = Attempts::launch_directory(conn, terminal.label())?;
         }
         if before.saved.is_none()
-            && let Some(evidence) = Attempts::evidence_in(conn, &attempt.id)?
+            && let Some(evidence) = sigo_tasks::LocalTasks::evidence(conn, &attempt.id)?
             && let Changes::Captured(changes) = evidence.changes
             // A result from before Local Tasks names no commit.
             && !changes.end.commit.is_empty()

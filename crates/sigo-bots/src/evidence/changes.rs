@@ -1,7 +1,7 @@
 //! What changed in the directory of an Attempt: the difference between a snapshot from the start and
 //! one from the end. So it has what the agent committed, what it did not, and new files.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -33,59 +33,9 @@ pub(crate) enum Baseline {
     },
 }
 
-/// A commit under a private ref of Sigo.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Snapshot {
-    /// Where the objects are, also when the directory is gone.
-    pub repository: PathBuf,
-    pub commit: String,
-    pub tree: String,
-    pub head: Option<String>,
-    pub left_out: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Changes {
-    Captured(CapturedChanges),
-    NoRepository,
-    /// Says why, as a sentence.
-    NotCaptured {
-        why: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CapturedChanges {
-    /// The commit at the start.
-    pub base: String,
-    pub end: Snapshot,
-    pub files: Vec<ChangedFile>,
-    pub total_files: usize,
-    pub added: u64,
-    pub removed: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ChangedFile {
-    pub path: String,
-    pub previous_path: Option<String>,
-    pub kind: ChangeKind,
-    /// Lines added and removed. `None` for a file that is not text.
-    pub lines: Option<(u32, u32)>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum ChangeKind {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-}
+pub(crate) use sigo_tasks::evidence::{
+    CapturedChanges, ChangeKind, ChangedFile, Changes, Snapshot,
+};
 
 /// Why the change of a file cannot be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -100,29 +50,30 @@ pub(crate) enum NoPatch {
     Gone,
 }
 
-impl CapturedChanges {
-    pub(crate) fn file(&self, path: &str) -> Option<&ChangedFile> {
-        self.files.iter().find(|file| file.path == path)
+/// Reads the change of `path` from the repository: a unified diff, and untrusted text.
+pub(crate) async fn patch(changes: &CapturedChanges, path: &str) -> Result<String, NoPatch> {
+    let file = changes.file(path).ok_or(NoPatch::NotChanged)?;
+    if file.lines.is_none() {
+        return Err(NoPatch::NotText);
     }
-
-    /// Reads the change of `path` from the repository: a unified diff, and untrusted text.
-    pub(crate) async fn patch(&self, path: &str) -> Result<String, NoPatch> {
-        let file = self.file(path).ok_or(NoPatch::NotChanged)?;
-        if file.lines.is_none() {
-            return Err(NoPatch::NotText);
-        }
-        // A result from before Local Tasks names no commits. Its changes were stored as text.
-        if self.base.is_empty() || self.end.commit.is_empty() {
-            return Err(NoPatch::Gone);
-        }
-        // The runner takes a path as it is, also with a `*` in it.
-        let mut args = vec!["diff", "-M", &self.base, &self.end.commit, "--", path];
-        args.extend(file.previous_path.as_deref());
-        match read(&self.end.repository, &args, MAX_PATCH_BYTES, PATCH_TIMEOUT).await {
-            Ok(text) => Ok(String::from_utf8_lossy(&text).into_owned()),
-            Err(GitRunOutcome::MaxBufferExceeded) => Err(NoPatch::TooLong),
-            Err(_) => Err(NoPatch::Gone),
-        }
+    // A result from before Local Tasks names no commits. Its changes were stored as text.
+    if changes.base.is_empty() || changes.end.commit.is_empty() {
+        return Err(NoPatch::Gone);
+    }
+    // The runner takes a path as it is, also with a `*` in it.
+    let mut args = vec!["diff", "-M", &changes.base, &changes.end.commit, "--", path];
+    args.extend(file.previous_path.as_deref());
+    match read(
+        &changes.end.repository,
+        &args,
+        MAX_PATCH_BYTES,
+        PATCH_TIMEOUT,
+    )
+    .await
+    {
+        Ok(text) => Ok(String::from_utf8_lossy(&text).into_owned()),
+        Err(GitRunOutcome::MaxBufferExceeded) => Err(NoPatch::TooLong),
+        Err(_) => Err(NoPatch::Gone),
     }
 }
 
@@ -158,45 +109,43 @@ pub(crate) async fn snapshot(
     }
 }
 
-impl Changes {
-    /// What changed in `directory` since `base`. `name` is a new name for the snapshot of the end.
-    pub(super) async fn since(
-        base: Option<Baseline>,
-        state_dir: &Path,
-        directory: &Path,
-        name: &str,
-        timeout: Duration,
-    ) -> Self {
-        let deadline = Instant::now() + timeout;
-        let not_captured = |why: String| Self::NotCaptured { why };
-        let base = match base {
-            Some(Baseline::Taken(base)) => base,
-            Some(Baseline::NoRepository) => return Self::NoRepository,
-            Some(Baseline::NotTaken { why }) => {
-                return not_captured(format!("The start was not recorded. {why}"));
-            }
-            None => return not_captured("The start was not recorded.".to_owned()),
-        };
-        let end = match snapshot(state_dir, directory, name, timeout).await {
-            Baseline::Taken(end) => end,
-            Baseline::NoRepository => {
-                return not_captured("The repository is not there any more.".to_owned());
-            }
-            Baseline::NotTaken { why } => return not_captured(why),
-        };
-        let left = deadline.saturating_duration_since(Instant::now());
-        Self::between(&base, end, left).await
-    }
-
-    /// What `end` has beyond `base`.
-    pub(crate) async fn between(base: &Snapshot, mut end: Snapshot, timeout: Duration) -> Self {
-        end.left_out.truncate(MAX_LEFT_OUT);
-        match compare(base, end, timeout).await {
-            Ok(changes) => Self::Captured(changes),
-            Err(why) => Self::NotCaptured {
-                why: why.to_string(),
-            },
+/// What changed in `directory` since `base`. `name` is a new name for the snapshot of the end.
+pub(super) async fn since(
+    base: Option<Baseline>,
+    state_dir: &Path,
+    directory: &Path,
+    name: &str,
+    timeout: Duration,
+) -> Changes {
+    let deadline = Instant::now() + timeout;
+    let not_captured = |why: String| Changes::NotCaptured { why };
+    let base = match base {
+        Some(Baseline::Taken(base)) => base,
+        Some(Baseline::NoRepository) => return Changes::NoRepository,
+        Some(Baseline::NotTaken { why }) => {
+            return not_captured(format!("The start was not recorded. {why}"));
         }
+        None => return not_captured("The start was not recorded.".to_owned()),
+    };
+    let end = match snapshot(state_dir, directory, name, timeout).await {
+        Baseline::Taken(end) => end,
+        Baseline::NoRepository => {
+            return not_captured("The repository is not there any more.".to_owned());
+        }
+        Baseline::NotTaken { why } => return not_captured(why),
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    between(&base, end, left).await
+}
+
+/// What `end` has beyond `base`.
+pub(crate) async fn between(base: &Snapshot, mut end: Snapshot, timeout: Duration) -> Changes {
+    end.left_out.truncate(MAX_LEFT_OUT);
+    match compare(base, end, timeout).await {
+        Ok(changes) => Changes::Captured(changes),
+        Err(why) => Changes::NotCaptured {
+            why: why.to_string(),
+        },
     }
 }
 
@@ -375,7 +324,7 @@ mod tests {
         fs::write(repo.join("logo.png"), [0, 1, 2, 0, 255]).unwrap();
         fs::write(repo.join("kept.txt"), "b\n").unwrap();
         let limit = Duration::from_secs(20);
-        let since = Changes::since(Some(start), &state, &repo, "end", limit);
+        let since = since(Some(start), &state, &repo, "end", limit);
         let Changes::Captured(changes) = since.await else {
             panic!("not captured");
         };
@@ -402,17 +351,17 @@ mod tests {
         );
 
         // The name is a name, not a pattern for every text file.
-        let star = changes.patch("*.txt").await.unwrap();
+        let star = patch(&changes, "*.txt").await.unwrap();
         assert!(star.contains("+star") && !star.contains("+six"), "{star}");
-        let moved = changes.patch("to here.txt").await.unwrap();
+        let moved = patch(&changes, "to here.txt").await.unwrap();
         assert!(
             moved.contains("rename from moved.txt") && moved.contains("+six"),
             "{moved}"
         );
         assert!(!moved.contains("+one"), "{moved}");
-        assert_eq!(changes.patch("logo.png").await, Err(NoPatch::NotText));
-        assert_eq!(changes.patch("own.txt").await, Err(NoPatch::NotChanged));
+        assert_eq!(patch(&changes, "logo.png").await, Err(NoPatch::NotText));
+        assert_eq!(patch(&changes, "own.txt").await, Err(NoPatch::NotChanged));
         fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(changes.patch("*.txt").await, Err(NoPatch::Gone));
+        assert_eq!(patch(&changes, "*.txt").await, Err(NoPatch::Gone));
     }
 }

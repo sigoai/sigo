@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
-use rusqlite::Connection;
+use rusqlite::Transaction;
 use sigo_store::{SqliteStore, StoreConfig, StoreError, ensure_private_dir};
 use sigo_tasks::{
-    Kept, LocalTaskError, LocalTasks, NewLocalTask, RequirementsVersion, RevisionNumber,
-    TaskAuthor, TaskDescription, TaskOutcome, TaskTextError, TaskTitle,
+    Kept, LocalTaskError, LocalTasks, NewLocalTask, RequirementsVersion, ReviewStatus, Reviewer,
+    RevisionNumber, TaskAuthor, TaskDescription, TaskOutcome, TaskTextError, TaskTitle,
 };
 use sigo_types::id::TaskId;
 use uuid::Uuid;
@@ -32,10 +32,19 @@ impl Bench {
 
     fn run<T: Send + 'static>(
         &self,
-        act: impl FnOnce(&LocalTasks, &Connection) -> Result<T, LocalTaskError> + Send + 'static,
+        act: impl FnOnce(&LocalTasks, &Transaction<'_>) -> Result<T, LocalTaskError> + Send + 'static,
     ) -> Result<T, LocalTaskError> {
         let tasks = self.tasks;
-        self.store.write(move |conn| Ok(act(&tasks, conn))).unwrap()
+        self.store
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                let result = act(&tasks, &tx);
+                if result.is_ok() {
+                    tx.commit()?;
+                }
+                Ok(result)
+            })
+            .unwrap()
     }
 
     fn with_task(title: &str, description: &str) -> (Self, TaskId) {
@@ -164,12 +173,25 @@ fn only_the_latest_presented_revision_can_be_accepted() {
         settle(1),
         Err(LocalTaskError::StaleRevision { .. })
     ));
-    for number in [1, 2] {
+    for (number, attempt) in [(1, "a1"), (2, "a2")] {
         let id = id.clone();
-        bench
-            .run(move |tasks, conn| tasks.present(conn, &id, RevisionNumber(number), 20))
+        let revision = bench
+            .run(move |tasks, conn| tasks.present(conn, &id, &attempt.parse().unwrap(), 20))
             .unwrap();
+        assert_eq!(revision.number, RevisionNumber(number));
+        assert_eq!(revision.reviewer, Reviewer::ComputerOwner);
     }
+    let task = id.clone();
+    let revisions = bench
+        .run(move |tasks, conn| tasks.revisions(conn, &task))
+        .unwrap();
+    assert_eq!(
+        revisions[0].review,
+        ReviewStatus::Superseded {
+            by: RevisionNumber(2)
+        }
+    );
+    assert_eq!(revisions[1].review, ReviewStatus::Open);
     assert!(matches!(
         settle(1),
         Err(LocalTaskError::StaleRevision { .. })
@@ -177,7 +199,41 @@ fn only_the_latest_presented_revision_can_be_accepted() {
     assert_eq!(bench.outcome(&id), TaskOutcome::Open);
 
     settle(2).unwrap();
+    let task = id.clone();
+    assert!(matches!(
+        bench.run(move |tasks, conn| tasks.present(conn, &task, &"a3".parse().unwrap(), 40)),
+        Err(LocalTaskError::Closed)
+    ));
     assert_eq!(bench.outcome(&id), TaskOutcome::Accepted(RevisionNumber(2)));
+}
+
+#[test]
+fn only_the_open_review_can_receive_a_request_for_changes() {
+    let (bench, id) = Bench::with_task("Fix", "");
+    for attempt in ["a1", "a2"] {
+        let id = id.clone();
+        bench
+            .run(move |tasks, conn| tasks.present(conn, &id, &attempt.parse().unwrap(), 20))
+            .unwrap();
+    }
+    let request = |number| {
+        let id = id.clone();
+        bench.run(move |tasks, conn| tasks.request_changes(conn, &id, RevisionNumber(number), 30))
+    };
+    assert!(matches!(
+        request(1),
+        Err(LocalTaskError::StaleRevision { .. })
+    ));
+    request(2).unwrap();
+    assert!(matches!(
+        request(2),
+        Err(LocalTaskError::StaleRevision { .. })
+    ));
+    assert_eq!(bench.outcome(&id), TaskOutcome::Open);
+    let revisions = bench
+        .run(move |tasks, conn| tasks.revisions(conn, &id))
+        .unwrap();
+    assert_eq!(revisions[1].review, ReviewStatus::ChangesRequested);
 }
 
 #[test]
@@ -197,7 +253,11 @@ fn a_closed_task_takes_no_edit_revision_or_second_outcome() {
                 .edit(conn, &edit, RequirementsVersion(1), &title, &text, 30)
                 .map(|_| ())
         }),
-        bench.run(move |tasks, conn| tasks.present(conn, &present, RevisionNumber(1), 30)),
+        bench.run(move |tasks, conn| {
+            tasks
+                .present(conn, &present, &"a1".parse().unwrap(), 30)
+                .map(drop)
+        }),
         bench.run(move |tasks, conn| {
             tasks.settle(conn, &accept, TaskOutcome::Accepted(RevisionNumber(1)), 30)
         }),

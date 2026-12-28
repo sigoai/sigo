@@ -112,9 +112,9 @@ impl Bench {
         rusqlite::Connection::open(&self.database)
             .unwrap()
             .execute(
-                "INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at)
-                 VALUES (?1, ?1, 'Fixed it', 0)",
-                [attempt],
+                "INSERT INTO task_delivery_evidence (task_id, id, attempt_id, summary, captured_at)
+                 VALUES (?2, ?1, ?1, 'Fixed it', 0)",
+                [attempt, task().as_str()],
             )
             .unwrap();
         self.apply(Input::System(System::ReportedDone {

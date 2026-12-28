@@ -62,8 +62,15 @@ pub(super) struct AcceptedResult {
     pub is_unchanged: bool,
 }
 
-impl Snapshot {
-    pub(super) fn state(&self) -> TreeState<'_> {
+pub(super) trait SnapshotState {
+    fn state(&self) -> TreeState<'_>;
+    fn holds_the_same_as(&self, other: &Self) -> bool;
+    fn is_whole(&self) -> bool;
+    fn not_copied(&self) -> String;
+}
+
+impl SnapshotState for Snapshot {
+    fn state(&self) -> TreeState<'_> {
         TreeState {
             tree: &self.tree,
             head: self.head.as_deref(),
@@ -71,7 +78,7 @@ impl Snapshot {
     }
 
     /// Also `false` when that cannot be told, because a file was left out.
-    pub(super) fn holds_the_same_as(&self, other: &Self) -> bool {
+    fn holds_the_same_as(&self, other: &Self) -> bool {
         self.is_whole() && other.is_whole() && self.state() == other.state()
     }
 
@@ -239,7 +246,7 @@ pub(super) fn accepted_result(
     let Some(directory) = Attempts::launch_directory(conn, terminal.label())? else {
         return Ok(None);
     };
-    let snapshot = match Attempts::evidence_in(conn, &attempt.id)?.map(|it| it.changes) {
+    let snapshot = match sigo_tasks::LocalTasks::evidence(conn, &attempt.id)?.map(|it| it.changes) {
         Some(Changes::Captured(changes)) => Ok(changes.end),
         Some(Changes::NotCaptured { why }) => Err(NotCaptured(why)),
         Some(Changes::NoRepository) => Err(NotCaptured("Its repository was not there.".to_owned())),

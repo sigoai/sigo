@@ -316,7 +316,7 @@ fn an_agent_reports_with_the_command_it_was_given() {
                 .sqlite()
                 .read_async(|conn| {
                     Ok(
-                        conn.query_row("SELECT summary FROM bot_delivery_evidence", [], |row| {
+                        conn.query_row("SELECT summary FROM task_delivery_evidence", [], |row| {
                             row.get(0)
                         })?,
                     )

@@ -1,9 +1,13 @@
-use rusqlite::Connection;
-use sigo_tasks::{LocalTasks, RequirementsVersion, RevisionNumber, TaskOutcome, TaskRequirements};
+use rusqlite::{Connection, Transaction};
+use sigo_tasks::evidence::Evidence;
+use sigo_tasks::{
+    DeliveryRevision, LocalTaskError, LocalTasks, RequirementsVersion, RevisionNumber, TaskOutcome,
+    TaskRequirements,
+};
 use sigo_types::error::DomainError;
-use sigo_types::id::TaskId;
+use sigo_types::id::{AttemptId, TaskId};
 
-/// How Bots reach a **Task**, wherever it is kept (ADR-0103). Bots hold no copy of one.
+/// How Attempts reach a **Task**, wherever it is kept (ADR-0103 and ADR-0114).
 ///
 /// Every call gets the open connection to `bots.sqlite`, and the ones that change something run
 /// inside the transaction that stores the Attempt. A Task on this computer changes in that
@@ -25,11 +29,36 @@ pub trait TaskPort: Send + Sync + 'static {
         version: RequirementsVersion,
     ) -> Result<TaskRequirements, DomainError>;
 
-    /// Hands in `revision` and opens its **Review request**, which closes an earlier one. Fails on
-    /// a Task that takes no more revisions.
+    /// Records the evidence that a later presentation will reference by Attempt.
+    fn record_evidence(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        id: &str,
+        attempt: &AttemptId,
+        evidence: &Evidence,
+        now_ms: i64,
+    ) -> Result<(), DomainError>;
+
+    /// The Task numbers the result, names its reviewer and closes an earlier open review.
     fn present(
         &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        attempt: &AttemptId,
+        now_ms: i64,
+    ) -> Result<DeliveryRevision, DomainError>;
+
+    /// The Task's Delivery revisions, including the decisions made on them.
+    fn revisions(
+        &self,
         conn: &Connection,
+        task: &TaskId,
+    ) -> Result<Vec<DeliveryRevision>, LocalTaskError>;
+
+    fn request_changes(
+        &self,
+        conn: &Transaction<'_>,
         task: &TaskId,
         revision: RevisionNumber,
         now_ms: i64,
@@ -42,7 +71,7 @@ pub trait TaskPort: Send + Sync + 'static {
     /// elsewhere the decision was made there, and this records that the work here ended with it.
     fn close(
         &self,
-        conn: &Connection,
+        conn: &Transaction<'_>,
         task: &TaskId,
         outcome: TaskOutcome,
         now_ms: i64,
@@ -67,14 +96,48 @@ impl TaskPort for LocalTasks {
         Ok(LocalTasks::requirements(self, conn, task, version)?)
     }
 
+    fn record_evidence(
+        &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        id: &str,
+        attempt: &AttemptId,
+        evidence: &Evidence,
+        now_ms: i64,
+    ) -> Result<(), DomainError> {
+        Ok(LocalTasks::record_evidence(
+            conn, task, id, attempt, evidence, now_ms,
+        )?)
+    }
+
     fn present(
         &self,
+        conn: &Transaction<'_>,
+        task: &TaskId,
+        attempt: &AttemptId,
+        now_ms: i64,
+    ) -> Result<DeliveryRevision, DomainError> {
+        Ok(LocalTasks::present(self, conn, task, attempt, now_ms)?)
+    }
+
+    fn revisions(
+        &self,
         conn: &Connection,
+        task: &TaskId,
+    ) -> Result<Vec<DeliveryRevision>, LocalTaskError> {
+        LocalTasks::revisions(self, conn, task)
+    }
+
+    fn request_changes(
+        &self,
+        conn: &Transaction<'_>,
         task: &TaskId,
         revision: RevisionNumber,
         now_ms: i64,
     ) -> Result<(), DomainError> {
-        Ok(LocalTasks::present(self, conn, task, revision, now_ms)?)
+        Ok(LocalTasks::request_changes(
+            self, conn, task, revision, now_ms,
+        )?)
     }
 
     fn decision(&self, conn: &Connection, task: &TaskId) -> Result<TaskOutcome, DomainError> {
@@ -83,7 +146,7 @@ impl TaskPort for LocalTasks {
 
     fn close(
         &self,
-        conn: &Connection,
+        conn: &Transaction<'_>,
         task: &TaskId,
         outcome: TaskOutcome,
         now_ms: i64,

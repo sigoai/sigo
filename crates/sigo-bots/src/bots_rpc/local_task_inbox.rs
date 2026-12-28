@@ -49,7 +49,7 @@ fn waits_for(
     if let Some(decision) = decision {
         match decision {
             OwnerDecision::Review(revision) => {
-                let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
+                let (presented_at, _) = sigo_tasks::LocalTasks::review_times(conn, id, revision)?;
                 return Ok(Some((LocalTaskWait::Review, presented_at)));
             }
             OwnerDecision::Failure(attempt) => {
@@ -73,7 +73,9 @@ fn waits_for(
         return Ok(None);
     }
     let answered_at = match work.outcome {
-        TaskOutcome::Accepted(revision) => Attempts::review_times_in(conn, id, revision)?.1,
+        TaskOutcome::Accepted(revision) => {
+            sigo_tasks::LocalTasks::review_times(conn, id, revision)?.1
+        }
         TaskOutcome::Open | TaskOutcome::Canceled => None,
     };
     let ended_at = records.iter().filter_map(|record| record.ended_at_ms).max();

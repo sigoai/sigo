@@ -1,5 +1,5 @@
-//! The stored form of [`TaskWork`]. It is parsed here and nowhere else, and a row that does not
-//! parse is an error: acting on a guessed state could stop a terminal or accept a result.
+//! The Attempt rows of [`TaskWork`]. A row that does not parse is an error: acting on a
+//! guessed state could stop a terminal or accept a result.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,8 +12,7 @@ use sigo_types::id::{BotId, TaskId};
 use super::{AttemptRecord, AttemptsError};
 use crate::attempt_machine::{
     AgentRequest, Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptRefused, AttemptStatus,
-    AttemptTerminal, DeliveryRevision, EventId, FailureQuestion, RequestId, RevisionNumber,
-    TaskOutcome, TaskWork, TerminalHold,
+    AttemptTerminal, EventId, FailureQuestion, RequestId, TaskOutcome, TaskWork, TerminalHold,
 };
 
 /// Migration 6 of the `bots` namespace. The Task itself is in the `task_` tables of `sigo-tasks`.
@@ -286,7 +285,6 @@ impl Rows<'_> {
             });
         }
         work.requests = self.requests()?;
-        work.revisions = self.revisions()?;
         Ok((work, records))
     }
 
@@ -348,30 +346,6 @@ impl Rows<'_> {
                     .map_err(|error| self.unreadable("attempt", error))?,
                 asked_of: self.word("asked_of", asked_of)?,
                 status: self.word("status", status)?,
-            })
-        })
-        .collect()
-    }
-
-    fn revisions(&self) -> Result<Vec<DeliveryRevision>, AttemptsError> {
-        self.query(
-            "SELECT number, attempt_id, review FROM bot_delivery_revisions
-             WHERE task_id = ?1 ORDER BY number",
-            |row| {
-                Ok((
-                    row.get::<_, u32>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )?
-        .into_iter()
-        .map(|(number, attempt, review)| {
-            Ok(DeliveryRevision {
-                number: RevisionNumber(number),
-                attempt: AttemptId::try_from(attempt)
-                    .map_err(|error| self.unreadable("attempt", error))?,
-                review: self.json("review", &review)?,
             })
         })
         .collect()
@@ -490,23 +464,6 @@ impl Rows<'_> {
                         request.attempt.as_str(),
                         word(&request.asked_of)?,
                         word(&request.status)?,
-                        now_ms
-                    ],
-                )?;
-            }
-        }
-        for (index, revision) in after.revisions.iter().enumerate() {
-            if before.revisions.get(index) != Some(revision) {
-                self.conn.execute(
-                    "INSERT INTO bot_delivery_revisions (task_id, number, attempt_id, review,
-                        presented_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
-                     ON CONFLICT (task_id, number) DO UPDATE SET review = excluded.review",
-                    params![
-                        task,
-                        revision.number.0,
-                        revision.attempt.as_str(),
-                        json(&revision.review)?,
                         now_ms
                     ],
                 )?;

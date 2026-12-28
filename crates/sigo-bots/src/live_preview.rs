@@ -43,7 +43,7 @@ pub(crate) enum PreviewState {
     Unavailable,
 }
 
-/// The stored form of one row of `bot_delivery_previews`.
+/// The stored form of one row of `task_delivery_previews`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeliveryPreview {
@@ -69,7 +69,7 @@ pub(crate) fn preview_in(
 ) -> rusqlite::Result<Option<DeliveryPreview>> {
     let stored: Option<String> = conn
         .query_row(
-            "SELECT preview FROM bot_delivery_previews WHERE attempt_id = ?1",
+            "SELECT preview FROM task_delivery_previews WHERE attempt_id = ?1",
             [attempt.as_str()],
             |row| row.get(0),
         )
@@ -145,7 +145,7 @@ pub(crate) async fn prepare(
             sqlite
                 .write_async(move |conn| {
                     conn.execute(
-                        "UPDATE bot_delivery_previews SET preview = ?2 WHERE attempt_id = ?1",
+                        "UPDATE task_delivery_previews SET preview = ?2 WHERE attempt_id = ?1",
                         params![of_attempt.as_str(), text],
                     )?;
                     Ok(())

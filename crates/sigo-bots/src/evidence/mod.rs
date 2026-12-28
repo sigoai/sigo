@@ -7,7 +7,7 @@
 //! The types with serde derives are stored in `bots.sqlite`.
 
 mod capture;
-mod changes;
+pub(crate) mod changes;
 mod checks;
 mod commands;
 
@@ -19,14 +19,4 @@ pub(crate) use self::checks::{Basis, CheckRefused, Finding, GivenCheck, ItemChec
 pub(crate) use self::commands::Commands;
 pub use self::commands::{CommandOutcome, RanCommand};
 
-/// Everything stored about the result of an Attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Evidence {
-    /// What the agent says. Untrusted text.
-    pub summary: String,
-    pub changes: Changes,
-    pub commands: Commands,
-    /// One for each item of the **Acceptance checklist** that the Attempt was given. Empty until the
-    /// Bot has checked the result.
-    pub checks: Vec<ItemCheck>,
-}
+pub(crate) use sigo_tasks::evidence::Evidence;
