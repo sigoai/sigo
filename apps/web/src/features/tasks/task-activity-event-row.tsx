@@ -1,9 +1,10 @@
 import {
   TASK_PRIORITY_LABELS,
+  UNKNOWN_TASK_EVENT_ACTION,
   formatOwnerClearedNote,
   formatTaskEventSummary,
   type TaskActivityEvent,
-  type TaskEvent,
+  type TaskActivityEntry,
   type TaskEventPayload,
   type TaskPriority,
 } from "@sigo/tasks/contract";
@@ -69,7 +70,7 @@ interface FormattedActivityLine {
 }
 
 function formatActivityLine(
-  event: TaskEvent,
+  event: TaskActivityEntry,
   options: {
     readonly statusNames: ReadonlyMap<string, string>;
     readonly memberNames: ReadonlyMap<string, string>;
@@ -113,7 +114,10 @@ function formatActivityLine(
     options.hasRoster &&
     event.actorAccountId !== null &&
     !options.activeMemberIds.has(event.actorAccountId);
-  const actor = activeName ?? event.actorName ?? "Former member";
+  const actor =
+    activeName ??
+    event.actorName ??
+    (event.kind === "unknown" && event.actorAccountId === null ? "System" : "Former member");
   const actorLetter = actor.trim().slice(0, 1).toLocaleUpperCase() || "?";
 
   const statusLabel = (id: string | null): string =>
@@ -130,6 +134,9 @@ function formatActivityLine(
   let actionText: string;
   let targetFormerMember = false;
   switch (event.kind) {
+    case "unknown":
+      actionText = UNKNOWN_TASK_EVENT_ACTION;
+      break;
     case "created":
       actionText = "created the Task";
       break;

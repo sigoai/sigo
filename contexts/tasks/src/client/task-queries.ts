@@ -15,14 +15,14 @@ import {
   type GetDeletedTaskInfoInput,
   type ProjectTaskCompletion,
   type ResolvedTask,
-  type TaskEvent,
+  type TaskActivityEntry,
 } from "../contract.ts";
 
 /** Fetches the Activity system event timeline for one Task on demand. */
 export async function listTaskEvents(
   session: WorkspaceSyncSession,
   taskId: string,
-): Promise<readonly TaskEvent[]> {
+): Promise<readonly TaskActivityEntry[]> {
   const raw = await session.query({
     type: LIST_TASK_EVENTS_QUERY,
     payload: { taskId },

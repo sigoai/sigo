@@ -80,7 +80,8 @@ export function TaskActivityTimeline({
   const hasRoster = members.length > 0;
 
   const collapsed = collapseTaskTimeline(mergeTaskLabelActivity(events), {
-    isCollapsible: (event) => event.via === undefined && event.kind !== "labels_changed",
+    isCollapsible: (event) =>
+      event.via === undefined && event.kind !== "labels_changed" && event.kind !== "unknown",
   });
 
   function expandFold(foldKey: string) {

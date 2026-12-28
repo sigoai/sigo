@@ -31,6 +31,7 @@ export {
 } from "./domain/due-date.ts";
 export {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
+  UNKNOWN_TASK_EVENT_ACTION,
   collapseTaskTimeline,
   formatOwnerClearedNote,
   formatTaskEventSummary,
@@ -42,6 +43,7 @@ export {
   type TaskAddedSubTask,
   type CollapseTimelineOptions,
   type CollapsedTimelineItem,
+  type TaskActivityEntry,
   type TaskEvent,
   type TaskEventKind,
   type TaskParentEventPayload,

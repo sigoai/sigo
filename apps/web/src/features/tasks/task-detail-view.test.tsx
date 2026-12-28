@@ -290,6 +290,58 @@ describe("TaskDetailView", () => {
     sessions.length = 0;
   });
 
+  it("retries malformed known events and shows unfamiliar Activity as a plain line", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
+    const session = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+    const created = {
+      id: "created",
+      taskId: task.id,
+      kind: "created",
+      actorAccountId: "acc-mei",
+      actorName: "Mei",
+      fromValue: null,
+      toValue: null,
+      note: null,
+      createdAt: NOW - 10 * 60_000,
+    };
+    vi.spyOn(session, "query")
+      .mockResolvedValueOnce({
+        events: [{ ...created, kind: "sub_tasks_added", payload: { subTasks: [] } }],
+      })
+      .mockResolvedValue({
+        events: [
+          created,
+          {
+            ...created,
+            id: "future",
+            kind: "future_event",
+            createdAt: NOW - 5 * 60_000,
+            payload: {
+              subTasks: [{ id: "child", title: "Hidden", identifier: "PAY-42", depth: 1 }],
+            },
+            reason: "Hidden",
+          },
+          { ...created, id: "renamed", kind: "title_changed", toValue: "Checkout", createdAt: NOW },
+          { ...created, id: "priority", kind: "priority_changed", toValue: "high", createdAt: NOW },
+        ],
+      });
+
+    renderDetail({ session, task });
+    const activity = within(screen.getByRole("region", { name: "Activity" }));
+    expect(await activity.findByText("Could not load activity.")).toBeVisible();
+    await userEvent.click(activity.getByRole("button", { name: "Retry" }));
+    await activity.findByText("created the Task");
+    expect(activity.getByText('renamed the Task to "Checkout"')).toBeVisible();
+    expect(activity.queryByText("Could not load activity.")).toBeNull();
+    const rows = activity.getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent("Mei made a change that this version of Sigo cannot show");
+    expect(rows[1]).toHaveTextContent("5m");
+    expect(rows[1]).not.toHaveTextContent("Hidden");
+    expect(rows[1]?.querySelector("a, button, summary")).toBeNull();
+  });
+
   it("renders breadcrumb, inline editable title with Undo/Cmd+Z, description markdown without heading, and properties", async () => {
     const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
     const session = await createSeededSession({ tasks: [task] });

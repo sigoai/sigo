@@ -2,7 +2,7 @@ import { descriptionConversionSourceSchema } from "@sigo/collab/schema";
 import { z } from "zod";
 
 import { taskDueDateSchema } from "../domain/due-date.ts";
-import { taskEventSchema } from "../domain/events.ts";
+import { taskActivityEntrySchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
 import {
   skippedTaskLabelsSchema,
@@ -372,9 +372,9 @@ export const listTaskEventsInputSchema: z.ZodObject<{
 export type ListTaskEventsInput = z.infer<typeof listTaskEventsInputSchema>;
 
 export const listTaskEventsResultSchema: z.ZodObject<{
-  events: z.ZodArray<typeof taskEventSchema>;
+  events: z.ZodArray<typeof taskActivityEntrySchema>;
 }> = z.object({
-  events: z.array(taskEventSchema),
+  events: z.array(taskActivityEntrySchema),
 });
 export type ListTaskEventsResult = z.infer<typeof listTaskEventsResultSchema>;
 

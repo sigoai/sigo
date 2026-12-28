@@ -5,6 +5,7 @@ import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribut
 // Task Activity system events and timeline collapse rules (Decision 0071, Decision 0072, Decision 0124).
 
 export const MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE = "marked accepted without review";
+export const UNKNOWN_TASK_EVENT_ACTION = "made a change that this version of Sigo cannot show";
 
 export const taskEventKindSchema: z.ZodEnum<{
   created: "created";
@@ -129,6 +130,27 @@ export const taskEventSchema: z.ZodObject<{
 });
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
+// Only the Activity reader accepts future kinds. Never interpret their payload as a known action.
+type UnknownTaskEvent = Omit<TaskEvent, "kind"> & { kind: "unknown" };
+export const taskActivityEntrySchema: z.ZodType<TaskEvent | UnknownTaskEvent> = taskEventSchema.or(
+  taskEventSchema
+    .pick({ id: true, taskId: true, actorAccountId: true, actorName: true, createdAt: true })
+    .extend({
+      kind: z
+        .string()
+        .min(1)
+        .refine((kind) => !taskEventKindSchema.safeParse(kind).success),
+    })
+    .transform((event): UnknownTaskEvent => ({
+      ...event,
+      kind: "unknown",
+      fromValue: null,
+      toValue: null,
+      note: null,
+    })),
+);
+export type TaskActivityEntry = z.infer<typeof taskActivityEntrySchema>;
+
 /** Canonical system note when a Task owner leaves or is removed from the Workspace (Decision 0124). */
 export function formatOwnerClearedNote(memberName: string): string {
   return `Owner cleared: ${memberName} left the Workspace`;
@@ -136,7 +158,7 @@ export function formatOwnerClearedNote(memberName: string): string {
 
 /** Human-readable single-line summary for an Activity system event. */
 export function formatTaskEventSummary(
-  event: TaskEvent,
+  event: TaskActivityEntry,
   options?: {
     readonly statusNames?: ReadonlyMap<string, string>;
     readonly memberNames?: ReadonlyMap<string, string>;
@@ -149,6 +171,8 @@ export function formatTaskEventSummary(
     id === null ? "Unassigned" : (options?.memberNames?.get(id) ?? id);
 
   switch (event.kind) {
+    case "unknown":
+      return `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
     case "created":
       return `${actor} created this Task`;
     case "title_changed":
