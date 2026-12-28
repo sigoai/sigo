@@ -32,7 +32,9 @@ No board state attributes; code entry points are listed below.
 
 ## Tokens
 
-None. The colors are fixed, because a scanner needs near-black on white in every theme.
+- `radius-card`: the corners of the card
+
+The colors are fixed, because a scanner needs near-black on white in every theme.
 
 ## Accessibility
 
