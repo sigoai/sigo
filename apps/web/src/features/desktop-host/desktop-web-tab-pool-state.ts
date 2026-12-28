@@ -173,6 +173,7 @@ export type ParsedDesktopWebRoute =
     }
   /** An invitation, a request to join, or an ownership transfer of a Workspace. */
   | { readonly kind: "workspace-request"; readonly requestId: string }
+  | { readonly kind: "new-workspace" }
   | {
       readonly kind: "explainers";
       readonly requested: string;
@@ -193,6 +194,8 @@ export type ParsedDesktopWebRoute =
 
 /** `bot` value that opens New Bot instead of an existing Bot. */
 const NEW_BOT = "new";
+/** `workspaces` value that opens New Workspace over the window; matches `is_dialog_route` in `sigo-web-surface-client`. */
+const NEW_WORKSPACE = "new";
 /** `bot` value for the Bot of a computer that has none yet. */
 const FIRST_BOT = "first";
 
@@ -248,6 +251,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   }
 
   const search = workspaceBrowserSearchSchema.parse(Object.fromEntries(params));
+  if (search.workspaces === NEW_WORKSPACE) return { kind: "new-workspace" };
   if (search.workspaces) {
     return {
       kind: "workspaces",

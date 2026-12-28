@@ -3,10 +3,11 @@ import { Canvas, token } from "nsh";
 import { botMarkDots } from "./dot-shapes.ts";
 
 const BOT_TONES = ["fg-bot-1", "fg-bot-2", "fg-bot-3", "fg-bot-4", "fg-bot-5"] as const;
-/** `md` stands alone, `sm` beside a time or a label. */
+/** `lg` is the face of a Bot in its list, `md` stands alone, `sm` beside a time or a label. */
 const SIZES = {
   sm: { box: "w-[14px] h-[14px]", scale: 14 / 24 },
   md: { box: "w-[17px] h-[17px]", scale: 17 / 24 },
+  lg: { box: "w-6 h-6", scale: 1 },
 } as const;
 
 /**

@@ -72,7 +72,9 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSpaces(isOffline));
 const sidebarBots = signal<SidebarBotsSliceVm>(
-  makeFixtureBotsSlice(isOffline ? "localOffline" : "populated", "solo", true, false, false),
+  makeFixtureBotsSlice(isOffline ? "localOffline" : "populated", "solo", {
+    explainersAvailable: true,
+  }),
 );
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));

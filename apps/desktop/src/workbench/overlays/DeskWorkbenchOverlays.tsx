@@ -10,7 +10,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
+import { type DeskShellOverlaySlots, resolvePageLeft } from "../../shell/index.ts";
 import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
 import { UpdateRequiredNotice } from "../../updater/UpdateNotices.tsx";
@@ -52,7 +52,7 @@ export interface DeskWorkbenchOverlaysProps {
 export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   const noticeId = computed(() => props.layout?.()?.paneEditNoticeId);
   const workbenchForeground = computed(() => stageKind(props.webSurface?.()) === "workbench");
-  const pageLeft = () => (props.sidebarCollapsed() ? CARD_GAP : SIDEBAR_OPEN_WIDTH);
+  const pageLeft = () => resolvePageLeft(!props.sidebarCollapsed());
   let shown = noticeId();
   effect(() => {
     const id = noticeId();

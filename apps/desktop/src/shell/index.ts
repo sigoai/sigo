@@ -5,15 +5,18 @@ export type { DeskRightRailHostProps } from "./DeskRightRailHost.tsx";
 export { DeskSidebarDrawer } from "./DeskSidebarDrawer.tsx";
 export type { DeskSidebarDrawerProps } from "./DeskSidebarDrawer.tsx";
 export { DeskSidebarToggle, resolveLeadInset, resolveTabInset } from "./DeskSidebarToggle.tsx";
-export { DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
+export { corePhaseOf, DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
 export type { CoreLostPhase, DeskStateCoreLostViewProps } from "./DeskStateCoreLostView.tsx";
 export { DeskStateEmptyWorkView } from "./DeskStateEmptyWorkView.tsx";
 export type { DeskStateEmptyWorkViewProps, EmptyWorkKind } from "./DeskStateEmptyWorkView.tsx";
 export {
   CARD_GAP,
+  LIST_WIDTH,
   MIN_STAGE_WIDTH_FOR_PUSH,
+  NAV_WIDTH,
   PANES_TOP,
   resolveNarrowWindowLayout,
+  resolvePageLeft,
   resolveWorkArea,
   RIGHT_RAIL_INLINE_BREAKPOINT,
   RIGHT_RAIL_WIDTH,

@@ -11,12 +11,6 @@ import { requestTargetedCommand } from "../shortcuts/index.ts";
 import { toast } from "../ui/index.ts";
 import { requestKey } from "./inbox-target.ts";
 
-/** Something waits, in any Place. */
-export function anythingWaits(waiting: WaitingSliceVm | undefined): boolean {
-  const { bots = 0, terminals = 0, workspaces = 0 } = waiting?.counts ?? {};
-  return bots > 0 || terminals > 0 || workspaces > 0;
-}
-
 /** The new devices that wait to be let in, on any computer. */
 export function waitingDevices(
   waiting: WaitingSliceVm | undefined,

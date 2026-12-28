@@ -343,6 +343,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     peekTitle: "",
     dialog: false,
     behindRoute: "",
+    placePages: { bots: null, workspaces: null },
     theme,
     resolvedTheme: theme,
     density: "comfortable",
@@ -356,6 +357,19 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     storeWipeCount: 0,
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
+  };
+}
+
+/** The Web surface with a page of it in front. */
+export function makeFixturePageSurface(
+  route: string,
+  over: Partial<WebSurfaceSnapshot> = {},
+): WebSurfaceSnapshot {
+  return {
+    ...makeFixtureWebSurface("light"),
+    presentation: { kind: "page" },
+    activeRoute: route,
+    ...over,
   };
 }
 

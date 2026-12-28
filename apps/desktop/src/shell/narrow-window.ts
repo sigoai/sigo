@@ -7,12 +7,16 @@
  *    `windowWidth - sidebarInlineWidth - railWidth >= 480`, otherwise degrades to overlay.
  * 2. `820px..1079px`: Sidebar docked inline (user-collapsible); right rail always degrades
  *    to a card over the panes, and a split shows only the pane with focus.
- * 3. `< 820px` (down to `640px` min window width): Sidebar auto-collapses so the main stage
- *    retains full window width; manual toggle reveals sidebar as an overlay drawer; widening
+ * 3. `< 820px` (down to `640px` min window width): Sidebar auto-collapses and the navigation stays; manual toggle reveals sidebar as an overlay drawer; widening
  *    back to `>= 820px` auto-restores the sidebar if it was not explicitly collapsed by user.
  */
 
-export const SIDEBAR_OPEN_WIDTH = 264;
+/** The three Places at the left edge, there in every window (decision 0227). */
+export const NAV_WIDTH = 72;
+/** The list of the Place in front. */
+export const LIST_WIDTH = 232;
+/** Where the page starts beside the open list. */
+export const SIDEBAR_OPEN_WIDTH = NAV_WIDTH + LIST_WIDTH;
 /** Space around and between the cards of the work area (decision 0168). */
 export const CARD_GAP = 8;
 /** The Files card before anybody drags its edge, and how far the edge goes. */
@@ -30,6 +34,11 @@ export const TAB_STRIP_HEIGHT = 44;
 /** Where the cards of a Space start. It does not change while a page is in front of them. */
 export const PANES_TOP = CARD_GAP + TAB_STRIP_HEIGHT;
 
+/** Left edge of the first card. The padding of what stands beside it is the gap. */
+export function resolvePageLeft(sidebarInline: boolean): number {
+  return sidebarInline ? SIDEBAR_OPEN_WIDTH : NAV_WIDTH;
+}
+
 export type SidebarPresentation = "inline" | "overlay" | "collapsed";
 export type RightRailPresentation = "inline" | "overlay" | "closed";
 
@@ -45,6 +54,7 @@ export interface NarrowWindowInput {
 export interface NarrowWindowLayout {
   readonly sidebarMode: SidebarPresentation;
   readonly sidebarAutoCollapsed: boolean;
+  /** The navigation, and the list beside it while that is open. */
   readonly sidebarInlineWidth: number;
   readonly rightRailMode: RightRailPresentation;
   readonly rightRailInlineWidth: number;
@@ -67,7 +77,7 @@ export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindo
     sidebarMode = input.sidebarUserCollapsed ? "collapsed" : "inline";
   }
 
-  const sidebarInlineWidth = sidebarMode === "inline" ? SIDEBAR_OPEN_WIDTH : 0;
+  const sidebarInlineWidth = resolvePageLeft(sidebarMode === "inline");
 
   let rightRailMode: RightRailPresentation;
   if (!input.rightRailOpen) {
@@ -109,7 +119,7 @@ export function resolveWorkArea(input: {
   readonly sidebarInline: boolean;
   readonly rightRailInlineWidth?: number;
 }): { x: number; y: number; width: number; height: number } | undefined {
-  const x = input.sidebarInline ? SIDEBAR_OPEN_WIDTH : CARD_GAP;
+  const x = resolvePageLeft(input.sidebarInline);
   const width = input.width - x - (input.rightRailInlineWidth ?? 0) - CARD_GAP;
   const height = input.height - PANES_TOP - CARD_GAP;
   return width > 0 && height > 0 ? { x, y: PANES_TOP, width, height } : undefined;

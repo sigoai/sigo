@@ -1,7 +1,7 @@
 use super::{
     ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerFilter, ComputerMetadataInput,
     ComputerOfflineState, ComputerRecord, CoreId, CoreLayout, Density, EnvironmentDirectoryInfo,
-    EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView,
+    EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem, FirstBotInfo, LayoutSceneView,
     LocalTaskInboxEntryInfo, PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme,
     SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection,
     WorkspaceInbox, ensure_computer_record,
@@ -18,11 +18,22 @@ impl WorkbenchProjection {
 
     /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
     pub fn set_computer_bots(&self, environment_id: &EnvironmentId, bots: Vec<BotSummaryInfo>) {
+        self.set_offered_bots(environment_id, bots, None);
+    }
+
+    /// The same with the Bot that a Computer without one offers.
+    pub fn set_offered_bots(
+        &self,
+        environment_id: &EnvironmentId,
+        bots: Vec<BotSummaryInfo>,
+        first_bot: Option<FirstBotInfo>,
+    ) {
         {
             let mut state = self.lock_state();
             let record =
                 ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.bots = bots;
+            record.first_bot = first_bot;
         }
         self.recompute_all();
     }
@@ -120,14 +131,11 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Updates the Explainers sidebar entry summary pushed from the Web SPA over
-    /// `sigo.desktop_bridge.v1`.
-    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
+    /// Whether the account has Explainers, as the page says over `sigo.desktop_bridge.v1`.
+    pub fn set_explainers_available(&self, available: bool) {
         {
             let mut state = self.lock_state();
             state.explainer_available = available;
-            state.explainer_count = if available { count } else { 0 };
-            state.explainer_has_unread = available && has_unread;
         }
         self.recompute_all();
     }
@@ -137,8 +145,6 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             state.explainer_available = false;
-            state.explainer_count = 0;
-            state.explainer_has_unread = false;
             state.web_palette_results.clear();
             state.workspace_inbox = WorkspaceInbox::default();
         }

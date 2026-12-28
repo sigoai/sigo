@@ -149,6 +149,7 @@ describe("desktop-web-tab-pool-state", () => {
       environmentId: "e",
       decision: "task:d1",
     });
+    expect(parseDesktopWebRoute("/?workspaces=new")).toEqual({ kind: "new-workspace" });
     expect(parseDesktopWebRoute("/?request=inv-1")).toEqual({
       kind: "workspace-request",
       requestId: "inv-1",

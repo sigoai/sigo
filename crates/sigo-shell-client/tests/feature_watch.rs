@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BotCardAskInfo, BotInboxInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError,
-    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, LocalTaskDecisionsInfo,
-    LocalTaskInboxEntryInfo, LocalTaskWaitKind, TaskDecisionInfo,
+    BotCardAskInfo, BotInboxInfo, BotTasksInfo, BotsStreamEvent, BotsStreamPort, CallError,
+    ChannelError, EnvironmentClientError, InboxStreamEvent, InboxStreamPort,
+    LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo, LocalTaskWaitKind, TaskDecisionInfo,
 };
 use sigo_shell_client::{
     ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
@@ -116,17 +116,20 @@ impl ShellFeaturesPort for FakeComputer {
         })
     }
 
-    fn local_task_decisions<'a>(
+    fn bot_tasks<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<Vec<LocalTaskDecisionsInfo>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<BotTasksInfo, EnvironmentClientError>> {
         self.decision_reads.fetch_add(1, Ordering::Relaxed);
         let failure = *self.decisions_fail.lock().unwrap();
         let decisions = self.decisions.lock().unwrap().get(bot_id).cloned();
         Box::pin(async move {
             match failure {
                 Some(failure) => Err(failure()),
-                None => Ok(decisions.unwrap_or_default()),
+                None => Ok(BotTasksInfo {
+                    asking: decisions.unwrap_or_default(),
+                    work: None,
+                }),
             }
         })
     }
@@ -167,6 +170,7 @@ fn snapshot(inbox: Option<Vec<LocalTaskInboxEntryInfo>>) -> BotsStreamEvent {
         bots: Some(vec![
             serde_json::from_value(serde_json::json!({"id":"bot-1", "name":"Iris"})).unwrap(),
         ]),
+        first_bot: None,
         inbox,
     }
 }
@@ -273,7 +277,7 @@ async fn one_failure_is_not_shown_and_try_again_ends_the_pause() {
         retry.notify_one();
         tokio::time::sleep(Duration::from_millis(1)).await;
         assert_eq!(projection.sidebar_bots().problem, None);
-        assert_eq!(projection.sidebar_bots().active_bots.len(), 1);
+        assert_eq!(projection.sidebar_bots().bots.len(), 1);
     };
     tokio::join!(watching, person);
 }
@@ -344,6 +348,7 @@ async fn the_stream_alone_keeps_the_bot_inbox_current() {
         BotsStreamEvent {
             kind: "bots_updated".into(),
             bots: None,
+            first_bot: None,
             inbox: Some(vec![entry("three", 3), entry("two", 1)]),
         },
         BotsStreamEvent {
@@ -395,6 +400,7 @@ fn two_reviews(task_id: &str) -> LocalTaskDecisionsInfo {
         id: id.into(),
         since,
         lent: false,
+        text: String::new(),
     };
     LocalTaskDecisionsInfo {
         task_id: task_id.parse().unwrap(),
@@ -421,6 +427,7 @@ async fn what_a_bot_asks_is_read_when_the_stream_says_that_it_asks() {
     *computer.cards.lock().unwrap() = vec![BotCardAskInfo {
         id: "c1".into(),
         since: 3,
+        text: "Which branch?".into(),
     }];
     let time = Duration::from_secs(60);
     watch(&projection, &computer, &Notify::new(), time).await;

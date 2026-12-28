@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use sigo_environment_client::{
-    BotCardAskInfo, BotSummaryInfo, LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo,
+    BotCardAskInfo, BotSummaryInfo, BotWorkInfo, LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo,
     LocalTaskWaitKind, OperationApprovalStateKind,
 };
 use sigo_service_client::WorkspaceInbox;
@@ -19,11 +19,12 @@ use crate::waiting::{
     WaitingSlice, WaitingSubject, WaitingThing, next_waiting,
 };
 
-/// What one Bot asks, read from its Computer. The Bots stream only says that it asks something.
+/// What one Bot asks and works on, read from its Computer. The Bots stream only says that it does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BotAsks {
     pub tasks: Vec<LocalTaskDecisionsInfo>,
     pub cards: Vec<BotCardAskInfo>,
+    pub work: Option<BotWorkInfo>,
 }
 
 /// `needs_you_count` also counts what is asked in Lent terminals, so it only says where to look: a
@@ -49,9 +50,8 @@ pub(super) fn project_waiting(state: &ProjectionState) -> WaitingSlice {
                 .iter()
                 .map(|request| device(environment_id, &record.meta.name, request)),
         );
-        if shows_bots(state, record) && !record.problems.contains_key(&Feature::Bots) {
-            bot_asks(environment_id, record, &mut things);
-        }
+        let asks = asks_of_bots(state, environment_id, record);
+        things.extend(asks.into_iter().map(|ask| ask.thing));
     }
     if state.signed_in {
         workspace_things(&state.workspace_inbox, &mut things);
@@ -133,18 +133,32 @@ fn device(
     )
 }
 
-fn bot_asks(
+/// One thing that a Bot asks, with its words.
+pub(super) struct SaidAsk {
+    pub(super) thing: WaitingThing,
+    pub(super) text: String,
+}
+
+/// Everything that the Bots of a Computer ask now. The list and the counts both come from here.
+pub(super) fn asks_of_bots(
+    state: &ProjectionState,
     environment_id: &EnvironmentId,
     record: &ComputerRecord,
-    things: &mut Vec<WaitingThing>,
-) {
+) -> Vec<SaidAsk> {
+    let mut asked = Vec::new();
+    if !record.meta.online
+        || !shows_bots(state, record)
+        || record.problems.contains_key(&Feature::Bots)
+    {
+        return asked;
+    }
     for entry in &record.local_tasks {
         let read = entry
             .bot_id
             .as_ref()
             .and_then(|bot| record.bot_asks.get(bot))
             .and_then(|asks| asks.tasks.iter().find(|task| task.task_id == entry.task_id));
-        task_asks(environment_id, entry, read, things);
+        task_asks(environment_id, entry, read, &mut asked);
     }
     for bot in &record.bots {
         let Some(asks) = record.bot_asks.get(&bot.id) else {
@@ -153,19 +167,27 @@ fn bot_asks(
         if !asks_itself(bot, &asks.tasks) {
             continue;
         }
-        things.extend(asks.cards.iter().map(|card| {
-            WaitingThing::new(
-                card.since,
-                &bot.name,
-                "",
-                WaitingSubject::BotAsk(BotAsk {
-                    environment_id: environment_id.clone(),
-                    bot_id: Some(bot.id.clone()),
-                    ask_id: Some(card.id.clone()),
-                    task: None,
-                }),
-            )
+        asked.extend(asks.cards.iter().map(|card| {
+            let subject = WaitingSubject::BotAsk(BotAsk {
+                environment_id: environment_id.clone(),
+                bot_id: Some(bot.id.clone()),
+                ask_id: Some(card.id.clone()),
+                task: None,
+            });
+            SaidAsk {
+                thing: WaitingThing::new(card.since, &bot.name, "", subject),
+                text: card.text.clone(),
+            }
         }));
+    }
+    asked
+}
+
+fn task_line(waits_for: LocalTaskWaitKind, title: &str) -> String {
+    match waits_for {
+        LocalTaskWaitKind::Review => format!("Review: {title}"),
+        LocalTaskWaitKind::Failure => format!("Failed: {title}"),
+        _ => title.to_owned(),
     }
 }
 
@@ -175,23 +197,26 @@ fn task_asks(
     environment_id: &EnvironmentId,
     entry: &LocalTaskInboxEntryInfo,
     read: Option<&LocalTaskDecisionsInfo>,
-    things: &mut Vec<WaitingThing>,
+    asked: &mut Vec<SaidAsk>,
 ) {
-    let mut ask = |waits_for, ask_id, since| {
-        things.push(WaitingThing::new(
-            since,
-            &entry.title,
-            "",
-            WaitingSubject::BotAsk(BotAsk {
-                environment_id: environment_id.clone(),
-                bot_id: entry.bot_id.clone(),
-                ask_id,
-                task: Some(AskingTask {
-                    id: entry.task_id.clone(),
-                    waits_for,
-                }),
+    let mut ask = |waits_for, ask_id, since, text: &str| {
+        let subject = WaitingSubject::BotAsk(BotAsk {
+            environment_id: environment_id.clone(),
+            bot_id: entry.bot_id.clone(),
+            ask_id,
+            task: Some(AskingTask {
+                id: entry.task_id.clone(),
+                waits_for,
             }),
-        ));
+        });
+        asked.push(SaidAsk {
+            thing: WaitingThing::new(since, &entry.title, "", subject),
+            text: if text.is_empty() {
+                task_line(waits_for, &entry.title)
+            } else {
+                text.to_owned()
+            },
+        });
     };
     // What an agent asks in a Lent terminal is on the row of that terminal.
     let mut own = read
@@ -201,11 +226,16 @@ fn task_asks(
         .peekable();
     if own.peek().is_none() {
         let id = (entry.waits_for == LocalTaskWaitKind::KeptWorktree).then(|| "worktree".into());
-        ask(entry.waits_for, id, entry.since);
+        ask(entry.waits_for, id, entry.since, "");
         return;
     }
     for decision in own {
-        ask(decision.kind, Some(decision.id.clone()), decision.since);
+        ask(
+            decision.kind,
+            Some(decision.id.clone()),
+            decision.since,
+            &decision.text,
+        );
     }
 }
 
@@ -249,8 +279,8 @@ impl WorkbenchProjection {
         });
     }
 
-    /// The Bots of a Computer that ask something, by the last word of its stream.
-    pub(crate) fn asking_bots(&self, environment_id: &EnvironmentId) -> Vec<BotSummaryInfo> {
+    /// The Bots of a Computer that ask something or work, by the last word of its stream.
+    pub(crate) fn busy_bots(&self, environment_id: &EnvironmentId) -> Vec<BotSummaryInfo> {
         let state = self.lock_state();
         let Some(record) = state.computers.get(environment_id) else {
             return Vec::new();
@@ -264,7 +294,7 @@ impl WorkbenchProjection {
         record
             .bots
             .iter()
-            .filter(|bot| bot.needs_you_count > 0 || has_task(bot))
+            .filter(|bot| bot.needs_you_count > 0 || bot.in_progress_count > 0 || has_task(bot))
             .cloned()
             .collect()
     }
@@ -332,7 +362,18 @@ impl WorkbenchProjection {
     pub fn report_workspace_inbox(&self, inbox: WorkspaceInbox) {
         if self.set_workspace_inbox(inbox) {
             self.inner.workspaces_reported.notify_one();
+            self.workspaces_changed();
         }
+    }
+
+    /// The list of Workspaces may be another one now, such as after New Workspace.
+    pub fn workspaces_changed(&self) {
+        self.inner.workspaces_changed.notify_one();
+    }
+
+    /// Resolves once the list of Workspaces may be another one.
+    pub(crate) async fn workspaces_may_differ(&self) {
+        self.inner.workspaces_changed.notified().await;
     }
 
     /// Resolves once the Web surface reported.

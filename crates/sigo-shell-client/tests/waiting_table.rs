@@ -274,6 +274,7 @@ fn asks_of(bot: &Bot) -> BotAsks {
                 id: named(decision),
                 since: decision.since,
                 lent: decision.lent_terminal.is_some(),
+                text: String::new(),
             })
             .collect(),
     });
@@ -285,10 +286,12 @@ fn asks_of(bot: &Bot) -> BotAsks {
         .map(|card| BotCardAskInfo {
             id: card.id.clone(),
             since: card.since,
+            text: String::new(),
         });
     BotAsks {
         tasks: tasks.collect(),
         cards: cards.collect(),
+        work: None,
     }
 }
 

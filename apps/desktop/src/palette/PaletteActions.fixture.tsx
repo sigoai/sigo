@@ -62,7 +62,7 @@ mount(() => (
   <Window id="palette-actions" title="Palette actions" defaultSize={{ width: 1200, height: 800 }}>
     {() => (
       <View class="relative flex-1 flex-row bg-surface-ground">
-        <View class="w-[264px] px-2.5">
+        <View class="w-[232px] px-2.5">
           <DeskSidebar
             spaces={spaces}
             computerFolds={folds}

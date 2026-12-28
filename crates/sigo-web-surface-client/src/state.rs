@@ -1,5 +1,6 @@
 use crate::{
     PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
+    place_pages::PlacePagesStore,
     routes::{
         bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
     },
@@ -106,6 +107,7 @@ pub(crate) enum Effect {
     Zoom(PageZoomLevel),
     OpenSettings(String),
     SaveAppearance,
+    SavePlacePages(PlacePagesStore),
 }
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
@@ -123,6 +125,9 @@ pub(crate) struct State {
     focus_request: Option<WebFocusRequest>,
     pending_outgoing: VecDeque<String>,
     pending_palette_search: Option<String>,
+    place_pages: PlacePagesStore,
+    /// The navigation that was in front when the account signed out: it is still a page of theirs.
+    signed_out_at: Option<u64>,
     next_tab_seq: u64,
     next_search_seq: u64,
 }
@@ -140,7 +145,7 @@ enum Destination {
 }
 
 impl State {
-    pub(crate) fn new(snapshot: Snapshot) -> Self {
+    pub(crate) fn new(snapshot: Snapshot, place_pages: PlacePagesStore) -> Self {
         Self {
             host: WebHost::default(),
             snapshot,
@@ -149,6 +154,8 @@ impl State {
             focus_request: None,
             pending_outgoing: VecDeque::new(),
             pending_palette_search: None,
+            place_pages,
+            signed_out_at: None,
             next_tab_seq: 1,
             next_search_seq: 1,
             effects: Vec::new(),
@@ -158,6 +165,7 @@ impl State {
     pub(crate) fn settle(&mut self) -> (Snapshot, Vec<Effect>) {
         self.settle_dialog();
         self.settle_right_panel();
+        self.settle_place_pages();
         self.snapshot.host = self.host.phase();
         self.snapshot.host_generation = self.host.generation();
         self.snapshot.focus_ready = self.focus_request == Some(WebFocusRequest::Ready);
@@ -271,6 +279,45 @@ impl State {
                 .unwrap_or_default(),
             _ => String::new(),
         };
+    }
+
+    /// Remembers the page in front for its Place.
+    fn settle_place_pages(&mut self) {
+        let snap = &mut self.snapshot;
+        let account = snap.account_id.as_ref();
+        if snap.presentation == Presentation::Page
+            && !snap.dialog
+            && self.signed_out_at != Some(snap.navigation_epoch)
+            && self
+                .place_pages
+                .visit(&snap.service_origin, account, &snap.active_route)
+        {
+            let saved = Effect::SavePlacePages(self.place_pages.clone());
+            self.effects.push(saved);
+        }
+        snap.place_pages = self.place_pages.pages(&snap.service_origin, account);
+    }
+
+    fn change_account(&mut self, service_origin: String, id: Option<AccountId>) {
+        if self.snapshot.account_id != id {
+            self.pending_palette_search = None;
+            self.pending_outgoing.clear();
+            let forgot = self
+                .snapshot
+                .account_id
+                .as_ref()
+                .is_some_and(|account| self.place_pages.sign_out(account));
+            let kept = id
+                .as_ref()
+                .is_some_and(|account| self.place_pages.sign_in(&service_origin, account));
+            self.signed_out_at = id.is_none().then_some(self.snapshot.navigation_epoch);
+            if forgot || kept {
+                let saved = Effect::SavePlacePages(self.place_pages.clone());
+                self.effects.push(saved);
+            }
+        }
+        self.snapshot.account_id = id;
+        self.snapshot.service_origin = service_origin;
     }
 
     /// Drops the panels of pages that are gone, and takes the one of the page in front. New Bot
@@ -777,14 +824,7 @@ impl State {
                 }
                 self.enqueue_frame(frame);
             }
-            Command::Account { service_origin, id } => {
-                if self.snapshot.account_id != id {
-                    self.pending_palette_search = None;
-                    self.pending_outgoing.clear();
-                }
-                self.snapshot.account_id = id;
-                self.snapshot.service_origin = service_origin;
-            }
+            Command::Account { service_origin, id } => self.change_account(service_origin, id),
             Command::ServiceOrigin(origin) => self.snapshot.service_origin = origin,
             Command::BlockedBridge => {
                 self.snapshot.blocked_bridge_count =

@@ -35,7 +35,7 @@ const entry = (
 // A target reads as `computer:core:id`.
 const say = (arg: unknown) =>
   typeof arg === "object" && arg !== null
-    ? ["environmentId", "coreId", "botId", "spaceId", "terminalId", "taskId"]
+    ? ["environmentId", "coreId", "spaceId", "terminalId"]
         .flatMap((key) => {
           const part: unknown = Reflect.get(arg, key);
           return typeof part === "string" ? [part] : [];
@@ -123,8 +123,6 @@ function makeSpaces(): SidebarSpacesSliceVm {
 }
 
 const spaces = signal(makeSpaces());
-const question = (botId: string, taskId: string) =>
-  ({ kind: "botConversation", environmentId: "env-local", botId, taskId }) as const;
 const inbox = signal(
   makeFixtureSidebarInbox({
     entries: [
@@ -150,25 +148,12 @@ const inbox = signal(
       // No tab shows these two, so they are left over.
       entry("left-1", 300, { title: "SIGO-19 mobile forms", state: "Idle" }),
       entry("left-2", 3000, { title: "SIGO-20 mobile overlays", state: "Done" }),
-      entry("", 9, {
-        title: "Add an index to the orders table",
-        target: question("bot-iris", "1"),
-        spaceName: "Iris",
-      }),
-      entry("", 2, {
-        title: "Checkout error 8F21",
-        target: question("bot-sentry", "2"),
-        spaceName: "Sentry on-call",
-        state: "In progress",
-      }),
     ],
   }),
 );
 const folds = signal<readonly ComputerFoldVm[]>([]);
-const bots = signal(makeFixtureBotsSlice("populated", "solo", true, false, false));
+const bots = signal(makeFixtureBotsSlice("populated", "solo"));
 const layout = signal(makeFixtureLayoutSnapshot(theme, false, true));
-const waiting = signal(false);
-const mentioned = signal(false);
 const lastAction = signal("");
 const actionCount = signal(0);
 let failsOnce = true;
@@ -190,8 +175,6 @@ function DeskSidebarFixture() {
         bots={bots}
         layout={layout}
         stageMode={() => "workbench"}
-        deviceWaiting={waiting}
-        workspaceWaiting={mentioned}
         nowMs={NOW}
         onOpenNewTerminal={log("newTerminal")}
         actions={{
@@ -256,16 +239,7 @@ function DeskSidebarFixture() {
         accessibilityLabel={`Last action: ${lastAction()}`}
         accessibilityDescription={`${actionCount()} actions`}
         class="absolute top-0 left-0 w-2 h-2"
-        onPress={() => {
-          waiting.set(!waiting());
-          finishReconnect();
-        }}
-      />
-      <View
-        testID="fixture-mention"
-        accessible
-        class="absolute top-0 left-2 w-2 h-2"
-        onPress={() => mentioned.set(!mentioned())}
+        onPress={() => finishReconnect()}
       />
       <QuestionDialog />
     </View>
@@ -273,7 +247,7 @@ function DeskSidebarFixture() {
 }
 
 mount(() => (
-  <Window id="fixture" title="Sidebar" defaultSize={{ width: 264, height: 900 }}>
+  <Window id="fixture" title="Sidebar" defaultSize={{ width: 232, height: 900 }}>
     <DeskSidebarFixture />
   </Window>
 ));

@@ -7,7 +7,7 @@ import { createBot } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
+import { clickView, expectViewVisible, openPlace } from "./desktop-native-ui.ts";
 import {
   resolveSigoBin,
   setupTwoComputers,
@@ -59,11 +59,10 @@ test.describe("native NSH desktop Bots of other computers @desktop-native", () =
         .parse(await client.call("test.window.elementLabel", { testId: row(botId) })).label;
 
     await signInNativeDesktop(desktop, site.service, fixture.github);
-    // The sidebar starts with this computer alone.
+    // Terminals starts with this computer alone, and its filter leaves the Bots as they are.
     await expectViewVisible(client, "sidebar-computer-filter");
-    await openMenuFrom(client, "sidebar-computer-filter");
-    await chooseMenuItem(client, "All computers");
-    await expect.poll(() => rowLabel(nova.id), { timeout: 30_000 }).toBe("Nova");
+    await openPlace(client, "bots");
+    await expect.poll(() => rowLabel(nova.id), { timeout: 30_000 }).toBe("Nova, Nothing to do");
 
     await test.step("a new Bot there shows without a restart", async () => {
       const green = await addBot("PR Green");
@@ -75,16 +74,15 @@ test.describe("native NSH desktop Bots of other computers @desktop-native", () =
       await expect
         .poll(async () => (await client.webviewState()).activeRoute, { timeout: 20_000 })
         .toBe(`/?bot=${nova.id}&env=${remoteEnvId}`);
-      await client.webviewHide();
     });
 
     await client.windowScreenshot({ path: test.info().outputPath("account-bots.png") });
 
-    await test.step("it stays, as Offline, while its computer is away", async () => {
+    await test.step("it stays, and says so, while its computer is away", async () => {
       await fixture!.stopRemoteDaemon();
-      await expect.poll(() => rowLabel(nova.id), { timeout: 45_000 }).toContain("Offline");
+      await expect.poll(() => rowLabel(nova.id), { timeout: 45_000 }).toContain("is offline");
       await fixture!.restartRemoteDaemon();
-      await expect.poll(() => rowLabel(nova.id), { timeout: 45_000 }).toBe("Nova");
+      await expect.poll(() => rowLabel(nova.id), { timeout: 45_000 }).toBe("Nova, Nothing to do");
     });
 
     await test.step("it leaves with its computer", async () => {

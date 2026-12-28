@@ -17,6 +17,7 @@ impl ComputerRecord {
             inbox: InboxSnapshotInfo::default(),
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
+            first_bot: None,
             local_tasks: Vec::new(),
             bot_asks: BTreeMap::new(),
             device_requests: Vec::new(),

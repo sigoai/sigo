@@ -68,9 +68,9 @@ function nameClass(row: SidebarRow, front: boolean): string {
   const { unread } = row;
   let tone = "text-fg";
   if (row.off || isComputer(row)) tone = front ? "text-fg-muted" : "text-fg-subtle";
-  else if (!unread && (row.lead !== "" || (row.quiet && !front))) tone = "text-fg-muted";
+  else if (!unread && row.quiet && row.under === "" && !front) tone = "text-fg-muted";
   const size = isComputer(row) ? "text-(--text-caption)" : "text-(--text-body)";
-  return `flex-1 min-w-0 ${size} ${tone} ${unread ? "font-medium" : ""} select-none truncate`;
+  return `min-w-0 ${row.under ? "" : "flex-1"} ${size} ${tone} ${unread ? "font-medium" : ""} select-none truncate`;
 }
 
 /** Never drawn: a row without an icon has no dots. */
@@ -80,7 +80,6 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
   const spaceIcon = computed<SpaceIcon | null>(() => props.row().space?.icon ?? null);
   const hasDots = computed(() => spaceIcon() !== null);
   // One by one, so that a row whose time or state changed keeps its mark.
-  const bot = computed(() => props.row().bot);
   const icon = computed(() => props.row().icon);
   const program = computed(() => props.row().program);
   return (
@@ -95,8 +94,6 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
             />
           );
         }
-        const disc = bot();
-        if (disc) return <BotMark seed={disc.seed} tone={disc.tone} />;
         const name = icon();
         if (name) {
           return <Icon name={name} size={isComputer(props.row()) ? "sm" : "md"} tone="subtle" />;
@@ -187,7 +184,7 @@ function describe(row: SidebarRow): string {
   const { state, tail } = row;
   return [
     row.name,
-    row.lead,
+    row.under,
     state === "snoozed" ? "Reminder set" : state ? AGENT_STATE_WORDS[state] : "",
     row.unread ? "Unread" : "",
     row.lender?.label ?? "",
@@ -199,16 +196,16 @@ function describe(row: SidebarRow): string {
     .join(", ");
 }
 
-const wholeName = ({ lead, name }: SidebarRow) => (lead ? `${lead} · ${name}` : name);
+const wholeName = ({ under, name }: SidebarRow) => (under ? `${name}\n${under}` : name);
 
 /**
- * One row of the sidebar (`DeskShell.dc.html`, rules M3 and M4): a 16px mark, the name with the
- * place before it, and one thing at the right end. The `+` of a computer always shows; the one of
+ * One row of the Terminals list (`DeskShell.dc.html`, rules M3 and M4): a 16px mark, the name with
+ * the Space of an agent under it, and one thing at the right end. The `+` of a computer always shows; the one of
  * a Space shows while the pointer is on its row.
  */
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
-  const leadCut = signal(false);
+  const underCut = signal(false);
   const nameCut = signal(false);
   const view = signal<ViewRef | null>(null);
   /** The press that is held already opened the row. */
@@ -228,7 +225,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const selected = computed(() => props.picked() ?? props.front());
   const level = computed(() => row().level);
   const computer = computed(() => isComputer(row()));
-  const lead = computed(() => row().lead);
+  const under = computed(() => row().under);
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
   );
@@ -253,12 +250,12 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
         selected: selected(),
         ...(row().expanded !== null && { expanded: row().expanded === true }),
       }}
-      tooltip={<CutTooltip cut={leadCut() || nameCut()} text={wholeName(row())} />}
+      tooltip={<CutTooltip cut={underCut() || nameCut()} text={wholeName(row())} />}
       class={`relative shrink-0 pr-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${
         selected() ? "bg-fill-selected" : "hover:bg-fill-hover"
       }`}
       style={{
-        height: computer() ? 26 : level() > 1 ? 28 : 30,
+        minHeight: computer() ? 26 : under() ? 44 : level() > 1 ? 28 : 30,
         paddingLeft: LEVEL_INSET[level()],
         columnGap: level() > 1 ? 8 : 9,
         marginBottom: row().last ? 4 : 0,
@@ -292,20 +289,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
             onCancel={props.onCancelRename}
           />
         ) : (
-          <View class="flex-1 min-w-0 flex-row items-center overflow-hidden">
-            {() =>
-              lead() ? (
-                <>
-                  <CutText
-                    text={lead()}
-                    class={`shrink-0 max-w-[104px] text-(--text-body) ${row().off ? "text-fg-subtle" : "text-fg"} select-none truncate`}
-                    hovered={hovered()}
-                    onCut={(cut) => leadCut.set(cut)}
-                  />
-                  <Text class="shrink-0 px-1 text-(--text-body) text-fg-subtle select-none">·</Text>
-                </>
-              ) : null
-            }
+          <View
+            class={`flex-1 min-w-0 overflow-hidden ${under() ? "flex-col" : "flex-row items-center"}`}
+          >
             <CutText
               testID={`sidebar-name-${row().key}`}
               text={row().name}
@@ -313,6 +299,16 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
               hovered={hovered()}
               onCut={(cut) => nameCut.set(cut)}
             />
+            {() =>
+              under() ? (
+                <CutText
+                  text={under()}
+                  class={`min-w-0 text-(--text-label) ${row().off ? "text-fg-subtle" : "text-fg-muted"} select-none truncate`}
+                  hovered={hovered()}
+                  onCut={(cut) => underCut.set(cut)}
+                />
+              ) : null
+            }
           </View>
         )
       }

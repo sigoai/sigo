@@ -109,8 +109,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
   const leftover = signal<Leftover | undefined>(undefined);
 
   const bots = computed(() => {
-    const slice = props.sidebarBots?.();
-    return slice ? [...slice.activeBots, ...slice.pausedBots] : [];
+    return props.sidebarBots?.().bots ?? [];
   });
   const botOf = (environmentId: string) => (botId: string) =>
     bots().find((bot) => bot.botId === botId && bot.environmentId === environmentId);

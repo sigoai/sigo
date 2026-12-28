@@ -129,9 +129,8 @@ impl BridgePort for WebSurfaceController {
         crate::appkit::webview::sync_active_visibility();
     }
 
-    fn explainer_summary(&self, available: bool, count: u32, unread: bool) {
-        self.projection
-            .set_explainer_summary(available, count, unread);
+    fn explainer_summary(&self, available: bool, _count: u32, _unread: bool) {
+        self.projection.set_explainers_available(available);
     }
 
     fn workspace_inbox(&self, inbox: WorkspaceInbox) {

@@ -1,57 +1,41 @@
-import { type Accessor, computed, View } from "nsh";
+import { computed, View } from "nsh";
 
-import { AttentionDot, IconButton } from "../ui/index.ts";
+import { IconButton } from "../ui/index.ts";
 import type { DeskShellChromeContext } from "./slots.ts";
 
-/** Room at the left of the title row of a page when the sidebar is hidden (`DeskShell.dc.html`). */
-export function resolveLeadInset(sidebarInline: boolean, fullScreen: boolean): number {
-  if (sidebarInline) return 0;
-  return fullScreen ? 34 : 106;
+/** Left edge of the button: at the end of the list, and past the window controls without it. */
+const LEFT = { inline: 266, overlay: 266, collapsed: 86 } as const;
+
+/** Room for the button at the left of the title row of a page while the list is hidden. */
+export function resolveLeadInset(sidebarInline: boolean): number {
+  return sidebarInline ? 0 : 42;
 }
 
-/** The same for the tabs, which start a little further in than the text of a title row. */
-export function resolveTabInset(sidebarInline: boolean, fullScreen: boolean): number {
-  return sidebarInline ? 0 : resolveLeadInset(false, fullScreen) + 16;
+/** The same for the tabs. */
+export function resolveTabInset(sidebarInline: boolean): number {
+  return sidebarInline ? 0 : 50;
 }
 
 /**
- * The one sidebar button. It sits at the end of the sidebar strip and, with the sidebar hidden,
- * after the window controls, level with the tabs. The red dot says that something needs you while
- * the list is out of sight (decision 0179).
+ * The button that hides the list beside the navigation, level with the tabs. What waits is a number
+ * in the navigation, which is always in view (decision 0227).
  */
-export function DeskSidebarToggle(props: {
-  readonly context: DeskShellChromeContext;
-  readonly needsYou: Accessor<boolean>;
-}) {
+export function DeskSidebarToggle(props: { readonly context: DeskShellChromeContext }) {
   const open = computed(() => props.context.sidebarMode() !== "collapsed");
-  const dot = computed(() => !open() && props.needsYou());
-  const left = () => {
-    const mode = props.context.sidebarMode();
-    // Over the page the sidebar is a card 8px in, and the button moves with it.
-    if (mode === "overlay") return 232;
-    if (mode === "inline") return 226;
-    return props.context.fullScreen() ? 14 : 86;
-  };
   return (
-    <View class="absolute top-[16px] z-30" style={{ left: left() }} desktop={{ windowDrag: false }}>
+    <View
+      class="absolute top-[16px] z-30"
+      style={{ left: LEFT[props.context.sidebarMode()] }}
+      desktop={{ windowDrag: false }}
+    >
       <IconButton
         testID="workbench-sidebar-toggle"
         icon="panel-left"
         iconSize="md"
         tone="subtle"
-        accessibilityLabel={
-          open() ? "Hide sidebar" : dot() ? "Show sidebar, something needs you" : "Show sidebar"
-        }
+        accessibilityLabel={open() ? "Hide sidebar" : "Show sidebar"}
         onPress={props.context.onToggleSidebar}
       />
-      {() =>
-        dot() ? (
-          <AttentionDot
-            testID="workbench-sidebar-toggle-needs-you"
-            class="absolute top-0.5 right-0.5"
-          />
-        ) : null
-      }
     </View>
   );
 }

@@ -72,6 +72,8 @@ export interface SidebarActions extends LendActions {
   readonly retryInbox: () => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
   readonly selectPage: (tabId: string) => void;
+  /** Puts the terminals in front again, as they were left. */
+  readonly showTerminals: () => void;
   /** Opens or folds a Computer, until the person changes it again. */
   readonly setComputerOpen: (environmentId: string, open: boolean) => void;
   /** Opens or folds a Remote machine, until the person changes it again. */
@@ -195,6 +197,8 @@ export const nativeSidebarActions: SidebarActions = {
     void SigoWebSurface.selectTab(tabId).catch(
       toastFailure("Could not open this page. Try again."),
     ),
+  showTerminals: () =>
+    void SigoWebSurface.hide().catch(toastFailure("Could not show your terminals. Try again.")),
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
   setMachineOpen: (environmentId, machineId, open) =>
     SigoSidebarChrome.setMachineOpen(environmentId, machineId, open),

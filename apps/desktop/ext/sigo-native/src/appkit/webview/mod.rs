@@ -23,6 +23,7 @@ mod dialog;
 mod download;
 pub(crate) mod policy;
 mod scheme_handler;
+pub(crate) mod signed_out_drafts;
 mod window_drag;
 
 use sigo_types::id::{AccountId, TabId};
@@ -59,6 +60,7 @@ use crate::appkit::webview::policy::{
     BUNDLED_SCHEME, WebOriginMode, build_csp, initial_url, js_string_literal,
 };
 use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
+use crate::appkit::webview::signed_out_drafts::SignedOutDrafts;
 use crate::appkit::webview::window_drag::{
     TITLE_ROW_ATTRIBUTE, WINDOW_DRAG_HANDLER_NAME, window_drag_script,
 };
@@ -95,6 +97,9 @@ unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &Web
         build_bridge_user_script(props.service_origin.as_deref(), audit_storage_enabled());
     bridge_js.push_str(&window_drag_script());
     bridge_js.push_str(&place_script(props));
+    if let Some(drafts) = &props.signed_out_drafts {
+        bridge_js.push_str(&drafts.restore_script());
+    }
     // The caller guarantees the main thread and a valid `WKUserContentController`.
     // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
     let _: () = unsafe { msg_send![content_controller, removeAllUserScripts] };
@@ -197,6 +202,8 @@ struct WebViewProps {
     dialog: bool,
     page_zoom: PageZoomLevel,
     inspectable: bool,
+    /// For the first document of a view that follows signing in.
+    signed_out_drafts: Option<SignedOutDrafts>,
 }
 
 struct LiveWebView {
@@ -359,6 +366,7 @@ fn build_live_webview(
             st.props.service_origin = Some(config.service);
         }
         st.props.page_zoom = config.zoom;
+        st.props.signed_out_drafts = config.signed_out_drafts;
         (
             st.props.clone(),
             st.container.clone(),
@@ -553,6 +561,7 @@ impl SigoWebViewComponent {
             dialog: false,
             page_zoom: PageZoomLevel::default(),
             inspectable: default_inspectable,
+            signed_out_drafts: None,
         };
 
         let state = Rc::new(RefCell::new(SharedWebViewState {

@@ -30,13 +30,12 @@ function bot(
     avatarSeed,
     avatarTone,
     unread: false,
-    needsYouCount: 0,
-    paused: false,
-    offlineQueueCount: 0,
-    offlineComputerName: null,
-    quotaExhausted: false,
-    lastMessagePreview: "",
-    lastActivityLabel: "",
+    line: "",
+    activity: null,
+    sinceMs: null,
+    quiet: false,
+    offline: false,
+    hidden: false,
     route: `/?bot=${botId}&env=${environmentId}`,
   };
 }
@@ -44,7 +43,7 @@ function bot(
 export function makeConnectorsBots(): SidebarBotsSliceVm {
   return {
     ...makeSettingsSidebarBots(),
-    activeBots: [
+    bots: [
       bot("iris", MACBOOK, "Iris", 1, 1),
       bot("on-call", MINI, "Sentry on-call", 3, 3),
       bot("acceptance", MACBOOK, "PR acceptance", 5, 2),

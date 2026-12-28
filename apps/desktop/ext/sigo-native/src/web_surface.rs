@@ -13,6 +13,8 @@ use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, PaneId, TabId};
 use sigo_types::secret::SecretString;
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -20,6 +22,8 @@ use sigo_account_client::{AccountClient, BridgeRightPanel};
 use tokio::sync::watch;
 
 use crate::account::AccountController;
+#[cfg(target_os = "macos")]
+use crate::appkit::webview::signed_out_drafts::SignedOutDrafts;
 use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot, DesktopCarrierPort};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
@@ -121,6 +125,9 @@ pub struct WebSurfaceController {
     pub(crate) appearance: crate::worker::Worker,
     #[cfg(target_os = "macos")]
     pub(crate) assets: crate::worker::Worker,
+    /// Typed before signing in, for the page of the account.
+    #[cfg(target_os = "macos")]
+    signed_out_drafts: Arc<Mutex<Option<SignedOutDrafts>>>,
     surface: WebSurface,
     spawner: Option<RuntimeSpawner>,
     projection: WorkbenchProjection,
@@ -209,6 +216,8 @@ impl WebSurfaceController {
             // Bundled reads and confinement checks must not block WebKit or preference saves.
             #[cfg(target_os = "macos")]
             assets: crate::worker::Worker::new("sigo-web-assets", 64),
+            #[cfg(target_os = "macos")]
+            signed_out_drafts: Arc::default(),
             store,
             layout,
             account,
@@ -289,6 +298,28 @@ impl WebSurfaceController {
                         .post(Command::ServiceOrigin(next.service_origin.clone()));
                     #[cfg(target_os = "macos")]
                     crate::appkit::webview::update_service_origin(&next.service_origin);
+                }
+            }
+        });
+
+        // A page makes, renames and leaves Workspaces. The list is read again where it can differ.
+        let projection = self.projection.clone();
+        let mut surface = self.subscribe();
+        let shutdown_workspaces = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let shown = |snapshot: &Snapshot| {
+                sigo_web_surface_client::workspace_of_route(&snapshot.active_route)
+            };
+            let mut last = shown(&surface.borrow_and_update());
+            loop {
+                tokio::select! {
+                    () = shutdown_workspaces.cancelled() => break,
+                    changed = surface.changed() => if changed.is_err() { break },
+                }
+                let next = shown(&surface.borrow_and_update());
+                if next != last {
+                    projection.workspaces_changed();
+                    last = next;
                 }
             }
         });
@@ -746,6 +777,11 @@ impl WebSurfaceController {
 
     async fn handle_account_signed_in(&self, service_origin: &str, account_id: &AccountId) {
         let previous_account = self.snapshot().account_id;
+        #[cfg(target_os = "macos")]
+        if previous_account.as_ref().is_none() {
+            let drafts = SignedOutDrafts::read().await;
+            *self.kept_drafts() = drafts;
+        }
         self.surface.apply(Command::Account {
             service_origin: service_origin.into(),
             id: Some(account_id.clone()),
@@ -791,6 +827,18 @@ impl WebSurfaceController {
                     drop(wipe);
                 }
             });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn take_signed_out_drafts(&self) -> Option<SignedOutDrafts> {
+        self.kept_drafts().take()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn kept_drafts(&self) -> MutexGuard<'_, Option<SignedOutDrafts>> {
+        self.signed_out_drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn record_store_wiped(&self, account_id: AccountId, store_uuid: String) {

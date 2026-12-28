@@ -52,7 +52,7 @@ const inbox = makeFixtureSidebarInbox({
 });
 
 mount(() => (
-  <View class="w-[264px] flex-1 px-2.5 bg-surface-ground">
+  <View class="w-[232px] flex-1 px-2.5 bg-surface-ground">
     <DeskSidebar
       spaces={() => spaces}
       inbox={() => inbox}

@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 import {
   FILES_MIN_WIDTH,
   FILES_WIDTH,
+  NAV_WIDTH,
   resolveNarrowWindowLayout,
   resolveWorkArea,
   RIGHT_RAIL_WIDTH,
@@ -37,7 +38,7 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   expect(medium.rightRailInlineWidth).toBe(0);
   expect(medium.onePane).toBe(true);
 
-  // < 820px: sidebar auto-collapses so main stage retains full window width.
+  // < 820px: sidebar auto-collapses and the navigation stays.
   const narrow = resolveNarrowWindowLayout({
     windowWidth: 819,
     sidebarUserCollapsed: false,
@@ -46,9 +47,9 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   });
   expect(narrow.sidebarAutoCollapsed).toBe(true);
   expect(narrow.sidebarMode).toBe("collapsed");
-  expect(narrow.sidebarInlineWidth).toBe(0);
+  expect(narrow.sidebarInlineWidth).toBe(72);
   expect(narrow.rightRailMode).toBe("overlay");
-  expect(narrow.stageWidth).toBe(819);
+  expect(narrow.stageWidth).toBe(747);
 
   // Manual toggle while narrow reveals sidebar as overlay without mutating userCollapsed.
   const narrowOverlay = resolveNarrowWindowLayout({
@@ -58,7 +59,7 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
     rightRailOpen: false,
   });
   expect(narrowOverlay.sidebarMode).toBe("overlay");
-  expect(narrowOverlay.stageWidth).toBe(640);
+  expect(narrowOverlay.stageWidth).toBe(568);
 
   // Widening back to >= 820px auto-restores sidebar when user did not explicitly collapse it.
   const restored = resolveNarrowWindowLayout({
@@ -95,22 +96,22 @@ test("Files keeps the width a person gave it, as far as the page can spare it", 
   // A smaller window takes from the card first and keeps 480px of page.
   expect(files(1100, 480)).toMatchObject({
     rightRailMode: "inline",
-    filesWidth: 348,
+    filesWidth: 308,
     stageWidth: 480,
   });
 });
 
-test("the panes start below the tabs, 8px from the other edges, and next to the open sidebar", () => {
+test("the panes start below the tabs, 8px from the other edges, and next to the list or the navigation", () => {
   const size = { width: 1440, height: 900 };
   expect(resolveWorkArea({ ...size, sidebarInline: true })).toEqual({
-    x: 264,
+    x: 304,
     y: 52,
-    width: 1168,
+    width: 1128,
     height: 840,
   });
   expect(
     resolveWorkArea({ ...size, sidebarInline: false, rightRailInlineWidth: RIGHT_RAIL_WIDTH }),
-  ).toEqual({ x: 8, y: 52, width: 1152, height: 840 });
+  ).toEqual({ x: 72, y: 52, width: 1088, height: 840 });
   expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
 });
 
@@ -128,21 +129,19 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
   expect(page()?.height).toBe(shell?.height);
 
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitUntil(() => page()?.x === shell?.x);
-  expect(page()?.width).toBe(shell?.width);
+  await app.waitUntil(() => page()?.x === NAV_WIDTH - 8);
+  expect((page()?.x ?? 0) + (page()?.width ?? 0)).toBe((shell?.x ?? 0) + (shell?.width ?? 0));
 });
 
-test("DeskShell says on the sidebar button that a mention waits, only while the sidebar is hidden", async () => {
+test("the navigation stays with its numbers while the list beside it is hidden", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
-  const dot = "id:workbench-sidebar-toggle-needs-you";
+  const count = "id:navigation-workspaces-count";
   await app.press("id:workbench-sidebar-toggle");
   await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
-  expect(app.shows(dot)).toBe(false);
+  expect(app.shows("id:navigation")).toBe(true);
+  expect(app.shows(count)).toBe(false);
   await app.press("id:btn-mention");
-  await app.waitFor(dot);
-  await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:sidebar-workspaces-dot");
-  expect(app.shows(dot)).toBe(false);
+  await app.waitFor(count);
 });
 
 test("DeskShell shows the two answers of an operation that Next stopped at", async () => {
@@ -186,7 +185,7 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   const baselineMounts = app.workCounts().mountItems;
   const beforeCollapse = baselineMounts;
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitUntil(() => app.layout("id:desktop-workbench-stage-host")?.x === 8);
+  await app.waitUntil(() => app.layout("id:desktop-workbench-stage-host")?.x === NAV_WIDTH);
   // Hidden, yet mounted: opening it again does not build the list again.
   expect(app.shows("id:workbench-sidebar")).toBe(false);
   await app.press("id:workbench-sidebar-toggle");

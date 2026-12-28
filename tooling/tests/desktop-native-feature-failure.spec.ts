@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { listBotInbox } from "../../contexts/bots/src/client.ts";
+import { createBot, listBotInbox } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { followCoreEvents, isSizeEvent } from "./core-events.ts";
@@ -17,6 +17,7 @@ import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { openPlace } from "./desktop-native-ui.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 
 // A feature that always fails leaves the Secure channel and the terminals alone (SIGO-1156, ADR-0095):
@@ -98,13 +99,16 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
 
     const readBotInbox = () => withLocalDaemon(stateDir, ({ rpc }) => listBotInbox(rpc));
 
-    // The first run creates the database. The column it loses then fails every Bot inbox read.
+    // The first Bot creates the tables. The column it loses then fails every Bot inbox read.
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
-    await expect(readBotInbox()).resolves.toMatchObject({ entries: [] });
+    await withLocalDaemon(stateDir, ({ rpc }) =>
+      createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } }),
+    );
+    await expect(readBotInbox()).resolves.toMatchObject({ localTasks: [] });
     await daemon.stop();
     const bots = new DatabaseSync(join(stateDir, "bots.sqlite"));
-    bots.exec("ALTER TABLE bot_decision_cards RENAME COLUMN stale_reason TO lost_reason");
+    bots.exec("ALTER TABLE attempt_work RENAME COLUMN created_at TO lost_created_at");
     bots.close();
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
@@ -156,6 +160,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     // Signed out there are no Bots to miss.
     await signInNativeDesktop(app, site.service, github);
 
+    await openPlace(client, "bots");
     const label = async (testId: string) =>
       z
         .object({ label: z.string().nullish() })
@@ -165,6 +170,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
       .toContain("Bots unavailable");
     expect(await label("sidebar-inbox-unavailable")).toBe("");
 
+    await openPlace(client, "terminals");
     await takeControl(client);
     await client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "ok" });
     await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("ok"));
@@ -172,8 +178,9 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     // The way back: the database fits again, and Try again does not wait for the next try.
     const bots = new DatabaseSync(join(stateDir, "bots.sqlite"));
     bots.exec("PRAGMA busy_timeout = 5000");
-    bots.exec("ALTER TABLE bot_decision_cards RENAME COLUMN lost_reason TO stale_reason");
+    bots.exec("ALTER TABLE attempt_work RENAME COLUMN lost_created_at TO created_at");
     bots.close();
+    await openPlace(client, "bots");
     await client.call("test.window.clickElement", { testId: "sidebar-bots-unavailable-action" });
     await expect.poll(() => label("sidebar-bots-unavailable"), { timeout: 5_000 }).toBe("");
   });

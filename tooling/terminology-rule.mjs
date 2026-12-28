@@ -84,7 +84,10 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/inbox\/(?:home-inbox\.tsx|waiting\.ts)$/,
   /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host(?:-bridge-sync)?|palette-search)\.tsx?$/,
   /^packages\/desktop-bridge\/src\/(?:types|senders|index)\.ts$/,
-  /^apps\/desktop\/src\/sidebar\/(?:bots-fixture-data\.ts|(?:SidebarAccountRow|DeskSidebar(?:\.fixture)?)\.tsx)$/,
+  /^apps\/desktop\/src\/sidebar\/(?:(?:bots-fixture-data|workspace-rows)\.ts|(?:DeskSidebar(?:\.fixture)?|WorkspacesList)\.tsx)$/,
+  /^apps\/desktop\/src\/navigation\/(?:(?:places|page-selection|open-place|navigation-model\.test)\.ts|Navigation(?:\.fixture)?\.tsx)$/,
+  /^apps\/desktop\/src\/web-surface\/WebSurfaceView(?:\.lazy)?\.fixture\.tsx$/,
+  /^apps\/desktop\/src\/ui\/icon-catalog\.ts$/,
   /^apps\/desktop\/src\/(?:inbox\/next-waiting\.ts|shell\/(?:fixture-snapshots\.ts|DeskShell\.fixture\.tsx))$/,
   /^apps\/desktop\/src\/DesktopShell\.tsx$/,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
@@ -202,7 +205,7 @@ export function stringViolation(path, text) {
       // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
       if (
         pattern.source === "\\bProjects\\b" &&
-        /^apps\/web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
+        /^apps\/(?:web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)|desktop\/src\/navigation\/page-selection\.ts$)/.test(
           path,
         )
       )

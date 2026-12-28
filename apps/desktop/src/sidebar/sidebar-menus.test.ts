@@ -79,18 +79,13 @@ function pick(entries: readonly DesktopMenuEntry[], label: string) {
   }
 }
 
+const terminalOf = ({ target }: ReturnType<typeof makeFixtureInboxEntry>) => {
+  if (target.kind !== "terminal") throw new Error("The fixture is not a terminal");
+  return target;
+};
 const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): SidebarAgentTarget => {
   const entry = makeFixtureInboxEntry({ terminalId, unread: false });
-  return { target: entry.target, entry, placed: true, ...over };
-};
-const ofBot = (taskId: string): SidebarAgentTarget => {
-  const target = {
-    kind: "botConversation",
-    environmentId: "local",
-    botId: "iris",
-    taskId,
-  } as const;
-  return { target, entry: makeFixtureInboxEntry({ target }), placed: false };
+  return { target: terminalOf(entry), entry, placed: true, ...over };
 };
 
 test("a computer menu: this computer, another online, offline, and not reachable", () => {
@@ -313,7 +308,7 @@ test("an agent is lent and taken back from its menu", () => {
     const entry = makeFixtureInboxEntry(over);
     return {
       entry,
-      menu: agentMenu({ target: entry.target, entry, placed: true }, actions, options),
+      menu: agentMenu({ target: terminalOf(entry), entry, placed: true }, actions, options),
     };
   };
   const loan = {
@@ -342,7 +337,7 @@ test("an agent is lent and taken back from its menu", () => {
   expect(rows(menuOf({ agent: "" }).menu).join()).not.toContain("Lend");
 });
 
-test("an agent is deleted from its menu, what a Bot works on is not", () => {
+test("an agent is deleted from its menu", () => {
   const { calls, actions } = recordingActions();
   const options = { onRename: NOTHING, onDelete: NOTHING };
   const menu = agentMenu(agent("t1"), actions, options);
@@ -354,7 +349,6 @@ test("an agent is deleted from its menu, what a Bot works on is not", () => {
   // Outside the Spaces there is no pane that could keep a name.
   const loose = agent("t2", { placed: false, entry: null });
   expect(rows(agentMenu(loose, actions, options))).toEqual(["---", "Delete…"]);
-  expect(rows(agentMenu(ofBot("task"), actions, options))).toEqual([]);
 });
 
 test("Done and Idle are read and deleted together, the other groups are not", () => {
@@ -364,7 +358,6 @@ test("Done and Idle are read and deleted together, the other groups are not", ()
   const members = [
     unread,
     agent("t2"),
-    ofBot("task"),
     agent("t4", {
       entry: makeFixtureInboxEntry({ terminalId: "t4", unread: false, computerOffline: true }),
     }),
@@ -372,7 +365,7 @@ test("Done and Idle are read and deleted together, the other groups are not", ()
   const menu = agentGroupMenu({ state: "done", members }, actions, (agents) => {
     deleting = agents;
   });
-  // The one of a Bot and the one out of reach stay.
+  // The one out of reach stays.
   expect(rows(menu)).toEqual(["Mark all as read", "---", "Delete all 2…"]);
   pick(menu, "Mark all as read");
   pick(menu, "Delete all 2…");

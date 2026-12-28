@@ -23,8 +23,8 @@ import {
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
-import { countWaiting } from "./desktop-native-waiting.ts";
+import { clickView, expectViewVisible, openPlace } from "./desktop-native-ui.ts";
+import { countWaiting, openNext } from "./desktop-native-waiting.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 
@@ -48,6 +48,7 @@ function pageOf(client: NativeDesktopClient) {
   const eventually = (what: string, body: string) =>
     expect.poll(() => run(body), { message: what, timeout: 25_000 }).toBe(true);
   return {
+    run,
     text: async () => String(await run(`return roots.map((root) => root.innerText).join("\\n");`)),
     press: (name: string, within = "") =>
       eventually(
@@ -60,11 +61,12 @@ function pageOf(client: NativeDesktopClient) {
          button?.click();
          return Boolean(button);`,
       ),
+    /** The label around the message also holds a copy of what is typed. */
     fill: (name: string, value: string) =>
       eventually(
         `fill ${name}`,
         `const field = all("input, textarea").find((each) =>
-           (each.getAttribute("aria-label") ?? each.labels?.[0]?.textContent ?? "").trim() === ${JSON.stringify(name)});
+           (each.getAttribute("aria-label") ?? each.labels?.[0]?.textContent ?? "").trim().startsWith(${JSON.stringify(name)}));
          if (!field || field.disabled) return false;
          field.focus();
          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, ${JSON.stringify(value)});
@@ -226,6 +228,10 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
     expect((await client.accountSnapshot()).phase).toBe("signedOut");
     await client.clearExternalUrls();
 
+    // Without a Bot, Bots is the page that makes the first one.
+    await openPlace(client, "bots");
+    await ready();
+    await expect.poll(route, { timeout: 25_000 }).toContain("bot=first");
     const iris = await make("Iris");
     await scripted.connect(await localOwnerFetch(state, join(state, "daemon.sock")), iris.id);
 
@@ -252,12 +258,16 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
 
     await test.step("a Review and a question are listed and answered", async () => {
       await expect.poll(waiting, { timeout: 25_000 }).toBe(2);
-      const open = ({ id }: { readonly id: string }) =>
-        clickView(client, `sidebar-row-agent:localTask:${iris.environmentId}:${iris.id}:${id}`);
-      await open(review);
+      /** Both may have waited equally long, so Next goes on until it is there. */
+      const open = (task: { readonly id: string }, count: number) =>
+        expect(async () => {
+          await openNext(client, count);
+          await expect.poll(route, { timeout: 5_000 }).toContain(task.id);
+        }).toPass({ timeout: 45_000 });
+      await open(review, 2);
       await page.press("Accept", "Review: Weekly report");
       await expect.poll(waiting, { timeout: 25_000 }).toBe(1);
-      await open(failed);
+      await open(failed, 1);
       await page.press("Cancel Task\u2026", "Question, failed");
       await page.press("Cancel Task", "Question, failed");
       await expect.poll(waiting, { timeout: 25_000 }).toBe(0);
@@ -303,7 +313,11 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
     // Nothing above opened the browser to sign in.
     expect(await client.externalUrls()).toEqual([]);
 
+    const draft = () =>
+      page.run(`return all("textarea").find((each) =>
+        each.labels?.[0]?.textContent.trim().startsWith("Message Iris"))?.value;`);
     const opens = async (replies: readonly string[]) => {
+      await openPlace(client, "bots");
       await clickView(client, `sidebar-row-bot:${iris.id}`);
       await ready();
       // The first words are its greeting.
@@ -314,9 +328,13 @@ test.describe("native Desktop Bots without an account @desktop-native", () => {
       await expect.poll(page.text, { timeout: 25_000 }).toContain("Weekly report");
     };
 
-    await test.step("signing in keeps the Bot, its conversation and its Tasks", async () => {
+    await test.step("signing in keeps the Bot, its conversation, its Tasks and what is not sent yet", async () => {
+      await clickView(client, `sidebar-row-bot:${iris.id}`);
+      await page.fill("Message Iris", "Not sent yet");
+      await expect.poll(draft).toBe("Not sent yet");
       await signInNativeDesktop(session!, site!.service, github);
       await opens(["I am here without an account."]);
+      await expect.poll(draft, { timeout: 25_000 }).toBe("Not sent yet");
       await talk("And now?", "Still here, signed in.");
       await picture("signed-in");
     });

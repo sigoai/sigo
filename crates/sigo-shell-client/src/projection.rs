@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
     BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamEvent,
-    InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo, InboxStreamEvent,
+    FirstBotInfo, InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo, InboxStreamEvent,
     LocalTaskInboxEntryInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
@@ -54,12 +54,12 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerFilter, ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem,
-    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
-    ThemePreference, WindowChromeSlice,
+    BotActivity, ComputerFilter, ComputerGroupSlice, Density, FirstBotSlice, OwnTaskSlice,
+    PaletteBotItem, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
+    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
+    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
+    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };
 use crate::waiting::{DeviceRequest, WaitingCursor, WaitingSlice};
 
@@ -220,6 +220,8 @@ struct ComputerRecord {
     inbox: InboxSnapshotInfo,
     inbox_entries: BTreeMap<(CoreId, TerminalId), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
+    /// The Bot that it offers while it has none.
+    first_bot: Option<FirstBotInfo>,
     /// Local Tasks that wait for their owner.
     local_tasks: Vec<LocalTaskInboxEntryInfo>,
     /// What each Bot asks, as far as it was read.
@@ -259,8 +261,6 @@ struct ProjectionState {
     workspace_inbox: WorkspaceInbox,
     waiting_cursor: Option<WaitingCursor>,
     explainer_available: bool,
-    explainer_count: u32,
-    explainer_has_unread: bool,
     web_palette_results: Vec<PaletteWebResultItem>,
     footer_attention_dot: bool,
 }
@@ -291,8 +291,6 @@ impl Default for ProjectionState {
             workspace_inbox: WorkspaceInbox::default(),
             waiting_cursor: None,
             explainer_available: false,
-            explainer_count: 0,
-            explainer_has_unread: false,
             web_palette_results: Vec::new(),
             footer_attention_dot: false,
         }
@@ -303,6 +301,7 @@ struct ProjectionInner {
     state: Mutex<ProjectionState>,
     /// The page said what waits in Workspaces, so an answer of the Service on its way is older.
     workspaces_reported: Notify,
+    workspaces_changed: Notify,
     window_chrome: SliceSlot<WindowChromeSlice>,
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
@@ -333,6 +332,7 @@ impl WorkbenchProjection {
             inner: Arc::new(ProjectionInner {
                 state: Mutex::new(ProjectionState::default()),
                 workspaces_reported: Notify::new(),
+                workspaces_changed: Notify::new(),
                 window_chrome: SliceSlot::new(WindowChromeSlice::default()),
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
