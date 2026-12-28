@@ -53,7 +53,8 @@ use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
 use crate::codes::ErrorCode;
 use crate::failure::{
-    FailureContext, local_client_failure, service_failure, unconfirmed_service_write,
+    FailureContext, local_client_failure, sandbox_blocked, service_failure,
+    unconfirmed_service_write,
 };
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
@@ -297,12 +298,19 @@ pub async fn workspace_request(
                 }
             }
         }
-        Err(err) if is_replica_offline(&err) => handle_offline_fallback(state_dir, action).await,
-        Err(_) => Err(CliError::new(
-            ErrorCode::Failed,
-            "Could not read the local Workspace replica.",
-            "sigo status",
-        )),
+        Err(err) => {
+            if let Some(blocked) = sandbox_blocked(&err, "") {
+                return Err(blocked);
+            }
+            if is_replica_offline(&err) {
+                return handle_offline_fallback(state_dir, action).await;
+            }
+            Err(CliError::new(
+                ErrorCode::Failed,
+                "Could not read the local Workspace replica.",
+                "sigo status",
+            ))
+        }
     }
 }
 

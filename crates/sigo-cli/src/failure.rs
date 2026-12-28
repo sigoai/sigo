@@ -4,6 +4,8 @@
 //! [`DomainError`]. [`CliError::from_domain`] then picks the code, message, and next step. The same
 //! failure reads differently in different commands, so the caller names its [`FailureContext`].
 
+use std::io;
+
 use sigo_daemon_client::LocalClientError;
 use sigo_host_state::SocketPermissionError;
 use sigo_os_service::ServiceError as DaemonServiceError;
@@ -174,6 +176,22 @@ impl CliError {
 }
 
 // ---- Foreign errors to `DomainError` ----
+
+/// A sandbox can deny access while inspecting the socket or while connecting to it.
+/// A permission error returned by the daemon itself is a separate failure.
+pub(crate) fn sandbox_blocked(error: &LocalClientError, prefix: &str) -> Option<CliError> {
+    let io_error = match error {
+        LocalClientError::Connect(error)
+        | LocalClientError::Permissions(SocketPermissionError::Unreadable(error)) => error,
+        _ => return None,
+    };
+    (io_error.kind() == io::ErrorKind::PermissionDenied).then(|| {
+        failed(
+            format!("{prefix}A sandbox blocked the connection to Sigo."),
+            "Ask for permission to run the same command again outside the sandbox.",
+        )
+    })
+}
 
 /// Projects a local Host daemon client error.
 pub fn local_client_failure(error: LocalClientError) -> DomainError {
