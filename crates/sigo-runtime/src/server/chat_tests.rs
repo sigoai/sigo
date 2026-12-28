@@ -5,6 +5,7 @@ mod inbox;
 mod lark;
 mod lark_decisions;
 mod lark_direct;
+mod lark_recovery;
 mod notices;
 
 use super::{
@@ -1693,10 +1694,12 @@ async fn a_restart_answers_only_private_messages_from_the_last_day() {
     let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let (bot, _, _) = pair(&runtime, &telegram).await;
     runtime.stop().await;
+    // Both were written after the pairing.
+    clock.advance(Duration::from_mins(24 * 60 + 1));
     let mut old = message(701, 9, "Too late");
-    old["message"]["date"] = json!(1_799_913_599);
+    old["message"]["date"] = json!(1_800_000_059);
     let mut recent = message(703, 9, "Still waiting");
-    recent["message"]["date"] = json!(1_799_913_600);
+    recent["message"]["date"] = json!(1_800_000_060);
     telegram.push(old).await;
     telegram
         .push(json!({"update_id": 702, "message": {"text": "Missing sender"}}))

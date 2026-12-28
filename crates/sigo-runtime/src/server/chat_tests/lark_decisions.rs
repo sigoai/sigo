@@ -60,7 +60,9 @@ impl Chats {
             .await
             .unwrap();
         let code = code(runtime, &account.id).await;
-        self.lark.say("om_pair", OWNER, &code).await;
+        let mut typed = direct_message("om_pair", OWNER, "text", &json!({"text": code}));
+        typed["message"]["create_time"] = json!(self.clock.now().0.to_string());
+        self.lark.push(MESSAGE, typed).await;
         self.lark.wait_until_sent(1).await;
         account.id
     }
@@ -407,7 +409,7 @@ async fn buttons_go_wherever_the_question_was_answered() {
     assert_eq!(sent[3].words(), "Hello from Ada.");
     chats.settled(&runtime).await;
     runtime.stop().await;
-    chats.lark.forget_faults().await;
+    chats.lark.clear_faults().await;
     let runtime = chats.start();
     let changed = chats
         .wait_until_it_says(1, "You answered: Only Friday")

@@ -7,30 +7,30 @@ use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, FakeLark, Sent, direct_me
 pub(super) const OWNER: &str = "ou_owner";
 pub(super) const MESSAGE: &str = "im.message.receive_v1";
 
-struct Setup {
-    lark: FakeLark,
-    dir: PathBuf,
-    clock: Arc<FakeClock>,
-    model: Arc<dyn ModelAccessPort>,
+pub(super) struct Setup {
+    pub lark: FakeLark,
+    pub dir: PathBuf,
+    pub clock: Arc<FakeClock>,
+    pub model: Arc<dyn ModelAccessPort>,
     brain: tokio::task::JoinHandle<()>,
 }
 
-struct Paired {
-    setup: Setup,
-    runtime: Runtime,
-    bot: String,
+pub(super) struct Paired {
+    pub setup: Setup,
+    pub runtime: Runtime,
+    pub bot: String,
 }
 
 fn answer(text: &str) -> Value {
     json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
 }
 
-fn words(sent: &[Sent]) -> Vec<&str> {
+pub(super) fn words(sent: &[Sent]) -> Vec<&str> {
     sent.iter().map(Sent::words).collect()
 }
 
 impl Setup {
-    async fn new(first_answer: Option<Value>) -> Self {
+    pub(super) async fn new(first_answer: Option<Value>) -> Self {
         let (model, brain) = brain(first_answer).await;
         Self {
             lark: FakeLark::start().await,
@@ -41,7 +41,7 @@ impl Setup {
         }
     }
 
-    fn start(&self) -> Runtime {
+    pub(super) fn start(&self) -> Runtime {
         lark::start_with(
             self.dir.clone(),
             &self.lark,
@@ -50,7 +50,7 @@ impl Setup {
         )
     }
 
-    async fn paired(first_answer: Option<Value>) -> Paired {
+    pub(super) async fn paired(first_answer: Option<Value>) -> Paired {
         let setup = Self::new(first_answer).await;
         let runtime = setup.start();
         let bot = runtime.create_bot().await;
@@ -70,12 +70,12 @@ impl Setup {
 }
 
 impl Paired {
-    fn lark(&self) -> &FakeLark {
+    pub(super) fn lark(&self) -> &FakeLark {
         &self.setup.lark
     }
 
     /// Until every event is confirmed and has reached the Bot or was turned away.
-    async fn settled(&self) {
+    pub(super) async fn settled(&self) {
         self.lark().wait_until_confirmed().await;
         tokio::time::timeout(PATIENCE, async {
             while self.runtime.has_waiting_events() {
@@ -86,7 +86,7 @@ impl Paired {
         .expect("a stored event never reached the Bot");
     }
 
-    async fn said_by_the_owner(&self) -> Vec<String> {
+    pub(super) async fn said_by_the_owner(&self) -> Vec<String> {
         let items = self.runtime.bot(&self.bot).await.items.into_iter();
         items
             .filter(|item| item.kind == "user_message")
@@ -94,7 +94,7 @@ impl Paired {
             .collect()
     }
 
-    async fn end(self) {
+    pub(super) async fn end(self) {
         self.runtime.stop().await;
         self.setup.brain.abort();
         std::fs::remove_dir_all(self.setup.dir).unwrap();

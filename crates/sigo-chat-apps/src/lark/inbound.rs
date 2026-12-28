@@ -4,9 +4,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    ids::{ChatId, EventId, MessageId, PersonId},
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{DirectMessage, Incoming, Quote, Said, Words},
     platform::PairingCode,
+    store::Owner,
 };
 
 pub(super) enum Event {
@@ -62,17 +63,17 @@ struct Sender {
 
 #[derive(Deserialize)]
 struct Ids {
-    open_id: String,
+    open_id: PersonId,
 }
 
 #[derive(Deserialize)]
 struct Message {
     #[serde(rename = "message_id")]
-    id: String,
-    parent_id: Option<String>,
+    id: MessageId,
+    parent_id: Option<MessageId>,
     /// In milliseconds.
     create_time: String,
-    chat_id: String,
+    chat_id: ChatId,
     chat_type: String,
     #[serde(rename = "message_type")]
     kind: String,
@@ -103,7 +104,7 @@ struct Action {
 
 #[derive(Deserialize)]
 struct Pressed {
-    open_message_id: String,
+    open_message_id: MessageId,
 }
 
 /// Ids go into addresses, so they hold nothing that means something there.
@@ -131,20 +132,21 @@ pub(super) fn read(payload: &[u8]) -> Option<Event> {
 
 fn pressed(event: PressEvent) -> Option<Press> {
     let (operator, message) = (event.operator.open_id, event.context.open_message_id);
-    (is_id(&operator) && is_id(&message)).then(|| Press {
-        operator: PersonId::new(operator),
-        message: MessageId::new(message),
+    (is_id(operator.as_ref()) && is_id(message.as_ref())).then(|| Press {
+        operator,
+        message,
         value: event.action.value,
     })
 }
 
 /// Groups come with SIGO-1420. Until then the Bot is in none.
 fn direct(MessageEvent { sender, message }: MessageEvent) -> Option<Received> {
-    let ids = [&sender.sender_id.open_id, &message.id, &message.chat_id];
-    if message.chat_type != "p2p"
-        || sender.sender_type != "user"
-        || !ids.into_iter().all(|id| is_id(id))
-    {
+    let ids = [
+        sender.sender_id.open_id.as_ref(),
+        message.id.as_ref(),
+        message.chat_id.as_ref(),
+    ];
+    if message.chat_type != "p2p" || sender.sender_type != "user" || !ids.into_iter().all(is_id) {
         return None;
     }
     let sent_at_ms = message.create_time.parse().ok()?;
@@ -160,7 +162,7 @@ fn direct(MessageEvent { sender, message }: MessageEvent) -> Option<Received> {
             // Lark does not say that a message was forwarded.
             forwarded: false,
             quote: message.parent_id.map(|parent| Quote {
-                message: MessageId::new(parent),
+                message: parent,
                 by_bot: false,
                 text: None,
             }),
@@ -172,14 +174,77 @@ fn direct(MessageEvent { sender, message }: MessageEvent) -> Option<Received> {
         Said::NotText { .. } => None,
     };
     Some(Received {
-        id: MessageId::new(message.id),
+        id: message.id,
         incoming: Incoming::Direct(DirectMessage {
-            sender: PersonId::new(sender.sender_id.open_id),
-            chat: ChatId::new(message.chat_id),
+            sender: sender.sender_id.open_id,
+            chat: message.chat_id,
             pairing_code,
             said,
         }),
     })
+}
+
+/// A message as Lark lists it, which has other names for the same things than its event.
+#[derive(Deserialize)]
+struct Listed {
+    message_id: MessageId,
+    parent_id: Option<MessageId>,
+    thread_id: Option<ThreadId>,
+    create_time: String,
+    msg_type: String,
+    #[serde(default)]
+    deleted: bool,
+    sender: ListedSender,
+    body: Option<ListedBody>,
+    #[serde(default)]
+    mentions: Vec<Mention>,
+}
+
+#[derive(Deserialize)]
+struct ListedSender {
+    id: PersonId,
+    sender_type: String,
+}
+
+#[derive(Deserialize)]
+struct ListedBody {
+    content: String,
+}
+
+pub(super) struct ReadBack {
+    /// Absent when the owner did not write it, or took it back.
+    pub message: Option<Received>,
+    /// The thread that began with it.
+    pub thread: Option<ThreadId>,
+}
+
+/// Reads one message of the owner's direct chat.
+pub(super) fn read_listed(item: Value, owner: &Owner) -> Option<ReadBack> {
+    let item: Listed = serde_json::from_value(item).ok()?;
+    let thread = item.thread_id.filter(|id| is_id(id.as_ref()));
+    let by_owner = item.sender.sender_type == "user" && item.sender.id == owner.person;
+    let message = match item.body {
+        Some(body) if by_owner && !item.deleted => direct(MessageEvent {
+            sender: Sender {
+                sender_id: Ids {
+                    open_id: item.sender.id,
+                },
+                sender_type: item.sender.sender_type,
+            },
+            message: Message {
+                id: item.message_id,
+                parent_id: item.parent_id,
+                create_time: item.create_time,
+                chat_id: owner.chat.clone(),
+                chat_type: "p2p".to_owned(),
+                kind: item.msg_type,
+                content: body.content,
+                mentions: item.mentions,
+            },
+        }),
+        _ => None,
+    };
+    Some(ReadBack { message, thread })
 }
 
 /// Six digits and nothing else, also as the dialog shows them, in two groups.

@@ -109,7 +109,10 @@ function connectProblem(
       );
     case StatusCode.ALREADY_EXISTS:
       return other(
-        `Another Bot on ${computerName} uses this app already. Make a new app for ${botName}.`,
+        // Another client connected one while this dialog was open.
+        error.domainCode === "account_mismatch"
+          ? `${botName} is connected to another app already. Remove Lark first to use this one.`
+          : `Another Bot on ${computerName} uses this app already. Make a new app for ${botName}.`,
       );
     default:
       return other(retry);

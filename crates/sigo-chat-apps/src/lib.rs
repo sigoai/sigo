@@ -38,7 +38,7 @@ use platform::{Credential, Platform, Verified};
 use sigo_store::{Migration, SchemaPlan, SqliteStore};
 use sigo_types::{
     BoxFuture,
-    error::{DomainError, ErrorKind},
+    error::{DomainError, ErrorKind, codes},
     id::{BotId, DecisionCardId, OperationId, TurnId},
     time::Clock,
 };
@@ -114,11 +114,26 @@ pub enum Error {
     Rejected,
     /// The chat app does not let the account in, and its credential is not the reason.
     TurnedOff,
+    /// Another Bot has this account.
     Duplicate,
+    /// The Bot has another account of the same chat app.
+    OtherAccount,
+    /// The chat app does not know the account, or no longer.
+    UnknownAccount,
     Missing,
 }
 
 type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// Whether the chat app said that this account cannot go on as it is.
+    fn ends_connection(&self) -> bool {
+        matches!(
+            self,
+            Self::Rejected | Self::TurnedOff | Self::UnknownAccount
+        )
+    }
+}
 
 impl From<sigo_store::StoreError> for Error {
     fn from(error: sigo_store::StoreError) -> Self {
@@ -155,7 +170,7 @@ impl From<Error> for DomainError {
                 ErrorKind::FailedPrecondition,
                 "Check the Bot's model and status.",
             ),
-            Error::Rejected => (
+            Error::Rejected | Error::UnknownAccount => (
                 ErrorKind::InvalidArgument,
                 "The chat app refused this credential. Copy it again.",
             ),
@@ -167,6 +182,13 @@ impl From<Error> for DomainError {
                 ErrorKind::AlreadyExists,
                 "Remove the existing chat account first.",
             ),
+            Error::OtherAccount => {
+                return Self::new(
+                    ErrorKind::AlreadyExists,
+                    codes::ACCOUNT_MISMATCH,
+                    "This credential belongs to another account of the chat app. Enter the one of the connected account.",
+                );
+            }
             Error::Missing => (
                 ErrorKind::FailedPrecondition,
                 "Check the Bot and its pairing status.",
@@ -291,6 +313,13 @@ impl ChatApps {
     async fn connect(&self, bot: BotId, credential: Credential) -> Result<Account> {
         if !self.context.host.bot_exists(&bot).await {
             return Err(Error::Missing);
+        }
+        if let Some((app, account)) = credential.names() {
+            // A second connection of an app takes messages from the first.
+            self.context
+                .store
+                .may_connect(bot.clone(), app, account)
+                .await?;
         }
         let Verified {
             identity,

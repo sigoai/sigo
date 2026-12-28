@@ -10,8 +10,8 @@ use sigo_types::{
 
 use crate::{
     Connection, Context, Error, Result,
-    account::{Identity, Profile},
-    ids::{ChatId, EventId, MessageId, ThreadId},
+    account::{App, Identity, Profile},
+    ids::{AppAccountId, ChatId, EventId, MessageId, ThreadId},
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question},
     store::Store,
@@ -40,6 +40,14 @@ pub(crate) struct Verified {
 }
 
 impl Credential {
+    /// The account that it says it is for, where a credential names one.
+    pub(crate) fn names(&self) -> Option<(App, AppAccountId)> {
+        match self {
+            Self::Telegram { .. } => None,
+            Self::Lark(credential) => Some((App::Lark, AppAccountId::new(&credential.app))),
+        }
+    }
+
     /// Asks the chat app whose credential this is.
     pub(crate) async fn verify(self, clients: &Clients) -> Result<Verified> {
         match self {

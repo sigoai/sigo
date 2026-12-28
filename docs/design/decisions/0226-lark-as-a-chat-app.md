@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0226 Lark as a chat app: four steps in one dialog that never locks, and cards that say little
 
-> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds without a working card (SIGO-1414), and its decisions and Questions (SIGO-1417).
+> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds without a working card (SIGO-1414), and its decisions and Questions (SIGO-1417). When each state of the account is reached is in ADR-0119 (SIGO-1418).
 
 ## Background
 
@@ -48,6 +48,8 @@ Telegram needs one token. Lark needs an app made in its console, two values, set
 | Turned off in Lark   | larkDisabled             | `Show in Lark`. An administrator turns it on again. The pairing and groups are kept |
 | Computer offline     | larkOffline              | Wake the computer. Said once when both apps are there                               |
 
+- **An App Secret that Lark refuses is asked for by the name of its app**: `Lark refused it. Copy the App Secret of Iris for Payments, not of another app.` Lark does not say whether it is old or of another app.
+- **Another app than the connected one is refused**: `Iris is connected to another app already. Remove Lark first to use this one.`
 - **Each account is a block**: its row, its groups, and `Remove Lark...` at its end. A line stands between two blocks. This replaces the single `Remove...` of 0220.
 - **A missing group permission is no error.** The account is `Connected`. Above its groups stand what is different, every message needs a mention, and `Allow in Lark`.
 - **Group access** is the same as in 0220.

@@ -31,7 +31,10 @@ pub(super) fn open_bundle(request: &ImportMigrationRequest) -> Value {
     serde_json::from_slice(bytes).unwrap()
 }
 
-fn seal_bundle(request: &ImportMigrationRequest, bundle: &Value) -> ImportMigrationRequest {
+pub(super) fn seal_bundle(
+    request: &ImportMigrationRequest,
+    bundle: &Value,
+) -> ImportMigrationRequest {
     let (key, aad) = bundle_key(request);
     let mut packed = URL_SAFE_NO_PAD.decode(&request.ciphertext).unwrap()[..1].to_vec();
     let nonce = [7; 12];

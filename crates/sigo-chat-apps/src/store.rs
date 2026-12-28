@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     Connection, Error, Result,
     account::{Account, App, ConnectionState, Identity, Status},
-    ids::{ChatId, EventId, PersonId},
+    ids::{AppAccountId, ChatId, EventId, PersonId},
     inbox::{Work, store::receive},
     platform::{PairingCode, Part},
 };
@@ -39,6 +39,8 @@ pub(crate) struct Pending {
 pub(crate) struct Owner {
     pub person: PersonId,
     pub chat: ChatId,
+    /// When they sent the code, by the clock of the chat app. The Bot answers nothing from before.
+    pub since_ms: i64,
 }
 
 /// An account with its credential, ready to be connected.
@@ -238,6 +240,34 @@ impl Store {
             .ok_or(Error::Missing)
     }
 
+    /// Whether this account is free, or is the one that the Bot has.
+    pub(crate) async fn may_connect(
+        &self,
+        bot: BotId,
+        app: App,
+        account: AppAccountId,
+    ) -> Result<()> {
+        let own = self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT bot_id = ?2 FROM chatapp_accounts
+                         WHERE app = ?1 AND (bot_id = ?2) != (app_account = ?3)
+                         ORDER BY bot_id = ?2 DESC",
+                        params![app.key(), bot.as_str(), account],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .optional()?)
+            })
+            .await?;
+        match own {
+            None => Ok(()),
+            Some(true) => Err(Error::OtherAccount),
+            Some(false) => Err(Error::Duplicate),
+        }
+    }
+
     /// Adds the account, or replaces the credential of the same account.
     pub(crate) async fn save(
         &self,
@@ -289,8 +319,12 @@ impl Store {
                     )
                     .optional()?)
             })
-            .await?
-            .ok_or(Error::Duplicate)?;
+            .await?;
+        let Some(paired) = paired else {
+            let account = identity.id.clone();
+            self.may_connect(bot, app, account).await?;
+            return Err(Error::Duplicate);
+        };
         Ok((
             Account {
                 id: id.clone(),
@@ -394,10 +428,10 @@ impl Store {
                     return Ok(false);
                 }
                 let paired = tx.execute(
-                    "UPDATE chatapp_accounts SET owner = ?1, owner_chat = ?2, paired_at_ms = ?3, used_at_ms = ?3,
+                    "UPDATE chatapp_accounts SET owner = ?1, owner_chat = ?2, paired_at_ms = ?6, used_at_ms = ?6,
                          pairing_hash = NULL, pairing_expires_ms = NULL
                      WHERE id = ?4 AND owner IS NULL AND pairing_hash = ?5 AND pairing_expires_ms > ?3",
-                    params![owner.person, owner.chat, now, id, code.hash()],
+                    params![owner.person, owner.chat, now, id, code.hash(), owner.since_ms],
                 )? == 1;
                 if paired && typed {
                     // Without its receipt, a repeat of this message would be words for the Bot.
@@ -554,12 +588,13 @@ impl Store {
             .read_async(move |db| {
                 Ok(db
                     .query_row(
-                        "SELECT owner, owner_chat FROM chatapp_accounts WHERE id = ?1 AND owner IS NOT NULL",
+                        "SELECT owner, owner_chat, paired_at_ms FROM chatapp_accounts WHERE id = ?1 AND owner IS NOT NULL",
                         [id],
                         |row| {
                             Ok(Owner {
                                 person: row.get(0)?,
                                 chat: row.get(1)?,
+                                since_ms: row.get(2)?,
                             })
                         },
                     )

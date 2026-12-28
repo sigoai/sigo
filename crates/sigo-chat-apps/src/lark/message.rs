@@ -17,7 +17,7 @@ use crate::{
     platform::{Outbound, Part, SendKey},
 };
 
-const MESSAGES: &str = "/open-apis/im/v1/messages";
+pub(super) const MESSAGES: &str = "/open-apis/im/v1/messages";
 const REFUSED: &str = "Lark did not take this message. Read it in Sigo.";
 const SEEN: &str = "OnIt";
 
@@ -124,7 +124,7 @@ impl Session {
     ) -> std::result::Result<MessageId, Failure> {
         #[derive(Deserialize)]
         struct Sent {
-            message_id: String,
+            message_id: MessageId,
         }
         let (kind, content) = content.wire();
         let uuid = self.uuid(message.key, form);
@@ -143,7 +143,7 @@ impl Session {
             self.call(call).await?
         };
         let sent: Sent = api::data(&answer)?;
-        Ok(MessageId::new(sent.message_id))
+        Ok(sent.message_id)
     }
 
     /// Shows on a message that the Bot has it. Without the reaction nothing is lost.
