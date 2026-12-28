@@ -18,6 +18,7 @@ import {
 } from "../contract/task-comments.ts";
 import { TASK_RESTORE_WINDOW_MS } from "../domain/permissions.ts";
 import { announceMentionedTasks, recordTaskCommentMentions } from "./task-comment-mentions.ts";
+import { emitReactionsOf, forgetReactionsOf } from "./task-comment-reactions.ts";
 import {
   emitComment,
   emitFirstComment,
@@ -35,6 +36,7 @@ import {
 const FORGET_ALARM_OWNER = "task-comments:forget";
 
 const deletionSchema = z.object({ deleted_by: z.string().nullable(), kept: z.number() });
+const forgottenSchema = z.object({ id: z.string() });
 const dueSchema = z.object({ deleted_at: z.number().nullable() });
 
 export function handleEditTaskComment(
@@ -86,6 +88,7 @@ export function handleDeleteTaskComment(
   });
   scheduleForgetting(ctx);
   announceMentionedTasks(ctx, id);
+  emitReactionsOf(ctx, id, false);
 
   const { threadId } = comment;
   const thread = requireThread(ctx.tx, threadId);
@@ -139,6 +142,7 @@ export function handleRestoreTaskComment(
     emitFirstComment(ctx, thread.id);
   }
   if (!threadWasGone || id !== thread.id) emitComment(ctx, comment);
+  emitReactionsOf(ctx, id, true);
   return { comment };
 }
 
@@ -150,6 +154,7 @@ export async function forgetDeletedTaskComments(ctx: WorkspaceHookContext): Prom
        WHERE deleted_at <= ? AND body IS NOT NULL RETURNING id`,
       system.now - TASK_RESTORE_WINDOW_MS,
     );
+    for (const row of forgotten) forgetReactionsOf(system.tx, forgottenSchema.parse(row).id);
     if (forgotten.length > 0) scheduleForgetting(system);
   });
 }

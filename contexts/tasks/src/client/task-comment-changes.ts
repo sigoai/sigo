@@ -1,6 +1,7 @@
 import type { WorkspaceOptimisticOp, WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
+import { TASK_COMMENT_REACTIONS_COLLECTION } from "../contract/task-comment-reactions.ts";
 import {
   DELETE_TASK_COMMENT_MUTATION,
   EDIT_TASK_COMMENT_MUTATION,
@@ -17,6 +18,7 @@ import {
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
 } from "./task-collections.ts";
+import type { TaskDiscussionThread } from "./task-discussion.ts";
 
 export interface TaskCommentChange {
   readonly mutationId: string;
@@ -102,12 +104,12 @@ export function deleteTaskCommentOptimistically(
 }
 
 /**
- * Brings a comment back to where it stood in `before`, the thread as it was when it was deleted. Its Task
- * has to be open.
+ * Brings a comment and its reactions back to where they stood in `before`, the thread as it was when it was
+ * deleted. Its Task has to be open.
  */
 export function restoreTaskCommentOptimistically(
   session: WorkspaceSyncSession,
-  before: TaskCommentThreadView,
+  before: TaskDiscussionThread,
   comment: TaskComment,
 ): TaskCommentChange {
   const { id, taskId } = before;
@@ -137,5 +139,12 @@ export function restoreTaskCommentOptimistically(
       op: "upsert" as const,
       item,
     })),
+    ...before.reactions
+      .filter(({ commentId }) => commentId === comment.id)
+      .map((item) => ({
+        collection: TASK_COMMENT_REACTIONS_COLLECTION,
+        op: "upsert" as const,
+        item,
+      })),
   ]);
 }

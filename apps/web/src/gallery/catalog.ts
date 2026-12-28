@@ -112,6 +112,7 @@ export const GALLERY_ENTRIES = [
   { id: "task-activity-linked", title: "TaskActivity: Linked" },
   { id: "task-activity-long", title: "TaskActivity: Long" },
   { id: "task-activity-menu", title: "TaskActivity: Menu" },
+  { id: "task-activity-reacting", title: "TaskActivity: Reacting" },
   { id: "task-activity-editing", title: "TaskActivity: Editing" },
   { id: "task-activity-deleted", title: "TaskActivity: Deleted" },
   { id: "task-list-views", title: "Task List Views" },

@@ -191,7 +191,7 @@ test("copies the text of a comment from its menu with the keyboard alone", async
   expect(getComputedStyle(button).opacity).toBe("0");
 
   activity().getAllByRole("button", { name: "Leave a reply\u2026" })[0]?.focus();
-  await userEvent.keyboard("{Shift>}{Tab}{Tab}{/Shift}");
+  await userEvent.keyboard("{Shift>}{Tab}{Tab}{Tab}{/Shift}");
   expect(button).toHaveFocus();
   expect(getComputedStyle(button).opacity).toBe("1");
   await userEvent.keyboard("{Enter}");

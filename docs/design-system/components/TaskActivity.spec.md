@@ -67,7 +67,8 @@ Lines that arrive above a comment do not move it, and lines above the field do n
 - A comment is an `article` named by its author. The field is a multiline `textbox`; people come up in a `listbox` that leaves the focus in the field.
 - A link in the part of a long text that is cut off unfolds the text when it gets the focus.
 - `⌘Enter` posts, Enter makes a new line, Esc closes the list first and then leaves the field with its text. An Enter that ends IME composition does nothing else.
-- A reaction is a toggle button whose name lists the people. Emoji are what people wrote, not icons.
+- A reaction is a toggle button whose name lists the people, the reader last as `You`. Emoji are what people wrote, not icons.
+- `React` opens a row of six emoji and `All emoji`. The left and right arrows move in it, and an emoji that the reader has added has a line around it; choosing it again takes it back.
 - `New` is a `separator` with a full name. New comments are announced politely and never move the focus.
 
 ## Do not
@@ -80,3 +81,4 @@ Lines that arrive above a comment do not move it, and lines above the field do n
 ## Deviations
 
 - The board draws reactions as gray symbols, because the renderer has no color emoji yet. The app starts with thumbs up, party, eyes, check, heart, and smile in color.
+- The board does not draw what `All emoji` opens. It takes the place of the six: a search over a list of eight 32px emoji in a row, in the groups of Unicode. The focus stays in the search and the arrow keys move in the list.

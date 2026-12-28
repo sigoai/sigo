@@ -10,6 +10,7 @@ import {
   EDIT_TASK_COMMENT_MUTATION,
   POST_TASK_COMMENT_MUTATION,
   RESTORE_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_REACTION_MUTATION,
   SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
@@ -227,7 +228,15 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         await expect(page.getByRole("menuitem")).toHaveText(author === name ? OWN : others);
         await page.keyboard.press("Escape");
       }
-      // Whatever the role: reply, edit, resolve and reopen, delete and take it back.
+      // Whatever the role: react, reply, edit, resolve and reopen, delete and take it back.
+      const owners = comments(page).filter({ hasText: said("owner") });
+      await owners.hover();
+      await owners.getByRole("button", { name: /^React to/ }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Thumbs up" }).click();
+      await expect(owners.getByRole("button", { name: /^👍.*You$/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
       await reply(page, `Answer of the ${name}`);
       // Name somebody.
       await field(page).click();
@@ -283,6 +292,20 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         ),
         editMine: await answer(send(EDIT_TASK_COMMENT_MUTATION, { id: mine, body: "Better" })),
         editTheirs: await answer(send(EDIT_TASK_COMMENT_MUTATION, { id: theirs, body: "Worse" })),
+        react: await answer(
+          send(SET_TASK_COMMENT_REACTION_MUTATION, {
+            commentId: theirs,
+            emoji: "👍",
+            reacted: true,
+          }),
+        ),
+        reactWithText: await answer(
+          send(SET_TASK_COMMENT_REACTION_MUTATION, {
+            commentId: theirs,
+            emoji: "ok",
+            reacted: true,
+          }),
+        ),
         resolve: await answer(
           send(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
             threadId: theirs,
@@ -302,6 +325,8 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         reply: "done",
         editMine: "done",
         editTheirs: "FORBIDDEN",
+        react: "done",
+        reactWithText: "INVALID_MUTATION",
         resolve: "done",
         reopen: "done",
         deleteMine: "done",
@@ -401,19 +426,17 @@ test("nothing leads to what later stages bring", async ({ browser }) => {
 
     // The page, a comment under the pointer, and its menu.
     await comments(page).first().hover();
-    await expect(comments(page).first().getByRole("button")).toHaveCount(1);
+    await expect(comments(page).first().getByRole("button")).toHaveCount(2);
     await openMenu(page, "Safari only.");
     await expect(page.getByRole("menuitem")).toHaveText(OWN);
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: /follow|react|emoji|attach|subscribe/i }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /follow|attach|subscribe/i })).toHaveCount(0);
     await expect(activity(page).locator('input[type="file"]')).toHaveCount(0);
 
     // `/` offers no file and nobody.
     await field(page).click();
     await expect(
-      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More)/ }),
+      activity(page).getByRole("button", { name: /^(?!Comment|Leave a|More|React)/ }),
     ).toHaveCount(0);
     await page.keyboard.type("/");
     const slash = page.locator(".sigo-doc-slash-menu");

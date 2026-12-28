@@ -3,10 +3,11 @@ import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
   type TaskComment,
+  type TaskCommentReaction,
   type TaskEvent,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { CommentReferencesContext } from "../../features/comments/comment-references.ts";
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
@@ -19,6 +20,7 @@ import type { TaskCommentActionsFor } from "../../features/tasks/use-task-commen
 import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { WithOpenTool, Written } from "../task-activity-hands.tsx";
 import { BOARD_MEMBERS } from "./task-activity-members.ts";
 
 // The Activity of a Task (TaskActivity board, decision 0215), at the 680px of the board and with its words.
@@ -83,7 +85,14 @@ function said(author: string, body: string, ago: number, via: string | null = nu
 }
 
 function thread(comments: TaskComment[], unsentIds: readonly string[] = []): TaskDiscussionThread {
-  return { id: comments[0]?.id ?? "", taskId: TASK.id, resolution: null, comments, unsentIds };
+  return {
+    id: comments[0]?.id ?? "",
+    taskId: TASK.id,
+    resolution: null,
+    comments,
+    unsentIds,
+    reactions: [],
+  };
 }
 
 function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
@@ -123,11 +132,27 @@ function talkWithDeletions(): TaskDiscussionThread[] {
   ];
 }
 
+function agreed(accountId: string, commentId: string): TaskCommentReaction {
+  return {
+    id: `${accountId}:${commentId}`,
+    taskId: TASK.id,
+    commentId,
+    emoji: "👍",
+    accountId,
+    accountName: accountId,
+    createdAt: NOW - DAY,
+  };
+}
+
+/** With a reaction and an edited reply. */
 function talkWithEdit(): TaskDiscussionThread[] {
   const [first, second] = talk();
   const [opening, reply] = second?.comments ?? [];
   if (!first || !second || !opening || !reply) return [];
-  return [first, { ...second, comments: [opening, { ...reply, editedAt: NOW - 5 * MINUTE }] }];
+  return [
+    { ...first, reactions: [agreed("Leen", first.id), agreed(ME, first.id)] },
+    { ...second, comments: [opening, { ...reply, editedAt: NOW - 5 * MINUTE }] },
+  ];
 }
 
 const REPLY_ID = `${ME}-${12 * MINUTE}`;
@@ -240,6 +265,7 @@ function Activity({
           drafts,
           now: NOW,
           actionsFor: ACTIONS,
+          onReact: noop,
           editing: editingOf(editingId),
         }}
         loading={false}
@@ -250,53 +276,6 @@ function Activity({
       />
     </div>
   );
-}
-
-/** A field gets its focus and its text the way a person gives them. */
-function Written({
-  text,
-  reply = false,
-  children,
-}: {
-  readonly text: string;
-  readonly reply?: boolean;
-  readonly children: ReactNode;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let frame = 0;
-    const deadline = performance.now() + 5_000;
-    function write() {
-      const place = box.current;
-      const field = place?.querySelector<HTMLElement>("[role=textbox]");
-      const ready =
-        field && (!reply || (field.closest("li") && field.contains(document.activeElement)));
-      if (!ready) {
-        if (performance.now() < deadline) frame = requestAnimationFrame(write);
-        return;
-      }
-      field.focus();
-      const data = new DataTransfer();
-      data.setData("text/plain", text);
-      field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
-    }
-    if (reply) box.current?.querySelector<HTMLButtonElement>("li > button")?.click();
-    frame = requestAnimationFrame(write);
-    return () => cancelAnimationFrame(frame);
-  }, [text, reply]);
-  return <div ref={box}>{children}</div>;
-}
-
-/** Opens the menu of the reader's reply with the keys, as a person does. */
-function WithOpenMenu({ children }: { readonly children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const reply = box.current?.querySelector(`[data-comment-id="${REPLY_ID}"]`);
-    const more = reply?.querySelector<HTMLElement>("[data-slot=task-comment-more]");
-    more?.focus();
-    more?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  }, []);
-  return <div ref={box}>{children}</div>;
 }
 
 export const taskActivityEntries = {
@@ -393,9 +372,19 @@ export const taskActivityEntries = {
     covers: [],
     render: () => (
       <GalleryState title="The menu of one's own reply" code="state=menu">
-        <WithOpenMenu>
+        <WithOpenTool commentId={REPLY_ID} tool="more">
           <Activity />
-        </WithOpenMenu>
+        </WithOpenTool>
+      </GalleryState>
+    ),
+  },
+  "task-activity-reacting": {
+    covers: [],
+    render: () => (
+      <GalleryState title="Choosing an emoji" code="state=reacting">
+        <WithOpenTool commentId={REPLY_ID} tool="react">
+          <Activity />
+        </WithOpenTool>
       </GalleryState>
     ),
   },

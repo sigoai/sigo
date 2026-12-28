@@ -1,8 +1,10 @@
 import type { WorkspaceSyncSession, WorkspaceSyncStoredRows } from "@sigo/workspaces/client";
 
+import type { TaskCommentReaction } from "../contract/task-comment-reactions.ts";
 import { groupTaskCommentThreads, type TaskCommentThreadView } from "../contract/task-comments.ts";
 import { TASKS_COLLECTION } from "../contract/tasks.ts";
 import {
+  taskCommentReactionsCollectionDescriptor,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
 } from "./task-collections.ts";
@@ -11,6 +13,8 @@ import {
 export interface TaskDiscussionThread extends TaskCommentThreadView {
   /** Comments that this device has not sent yet. */
   readonly unsentIds: readonly string[];
+  /** To the comments that are not deleted, oldest first. */
+  readonly reactions: readonly TaskCommentReaction[];
 }
 
 export interface TaskDiscussionState {
@@ -26,6 +30,10 @@ export interface TaskDiscussion {
   subscribe(listener: () => void): () => void;
 }
 
+function compareReactions(a: TaskCommentReaction, b: TaskCommentReaction): number {
+  return a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
+}
+
 const NOTHING_SAID: TaskDiscussionState = { threads: [], known: false };
 
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
@@ -37,7 +45,8 @@ function sameThread(a: TaskDiscussionThread, b: TaskDiscussionThread): boolean {
     a.id === b.id &&
     a.resolution === b.resolution &&
     sameItems(a.comments, b.comments) &&
-    sameItems(a.unsentIds, b.unsentIds)
+    sameItems(a.unsentIds, b.unsentIds) &&
+    sameItems(a.reactions, b.reactions)
   );
 }
 
@@ -67,11 +76,18 @@ export function createTaskDiscussion(
   const partition = session.getPartition(taskId);
   const threads = partition.getCollection(taskCommentThreadsCollectionDescriptor);
   const comments = partition.getCollection(taskCommentsCollectionDescriptor);
+  const reactions = partition.getCollection(taskCommentReactionsCollectionDescriptor);
   let current = NOTHING_SAID;
   let stale = true;
 
   function readThreads(): readonly TaskDiscussionThread[] {
     const before = new Map(current.threads.map((thread) => [thread.id, thread]));
+    const byComment = new Map<string, TaskCommentReaction[]>();
+    for (const reaction of reactions.list()) {
+      const list = byComment.get(reaction.commentId);
+      if (list) list.push(reaction);
+      else byComment.set(reaction.commentId, [reaction]);
+    }
     const next = groupTaskCommentThreads(threads.list(), comments.list()).map((view) => {
       const thread: TaskDiscussionThread = {
         id: view.id,
@@ -79,6 +95,9 @@ export function createTaskDiscussion(
         resolution: view.resolution,
         comments: view.comments,
         unsentIds: view.comments.flatMap(({ id }) => (comments.isConfirmed(id) ? [] : [id])),
+        reactions: view.comments
+          .flatMap(({ id, body }) => (body === null ? [] : (byComment.get(id) ?? [])))
+          .sort(compareReactions),
       };
       const known = before.get(view.id);
       return known && sameThread(known, thread) ? known : thread;

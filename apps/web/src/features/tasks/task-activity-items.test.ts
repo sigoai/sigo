@@ -22,7 +22,7 @@ function event(id: string, createdAt: number, fields: Partial<TaskEvent> = {}): 
 
 function thread(id: string, createdAt: number, unsentIds: string[] = []): TaskDiscussionThread {
   const comments = [makeComment({ id, body: id, createdAt })];
-  return { id, taskId: "t-1", resolution: null, comments, unsentIds };
+  return { id, taskId: "t-1", resolution: null, comments, unsentIds, reactions: [] };
 }
 
 const order = (events: TaskEvent[], threads: TaskDiscussionThread[]) =>
@@ -46,6 +46,18 @@ it("puts a thread that waits to be sent last, whatever the clock of the device s
     "sent",
     "moved",
     "waits",
+  ]);
+});
+
+it("keeps in sight where the Task is mentioned", () => {
+  const run = [1, 2, 3, 4].map((at) => event(`e${at}`, at));
+  const said = event("said", 5, { kind: "mentioned" });
+  expect(order([...run, said, event("e6", 6)], [])).toEqual([
+    "Show 2 earlier events: e1,e2",
+    "e3",
+    "e4",
+    "said",
+    "e6",
   ]);
 });
 
