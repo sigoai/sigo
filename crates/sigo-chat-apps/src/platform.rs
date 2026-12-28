@@ -13,7 +13,7 @@ use crate::{
     account::{App, Identity, Profile},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
     lark::{self, AppCredential, Lark},
-    notices::{DecisionNotice, Question},
+    notices::{DecisionNotice, Question, REPLY},
     store::Store,
     telegram::{self, Telegram},
 };
@@ -228,14 +228,15 @@ impl Platform {
         self.app().plain(text)
     }
 
-    /// What tells the owner of a decision that is settled in Sigo only.
-    pub(crate) fn notice(&self, notice: &DecisionNotice, link: Option<&str>) -> Part {
+    /// What tells the owner of a decision. One that is `typed` can be answered with a reply to it,
+    /// and any other only in Sigo.
+    pub(crate) fn notice(&self, notice: &DecisionNotice, typed: bool, link: Option<&str>) -> Part {
         match self {
             Self::Telegram(_) => {
                 let mut text = format!("{}: {}", notice.kind.label(), notice.summary);
-                if let Some(link) = link {
+                for line in typed.then_some(REPLY).into_iter().chain(link) {
                     text.push('\n');
-                    text.push_str(link);
+                    text.push_str(line);
                 }
                 telegram::plain(&text)
             }

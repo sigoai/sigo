@@ -315,7 +315,7 @@ async fn a_press_is_the_typed_answer_of_the_owner_and_counts_once() {
             "How far back should I look?",
             "Only Friday",
             "The last 30 days",
-            "Or type your answer."
+            "Or reply to this message with your answer."
         ]
     );
     assert_eq!(
@@ -377,7 +377,10 @@ async fn buttons_go_wherever_the_question_was_answered() {
     let second = notices::open(&runtime, &bot, "question", second).await;
     chats.notice(1).await;
     let color = chats.notice(2).await;
-    assert_eq!(says(&color.content)[2..], ["Type your answer."]);
+    assert_eq!(
+        says(&color.content)[2..],
+        ["Reply to this message with your answer."]
+    );
 
     // A quoted reply answers the one that it quotes.
     chats.quote("om_1", &color.id, "Blue").await;
@@ -488,6 +491,7 @@ async fn a_notice_goes_only_to_the_chat_that_was_used_last() {
             let text = sent["text"].as_str().unwrap();
             told.extend(
                 text.strip_prefix("Question: ")
+                    .and_then(|rest| rest.lines().next())
                     .map(|q| format!("Telegram {q}")),
             );
         }
@@ -668,7 +672,7 @@ async fn what_the_bot_says_to_an_answer_goes_to_the_chat_that_gave_it() {
     reply["message"]["text"] = json!("Only Friday");
     reply["message"]["reply_to_message"] = json!({"message_id": 2,
         "chat": {"id": 9, "type": "private"}, "from": {"id": 123_456_789, "is_bot": true},
-        "text": "Question: How far back should I look?"});
+        "text": "Question: How far back should I look?\nReply to this message with your answer."});
     chats.telegram.push(reply).await;
     wait_for_replies(&chats.telegram, 3).await;
     assert_eq!(

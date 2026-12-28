@@ -14,6 +14,9 @@ use rusqlite::{Connection as Db, OptionalExtension, Row, params};
 use sigo_types::id::{BotId, DecisionCardId};
 use std::collections::HashMap;
 
+/// How a Question that can be typed is answered in a chat.
+pub(crate) const REPLY: &str = "Reply to this message with your answer.";
+
 /// How long words wait for the message of the notice that they may quote.
 const LOST_MS: i64 = 60_000;
 /// How often a card is changed to what counts before it says less. Lark also refuses a change while
@@ -424,9 +427,12 @@ impl Context {
             return Ok(());
         }
         let link = link.as_deref();
+        let typed = question
+            .as_ref()
+            .is_some_and(|question| matches!(question.kind, QuestionKind::Typed { .. }));
         let card = question.and_then(|question| connection.platform.question(&question, link));
         let waits = card.is_some();
-        let part = card.unwrap_or_else(|| connection.platform.notice(notice, link));
+        let part = card.unwrap_or_else(|| connection.platform.notice(notice, typed, link));
         let key = SendKey::notice(notice.source.key(), &notice.card, notice.version);
         // From here on it can be in the chat, whether its message gets saved or not.
         self.begin_notice(connection, owner, notice).await?;
