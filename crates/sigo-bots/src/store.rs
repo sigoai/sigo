@@ -42,7 +42,7 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
             ) + (
                 SELECT COUNT(*) FROM task_tasks work
                 JOIN bot_attempt_requests request ON request.task_id = work.id
-                WHERE work.assignee_bot = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+                WHERE work.assignee_bot = ?1 AND request.status = 'open' AND request.asked_of != 'supervisor'
             ),
             in_progress_count = (
                 SELECT COUNT(*) FROM task_tasks work
@@ -215,7 +215,16 @@ impl BotStore {
         };
         let sqlite = SqliteStore::open_async(path, None, config).await?;
         let path = sqlite.path().to_path_buf();
-        sqlite.write_async(move |conn| migrate(&path, conn)).await?;
+        sqlite
+            .write_async(move |conn| {
+                migrate(&path, conn)?;
+                if let Some(dir) = path.parent() {
+                    let unfinished = crate::attempts::has_unfinished_attempts(conn)?;
+                    sigo_host_state::set_unfinished_attempts(dir, unfinished)?;
+                }
+                Ok(())
+            })
+            .await?;
         Ok(Self { sqlite })
     }
 
@@ -970,6 +979,75 @@ mod tests {
             }
         );
         assert_eq!(evidence.checks, []);
+        upgraded.close().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn upgrading_supervision_keeps_pending_questions_and_their_effects() {
+        const PREVIOUS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(23).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-supervision-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
+        let old = SqliteStore::open_async(
+            dir.join(BOTS_SQLITE_FILE),
+            Some(&TASKS),
+            StoreConfig::default(),
+        )
+        .await
+        .unwrap();
+        old.write_async(|conn| {
+            let path = conn.path().unwrap().to_owned();
+            rehearse_and_apply(Path::new(&path), conn, &PREVIOUS)?;
+            conn.execute_batch(r#"
+                INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, 1, 'user', 1, 'user');
+                INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+                VALUES ('t1', 'bot_old', 1, 'open', 1, 1);
+                INSERT INTO task_requirements (task_id, version, title, description, created_at)
+                VALUES ('t1', 1, 'Task', '', 1);
+                INSERT INTO bot_task_work (task_id, created_at, updated_at) VALUES ('t1', 1, 1);
+                INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, created_at, started_at)
+                VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2);
+                INSERT INTO bot_attempt_requests VALUES ('t1','q1',0,'a1','bot','open',3);
+                INSERT INTO bot_attempt_effects (task_id, effect, created_at)
+                VALUES ('t1', '{"wake_bot":{"asked":"q1"}}', 3);
+                "#)?;
+            Ok(())
+        }).await.unwrap();
+        old.close_async().await;
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let tasks = sigo_tasks::LocalTasks::open(upgraded.sqlite())
+            .await
+            .unwrap();
+        let attempts = crate::Attempts::new(
+            upgraded.sqlite().clone(),
+            Arc::new(tasks),
+            Arc::new(SystemClock),
+        );
+        let task = "t1".parse().unwrap();
+        let work = attempts.read(&task).await.unwrap().0;
+        assert_eq!(work.requests[0].asked_of, crate::AskedOf::Supervisor);
+        assert_eq!(work.display(), crate::TaskDisplay::Working);
+        assert_eq!(attempts.tasks_with_effects().await.unwrap(), [task.clone()]);
+        let pending = attempts
+            .sqlite()
+            .read(move |conn| Ok(crate::attempts::pending_effects(conn, &task).unwrap()))
+            .unwrap();
+        assert_eq!(
+            pending,
+            [crate::AttemptEffect::WakeSupervisor(
+                crate::SupervisorWake::Asked(crate::RequestId::try_from("q1").unwrap())
+            )]
+        );
         upgraded.close().await;
         let _ = fs::remove_dir_all(&dir);
     }

@@ -5,17 +5,13 @@
 //! several questions. Only what is left reaches the Bot, which can pick one option for this one
 //! time, reply in words, or pass it on.
 
-mod git;
-mod guardrails;
-mod hosts;
+use crate::attempts::guardrails;
 mod intake;
 mod judge;
 mod options;
 mod record;
 mod send;
-mod shell;
 mod stopped;
-mod wrappers;
 
 #[cfg(test)]
 mod tests;
@@ -30,7 +26,7 @@ pub(super) use self::send::may_have_arrived;
 pub(super) use self::stopped::{NextStop, next_stop};
 use super::state::fits_fence;
 use crate::attempt_machine::RequestClass;
-use crate::records::BotGuardrailRule;
+use crate::attempts::guardrails::GuardrailRule;
 
 /// What code alone says about a Request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +57,7 @@ impl Sorted {
 
 /// Sorts everything but the report command. The order is fixed: a Guardrail first, then what Sigo
 /// cannot read or what has more than one answer. `directory` is where the agent works.
-fn sort(asked: &Asked, rules: &[BotGuardrailRule], directory: Option<&Path>) -> Sorted {
+fn sort(asked: &Asked, rules: &[GuardrailRule], directory: Option<&Path>) -> Sorted {
     let to_owner = |class| Sorted {
         class,
         guardrail: None,

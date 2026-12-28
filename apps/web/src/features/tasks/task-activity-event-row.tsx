@@ -3,6 +3,7 @@ import {
   UNKNOWN_TASK_EVENT_ACTION,
   formatUnassignedNote,
   formatTaskEventSummary,
+  formatTaskWorkEvent,
   type TaskActivityEvent,
   type TaskActivityEntry,
   type TaskEventPayload,
@@ -11,7 +12,7 @@ import {
 import { Unlink, UserX } from "lucide-react";
 import { Fragment } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { AgentMark, cn } from "../../ui/index.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { WorkspaceActivityRow } from "./workspace-activity-row.tsx";
 
@@ -61,7 +62,7 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 }
 
 interface FormattedActivityLine {
-  readonly kind: "person" | "unassigned" | "parent-recovered";
+  readonly kind: "person" | "unassigned" | "parent-recovered" | "agent";
   readonly actor: string;
   readonly actorLetter: string;
   readonly isFormerMember: boolean;
@@ -77,8 +78,19 @@ function formatActivityLine(
     readonly activeMemberIds: ReadonlySet<string>;
     readonly hasRoster: boolean;
     readonly currentAccountId: string | undefined;
+    readonly next: TaskActivityEntry | undefined;
   },
 ): FormattedActivityLine {
+  const work = formatTaskWorkEvent(event, options.next);
+  if (work) {
+    return {
+      kind: "agent",
+      actor: work.agentName,
+      actorLetter: "",
+      isFormerMember: false,
+      actionText: work.action,
+    };
+  }
   if (event.kind === "unassigned" && event.actorAccountId === null) {
     const name =
       event.previousAssigneeName ??
@@ -223,6 +235,7 @@ function formatActivityLine(
 
 export function ActivityEventRow({
   event,
+  next,
   statusNames,
   memberNames,
   activeMemberIds,
@@ -231,6 +244,7 @@ export function ActivityEventRow({
   now,
 }: {
   readonly event: TaskActivityEvent;
+  readonly next?: TaskActivityEntry | undefined;
   readonly statusNames: ReadonlyMap<string, string>;
   readonly memberNames: ReadonlyMap<string, string>;
   readonly activeMemberIds: ReadonlySet<string>;
@@ -239,6 +253,7 @@ export function ActivityEventRow({
   readonly now: number;
 }) {
   const line = formatActivityLine(event, {
+    next,
     statusNames,
     memberNames,
     activeMemberIds,
@@ -255,7 +270,9 @@ export function ActivityEventRow({
     event.mergedReasons ?? (event.reason ? [{ id: event.id, text: event.reason }] : []);
   const summary = (
     <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-muted">
-      <strong className="font-semibold text-fg">{line.actor}</strong>
+      <strong className={line.kind === "agent" ? "font-normal" : "font-semibold text-fg"}>
+        {line.actor}
+      </strong>
       {line.kind === "person" && line.isFormerMember && (
         <span
           data-slot="former-member-label"
@@ -293,7 +310,9 @@ export function ActivityEventRow({
       createdAt={event.createdAt}
       now={now}
       marker={
-        line.kind !== "person" ? (
+        line.kind === "agent" ? (
+          <AgentMark agent={line.actor.replaceAll(" ", "-")} aria-hidden className="size-5" />
+        ) : line.kind !== "person" ? (
           <span
             aria-hidden="true"
             className="grid size-5 flex-none place-items-center text-fg-subtle"

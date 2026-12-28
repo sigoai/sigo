@@ -216,10 +216,15 @@ impl Messenger {
     }
 
     async fn letter(&self, effect: &PendingEffect, attempt: &AttemptId) -> Result<Letter, NotSent> {
-        let bot = self.bots.get_bot(&effect.bot).await;
-        let name = bot
-            .map_err(AttemptsError::from)?
-            .map_or_else(String::new, |bot| bot.name);
+        let name = match &effect.assignee {
+            sigo_tasks::LocalAssignee::Person => String::new(),
+            sigo_tasks::LocalAssignee::Bot(bot) => self
+                .bots
+                .get_bot(bot)
+                .await
+                .map_err(AttemptsError::from)?
+                .map_or_else(String::new, |bot| bot.name),
+        };
         let (pending, attempt) = (effect.clone(), attempt.clone());
         self.attempts
             .snapshot(move |attempts, conn| Ok(letter(attempts, conn, &pending, &attempt, &name)))
@@ -284,8 +289,8 @@ fn letter(
         _ => Words::Nudge,
     };
     Ok(Letter {
-        terminal: BotsTerminal::new(
-            &pending.bot,
+        terminal: BotsTerminal::for_assignee(
+            &pending.assignee,
             bot_name,
             &state.terminal,
             Attempts::lent_conversation(conn, task, &state.terminal)?,

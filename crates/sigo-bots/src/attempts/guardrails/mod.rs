@@ -5,13 +5,31 @@
 
 use std::path::Path;
 
-use super::git::changes_main;
-use super::shell::{Command, Words, commands};
-use crate::records::BotGuardrailRule;
+use self::git::changes_main;
+use self::shell::{Command, Words, commands};
+mod git;
+mod hosts;
+mod shell;
+mod wrappers;
+
+use serde::{Deserialize, Serialize};
+use sigo_types::id::GuardrailRuleId;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardrailRule {
+    pub id: GuardrailRuleId,
+    pub label: String,
+    pub description: String,
+    pub enabled: bool,
+    pub non_delegable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
 
 /// A Request in the words that rules look at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct RequestText {
+pub(crate) struct RequestText {
     /// What runs when the agent gets a yes. Empty without a command.
     pub command: String,
     pub files: Vec<String>,
@@ -23,11 +41,11 @@ pub(super) struct RequestText {
 
 /// The first enabled rule that `request` hits. `directory` is where the agent works. What cannot be known
 /// is a hit, so that the owner decides.
-pub(super) fn hit<'a>(
-    rules: &'a [BotGuardrailRule],
+pub(crate) fn hit<'a>(
+    rules: &'a [GuardrailRule],
     request: &RequestText,
     directory: Option<&Path>,
-) -> Option<&'a BotGuardrailRule> {
+) -> Option<&'a GuardrailRule> {
     let acts = !request.command.is_empty() || !request.files.is_empty();
     let commands = commands(&request.command);
     let names_tool = |is_meant: fn(&[String]) -> bool| {

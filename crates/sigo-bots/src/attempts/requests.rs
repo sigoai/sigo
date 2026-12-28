@@ -50,7 +50,7 @@ impl Attempts {
             .read_async(|conn| {
                 let mut statement = conn.prepare_cached(
                     "SELECT attempt.task_id, attempt.id, attempt.terminal,
-                    loan.conversation_id
+                    COALESCE(attempt.conversation_id, loan.conversation_id)
                  FROM bot_attempts attempt
                  LEFT JOIN bot_terminal_loans loan
                     ON loan.task_id = attempt.task_id AND loan.terminal = attempt.terminal

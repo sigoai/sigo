@@ -7,7 +7,6 @@ import {
   selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState } from "react";
@@ -38,6 +37,7 @@ import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
@@ -108,6 +108,9 @@ export function TaskDetailView({
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
+  const confirmation = useTaskWorkConfirmation(members, (id) =>
+    id === task.id ? task : undefined,
+  );
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [subTaskComposerOpen, setSubTaskComposerOpen] = useState(false);
@@ -135,14 +138,8 @@ export function TaskDetailView({
   }
 
   const now = fixedNow ?? clockNow;
-  const statusById = new Map<string, TaskStatusRow>();
-  for (const status of statuses) {
-    statusById.set(status.id, status);
-  }
-  const memberNameById = new Map<string, string>();
-  for (const member of members) {
-    memberNameById.set(member.accountId, member.name);
-  }
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const pendingNumber = task.number === null;
@@ -177,7 +174,9 @@ export function TaskDetailView({
       accountId === null
         ? `${refLabel} unassigned`
         : `${refLabel} assigned to ${memberNameById.get(accountId) ?? "member"}`;
-    updateTask(task, { assignee: memberAssignee(accountId) }, message);
+    confirmation.request([task], accountId, () =>
+      updateTask(task, { assignee: memberAssignee(accountId) }, message),
+    );
   }
 
   function handleChangeDueDate(dueDate: string | null) {
@@ -428,6 +427,7 @@ export function TaskDetailView({
           ))}
       </div>
 
+      {confirmation.dialog}
       {toastNotice && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}

@@ -1,5 +1,6 @@
 import {
   canBeTaskAssignee,
+  type TaskRow,
   memberAssignee,
   TASK_ASSIGNEE_ME,
   type TaskAssigneeFilter,
@@ -12,6 +13,7 @@ import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { TaskAssigneeAvatar } from "./task-glyphs.tsx";
 import { CHIP_TRIGGER_CLASS } from "./task-picker-styles.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
+import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 
 export interface TaskAssigneePickerProps {
   readonly value: string | null | undefined;
@@ -24,6 +26,7 @@ export interface TaskAssigneePickerProps {
   readonly trigger?: ReactNode | undefined;
   readonly count?: number;
   readonly canUnassign?: boolean;
+  readonly tasks?: readonly TaskRow[];
 }
 
 export function TaskAssigneePicker({
@@ -37,8 +40,12 @@ export function TaskAssigneePicker({
   trigger,
   count = 1,
   canUnassign = value != null,
+  tasks,
 }: TaskAssigneePickerProps) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const confirmation = useTaskWorkConfirmation(members, (id) =>
+    tasks?.find((task) => task.id === id),
+  );
   const name = members.find((member) => member.accountId === value)?.name;
   const isOpen = open ?? internalOpen;
   function setOpen(next: boolean) {
@@ -46,33 +53,37 @@ export function TaskAssigneePicker({
     onOpenChange?.(next);
   }
   return (
-    <Popover open={isOpen} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        {trigger ?? (
-          <button type="button" className={CHIP_TRIGGER_CLASS}>
-            <TaskAssigneeAvatar name={name} size="xs" withRole={false} />
-            <span className="sr-only">{`Assignee: ${name ?? "Unassigned"}`}</span>
-            <span aria-hidden="true" className="max-w-32 truncate">
-              {name ?? "Unassigned"}
-            </span>
-          </button>
+    <>
+      <Popover open={isOpen} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          {trigger ?? (
+            <button type="button" className={CHIP_TRIGGER_CLASS}>
+              <TaskAssigneeAvatar name={name} size="xs" withRole={false} />
+              <span className="sr-only">{`Assignee: ${name ?? "Unassigned"}`}</span>
+              <span aria-hidden="true" className="max-w-32 truncate">
+                {name ?? "Unassigned"}
+              </span>
+            </button>
+          )}
+        </PopoverTrigger>
+        {isOpen && (
+          <AssigneeOptions
+            members={members}
+            align={align}
+            side={side}
+            value={value}
+            count={count}
+            canUnassign={canUnassign}
+            onSelect={(accountId) => {
+              setOpen(false);
+              if (accountId === value) return;
+              confirmation.request(tasks ?? [], accountId, () => onChange(accountId));
+            }}
+          />
         )}
-      </PopoverTrigger>
-      {isOpen && (
-        <AssigneeOptions
-          members={members}
-          align={align}
-          side={side}
-          value={value}
-          count={count}
-          canUnassign={canUnassign}
-          onSelect={(accountId) => {
-            setOpen(false);
-            if (accountId !== value) onChange(accountId);
-          }}
-        />
-      )}
-    </Popover>
+      </Popover>
+      {confirmation.dialog}
+    </>
   );
 }
 

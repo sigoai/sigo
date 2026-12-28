@@ -24,9 +24,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=unassigned / me / other / search / no-match / guest-match / several / filter | desktop | partial | 1 |
-| state=former / bots / confirm-unassign / confirm-assign / confirm-several | desktop | not-started | 0 |
+| state=former / bots | desktop | not-started | 0 |
+| state=confirm-unassign / confirm-assign / confirm-several | desktop | partial | 1 |
 | state=unassigned / me / other / search / no-match / guest-match / several / filter | web | partial | 1 |
-| state=former / bots / confirm-unassign / confirm-assign / confirm-several | web | not-started | 0 |
+| state=former / bots | web | not-started | 0 |
+| state=confirm-unassign / confirm-assign / confirm-several | web | partial | 1 |
 
 State screenshots (run `pnpm design:render AssigneePicker` into `docs/design/export/AssigneePicker/`, 2×, not committed):
 

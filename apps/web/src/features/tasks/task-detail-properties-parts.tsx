@@ -15,6 +15,21 @@ export const WIDE_ROW_TRIGGER_CLASS = cn(
   "cursor-pointer border-0 bg-transparent outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
 );
 
+export function DetailPropertyRow({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-8 items-start">
+      <span className="w-18 flex-none text-label leading-7 text-fg-subtle">{label}</span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
 export function DetailPropertyValue({
   glyph,
   children,

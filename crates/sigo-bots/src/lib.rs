@@ -33,14 +33,15 @@ mod turns;
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
-    BotAnswer, BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, EventId, EvidenceId,
-    FailureQuestion, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS,
-    OwnerCommand, OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus,
-    ReviewStatus, RevisionNumber, SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
-    WorkDirectory, step_attempt,
+    BotTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, FailureQuestion, Feedback,
+    GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS, OwnerCommand,
+    OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus, ReviewStatus,
+    RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake, SystemEvent,
+    TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 pub use attempts::{
-    AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect, TaskPort,
+    AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect,
+    Supervisor, TaskPort,
 };
 pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;

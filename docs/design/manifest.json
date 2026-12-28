@@ -26,11 +26,33 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "former|bots|confirm-unassign|confirm-assign|confirm-several"
+        "state": "former|bots"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-work-confirmation.tsx#useTaskWorkConfirmation"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm-unassign|confirm-assign|confirm-several"
+          },
+          "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
+          "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "AssigneePicker",
@@ -57,11 +79,33 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "former|bots|confirm-unassign|confirm-assign|confirm-several"
+        "state": "former|bots"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "AssigneePicker",
+      "state": {
+        "state": "confirm-unassign|confirm-assign|confirm-several"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-work-confirmation.tsx#useTaskWorkConfirmation"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm-unassign|confirm-assign|confirm-several"
+          },
+          "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
+          "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskSidebarMenus",
@@ -7909,8 +7953,21 @@
         "width": "wide|narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign"
+          },
+          "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
+          "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -7944,8 +8001,21 @@
         "width": "wide|narrow"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign"
+          },
+          "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
+          "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9013,8 +9083,21 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
+          "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9046,8 +9129,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
+          "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -10298,13 +10394,35 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|work"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
       },
       "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "work"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "work"
+          },
+          "what": "The timeline includes changes to Task status and Assignee in Service order and shows the agent as the actor for work events.",
+          "reason": "The fixture uses live events. The cancellation and assignment are separate Activity entries, with the reason when they belong to the same change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "TaskActivity",
@@ -10331,13 +10449,35 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked|work"
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
       },
       "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "work"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-work.spec.ts#See who started work and confirm before ending it",
+      "exceptions": [
+        {
+          "state": {
+            "state": "work"
+          },
+          "what": "The timeline includes changes to Task status and Assignee in Service order and shows the agent as the actor for work events.",
+          "reason": "The fixture uses live events. The cancellation and assignment are separate Activity entries, with the reason when they belong to the same change.",
+          "ticket": "SIGO-1401"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceStatuses",

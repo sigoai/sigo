@@ -18,7 +18,7 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use super::soul_without_time_limit;
-use crate::attempt_machine::{AttemptEffect, AttemptId, BotWake};
+use crate::attempt_machine::{AttemptEffect, AttemptId, SupervisorWake};
 use crate::attempts::{AttemptExecutor, EffectOutcome, PendingEffect};
 use crate::bots_service::BotsServiceState;
 use crate::config::{ActivityLease, ActivityPort, Config, SavedCoreSelectionPort};
@@ -397,12 +397,15 @@ async fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
     let told = &tasks["task_told"];
     assert_eq!(told.state(), LocalTaskState::NeedsYou);
 
-    let wake =
-        |id: &str| AttemptEffect::WakeBot(BotWake::AttemptEnded(AttemptId::try_from(id).unwrap()));
+    let wake = |id: &str| {
+        AttemptEffect::WakeSupervisor(SupervisorWake::AttemptEnded(
+            AttemptId::try_from(id).unwrap(),
+        ))
+    };
     let effects = effects(&store);
     let woken: Vec<_> = effects
         .iter()
-        .filter(|(_, effect)| matches!(effect, AttemptEffect::WakeBot(_)))
+        .filter(|(_, effect)| matches!(effect, AttemptEffect::WakeSupervisor(_)))
         .cloned()
         .collect();
     assert_eq!(

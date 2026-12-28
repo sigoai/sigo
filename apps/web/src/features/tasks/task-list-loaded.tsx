@@ -1,4 +1,10 @@
-import { ALL_TASKS_VIEW, type TaskListFilters } from "@sigo/tasks/contract";
+import {
+  ALL_TASKS_VIEW,
+  assigneeAccountId,
+  type TaskBoardPosition,
+  type TaskListFilters,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
@@ -16,6 +22,7 @@ import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
+import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
@@ -118,6 +125,26 @@ export function TaskListLoaded({
     now,
   });
   const { tasksById, progressByParent, statusById } = filtered;
+  const confirmation = useTaskWorkConfirmation(members, (id) => tasksById.get(id));
+  function onBoardMove(positions: readonly TaskBoardPosition[], message?: string) {
+    const changes = positions.filter((position) => position.assignee !== undefined);
+    const assignee = changes[0]?.assignee;
+    const tasks: TaskRow[] = [];
+    for (const { id } of changes) {
+      const task = tasksById.get(id);
+      if (task) tasks.push(task);
+    }
+    function move() {
+      if (tasks.some((task) => task.work)) {
+        moveWorkspaceBoardTasks(session, positions, undefined);
+        ctx.showInfoToast(
+          message ?? (positions.length === 1 ? "Task moved" : `${positions.length} Tasks moved`),
+        );
+      } else moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo, message);
+    }
+    if (assignee !== undefined) confirmation.request(tasks, assigneeAccountId(assignee), move);
+    else move();
+  }
   // A built-in View is named after what it shows; only what someone added to it counts as a filter.
   const hasFilters =
     (view.changed || view.open.saved !== undefined) && hasActiveTaskFilters(definition.filters);
@@ -171,6 +198,7 @@ export function TaskListLoaded({
     selection.clear,
     filtered.statuses,
     members,
+    onBoardMove,
   );
   const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
@@ -279,9 +307,7 @@ export function TaskListLoaded({
           onMoveToEdge={manualOrder.moveToEdge}
           ordering={ordering}
           onSwitchToManual={() => view.change({ ordering: "manual" })}
-          onBoardMove={(positions) =>
-            moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo)
-          }
+          onBoardMove={onBoardMove}
         />
       ) : flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState
@@ -307,8 +333,7 @@ export function TaskListLoaded({
             columns: menuColumns,
             ordering,
             scrollToTask,
-            onBoardMove: (positions) =>
-              moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo),
+            onBoardMove,
             expandClosed: (id) => setClosedOverrides((current) => new Map(current).set(id, true)),
             onSwitchToManual: () => view.change({ ordering: "manual" }),
           }}
@@ -354,6 +379,7 @@ export function TaskListLoaded({
         />
       )}
 
+      {confirmation.dialog}
       {selection.selected.length > 0 && (
         <TaskBulkBar
           tasks={selection.selected}

@@ -312,7 +312,9 @@ impl Attempts {
     ) -> Result<Option<CliSessionId>, AttemptsError> {
         let id: Option<Option<String>> = conn
             .query_row(
-                "SELECT conversation_id FROM bot_terminal_loans WHERE task_id = ?1 AND terminal = ?2",
+                "SELECT conversation_id FROM bot_attempts WHERE task_id = ?1 AND terminal = ?2 AND conversation_id IS NOT NULL
+                  UNION ALL SELECT conversation_id FROM bot_terminal_loans WHERE task_id = ?1 AND terminal = ?2
+                  LIMIT 1",
                 [task.as_str(), json(terminal)?.as_str()],
                 |row| row.get(0),
             )
@@ -324,7 +326,7 @@ impl Attempts {
     pub(crate) fn held_loans(&self, conn: &Connection) -> Result<Vec<HeldLoan>, AttemptsError> {
         let rows: Vec<LoanRow> = conn
             .prepare_cached(&format!(
-                "{LOANS} WHERE loan.ended_at IS NULL ORDER BY loan.lent_at"
+                "{LOANS} WHERE loan.ended_at IS NULL AND work.assignee_bot IS NOT NULL ORDER BY loan.lent_at"
             ))?
             .query_map([], LoanRow::read)?
             .collect::<Result<_, _>>()?;
@@ -565,7 +567,7 @@ impl Attempts {
 fn asks_person(work: &TaskWork, attempt: &Attempt) -> bool {
     work.requests.iter().any(|request| {
         request.attempt == attempt.id
-            && request.asked_of != AskedOf::Bot
+            && request.asked_of != AskedOf::Supervisor
             && request.status == RequestStatus::Open
     })
 }

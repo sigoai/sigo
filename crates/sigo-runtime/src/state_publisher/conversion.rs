@@ -44,7 +44,9 @@ impl From<&Snapshot> for RuntimeStateSnapshot {
         let activity = &snapshot.live_activity;
         Self {
             revision: snapshot.revision,
-            has_configured_work: !snapshot.bots.is_empty() || !snapshot.routines.is_empty(),
+            has_configured_work: snapshot.has_unfinished_attempts
+                || !snapshot.bots.is_empty()
+                || !snapshot.routines.is_empty(),
             has_webhook_endpoints: snapshot.has_webhook_endpoints,
             demand: Some(RuntimeDemand {
                 wake_now: snapshot.wake_now,
@@ -284,9 +286,9 @@ mod tests {
     use super::*;
     use crate::wake::RuntimeActivityTracker;
     use sigo_bots::{
-        AttemptExecutor, AttemptId, AttemptInput, BotCommand, BotsServiceState, BotsStore, Config,
+        AttemptExecutor, AttemptId, AttemptInput, BotsServiceState, BotsStore, Config,
         DecisionCardView, EffectOutcome, EventId, PendingEffect, SavedCoreSelectionPort,
-        WorkDirectory,
+        SupervisorCommand, WorkDirectory,
     };
     use sigo_protocol::bots::v1::{
         AgentRequestQuestion, AgentRequestState, AttemptRequest, BotAvatar, CreateBotRequest,
@@ -310,6 +312,7 @@ mod tests {
         let mut snapshot = Snapshot {
             revision: 3,
             has_webhook_endpoints: false,
+            has_unfinished_attempts: false,
             wake_now: false,
             next_wake_at_ms: Some(42),
             bots: vec![Bot {
@@ -589,6 +592,23 @@ mod tests {
         token: &CancellationToken,
         tracker: &TaskTracker,
     ) -> (PathBuf, Arc<BotsServiceState>, BotId, RuntimeStatePublisher) {
+        let (state_dir, state, publisher) = publisher(name, token, tracker).await;
+        let created = state.create_bot(CreateBotRequest {
+            name: "Foreman".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+            agent_driver: "claude-code".to_owned(),
+            ..CreateBotRequest::default()
+        });
+        let bot: BotId = created.await.unwrap().bot.unwrap().id.parse().unwrap();
+        (state_dir, state, bot, publisher)
+    }
+
+    async fn publisher(
+        name: &str,
+        token: &CancellationToken,
+        tracker: &TaskTracker,
+    ) -> (PathBuf, Arc<BotsServiceState>, RuntimeStatePublisher) {
         let state_dir = std::env::temp_dir().join(format!("sigo-{name}-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&state_dir).unwrap();
         let config = Config::new(
@@ -604,14 +624,6 @@ mod tests {
         )
         .with_attempt_executor(Arc::new(Outside));
         let state = Arc::new(BotsServiceState::open(config).await.unwrap());
-        let created = state.create_bot(CreateBotRequest {
-            name: "Foreman".to_owned(),
-            preset: "blank".to_owned(),
-            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
-            agent_driver: "claude-code".to_owned(),
-            ..CreateBotRequest::default()
-        });
-        let bot: BotId = created.await.unwrap().bot.unwrap().id.parse().unwrap();
         let publisher = RuntimeStatePublisher::new(
             state_dir.clone(),
             "env-test".parse().unwrap(),
@@ -619,7 +631,63 @@ mod tests {
             None,
             None,
         );
-        (state_dir, state, bot, publisher)
+        (state_dir, state, publisher)
+    }
+
+    #[tokio::test]
+    async fn a_personal_attempt_keeps_the_runtime_configured_only_until_it_ends() {
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let (state_dir, state, publisher) = publisher("personal", &token, &tracker).await;
+        let work = state.local_tasks().unwrap();
+        let tasks = work.tasks;
+        let task = TaskId::from_static("t1");
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: TaskTitle::try_from("Fix it").unwrap(),
+            description: TaskDescription::try_from("").unwrap(),
+            created_by: TaskAuthor::Person,
+        };
+        work.attempts
+            .sqlite()
+            .write(move |conn| {
+                tasks.create(conn, &new, 1).unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let attempt = AttemptId::from_static("a1");
+        let start = AttemptInput::Owner(sigo_bots::OwnerCommand::Start {
+            attempt: attempt.clone(),
+            terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
+                core_id: "core".parse().unwrap(),
+                terminal_id: "terminal".parse().unwrap(),
+            }),
+            conversation: "session".parse().unwrap(),
+        });
+        work.attempts
+            .apply(&task, EventId::new("start"), start)
+            .await
+            .unwrap();
+        publisher.publish_now().await;
+        let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(snapshot.bots.is_empty());
+        assert!(snapshot.has_configured_work);
+        assert!(snapshot.demand.unwrap().wake_now);
+        let lost = AttemptInput::System(sigo_bots::SystemEvent::TerminalLost { attempt });
+        work.attempts
+            .apply(&task, EventId::new("lost"), lost)
+            .await
+            .unwrap();
+        publisher.publish_now().await;
+        assert!(
+            !read_runtime_state(&state_dir)
+                .unwrap()
+                .is_some_and(|snapshot| snapshot.has_configured_work)
+        );
+        token.cancel();
+        tracker.close();
+        tracker.wait().await;
+        state.close().await;
+        let _ = std::fs::remove_dir_all(&state_dir);
     }
 
     async fn dispatch(state: &BotsServiceState, bot: &BotId, task: &TaskId) {
@@ -637,7 +705,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+        let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
             attempt: AttemptId::from_static("a1"),
             directory: WorkDirectory::Named("/repo".into()),
         });

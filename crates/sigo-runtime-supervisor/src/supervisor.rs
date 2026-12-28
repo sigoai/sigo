@@ -442,7 +442,8 @@ impl RuntimeSupervisorActor {
 
     /// Whether the last Runtime left work that must go on without anybody asking for it.
     fn has_unfinished_work(&self) -> bool {
-        self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
+        sigo_host_state::has_unfinished_attempts(&self.config.state_dir)
+            || self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
     }
 
     /// Wakes the Runtime once the backoff is over: at once after one crash, later after several in a

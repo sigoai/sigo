@@ -5,18 +5,19 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use sigo_types::BoxFuture;
-use sigo_types::id::{ConversationId, TaskId};
+use sigo_types::id::{BotId, ConversationId, TaskId};
 
 use super::agent_status::AgentRecord;
 use super::requests::{self, Records};
 use super::state::{describe_since, describe_task, fence};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal};
 use crate::attempt_machine::{
-    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
-    RequestId, SystemEvent, TaskOutcome, TaskWork,
+    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, MAX_SEND_BACKS,
+    RequestId, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
 };
 use crate::attempts::{
-    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, pending_effects,
+    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, Supervisor,
+    pending_effects,
 };
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::store::query_turn_by_op;
@@ -42,30 +43,66 @@ const LOOK_AND_TELL: &str = "The owner lent you this terminal, so you cannot sto
     usage limit can go on after the reset: leave those alone. If it is stuck or works on something \
     else, tell the owner what you see. They can look at the terminal or take it back.";
 
-/// Carries out [`AttemptEffect::WakeBot`] and [`AttemptEffect::AskOwner`].
+/// Carries out [`AttemptEffect::WakeSupervisor`] and [`AttemptEffect::AskOwner`].
 ///
 /// It takes only what something can start today.
-pub(crate) struct BotWaker {
+pub(crate) struct SupervisorWaker {
     pub(crate) work: LocalTaskWork,
     pub(crate) turns: TurnEngine,
     pub(crate) terminals: Option<Arc<dyn AttemptTerminalsPort>>,
 }
 
-impl AttemptExecutor for BotWaker {
+impl Supervisor for SupervisorWaker {
+    fn judge_request<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        request: &'a RequestId,
+    ) -> BoxFuture<'a, EffectOutcome> {
+        Box::pin(self.have_judged(bot, effect, request))
+    }
+
+    fn check_result<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        attempt: &'a AttemptId,
+    ) -> BoxFuture<'a, EffectOutcome> {
+        Box::pin(self.wake(bot, effect, SupervisorWake::AttemptEnded(attempt.clone())))
+    }
+
+    fn after_failure<'a>(
+        &'a self,
+        bot: &'a BotId,
+        effect: &'a PendingEffect,
+        attempt: &'a AttemptId,
+    ) -> BoxFuture<'a, EffectOutcome> {
+        Box::pin(self.wake(bot, effect, SupervisorWake::AttemptEnded(attempt.clone())))
+    }
+}
+
+impl AttemptExecutor for SupervisorWaker {
     fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         match &effect.effect {
-            AttemptEffect::WakeBot(BotWake::Asked(request)) => {
-                Box::pin(self.have_judged(effect, request))
+            AttemptEffect::WakeSupervisor(
+                SupervisorWake::Asked(_) | SupervisorWake::AttemptEnded(_),
+            ) => Box::pin(self.work.attempts.supervise(self, effect)),
+            AttemptEffect::WakeSupervisor(why) => {
+                let Ok(bot) = effect.bot() else {
+                    return Box::pin(std::future::ready(EffectOutcome::Done));
+                };
+                match why {
+                    SupervisorWake::Lent(attempt) => {
+                        Box::pin(self.have_drafted(bot, effect, attempt))
+                    }
+                    _ => Box::pin(self.wake(bot, effect, why.clone())),
+                }
             }
-            AttemptEffect::WakeBot(BotWake::Lent(attempt)) => {
-                Box::pin(self.have_drafted(effect, attempt))
-            }
-            AttemptEffect::WakeBot(why) => Box::pin(self.wake(effect, why)),
             // The decision is part of the stored state that clients read, and the commit that opened
             // it counted it for `Needs you` and announced it. There is nothing left to send.
             AttemptEffect::AskOwner(_) => Box::pin(std::future::ready(EffectOutcome::Done)),
-            AttemptEffect::AfterBotTurn { attempt } => Box::pin(std::future::ready(
-                EffectOutcome::Saw(SystemEvent::BotTurnOver {
+            AttemptEffect::AfterSupervisorTurn { attempt } => Box::pin(std::future::ready(
+                EffectOutcome::Saw(SystemEvent::SupervisorTurnOver {
                     attempt: attempt.clone(),
                 }),
             )),
@@ -74,42 +111,56 @@ impl AttemptExecutor for BotWaker {
     }
 
     fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
+        let Ok(bot) = effect.bot() else {
+            return Box::pin(std::future::ready(matches!(
+                effect.effect,
+                AttemptEffect::AskOwner(_)
+                    | AttemptEffect::WakeSupervisor(_)
+                    | AttemptEffect::AfterSupervisorTurn { .. }
+            )));
+        };
         let takes = match &effect.effect {
-            AttemptEffect::WakeBot(
-                BotWake::AttemptEnded(_)
-                | BotWake::StoodStill(_)
-                | BotWake::RanLong(_)
-                | BotWake::OwnerAnsweredFailure { .. },
-            ) => return Box::pin(self.turns.is_bot_active(&effect.bot)),
+            AttemptEffect::WakeSupervisor(
+                SupervisorWake::AttemptEnded(_)
+                | SupervisorWake::StoodStill(_)
+                | SupervisorWake::RanLong(_)
+                | SupervisorWake::OwnerAnsweredFailure { .. },
+            ) => return Box::pin(self.turns.is_bot_active(bot)),
             // The agent stands still, so a paused Bot passes it on instead of keeping it.
             // The same for a Task that nobody else would write.
-            AttemptEffect::WakeBot(BotWake::Asked(_) | BotWake::Lent(_))
+            AttemptEffect::WakeSupervisor(SupervisorWake::Asked(_) | SupervisorWake::Lent(_))
             | AttemptEffect::AskOwner(_) => true,
-            AttemptEffect::AfterBotTurn { .. } => return Box::pin(self.has_had_its_turn(effect)),
+            AttemptEffect::AfterSupervisorTurn { .. } => {
+                return Box::pin(self.has_had_its_turn(bot, effect));
+            }
             _ => false,
         };
         Box::pin(std::future::ready(takes))
     }
 }
 
-impl BotWaker {
+impl SupervisorWaker {
     /// Whether the Bot was told and is finished. A paused Bot keeps its wake-up, and a question that it
     /// asked the owner about the Task is something that waits.
-    async fn has_had_its_turn(&self, effect: &PendingEffect) -> bool {
+    async fn has_had_its_turn(&self, bot: &BotId, effect: &PendingEffect) -> bool {
         let task = effect.task.clone();
         let told = self.work.attempts.snapshot(move |_, conn| {
             let pending = pending_effects(conn, &task)?;
             Ok(!pending
                 .iter()
-                .any(|it| matches!(it, AttemptEffect::WakeBot(_))))
+                .any(|it| matches!(it, AttemptEffect::WakeSupervisor(_))))
         });
-        matches!(told.await, Ok(true))
-            && self.turns.is_through_with(&effect.bot, &effect.task).await
+        matches!(told.await, Ok(true)) && self.turns.is_through_with(bot, &effect.task).await
     }
 
     /// Has the Bot judge `request`, and passes it to the owner when the Bot does not. The effect
     /// stays until one of them answered, which removes it.
-    async fn have_judged(&self, effect: &PendingEffect, request: &RequestId) -> EffectOutcome {
+    async fn have_judged(
+        &self,
+        bot: &BotId,
+        effect: &PendingEffect,
+        request: &RequestId,
+    ) -> EffectOutcome {
         let not_judged = || {
             EffectOutcome::Saw(SystemEvent::NotJudged {
                 request: request.clone(),
@@ -127,12 +178,12 @@ impl BotWaker {
             Ok(_) => return EffectOutcome::Done,
             Err(error) => return not_yet(effect, &error),
         };
-        if !self.turns.can_judge(&effect.bot).await
+        if !self.turns.can_judge(bot).await
             || self.work.attempts.now_ms() - asked_at > JUDGED_WITHIN_MS
         {
             return not_judged();
         }
-        match self.decide_quietly(effect, prompt).await {
+        match self.decide_quietly(bot, effect, prompt).await {
             Some(outcome) => outcome,
             None => not_judged(),
         }
@@ -142,6 +193,7 @@ impl BotWaker {
     /// Bot had its turns: what it did in them would have removed the effect.
     async fn decide_quietly(
         &self,
+        bot: &BotId,
         effect: &PendingEffect,
         prompt: String,
     ) -> Option<EffectOutcome> {
@@ -149,7 +201,7 @@ impl BotWaker {
             let started = async {
                 let operation = wake_operation(effect.id, turn)?;
                 self.turns
-                    .start_judging_turn(&effect.bot, &operation, prompt.clone())
+                    .start_judging_turn(bot, &operation, prompt.clone())
                     .await
             }
             .await;
@@ -168,7 +220,12 @@ impl BotWaker {
 
     /// Has the Bot write the Task of a loan. When it cannot or does not, the Task keeps the plain
     /// words it began with, so that the agent is always told how to report.
-    async fn have_drafted(&self, effect: &PendingEffect, attempt: &AttemptId) -> EffectOutcome {
+    async fn have_drafted(
+        &self,
+        bot: &BotId,
+        effect: &PendingEffect,
+        attempt: &AttemptId,
+    ) -> EffectOutcome {
         let (task, id) = (effect.task.clone(), attempt.clone());
         let read = self.work.attempts.snapshot(move |attempts, conn| {
             let (state, records) = attempts.read_in(conn, &task)?;
@@ -190,21 +247,21 @@ impl BotWaker {
             Ok(None) => return EffectOutcome::Done,
             Err(error) => return not_yet(effect, &error),
         };
-        if !self.turns.can_judge(&effect.bot).await
+        if !self.turns.can_judge(bot).await
             || self.work.attempts.now_ms() - lent_at > DRAFTED_WITHIN_MS
         {
             return self.keep_plain_words(effect).await;
         }
         let said = match &self.terminals {
             Some(terminals) => {
-                let terminal = BotsTerminal::new(&effect.bot, "", &terminal, only);
+                let terminal = BotsTerminal::new(bot, "", &terminal, only);
                 let record = terminals.record(terminal, 0).await;
                 record.map_or_else(|why| why.to_string(), |record| conversation(&record))
             }
             None => String::new(),
         };
         let prompt = draft_prompt(&effect.task, &said);
-        match self.decide_quietly(effect, prompt).await {
+        match self.decide_quietly(bot, effect, prompt).await {
             Some(outcome) => outcome,
             None => self.keep_plain_words(effect).await,
         }
@@ -219,18 +276,23 @@ impl BotWaker {
 
     /// Has the Bot look at what happened. The effect stays until its turn is over, so that a restart
     /// in the middle loses nothing: the next start gives it another turn.
-    async fn wake(&self, effect: &PendingEffect, why: &BotWake) -> EffectOutcome {
+    async fn wake(
+        &self,
+        bot: &BotId,
+        effect: &PendingEffect,
+        why: SupervisorWake,
+    ) -> EffectOutcome {
         for turn in 1..=WAKE_TURNS {
             let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
-            let (bot, id) = (effect.bot.clone(), effect.id);
+            let (turn_bot, id) = (bot.clone(), effect.id);
             let prompt = self.work.attempts.snapshot(move |_, conn| {
                 let made = if turn > 1 {
                     // The earlier ones were cut off too.
                     let first = wake_operation(id, 1)?;
-                    let began = query_turn_by_op(conn, &ConversationId::owner(&bot), &first)?
+                    let began = query_turn_by_op(conn, &ConversationId::owner(&turn_bot), &first)?
                         .map(|turn| turn.started_at);
                     Some(match began {
-                        Some(began) => describe_since(&work, conn, &bot, began)?,
+                        Some(began) => describe_since(&work, conn, &turn_bot, began)?,
                         None => String::new(),
                     })
                 } else {
@@ -246,9 +308,7 @@ impl BotWaker {
             // The effect keeps its ID when it is handed out again, so a second call finds the turn.
             let started = async {
                 let operation = wake_operation(effect.id, turn)?;
-                self.turns
-                    .start_wake_turn(&effect.bot, &operation, prompt)
-                    .await
+                self.turns.start_wake_turn(bot, &operation, prompt).await
             }
             .await;
             return match started {
@@ -279,7 +339,7 @@ fn prompt(
     work: &LocalTaskWork,
     conn: &Connection,
     task: &TaskId,
-    why: &BotWake,
+    why: &SupervisorWake,
     made_before: Option<&str>,
 ) -> Result<Option<String>, AttemptsError> {
     let (state, _) = work.attempts.read_in(conn, task)?;
@@ -289,13 +349,15 @@ fn prompt(
     let again = made_before.is_some();
     let lent = matches!(
         why,
-        BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
+        SupervisorWake::StoodStill(it) | SupervisorWake::RanLong(it) if is_lent(&state, it)
     );
     let look = if lent { LOOK_AND_TELL } else { LOOK_AND_DECIDE };
     let (what, next) = match why {
         // It did its part before the restart.
-        BotWake::AttemptEnded(attempt) if again && is_settled(&state, attempt) => return Ok(None),
-        BotWake::AttemptEnded(attempt) => {
+        SupervisorWake::AttemptEnded(attempt) if again && is_settled(&state, attempt) => {
+            return Ok(None);
+        }
+        SupervisorWake::AttemptEnded(attempt) => {
             let what = format!(
                 "Attempt {} on Task {task} has ended: {}.",
                 attempt.as_str(),
@@ -303,7 +365,7 @@ fn prompt(
             );
             (what, next_step(&state, attempt))
         }
-        BotWake::OwnerAnsweredFailure { attempt, text } => (
+        SupervisorWake::OwnerAnsweredFailure { attempt, text } => (
             format!(
                 "The owner answered your question about the failed Attempt {} on Task {task}. The \
                  answer is: {text}",
@@ -311,7 +373,7 @@ fn prompt(
             ),
             "Do what the owner says. You can start again once more with bot_restart_task.",
         ),
-        BotWake::StoodStill(attempt) => {
+        SupervisorWake::StoodStill(attempt) => {
             if !runs(&state, attempt) {
                 return Ok(None);
             }
@@ -324,7 +386,7 @@ fn prompt(
                 look,
             )
         }
-        BotWake::RanLong(attempt) => {
+        SupervisorWake::RanLong(attempt) => {
             if !runs(&state, attempt) {
                 return Ok(None);
             }
@@ -336,7 +398,7 @@ fn prompt(
                 look,
             )
         }
-        BotWake::Asked(_) | BotWake::Lent(_) => return Ok(None),
+        SupervisorWake::Asked(_) | SupervisorWake::Lent(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
     let cut_off = match made_before {

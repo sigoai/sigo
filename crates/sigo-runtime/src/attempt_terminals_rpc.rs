@@ -273,7 +273,9 @@ fn named(terminal: BotsTerminal) -> wire::AttemptTerminal {
         }),
     };
     wire::AttemptTerminal {
-        bot_id: terminal.bot_id.into_inner(),
+        bot_id: terminal
+            .bot_id
+            .map_or_else(String::new, |bot| bot.into_inner()),
         bot_name: terminal.bot_name,
         place: Some(place),
     }

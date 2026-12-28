@@ -15,10 +15,11 @@ use std::time::Duration;
 use proptest::prelude::*;
 use sigo_bots::{
     AgentReply, AttemptEffect as Effect, AttemptExecutor, AttemptId, AttemptInput as Input,
-    AttemptStatus as Status, AttemptTerminal, BotAnswer, BotCommand as Bot, BotTerminal,
-    BotsServiceState, EffectOutcome, EventId, EvidenceId, Feedback, GuardrailDecision, Judge,
-    LentTerminal, OwnerCommand as Owner, PendingEffect, RequestClass, RequestId, RequestStatus,
-    RevisionNumber, SystemEvent as System, TaskOutcome, TaskWork, WorkDirectory, step_attempt,
+    AttemptStatus as Status, AttemptTerminal, BotTerminal, BotsServiceState, EffectOutcome,
+    EventId, EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner,
+    PendingEffect, RequestClass, RequestId, RequestStatus, RevisionNumber, SupervisorAnswer,
+    SupervisorCommand as Bot, SystemEvent as System, TaskOutcome, TaskWork, WorkDirectory,
+    step_attempt,
 };
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
 use sigo_types::id::{BotId, TaskId, TerminalRef};
@@ -151,9 +152,9 @@ impl World {
                 let request = request.clone();
                 return EffectOutcome::Saw(System::ReplySent { request });
             }
-            Effect::AfterBotTurn { attempt } if self.bot_is_idle => {
+            Effect::AfterSupervisorTurn { attempt } if self.bot_is_idle => {
                 let attempt = attempt.clone();
-                return EffectOutcome::Saw(System::BotTurnOver { attempt });
+                return EffectOutcome::Saw(System::SupervisorTurnOver { attempt });
             }
             _ => {
                 self.traces.insert(pending.id);
@@ -163,7 +164,7 @@ impl World {
     }
 
     fn hang(&mut self, at: Boundary, effect: &Effect) -> bool {
-        let is_passed_over = self.bot_is_idle && matches!(effect, Effect::WakeBot(_));
+        let is_passed_over = self.bot_is_idle && matches!(effect, Effect::WakeSupervisor(_));
         if self.crash != Some(at) || is_passed_over {
             return false;
         }
@@ -176,7 +177,10 @@ impl World {
 
 fn kind(effect: &Effect) -> String {
     // It has the Bot write a Task instead of looking at one.
-    if matches!(effect, Effect::WakeBot(sigo_bots::BotWake::Lent(_))) {
+    if matches!(
+        effect,
+        Effect::WakeSupervisor(sigo_bots::SupervisorWake::Lent(_))
+    ) {
         return "HaveDrafted".to_owned();
     }
     let name = format!("{effect:?}");
@@ -226,6 +230,7 @@ impl AttemptExecutor for Hands {
 /// What must be stored, from the same inputs.
 #[derive(Default)]
 struct Model {
+    personal: bool,
     work: TaskWork,
     /// Effects that nobody has carried out yet.
     owed: Vec<Effect>,
@@ -234,7 +239,12 @@ struct Model {
 impl Model {
     /// Whether the machine took it.
     fn take(&mut self, id: EventId, input: Input) -> bool {
-        let Ok((work, effects)) = step_attempt(&self.work, id, input) else {
+        let supervision = if self.personal {
+            sigo_bots::Supervision::Person
+        } else {
+            sigo_bots::Supervision::Automated
+        };
+        let Ok((work, effects)) = step_attempt(&self.work, id, input, supervision) else {
             return false;
         };
         self.work = work;
@@ -257,15 +267,15 @@ impl Model {
             | Effect::Continue { attempt, .. }
             | Effect::AllowReport { attempt, .. }
             | Effect::SendCorrection { attempt, .. }
-            | Effect::WakeBot(sigo_bots::BotWake::Lent(attempt)) => ended(attempt),
+            | Effect::WakeSupervisor(sigo_bots::SupervisorWake::Lent(attempt)) => ended(attempt),
             Effect::SendReply { request, .. } | Effect::SendGuardrailDecision { request, .. } => {
                 status(request).unwrap().status != RequestStatus::Sending
             }
-            Effect::AfterBotTurn { attempt } => {
+            Effect::AfterSupervisorTurn { attempt } => {
                 self.work.outcome != TaskOutcome::Open
                     || self.work.attempts.last().unwrap().id != *attempt
             }
-            Effect::WakeBot(sigo_bots::BotWake::Asked(request)) => {
+            Effect::WakeSupervisor(sigo_bots::SupervisorWake::Asked(request)) => {
                 status(request).unwrap().status != RequestStatus::Open
             }
             _ => false,
@@ -307,6 +317,10 @@ fn feedback() -> Feedback {
 
 impl Sim {
     async fn new() -> Self {
+        Self::open(false).await
+    }
+
+    async fn open(personal: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-sim-attempts-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let world = Arc::<Mutex<World>>::default();
@@ -320,6 +334,11 @@ impl Sim {
             events: 0,
             names: 0,
         };
+        if personal {
+            sim.model.personal = true;
+            sim.next_task().await;
+            return sim;
+        }
         let work = sim.state.local_tasks().unwrap();
         let insert = "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
                 avatar_tone, responsibility, runtime, agent_driver, status, created_at,
@@ -342,15 +361,33 @@ impl Sim {
 
     async fn next_task(&mut self) {
         self.tasks += 1;
-        self.model = Model::default();
+        self.model = Model {
+            personal: self.model.personal,
+            ..Model::default()
+        };
         let new = NewLocalTask {
             id: self.task(),
             title: TaskTitle::try_from("Fix the login page").unwrap(),
             description: TaskDescription::try_from("- [ ] Safari works").unwrap(),
-            created_by: TaskAuthor::Bot(bot()),
+            created_by: if self.model.personal {
+                TaskAuthor::Person
+            } else {
+                TaskAuthor::Bot(bot())
+            },
         };
         let work = self.state.local_tasks().unwrap();
         let tasks = work.tasks;
+        if self.model.personal {
+            work.attempts
+                .sqlite()
+                .write(move |conn| {
+                    tasks.create(conn, &new, 1_000).unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            self.apply(Op::Lend, 0).await;
+            return;
+        }
         let (bot, task) = (bot(), self.task());
         let taken = work.attempts.take_on(&bot, &task, move |conn, now| {
             Ok(tasks.create(conn, &new, now)?)
@@ -386,11 +423,17 @@ impl Sim {
             })
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
+        let personal = self.model.personal;
         let mut new = || AttemptId::try_from(self.fresh("a")).unwrap();
         match op {
-            Op::Dispatch => Input::Bot(Bot::Dispatch {
+            Op::Dispatch => Input::Supervisor(Bot::Dispatch {
                 attempt: new(),
                 directory: worktree(),
+            }),
+            Op::Lend if personal => Input::Owner(Owner::Start {
+                attempt: new(),
+                terminal: terminal(),
+                conversation: "session".parse().unwrap(),
             }),
             Op::Lend => Input::Owner(Owner::Lend {
                 attempt: new(),
@@ -407,11 +450,11 @@ impl Sim {
                     2 => RequestClass::SeveralQuestions,
                     _ => RequestClass::Judgeable,
                 },
-                judge: Judge::Bot,
+                judge: Judge::Supervisor,
             }),
-            Op::Answer => Input::Bot(Bot::Answer {
+            Op::Answer => Input::Supervisor(Bot::Answer {
                 request: open,
-                answer: BotAnswer::Reply(reply),
+                answer: SupervisorAnswer::Reply(reply),
             }),
             Op::OwnerAnswers if guarded => Input::Owner(Owner::DecideGuardrail {
                 request: open,
@@ -440,16 +483,16 @@ impl Sim {
                 summary: "No access.".to_owned(),
             }),
             Op::Lost => Input::System(System::TerminalLost { attempt: last }),
-            Op::SendBack => Input::Bot(Bot::SendBack {
+            Op::SendBack => Input::Supervisor(Bot::SendBack {
                 result: last,
                 attempt: new(),
                 feedback: feedback(),
             }),
-            Op::Restart => Input::Bot(Bot::Restart {
+            Op::Restart => Input::Supervisor(Bot::Restart {
                 attempt: new(),
                 directory: worktree(),
             }),
-            Op::Present => Input::Bot(Bot::Present { result: last }),
+            Op::Present => Input::Supervisor(Bot::Present { result: last }),
             Op::RequestChanges => Input::Owner(Owner::RequestChanges {
                 revision,
                 attempt: new(),
@@ -638,6 +681,37 @@ proptest! {
     }
 }
 
+#[tokio::test]
+async fn a_personal_attempt_survives_crashes_at_each_review_boundary() {
+    for boundary in [Boundary::Before, Boundary::After] {
+        let mut sim = Sim::open(true).await;
+        sim.apply(Op::Asked, 1).await;
+        sim.apply(Op::Asked, 3).await;
+        sim.restart(None).await;
+        sim.check().await;
+        sim.play(vec![Step {
+            op: Op::Delivered,
+            detail: 0,
+            crash: Some(boundary),
+            during_crash: false,
+        }])
+        .await;
+        assert_eq!(sim.model.work.revisions.len(), 1);
+        assert!(sim.model.work.requests.is_empty());
+        assert_eq!(sim.world.lock_unpoisoned().traces.len(), 1);
+        assert_eq!(sim.world.lock_unpoisoned().hit.len(), 1);
+    }
+    for end in [Op::GaveUp, Op::Lost] {
+        let mut sim = Sim::open(true).await;
+        sim.apply(end, 0).await;
+        sim.restart(None).await;
+        sim.check().await;
+        assert!(sim.model.work.unfinished_attempt().is_none());
+        assert!(sim.model.work.open_decisions().is_empty());
+        assert!(sim.world.lock_unpoisoned().traces.is_empty());
+    }
+}
+
 /// The guard of the terminals on a core is stopped as soon as no Attempt needs it, which the loss that
 /// it stores brings about itself. The wake-up of the Bot must not depend on who waits for the commit.
 #[tokio::test]
@@ -774,8 +848,8 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "KeepResult",
         "StopTerminal",
         "ReturnTerminal",
-        "WakeBot",
-        "AfterBotTurn",
+        "WakeSupervisor",
+        "AfterSupervisorTurn",
         "HaveDrafted",
         "AskOwner",
     ];

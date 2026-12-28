@@ -34,6 +34,6 @@ pub(crate) use self::tools::{
     ForemanError, create_task_in, new_task, place_question, read_outside_tasks, run_tool,
     tool_specs,
 };
-pub(crate) use self::wake::BotWaker;
+pub(crate) use self::wake::SupervisorWaker;
 pub use self::watcher::Patience;
 pub(crate) use self::watcher::TerminalWatcher;

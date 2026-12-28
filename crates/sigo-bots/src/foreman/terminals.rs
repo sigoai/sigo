@@ -43,7 +43,7 @@ pub enum TerminalCallError {
 /// The terminal of an Attempt, for the Bot that reads and types there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotsTerminal {
-    pub bot_id: BotId,
+    pub bot_id: Option<BotId>,
     /// Shown as the one who answered.
     pub bot_name: String,
     pub terminal: AttemptTerminal,
@@ -60,10 +60,27 @@ impl BotsTerminal {
         conversation: Option<CliSessionId>,
     ) -> Self {
         Self {
-            bot_id: bot.clone(),
+            bot_id: Some(bot.clone()),
             bot_name: bot_name.to_owned(),
             terminal: terminal.clone(),
             conversation,
+        }
+    }
+
+    pub(crate) fn for_assignee(
+        assignee: &sigo_tasks::LocalAssignee,
+        bot_name: &str,
+        terminal: &AttemptTerminal,
+        conversation: Option<CliSessionId>,
+    ) -> Self {
+        match assignee {
+            sigo_tasks::LocalAssignee::Bot(bot) => Self::new(bot, bot_name, terminal, conversation),
+            sigo_tasks::LocalAssignee::Person => Self {
+                bot_id: None,
+                bot_name: String::new(),
+                terminal: terminal.clone(),
+                conversation,
+            },
         }
     }
 

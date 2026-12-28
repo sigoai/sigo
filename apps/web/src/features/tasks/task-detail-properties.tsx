@@ -1,5 +1,5 @@
-import { assigneeAccountId } from "@sigo/tasks/contract";
 import {
+  assigneeAccountId,
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
   resolveTaskStatus,
@@ -15,6 +15,7 @@ import { cn } from "../../ui/index.ts";
 import { formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
 import {
   DetailProjectProperty,
+  DetailPropertyRow,
   DetailPropertyValue,
   WIDE_ROW_VALUE_CLASS,
   NARROW_CHIP_CLASS,
@@ -33,6 +34,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
+import { TaskWorkSummary } from "./task-work-summary.tsx";
 
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `former-member`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
@@ -199,6 +201,12 @@ export function TaskDetailPropertiesSidebar({
         )}
       </DetailPropertyRow>
 
+      {task.work && (
+        <DetailPropertyRow label="Agent">
+          <TaskWorkSummary work={task.work} now={now} detail />
+        </DetailPropertyRow>
+      )}
+
       <DetailPropertyRow label="Project">
         <DetailProjectProperty task={task} canMutate={canMutate} {...projectProps} wide />
       </DetailPropertyRow>
@@ -245,21 +253,6 @@ export function TaskDetailPropertiesSidebar({
   );
 }
 
-function DetailPropertyRow({
-  label,
-  children,
-}: {
-  readonly label: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-8 items-start">
-      <span className="w-18 flex-none text-label leading-7 text-fg-subtle">{label}</span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  );
-}
-
 /** Narrow-viewport folded property chips row beneath the Task title. */
 export function TaskDetailPropertyChips({
   task,
@@ -288,6 +281,11 @@ export function TaskDetailPropertyChips({
   const assigneeLabel = assigneeMember?.name ?? "Unassigned";
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueShort = task.dueDate ? formatShortDueDate(task.dueDate) : null;
+  const agent = task.work && (
+    <li className="flex min-w-0">
+      <TaskWorkSummary work={task.work} now={now} />
+    </li>
+  );
 
   const setOpen = (kind: DetailPickerKind) => (open: boolean) => {
     onActivePickerChange(open ? kind : activePicker === kind ? null : activePicker);
@@ -313,6 +311,7 @@ export function TaskDetailPropertyChips({
         <li className="inline-flex h-6.5 items-center text-label text-fg-muted">
           Assignee: {assigneeLabel}
         </li>
+        {agent}
         {dueShort && (
           <li
             className={cn(
@@ -392,6 +391,7 @@ export function TaskDetailPropertyChips({
           }
         />
       </li>
+      {agent}
       <li className="inline-flex items-center">
         <DetailProjectProperty task={task} canMutate {...projectProps} />
       </li>
