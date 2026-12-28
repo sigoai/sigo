@@ -1,4 +1,4 @@
-// Single-screen mobile Bot creation sheet (decisions 0052, 0053 and 0220, DeskBotNew dialog).
+// Single-screen mobile Bot creation sheet (decisions 0052, 0053 and 0225, DeskBotNew dialog).
 // Renders only halftone avatar with change-avatar button, Name input, Computer radiogroup
 // derived from @sigo/cloud-environments/headless, Close button, and primary Create button.
 import {

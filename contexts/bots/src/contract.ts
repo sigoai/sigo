@@ -1,4 +1,9 @@
 export {
+  decisionIdSchema,
+  readDecisionLink,
+  readDecisionSearch,
+} from "./contract/decision-link.ts";
+export {
   openLivePreviewRequestSchema,
   openLivePreviewResponseSchema,
   type LivePreviewState,
@@ -199,6 +204,7 @@ export {
   botDocumentKindSchema,
   botDocumentSchema,
   botIdSchema,
+  conversationIdSchema,
   botInboxResponseSchema,
   botPresenceSnapshotPlaintextSchema,
   botPresetIdSchema,
@@ -288,6 +294,9 @@ export {
   type GetBotDocumentResponse,
   type GetBotRequest,
   type GetBotResponse,
+  type OutsideConversation,
+  type OutsideTranscript,
+  outsideTranscriptSchema,
   type ImportBotMigrationRequest,
   type ImportBotMigrationResponse,
   type ListBotsResponse,
@@ -338,3 +347,6 @@ export {
   reviewDiffView,
   type FilePatch,
 } from "./contract/review-diff.ts";
+
+export type { MessageSource } from "./contract/message-source.ts";
+export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

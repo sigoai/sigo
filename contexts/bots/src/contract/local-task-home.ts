@@ -1,4 +1,4 @@
-// The Local Tasks of one Bot as rows: in its conversation, and beside it on `Tasks` (decision 0220). The same state has
+// The Local Tasks of one Bot as rows: in its conversation, and beside it on `Tasks` (decision 0225). The same state has
 // the same words everywhere.
 import type { BotAgentDriver } from "./core-schemas.ts";
 import type { CapturedChanges, DeliveryPreview } from "./delivery-evidence.ts";

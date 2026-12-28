@@ -1,4 +1,4 @@
-// Tasks and Settings of a Bot over its chat (IOSBotChat board, decision 0220): which page is open, and the way out of it.
+// Tasks and Settings of a Bot over its chat (IOSBotChat board, decision 0225): which page is open, and the way out of it.
 import { ANSWERING_TITLE } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 
@@ -11,9 +11,11 @@ export type BotHomePage =
   | "model"
   | "asks"
   | "limits"
+  | "chatApps"
   | "knowledge"
   | "rules"
-  | "memory";
+  | "memory"
+  | "outside";
 
 export type BotHomeView =
   | { readonly page: Exclude<BotHomePage, "task"> }
@@ -26,9 +28,11 @@ export const BOT_HOME_TITLES: Readonly<Record<BotHomePage, string>> = {
   model: "Model",
   asks: ANSWERING_TITLE,
   limits: "What Sigo makes sure of",
+  chatApps: "Chat apps",
   knowledge: "Knowledge",
   rules: "Rules",
   memory: "Memory",
+  outside: "Outside conversations",
 };
 
 /** The page that a page was opened from. `Tasks` and `Settings` have none. */
@@ -39,9 +43,11 @@ export const BOT_HOME_PARENTS: Readonly<
   model: "settings",
   asks: "settings",
   limits: "asks",
+  chatApps: "settings",
   knowledge: "settings",
   rules: "knowledge",
   memory: "knowledge",
+  outside: "knowledge",
 };
 
 export interface BotHomeController {

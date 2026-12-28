@@ -188,7 +188,7 @@ pub(crate) struct Fixture {
     pub(crate) rpc: ConnectorsRpc,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) max_leases: Arc<AtomicUsize>,
-    state: Arc<ConnectorsServiceState>,
+    pub(crate) state: Arc<ConnectorsServiceState>,
     // Declared last: the connections close before their files are deleted.
     pub(crate) dir: StateDir,
 }
@@ -315,6 +315,7 @@ impl Fixture {
     ) -> Result<String, ConnectorsError> {
         self.state
             .search_tools(ToolSearch {
+                conversation: ConversationKind::Owner,
                 bot_id: bot_id.parse().unwrap(),
                 query: query.to_owned(),
                 connection_id: connection_id.map(|id| id.parse().unwrap()),

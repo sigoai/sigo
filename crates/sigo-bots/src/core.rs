@@ -83,7 +83,33 @@ impl BotCore {
         bot_id: Option<&BotId>,
         payload: &Value,
     ) {
-        if let Ok(event_json) = serde_json::to_string(payload) {
+        let mut payload = payload.clone();
+        if let Some(bot_id) = bot_id
+            && matches!(
+                kind,
+                "conversation_item"
+                    | "decision_card_updated"
+                    | "turn_finished"
+                    | "part_started"
+                    | "part_delta"
+                    | "part_reset"
+                    | "part_completed"
+            )
+        {
+            let conversation_id = payload
+                .get("item")
+                .or_else(|| payload.get("card"))
+                .and_then(|entry| entry.get("conversationId"))
+                .or_else(|| payload.get("conversationId"))
+                .cloned()
+                .unwrap_or_else(|| {
+                    serde_json::json!(sigo_types::id::ConversationId::owner(bot_id))
+                });
+            if let Some(fields) = payload.as_object_mut() {
+                fields.insert("conversationId".to_owned(), conversation_id);
+            }
+        }
+        if let Ok(event_json) = serde_json::to_string(&payload) {
             let _ = self.events_tx.send(StreamEventEnvelope {
                 kind: kind.to_owned(),
                 revision,

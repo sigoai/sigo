@@ -7,7 +7,7 @@ date: 2026-12-25
 
 # 0205 A Bot starts fresh from its settings, and the card that asks for approval says so
 
-> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): `Start fresh…` is in the `⋯` menu of Bot home, and a guardrail caused by text from outside no longer leads to settings.
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): `Start fresh…` is in the `⋯` menu of Bot home, and a guardrail caused by text from outside no longer leads to settings.
 
 > 2026-12-25, for SIGO-1314. It adds to A8 of the [answering rules](../rules/answering.md).
 

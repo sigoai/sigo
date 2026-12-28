@@ -19,17 +19,19 @@ import {
  */
 export function BotFreshStartDialog({
   botName,
+  outside,
   freshStart,
   onClose,
   onDone,
 }: {
   readonly botName: string;
+  readonly outside?: boolean;
   readonly freshStart: FreshStart;
   readonly onClose: () => void;
   readonly onDone: () => void;
 }) {
   const { pending, problem, waiting } = freshStart;
-  const copy = freshStartCopy(botName);
+  const copy = freshStartCopy(botName, outside);
   const failed = problem !== null && !waiting;
   return (
     <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>

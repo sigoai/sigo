@@ -45,13 +45,26 @@ const SUPERSEDED: ReviewStateView = { state: "superseded", by: 2, onScreen: true
 function Review({
   place = CHAT,
   focused = false,
+  fromOutside = false,
   ...part
 }: Partial<ReviewView> & {
   readonly place?: DecisionCardPlace;
   readonly focused?: boolean;
+  readonly fromOutside?: boolean;
 }) {
   return (
     <ReviewCard
+      origin={
+        fromOutside
+          ? {
+              conversationId: "group",
+              title: "Payout export",
+              speaker: "Mei",
+              sourceLabel: "#eng (Telegram)",
+            }
+          : undefined
+      }
+      onOpenOutside={noop}
       ref={focused ? (card) => card?.focus({ preventScroll: true }) : undefined}
       review={{ ...REVIEW, ...part }}
       botName="Iris"
@@ -103,6 +116,9 @@ function ReviewCardGallery() {
         code="platform=desk place=chat state=open lent=true"
       >
         <Review changes={LENT_CHANGES} />
+      </GalleryState>
+      <GalleryState title="Requested in a chat app" code="place=chat state=open asked=true">
+        <Review fromOutside />
       </GalleryState>
       <GalleryState title="Nothing changed, and not captured">
         <Review checklist={CHECKS.met} changes={{ kind: "none" }} />

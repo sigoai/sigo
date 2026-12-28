@@ -4,7 +4,10 @@ import {
   countRules,
   type BotDocument,
   type BotSummary,
+  type OutsideConversation,
 } from "@sigo/bots/contract";
+import type { BotActionTarget } from "@sigo/bots/headless";
+import { useBotChatAccounts } from "@sigo/chat-apps/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { connectionStateOf, listBotConnections } from "@sigo/connectors/headless";
 import { botComputerName } from "@sigo/model-access/headless";
@@ -41,8 +44,11 @@ const SHOWN_MARKS = 4;
 export interface BotSettingsPageProps {
   readonly environmentId: string;
   readonly bot: BotSummary;
+  readonly target: BotActionTarget;
   readonly model: BotModel;
   readonly documents: readonly BotDocument[];
+  /** What other people asked the Bot in a chat app. Undefined while that is not known. */
+  readonly outsideConversations?: readonly OutsideConversation[] | undefined;
   /** The name of the computer that the Bot is on. */
   readonly computerName: string;
   /** False while the computer is away: what is read from it cannot be opened then. */
@@ -62,12 +68,13 @@ export interface BotSettingsPageProps {
 }
 
 /**
- * Settings (DeskBotMaterials `view=settings`, decision 0220): six rows, each a word with its answer, and what to do
+ * Settings (DeskBotMaterials `view=settings`, decision 0225): a few rows, each a word with its answer, and what to do
  * with the Bot itself.
  */
 export function BotSettingsPage({
   environmentId,
   bot,
+  target,
   model,
   documents,
   computerName,
@@ -137,6 +144,11 @@ export function BotSettingsPage({
         />
         {/* While its computer is offline the page shows what was read last. */}
         <ConnectorsRow {...row} disabled={!canReadLive && offlineComputer === undefined} />
+        <ChatAppsRow
+          {...row}
+          target={target}
+          disabled={!canReadLive && offlineComputer === undefined}
+        />
         <RoutinesRow {...row} />
         <KnowledgeRow {...row} documents={documents} />
       </BotSettingsSection>
@@ -181,10 +193,14 @@ export function BotKnowledgePage({
   environmentId,
   bot,
   documents,
+  outsideConversations,
   canReadLive,
   onBack,
   onOpen,
-}: Pick<BotSettingsPageProps, "environmentId" | "bot" | "documents" | "canReadLive" | "onOpen"> & {
+}: Pick<
+  BotSettingsPageProps,
+  "environmentId" | "bot" | "documents" | "outsideConversations" | "canReadLive" | "onOpen"
+> & {
   readonly onBack: () => void;
 }) {
   const skills = useSkillCounts(environmentId, bot.id, canReadLive);
@@ -218,6 +234,14 @@ export function BotKnowledgePage({
           data-slot="bot-knowledge-row"
           data-of="skills"
           onOpen={() => onOpen({ page: "skills" })}
+        />
+        <BotSettingsPageRow
+          title={BOT_HOME_TITLES.outsideList}
+          sub="What people asked in chat apps"
+          value={outsideConversations?.length}
+          data-slot="bot-knowledge-row"
+          data-of="outside"
+          onOpen={() => onOpen({ page: "outsideList" })}
         />
       </BotSettingsSection>
     </BotHomePage>
@@ -262,6 +286,30 @@ function ConnectorsRow({
       disabled={disabled}
       data-slot="bot-connectors-row"
       onOpen={() => onOpen({ page: "connectors" })}
+    />
+  );
+}
+
+/** The app through which people reach the Bot, with a mark when it needs a hand (decision 0220). */
+function ChatAppsRow({
+  target,
+  botId,
+  enabled,
+  disabled,
+  onOpen,
+}: PageRowProps & { readonly target: BotActionTarget; readonly disabled: boolean }) {
+  const { accounts } = useBotChatAccounts(target.environmentKey, target.rpc, botId, enabled);
+  const account = accounts.data?.[0];
+  return (
+    <BotSettingsPageRow
+      title={BOT_HOME_TITLES.chatApps}
+      value={accounts.data ? (account ? "Telegram" : "None") : undefined}
+      marker={
+        account && account.status !== "connected" && account.status !== "connecting" && <NeedsYou />
+      }
+      disabled={disabled}
+      data-slot="bot-chat-apps-row"
+      onOpen={() => onOpen({ page: "chatApps" })}
     />
   );
 }

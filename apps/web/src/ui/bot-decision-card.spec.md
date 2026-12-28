@@ -4,7 +4,7 @@ component: apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard
 
 # BotDecisionCard
 
-What a Bot itself asks for: a question, a guardrail, a turn without an answer, or something to set up. While it waits it is the top of the card at the bottom of the conversation ([message-composer](./message-composer.spec.md)); afterwards it is one line in the text. What a Local Task asks has cards of its own: `ReviewCard`, `FailedQuestionCard` and `AgentRequestCard`. Board [BotDecisionCard](../../../../docs/design/BotDecisionCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), decisions [0208](../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0220](../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+What a Bot itself asks for: a question, a guardrail, a turn without an answer, or something to set up. While it waits it is the top of the card at the bottom of the conversation ([message-composer](./message-composer.spec.md)); afterwards it is one line in the text. What a Local Task asks has cards of its own: `ReviewCard`, `FailedQuestionCard` and `AgentRequestCard`. Board [BotDecisionCard](../../../../docs/design/BotDecisionCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), decisions [0208](../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0225](../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 ## Structure
 
@@ -15,6 +15,8 @@ What a Bot itself asks for: a question, a guardrail, a turn without an answer, o
 ## Variants
 
 - `question`: its options as rows. Words in the message field answer it as well.
+- `question` with a `proposal`: a Task that somebody asked for in an Outside conversation (decision [0219](../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)), as plain text: what it is, and when it is done. `Start` waits for the full text like `Approve` does; `Don't start` never waits. Its one line says from where it was asked.
+- `card.origin`: who asked for it and where, under the title, also when it is settled. It opens that conversation.
 - `guardrail`: the rule by its name, the command, `Decline` and `Approve`. A value over 12 lines or 600 characters is cut with a mark; `Approve` and its key wait until `Show full text` was pressed (`longText`), and a new version of the card closes the text again. Words in the message field decline it and say what to do instead.
 - `guardrail` caused by text from outside (`approvalCause`, decision 0205): fixed plain words, and `Open Settings` leads to `Start fresh…`.
 - `error` of a turn: what is in the way, the last output of the model or the message that was not finished, and `Retry` when there is a message to send again, else `Dismiss`; `Use another model` opens the models.

@@ -23,6 +23,7 @@ function guardrail(changes: object = {}): BotDecisionCardView {
   return {
     id: "g1",
     botId: "bot-iris",
+    conversationId: "bot-iris",
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -63,6 +64,47 @@ const APPROVE = "bot-decision-card-g1-approve";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
+
+describe("a proposed Task", () => {
+  it("says who asked, leads to them, and starts only after all of it was shown", async () => {
+    const onOpenOutside = vi.fn();
+    const proposal = guardrail({
+      kind: "question",
+      origin: {
+        conversationId: "group_1",
+        title: "Export",
+        speaker: "Mei",
+        sourceLabel: "#eng (Telegram)",
+      },
+      payload: {
+        title: "Speed up the export",
+        prompt: "Proposed Task",
+        answerableOn: "trusted_device",
+        allowFreeText: false,
+        options: [
+          { key: "start", label: "Start" },
+          { key: "decline", label: "Don't start" },
+        ],
+        proposal: { description: "x".repeat(601), checklist: ["Keep the same totals"] },
+      },
+    });
+    const { root, onAnswer, text } = await show(proposal, { onOpenOutside });
+    expect(text()).toContain("Keep the same totals");
+    act(() => byTestID(root, "bot-decision-card-g1-origin").props["onPress"]());
+    expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group_1");
+    const start = () => byTestID(root, "bot-decision-card-g1-start").props;
+    expect(start()["disabled"]).toBe(true);
+    await press(root, "Show full text");
+    expect(start()["disabled"]).toBe(false);
+    await press(root, "Start");
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      kind: "option",
+      optionKey: "start",
+      label: "Start",
+      fullTextOpened: true,
+    });
+  });
+});
 
 describe("a guardrail", () => {
   it("is approved or declined by a press, but not by one that came with the card", async () => {

@@ -27,7 +27,7 @@ interface SentWords {
 }
 
 /**
- * The message field of a Bot: what is written belongs to what is asked above it, else it is a message (decision 0220).
+ * The message field of a Bot: what is written belongs to what is asked above it, else it is a message (decision 0225).
  * The Web page and the phone send the same words to the same place.
  */
 export function useBotReply({

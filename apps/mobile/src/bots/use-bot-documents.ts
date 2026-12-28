@@ -1,4 +1,4 @@
-// What is written into Rules and Memory on this phone (decision 0220). It is saved when the text is left, and a notice
+// What is written into Rules and Memory on this phone (decision 0225). It is saved when the text is left, and a notice
 // offers Undo, so there is no Save. Only a text that somebody else changed meanwhile asks first.
 import type { BotDocument, BotDocumentKind } from "@sigo/bots/contract";
 import { useEffect, useState } from "react";

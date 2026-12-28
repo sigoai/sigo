@@ -1,6 +1,8 @@
 import { ArrowDown } from "lucide-react";
 import {
+  useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -19,9 +21,11 @@ export interface BotTimelineHandle {
 
 export function BotTimeline({
   children,
+  linked,
   ref,
 }: {
   readonly children: ReactNode;
+  readonly linked?: string | undefined;
   readonly ref?: Ref<BotTimelineHandle>;
 }) {
   const intent = useRef({ detached: false, top: 0 });
@@ -69,6 +73,18 @@ export function BotTimeline({
       detach();
     }
   }
+
+  const showDecision = useEffectEvent(() => {
+    const target = scrollRef.current?.querySelector<HTMLElement>("[data-linked-decision]");
+    if (!target) return;
+    detach();
+    target.scrollIntoView({ block: "start" });
+    if (target.firstElementChild instanceof HTMLElement)
+      target.firstElementChild.focus({ preventScroll: true });
+  });
+  useLayoutEffect(() => {
+    if (linked) showDecision();
+  }, [linked]);
 
   useImperativeHandle(ref, () => ({
     pauseFollowing: detach,

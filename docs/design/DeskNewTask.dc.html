@@ -24,7 +24,7 @@ body{margin:0}
   </div>
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
   <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 11; background: var(--fill-scrim)"></div>
-  <!-- Write it down, and hand it off in the same press if you like. One place to write, one line of facts that may stay empty; status and number are not asked -->
+  <!-- Write it down, and assign it in the same press if you like. One place to write, one line of facts that may stay empty; status and number are not asked -->
   <div role="dialog" aria-modal="true" aria-label="{{heading}}" style="position: absolute; left: 50%; top: 132px; width: min(640px, calc(100% - 32px)); box-sizing: border-box; padding: 24px; transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line); z-index: 12">
     <header style="display: flex; align-items: center; gap: 4px; margin: -2px 0 14px">
       <h1 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{heading}}</h1>
@@ -49,9 +49,7 @@ body{margin:0}
       <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 2; left: 188px; top: 34px; width: 288px"><dc-import name="LabelPicker" theme="{{theme}}" state="open" labels="Bug,Safari" toggled="Checkout" suggested="Checkout,Accessibility" placed="true" hint-size="288px,388px"></dc-import></div></sc-if>
     </div>
     <footer style="display: flex; align-items: center; gap: 8px; margin-top: 24px">
-      <span style="flex: none; color: var(--fg-muted)">Hand it to</span>
-      <button type="button" aria-haspopup="menu" aria-expanded="false" style="height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500"><sc-if value="{{target}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{target.who}}" letter="{{target.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if>{{targetName}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
-      <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{targetNote}}</span>
+      <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{startNote}}</span>
       <button type="button" style="height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-weight: 500">Cancel</button><button type="button" aria-disabled="{{waits}}" aria-keyshortcuts="Meta+Enter" style="{{submitStyle}}">{{submit}}<sc-if value="{{submitKey}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">⌘⏎</span></sc-if></button>
       <!-- For a series of Tasks: the dialog stays, empty again. It is here and not a switch, so it asks for no attention -->
       <span style="position: relative; flex: none; display: flex; margin-left: -4px"><button type="button" class="ws-quiet" aria-label="Other ways to create" aria-haspopup="menu" aria-expanded="{{moreOpen}}" style="width: 28px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: {{moreFill}}; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 6l4 4 4-4"></path></svg></button>
@@ -66,14 +64,14 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","hand-off","create-more","created","draft-restored","suggested","sub-task","label-picker"],"default":"filled"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","assigned-bot","create-more","created","draft-restored","suggested","sub-task","label-picker"],"default":"filled"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'filled', width = this.props.width ?? 'wide';
-    // blank waits for a title; hand-off = a Bot is chosen, so creating starts it; create-more = the menu beside the button; created = the dialog is gone and the Task is in the list; draft-restored = closed by accident before; suggested = labels offered for the title;
+    // blank waits for a title; assigned-bot = a Bot is the Assignee, so creating starts it; create-more = the menu beside the button; created = the dialog is gone and the Task is in the list; draft-restored = closed by accident before; suggested = labels offered for the title;
     // sub-task = opened from PAY-40; label-picker = the labels of the Task
     const empty = state === 'blank', sub = state === 'sub-task', short = state === 'suggested' || sub, written = !empty && !short;
-    const picker = state === 'label-picker', handed = state === 'hand-off';
+    const picker = state === 'label-picker', handed = state === 'assigned-bot';
     // Priority (decision 0072): rising bars. Urgent is a filled square in the color of the text: red is only for what needs you (rule A15). No priority draws nothing
     const PRIO = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', none: 'No priority' };
     const prio = (p) => { const level = { urgent: 0, high: 3, medium: 2, low: 1, none: 0 }[p], bars = p !== 'urgent' && p !== 'none';
@@ -83,12 +81,15 @@ class Component extends DCLogic {
     const person = (name) => ({ who: 'person', letter: name === 'You' ? 'Z' : name.charAt(0), name });
     const BOTS = { Iris: 'iris', 'Sentry on-call': 'sentry', 'PR acceptance': 'acceptance' };
     const bot = (name) => ({ who: BOTS[name], letter: '', name });
+    // A Task has one Assignee, a person or a Bot (decision 0065)
+    const face = (name) => BOTS[name] ? bot(name) : person(name);
     const LABELS = { Accessibility: 'var(--label-orange)', Bug: 'var(--label-red)', Bugs: 'var(--label-yellow)', Checkout: 'var(--label-blue)', Copy: 'var(--label-orange)', Feature: 'var(--label-violet)', Improvement: 'var(--label-blue)', Infra: 'var(--label-violet)', 'Needs reproduction on a physical iPhone or iPad': 'var(--label-red)', Payouts: 'var(--label-green)', Refund: 'var(--label-green)', Safari: 'var(--label-teal)', 'Tech debt': 'var(--label-gray)', Triage: 'var(--label-gray)' };
     const lab = (name) => ({ name, dot: 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + LABELS[name] + ';' });
     const names = written ? ['Bug', ...(picker ? ['Checkout'] : []), 'Safari'] : [];
     const fact = (label, name, set, o) => ({ label: label + (set ? '' : ', not set'), name, icon: '', p: null, who: null, labels: [], ...(o ?? {}), style: 'height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; color: ' + (set ? 'var(--fg)' : 'var(--fg-subtle)') + (o?.open ? '; background: var(--fill-selected)' : '') + ';' });
     const facts = [
-      fact('Owner', sub ? 'Mei' : 'zio-314', true, { who: person(sub ? 'Mei' : 'You') }),
+      // Unassigned until someone is chosen; a sub-task starts with the Assignee of its parent
+      state === 'blank' || state === 'suggested' ? fact('Assignee', 'Unassigned', false, { icon: 'M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0' }) : fact('Assignee', handed ? 'Iris' : sub ? 'Mei' : 'zio-314', true, { who: face(handed ? 'Iris' : sub ? 'Mei' : 'You') }),
       written || sub ? fact('Priority', 'High', true, { p: prio('high') }) : fact('Priority', 'Priority', false, { icon: 'M3 13v-3M8 13V7M13 13V3' }),
       names.length ? fact('Labels', '', true, { labels: names.map(lab), open: picker }) : fact('Labels', 'Labels', false, { icon: 'M2.500 3.500v4l6 6 5-5-6-6h-4z' }),
       fact('Due date', written ? 'Dec 29' : 'Due date', written, { icon: 'M3.500 3.500h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.500 7h11M5.500 2v3M10.500 2v3' }),
@@ -105,7 +106,7 @@ class Component extends DCLogic {
       about: written ? 'The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot pay.' : '', noDetails: !written,
       done: written ? ['The pay window opens within 300 ms in Safari 17', 'Chrome and Firefox behave as before', 'VoiceOver reads the button label and the price'] : [],
       facts, more: state === 'create-more', moreOpen: String(state === 'create-more'), moreFill: state === 'create-more' ? 'var(--fill-selected)' : 'transparent', suggested: (state === 'suggested' ? ['Bug', 'Safari'] : sub ? ['Copy', 'Safari'] : []).map(lab), picker,
-      target: handed ? bot('Iris') : null, targetName: handed ? 'Iris' : 'Nobody yet', targetNote: handed ? 'Starts at once' : '',
+      startNote: handed ? 'Iris starts at once on the Cloud computer' : '',
       submit: handed ? 'Create and start' : 'Create ' + name, submitKey: state !== 'create-more', submitStyle: 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; white-space: nowrap; ' + (waits ? 'background: var(--fill-regular); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);')
     };
   }

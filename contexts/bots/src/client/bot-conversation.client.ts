@@ -210,6 +210,11 @@ export function createBotConversationStore(
           ) ||
           page?.pageId !== next.pageId ||
           page.botId !== botId ||
+          page.items.some(
+            (item) =>
+              item.botId !== botId ||
+              item.conversationId !== latest.snapshot.bot.ownerConversationId,
+          ) ||
           page.environmentId !== environmentId
         )
           return;

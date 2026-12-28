@@ -10,6 +10,7 @@ service BotsService {
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc CreateBot(CreateBotRequest) returns (CreateBotResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
+  rpc GetOutsideConversation(GetOutsideConversationRequest) returns (GetOutsideConversationResponse);
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -40,7 +41,7 @@ service BotsService {
   rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  // Gives the Bot an empty, untainted model context. Fails while a turn is active or parked.
+  // Clears the conversation context. Outside conversations stay tainted. Fails while a turn is active or parked.
   rpc StartCleanBotContext(StartCleanBotContextRequest) returns (StartCleanBotContextResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -186,6 +187,7 @@ message BotSummary {
   uint32 memory_note_count = 25;
   string autonomy_level = 26;
   repeated BotGuardrailRule guardrails = 27;
+  string owner_conversation_id = 28;
 }
 
 message BotDocument {
@@ -213,6 +215,7 @@ message BotConversationItem {
   repeated BotReplyPart parts = 8;
   int64 created_at = 9 [jstype = JS_NUMBER];
   string payload_json = 10;
+  string conversation_id = 11;
 }
 
 message BotImports {
@@ -262,6 +265,27 @@ message GetBotResponse {
   repeated string decision_cards_json = 5;
   string active_turn_json = 6;
   string model_readiness_json = 7;
+  repeated OutsideConversation outside_conversations = 11;
+}
+
+message OutsideConversation {
+  string id = 1;
+  string title = 2;
+  string source_label = 3;
+  int64 last_activity_at = 4 [jstype = JS_NUMBER];
+  bool working = 5;
+  bool ended = 6;
+}
+
+message GetOutsideConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2;
+}
+
+message GetOutsideConversationResponse {
+  repeated BotConversationItem items = 1;
+  string active_turn_json = 2;
+  uint32 compacted_through_seq = 3;
 }
 
 message UpdateBotRequest {
@@ -308,6 +332,7 @@ message SendBotMessageRequest {
   string text = 2;
   string operation_id = 3;
   string untrusted_source = 4;
+  string conversation_id = 5;
 }
 
 message SendBotMessageResponse {
@@ -315,11 +340,13 @@ message SendBotMessageResponse {
   string turn_id = 2;
   BotConversationItem user_item = 3;
   bool steered = 4;
+  string conversation_id = 5;
 }
 
 message StopBotTurnRequest {
   string bot_id = 1;
   string turn_id = 2;
+  string conversation_id = 3;
 }
 
 message StopBotTurnResponse {
@@ -330,6 +357,7 @@ message StopBotTurnResponse {
 message MarkBotReadRequest {
   string bot_id = 1;
   uint32 read_seq = 2;
+  string conversation_id = 3;
 }
 
 message MarkBotReadResponse {
@@ -374,7 +402,7 @@ message ReplyDecisionCardResponse {
 message StreamBotsRequest {
   string bot_id = 1;
   uint32 protocol_version = 2;
-  // Asks for `StreamBotsResponse.inbox`. A Host daemon that does not know this field never sets it.
+  // Asks for `StreamBotsResponse.inbox`.
   bool include_inbox = 3;
 }
 
@@ -426,6 +454,7 @@ message StreamBotsResponse {
 message CompactBotContextRequest {
   string bot_id = 1;
   string instructions = 2;
+  string conversation_id = 3;
 }
 
 message CompactBotContextResponse {
@@ -438,6 +467,7 @@ message CompactBotContextResponse {
 
 message StartCleanBotContextRequest {
   string bot_id = 1;
+  string conversation_id = 2;
 }
 
 message StartCleanBotContextResponse {
@@ -919,7 +949,16 @@ message AttemptRequest {
   bool agent_not_signed_in = 18;
 }
 
+// Display metadata from the Outside conversation that proposed the Task.
+message OutsideOrigin {
+  string conversation_id = 1;
+  string speaker = 2;
+  string title = 3;
+  string source_label = 4;
+}
+
 message LocalTask {
+  optional OutsideOrigin outside_origin = 21;
   string id = 1;
   string bot_id = 2;
   string title = 3;

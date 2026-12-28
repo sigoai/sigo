@@ -4,7 +4,7 @@ component: apps/web/src/ui/connector-card.tsx#ConnectorCard
 
 # ConnectorCard (Web)
 
-A turn of a Bot waits for a service: its sign-in expired, nobody connected it, or it is off for this Bot. Board [BotDecisionCard](../../../../docs/design/BotDecisionCard.dc.html) with `kind` `reconnect`, `connect` and `turnOn`, design decisions [0218](../../../../docs/design/decisions/0218-connectors.md) and [0220](../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+A turn of a Bot waits for a service: its sign-in expired, nobody connected it, or it is off for this Bot. Board [BotDecisionCard](../../../../docs/design/BotDecisionCard.dc.html) with `kind` `reconnect`, `connect` and `turnOn`, design decisions [0218](../../../../docs/design/decisions/0218-connectors.md) and [0225](../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 ## Structure
 

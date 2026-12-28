@@ -94,6 +94,7 @@ function show(ask: ConnectorAsk, fields: object = {}, payload: object = {}) {
   const card = botDecisionCardViewSchema.parse({
     id: "card_1",
     botId: IRIS.id,
+    conversationId: IRIS.id,
     kind: "connector",
     status: "pending",
     version: 1,

@@ -66,9 +66,31 @@ async fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     assert_eq!(
         raw,
         format!(
-            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\",\n  \"revocationEpoch\": 0,\n  \"published\": false\n}}\n",
+            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\",\n  \"revocationEpoch\": 0,\n  \"published\": false,\n  \"snapshotVersion\": 5\n}}\n",
             created.material.key_id
         )
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_idle_upgrade_republishes_snapshots_without_replacing_the_key() {
+    let dir = std::env::temp_dir().join(format!("sigo-snapshot-key-{}", uuid::Uuid::new_v4()));
+    let original = load_or_create_snapshot_key(&dir, 3).await.unwrap();
+    let path = dir.join("snapshot-key.json");
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["published"] = serde_json::json!(true);
+    for version in [None, Some(4), Some(5)] {
+        if let Some(version) = version {
+            file["snapshotVersion"] = serde_json::json!(version);
+        } else {
+            file.as_object_mut().unwrap().remove("snapshotVersion");
+        }
+        std::fs::write(&path, file.to_string()).unwrap();
+        let restored = load_or_create_snapshot_key(&dir, 3).await.unwrap();
+        assert_eq!(restored.material.key_id, original.material.key_id);
+        assert_eq!(restored.published, version == Some(5));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

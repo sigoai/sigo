@@ -2,8 +2,10 @@ import {
   decisionCardLine,
   isTurnErrorCard,
   turnErrorWords,
+  type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
+  type QuestionDecisionOption,
   type SettledLine,
 } from "@sigo/bots/contract";
 import { useApprovalReview } from "@sigo/bots/headless";
@@ -25,7 +27,9 @@ import {
   DecisionCardSurface,
   SettledLineButton,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin } from "./decision-origin.tsx";
 import { RequestOptions } from "./request-card.tsx";
+import { TaskProposal } from "./task-proposal.tsx";
 
 export interface BotDecisionCardProps {
   readonly card: BotDecisionCardView;
@@ -48,11 +52,13 @@ export interface BotDecisionCardProps {
   readonly onUseAnotherModel?: (() => void) | undefined;
   /** To where a fresh start ends the approvals that text from outside causes (decision 0205). */
   readonly onOpenBotSettings?: (() => void) | undefined;
+  /** To the Outside conversation in which somebody asked for this (decision 0219). */
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly ref?: Ref<HTMLElement> | undefined;
 }
 
 /**
- * What a Bot itself asks for (BotDecisionCard board, decisions 0024, 0050 and 0220). While it waits it stands in the card
+ * What a Bot itself asks for (BotDecisionCard board, decisions 0024, 0050 and 0225). While it waits it stands in the card
  * at the bottom of the conversation, and words go in the message field below it. Afterwards it is one line in the text.
  */
 export function BotDecisionCard(props: BotDecisionCardProps) {
@@ -74,26 +80,42 @@ function OpenDecision({
   ...props
 }: BotDecisionCardProps) {
   const reasonId = useId();
-  const { review, cause, showFullText } = useApprovalReview(card, botName);
+  const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
+  const question = card.kind === "question" ? card.payload : undefined;
+  // Other people's words led to it, so it is started like a guardrail is approved, and never by a digit.
+  const proposal = question?.proposal !== undefined;
   const off = pending || offlineComputer !== undefined;
   const canApprove = !off && review?.state === "ready";
   const words = card.kind === "error" ? turnErrorWords(card.payload, botName) : undefined;
 
+  function choose({ key, label }: QuestionDecisionOption) {
+    onAnswer({ kind: "option", optionKey: key, label });
+  }
+
   function approve() {
-    if (canApprove) onAnswer({ decision: "approve", fullTextOpened: true });
+    if (!canApprove) return;
+    const start = question?.options[0];
+    if (!start) onAnswer({ decision: "approve", fullTextOpened: true });
+    else
+      onAnswer({
+        kind: "option",
+        optionKey: start.key,
+        label: start.label,
+        ...(fullTextOpened && { fullTextOpened }),
+      });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (card.kind === "guardrail" && isCardShortcut(event)) {
+    if ((card.kind === "guardrail" || proposal) && isCardShortcut(event)) {
       event.preventDefault();
       approve();
     }
-    if (card.kind !== "question" || !keys || off || event.repeat) return;
+    if (!question || proposal || !keys || off || event.repeat) return;
     if (event.metaKey || event.ctrlKey || event.altKey || !/^[1-9]$/u.test(event.key)) return;
-    const option = card.payload.options[Number(event.key) - 1];
+    const option = question.options[Number(event.key) - 1];
     if (!option) return;
     event.preventDefault();
-    onAnswer({ kind: "option", optionKey: option.key, label: option.label });
+    choose(option);
   }
 
   return (
@@ -104,14 +126,16 @@ function OpenDecision({
       data-card-id={card.id}
       data-kind={card.kind}
       data-state="open"
-      aria-label={`${card.kind === "guardrail" ? "Needs your approval: " : ""}${words?.title ?? card.payload.title}`}
+      aria-label={`${card.kind === "guardrail" ? "Needs your approval: " : ""}${proposal ? "Proposed Task: " : ""}${words?.title ?? card.payload.title}`}
       // Focused when the page opens because it needs the person (rule A16).
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <CardTitle>{words?.title ?? card.payload.title}</CardTitle>
+      <DecisionOrigin origin={card.origin} onOpenOutside={props.onOpenOutside} />
       {words && <CardText raw>{words.text}</CardText>}
       {(card.kind === "question" || card.kind === "setting") &&
+        !proposal &&
         card.payload.prompt !== card.payload.title && (
           <CardText raw>{card.payload.prompt}</CardText>
         )}
@@ -123,7 +147,7 @@ function OpenDecision({
             : `${cause.label}: this always comes to you.`}
         </CardText>
       )}
-      {review && <ApprovalText review={review} onShowFullText={showFullText} />}
+      {review && <ReviewedText {...{ proposal, review, showFullText }} />}
       {cause?.kind === "rule" && cause.detail && (
         <div className="mt-2">
           <CardText>{cause.detail}</CardText>
@@ -135,10 +159,10 @@ function OpenDecision({
       {offlineComputer !== undefined && (
         <CardBlock title={`${offlineComputer} is offline`} text="You can answer when it is back." />
       )}
-      {card.kind === "question" && card.payload.options.length > 0 && (
+      {question && !proposal && question.options.length > 0 && (
         <fieldset disabled={off} className="m-0 -mx-4.5 mt-0.5 -mb-1.5 min-w-0 border-0 p-0">
           <RequestOptions
-            options={card.payload.options.map(({ key, label, description = "" }) => ({
+            options={question.options.map(({ key, label, description = "" }) => ({
               id: key,
               label,
               description,
@@ -146,8 +170,8 @@ function OpenDecision({
             ticked={undefined}
             keys={keys && !off}
             onChoose={({ id }) => {
-              const option = card.payload.options.find(({ key }) => key === id);
-              if (option) onAnswer({ kind: "option", optionKey: option.key, label: option.label });
+              const option = question.options.find(({ key }) => key === id);
+              if (option) choose(option);
             }}
           />
         </fieldset>
@@ -158,7 +182,7 @@ function OpenDecision({
           <CardEffect>{review.reason}</CardEffect>
         </div>
       )}
-      {card.kind === "guardrail" && (
+      {(card.kind === "guardrail" || proposal) && (
         <CardFooter>
           {cause?.kind === "outside_text" && props.onOpenBotSettings && (
             <CardQuietButton onClick={props.onOpenBotSettings}>Open Settings</CardQuietButton>
@@ -167,9 +191,13 @@ function OpenDecision({
             <CardButton
               tone="second"
               disabled={off}
-              onClick={() => onAnswer({ decision: "reject" })}
+              onClick={() => {
+                const decline = question?.options[1];
+                if (decline) choose(decline);
+                else onAnswer({ decision: "reject" });
+              }}
             >
-              Decline
+              {question?.options[1]?.label ?? "Decline"}
             </CardButton>
             <CardButton
               tone="main"
@@ -184,7 +212,7 @@ function OpenDecision({
               }}
               onClick={approve}
             >
-              Approve
+              {question?.options[0]?.label ?? "Approve"}
             </CardButton>
           </CardActions>
         </CardFooter>
@@ -234,6 +262,7 @@ function SettledDecision({
   card,
   botName,
   line,
+  onOpenOutside,
 }: BotDecisionCardProps & { readonly line: SettledLine }) {
   const [expanded, setExpanded] = useState(false);
   const { review, showFullText } = useApprovalReview(card, botName);
@@ -242,6 +271,7 @@ function SettledDecision({
       ? turnErrorWords(card.payload, botName)
       : undefined;
   const title = words?.title ?? card.payload.title;
+  const proposal = card.kind === "question" && card.payload.proposal !== undefined;
   const about =
     words?.text ??
     ("prompt" in card.payload
@@ -268,8 +298,9 @@ function SettledDecision({
       {expanded && (
         <DecisionCardSurface aria-label={title} tabIndex={-1}>
           <CardTitle>{title}</CardTitle>
-          {about && about !== title && <CardText raw>{about}</CardText>}
-          {review && <ApprovalText review={review} onShowFullText={showFullText} />}
+          <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
+          {about && about !== title && !proposal && <CardText raw>{about}</CardText>}
+          {review && <ReviewedText {...{ proposal, review, showFullText }} />}
           {words?.message && <YourMessage>{words.message}</YourMessage>}
           {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
           {note && (
@@ -280,6 +311,23 @@ function SettledDecision({
         </DecisionCardSurface>
       )}
     </div>
+  );
+}
+
+/** What has to be read whole before it is approved or started. */
+function ReviewedText({
+  proposal,
+  review,
+  showFullText,
+}: {
+  readonly proposal: boolean;
+  readonly review: ApprovalReview;
+  readonly showFullText: () => void;
+}) {
+  return proposal ? (
+    <TaskProposal review={review} onShowFullText={showFullText} />
+  ) : (
+    <ApprovalText review={review} onShowFullText={showFullText} />
   );
 }
 

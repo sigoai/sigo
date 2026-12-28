@@ -26,6 +26,9 @@ import {
   botModelReadinessSchema,
   botStreamEventSchema,
   botSummarySchema,
+  getBotResponseSchema,
+  createBotResponseSchema,
+  sendBotMessageResponseSchema,
   stopBotTurnResponseSchema,
   type AnswerDecisionCardResponse,
   type BotConversationItem,
@@ -57,6 +60,7 @@ function parseJsonOrUndefined(raw: string): unknown {
 export function decodeBotSummary(proto: ProtoBotSummary): BotSummary {
   return botSummarySchema.parse({
     id: proto.id,
+    ownerConversationId: proto.ownerConversationId,
     environmentId: proto.environmentId,
     name: proto.name,
     preset: proto.preset,
@@ -106,60 +110,19 @@ export function decodeBotDocument(proto: ProtoBotDocument): BotDocument {
 }
 
 export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotConversationItem {
-  if (proto.payloadJson.trim().length > 0) {
-    const parsed: unknown = JSON.parse(proto.payloadJson);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return botConversationItemSchema.parse({
-        ...parsed,
-        id: proto.id,
-        botId: proto.botId,
-        seq: proto.seq,
-        createdAt: proto.createdAt,
-        kind: proto.kind,
-      });
-    }
+  const payload: unknown = JSON.parse(proto.payloadJson);
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new BotConversationError("invalid_response");
   }
-  if (proto.kind === "system_notice") {
-    return {
-      kind: "system_notice",
-      id: proto.id,
-      botId: proto.botId,
-      seq: proto.seq,
-      code:
-        proto.code === "paused" ||
-        proto.code === "resumed" ||
-        proto.code === "migrated" ||
-        proto.code === "stopped"
-          ? proto.code
-          : "created",
-      text: proto.text,
-      createdAt: proto.createdAt,
-    };
-  }
-  if (proto.kind === "user_message") {
-    return {
-      kind: "user_message",
-      id: proto.id,
-      botId: proto.botId,
-      seq: proto.seq,
-      turnId: proto.turnId,
-      text: proto.text,
-      createdAt: proto.createdAt,
-    };
-  }
-  return {
-    kind: "assistant_message",
+  return botConversationItemSchema.parse({
+    ...payload,
     id: proto.id,
     botId: proto.botId,
+    conversationId: proto.conversationId,
     seq: proto.seq,
-    turnId: proto.turnId,
-    parts: proto.parts.map((part) => ({
-      kind: "text" as const,
-      id: part.id,
-      text: part.text,
-    })),
     createdAt: proto.createdAt,
-  };
+    kind: proto.kind,
+  });
 }
 
 export function decodeListBotsResponse(proto: ProtoListBotsResponse): ListBotsResponse {
@@ -175,14 +138,14 @@ export function decodeCreateBotResponse(proto: ProtoCreateBotResponse): CreateBo
     throw new BotConversationError("invalid_response");
   }
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
-  return {
+  return createBotResponseSchema.parse({
     bot: decodeBotSummary(proto.bot),
     items: proto.items.map(decodeBotConversationItem),
     documents: proto.documents.map(decodeBotDocument),
     ...(rawReadiness !== undefined && {
       modelReadiness: botModelReadinessSchema.parse(rawReadiness),
     }),
-  };
+  });
 }
 
 export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse {
@@ -190,12 +153,11 @@ export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse
   if (!proto.bot) {
     throw new BotConversationError("invalid_response");
   }
-  const decisionCards = proto.decisionCardsJson
-    .filter((raw) => raw.trim().length > 0)
-    .map((raw) => botDecisionCardViewSchema.parse(JSON.parse(raw) as unknown));
+  const decisionCards = proto.decisionCardsJson.map((raw) => JSON.parse(raw) as unknown);
   const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
-  return {
+  return getBotResponseSchema.parse({
+    outsideConversations: proto.outsideConversations,
     bot: decodeBotSummary(proto.bot),
     items: proto.items.map(decodeBotConversationItem),
     documents: proto.documents.map(decodeBotDocument),
@@ -207,7 +169,7 @@ export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse
     ...(rawReadiness !== undefined && {
       modelReadiness: botModelReadinessSchema.parse(rawReadiness),
     }),
-  };
+  });
 }
 
 export function decodeUpdateBotResponse(proto: ProtoUpdateBotResponse): UpdateBotResponse {
@@ -256,12 +218,13 @@ export function decodeSendBotMessageResponse(
   if (!proto.bot || !proto.userItem) {
     throw new BotConversationError("invalid_response");
   }
-  return {
+  return sendBotMessageResponseSchema.parse({
+    conversationId: proto.conversationId,
     bot: decodeBotSummary(proto.bot),
     turnId: proto.turnId,
     userItem: decodeBotConversationItem(proto.userItem),
     steered: proto.steered,
-  };
+  });
 }
 
 export function decodeStopBotTurnResponse(proto: ProtoStopBotTurnResponse): StopBotTurnResponse {

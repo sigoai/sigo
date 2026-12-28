@@ -1,4 +1,4 @@
-// What stands above the message field of a Bot (IOSBotChat board, decision 0220), one thing at a time: what the Bot or
+// What stands above the message field of a Bot (IOSBotChat board, decision 0225), one thing at a time: what the Bot or
 // one of its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
 import {
   agentOf,
@@ -57,6 +57,7 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModel: () => void;
+  readonly onOpenOutside: (id: string) => void;
   readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
   readonly onResume: () => void;
   readonly onViewPlans: (() => void) | undefined;
@@ -158,6 +159,7 @@ function Ask({
         onAnswer={(answer) => props.onAnswer(card, answer)}
         onUseAnotherModel={props.onOpenModel}
         onOpenBotSettings={props.onOpenSettings}
+        onOpenOutside={props.onOpenOutside}
       />
     );
   }
@@ -172,10 +174,23 @@ function Ask({
         onOpenTerminal: () => props.onOpenTerminal(terminal, card.task.title),
       }),
   } as const;
+  const from = { origin: card.task.outsideOrigin, onOpenOutside: props.onOpenOutside };
   return card.kind === "request" ? (
-    <AgentRequestCard request={card.view} place={place} steps={steps} onAnswer={onAnswer} />
+    <AgentRequestCard
+      {...from}
+      request={card.view}
+      place={place}
+      steps={steps}
+      onAnswer={onAnswer}
+    />
   ) : (
-    <FailedQuestionCard question={card.view} botName={bot.name} place={place} onAnswer={onAnswer} />
+    <FailedQuestionCard
+      {...from}
+      question={card.view}
+      botName={bot.name}
+      place={place}
+      onAnswer={onAnswer}
+    />
   );
 }
 

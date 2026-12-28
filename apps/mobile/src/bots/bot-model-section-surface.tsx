@@ -44,7 +44,7 @@ interface Fix {
 }
 
 /**
- * `Model` of a Bot (IOSBotChat `model|modelProblem`, decisions 0132 and 0220): every plan and key in one list, the
+ * `Model` of a Bot (IOSBotChat `model|modelProblem`, decisions 0132 and 0225): every plan and key in one list, the
  * models of the key in use under it, and `Add provider…`. A press on what cannot answer now leads to its fix.
  */
 export function BotModelSectionSurface({

@@ -1,7 +1,8 @@
-// A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0220): the conversation, one card at
+// A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks and Settings behind `⋯`.
 import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
 import {
+  decisionTarget,
   isTaskAsk,
   unreadTasks,
   waitingAsks,
@@ -11,7 +12,7 @@ import {
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState } from "react";
-import { View, type TextInputInstance } from "react-native";
+import { Text, View, type TextInputInstance } from "react-native";
 
 import {
   mergeDictatedDraft,
@@ -32,6 +33,7 @@ import { BotHome } from "./bot-home.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
+import { BotOutsidePage } from "./bot-outside-conversation.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LivePreviewModal } from "./live-preview-sheet.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
@@ -50,6 +52,10 @@ export interface BotChatScreenProps {
   readonly environmentName: string;
   /** The name a notification gave, until the Bot itself is read. */
   readonly botName?: string | undefined;
+  /** What a link, such as the one in a chat app, asks the person to decide. */
+  readonly decision?: string | undefined;
+  /** The Outside conversation to open first. */
+  readonly initialOutside?: string | undefined;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
   readonly resetTimeLabel?: string | undefined;
@@ -72,6 +78,8 @@ export function BotChatScreen({
   environmentId,
   environmentName,
   botName,
+  decision,
+  initialOutside,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
   resetTimeLabel,
@@ -92,6 +100,7 @@ export function BotChatScreen({
   const [taskId, setTaskId] = useState<string>();
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
+  const [outsideId, setOutsideId] = useState(initialOutside);
   const input = useRef<TextInputInstance>(null);
   const list = useRef<FlashListRef<BotTimelineItem>>(null);
   const results = useRef<LocalTaskCardsHandle>(null);
@@ -199,9 +208,17 @@ export function BotChatScreen({
       activeTurn,
       hasEarlierMessages: conv.hasEarlierMessages,
     });
+  // What is kept from last time cannot say yet whether the decision still waits.
+  const linked = decisionTarget(
+    conv.readOnlySource === "snapshot" && online ? undefined : decision,
+    cardsById,
+    localTasks,
+    !online,
+  );
   const asks = waitingAsks(decisionCards, localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
+    linked: linked?.key,
   });
   const [ask] = asks;
   const problemOfAsk = ask?.from === "bot" && problem?.cardId === ask.card.id;
@@ -238,16 +255,19 @@ export function BotChatScreen({
             now={now}
             active={active}
             onProblem={say}
+            onOpenOutside={setOutsideId}
             taskCards={
               <>
                 <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />
                 <BotLocalTaskCards
                   ref={results}
                   botName={bot.name}
+                  linked={linked?.key}
                   rows={[...taskHome.now, ...taskHome.notStarted].filter(({ id }) => !lent.has(id))}
                   tasks={localTasks}
                   onOpenTask={openTask}
                   onOpenPreview={(preview) => void livePreview.open(preview)}
+                  onOpenOutside={setOutsideId}
                   onRequestChanges={(card) => {
                     setChangesTo(card);
                     write();
@@ -259,6 +279,11 @@ export function BotChatScreen({
           />
         )}
 
+        {linked?.notice !== undefined && (
+          <Text accessibilityLiveRegion="polite" className="px-5 pb-1.5 text-body text-fg-muted">
+            {linked.notice}
+          </Text>
+        )}
         <BotChatComposer
           botName={name}
           top={
@@ -284,6 +309,7 @@ export function BotChatScreen({
                 onOpenTerminal({ environmentId, ...terminal }, title),
               onOpenSettings: () => home.open({ page: "settings" }),
               onOpenModel: () => home.open({ page: "model" }),
+              onOpenOutside: setOutsideId,
               onSignIn: codingPlanSignIn.start,
               onResume: () =>
                 void conv
@@ -322,6 +348,10 @@ export function BotChatScreen({
           bot={bot}
           now={now}
           documents={state.documents}
+          outsideConversations={state.outsideConversations}
+          outsideTarget={conv.outsideTarget}
+          onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
+          onTryAgain={conv.retry}
           modelReadiness={state.modelReadiness}
           tasks={localTasks.tasks}
           taskHome={taskHome}
@@ -361,6 +391,19 @@ export function BotChatScreen({
         onClose={livePreview.close}
       />
       {connectorCards.sheet}
+      {bot && outsideId !== undefined && conv.outsideTarget && (
+        <BotOutsidePage
+          key={outsideId}
+          bot={bot}
+          target={conv.outsideTarget}
+          conversations={state.outsideConversations}
+          saved={conv.savedOutside}
+          id={outsideId}
+          offline={!live}
+          now={now}
+          onBack={() => setOutsideId(undefined)}
+        />
+      )}
       {changes && (
         <LocalTaskChangesPage
           target={localTasks.target}

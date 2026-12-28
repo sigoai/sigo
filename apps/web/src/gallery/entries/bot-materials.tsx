@@ -18,10 +18,11 @@ import { BotIdeas, LocalTaskRows, NobodyMark, TaskSign } from "../../ui/index.ts
 import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { OutsideGallery } from "./bot-outside.tsx";
 import { BotPanelFrame } from "./bot-panel-frame.tsx";
 import { COUPONS, FASTER, IRIS, NOT_STARTED, TASKS } from "./bot-tasks-fixtures.ts";
 
-// DeskBotMaterials (decisions 0142, 0203 and 0220): the pages beside the conversation of a Bot, at the size of the card.
+// DeskBotMaterials (decisions 0142, 0203 and 0225): the pages beside the conversation of a Bot, at the size of the card.
 // `Settings` reads its rows from the computer, so the browser tests cover it.
 
 const noop = () => undefined;
@@ -252,6 +253,8 @@ function BotMaterialsGallery() {
             </BotPanelFrame>
           ))}
         </GalleryState>
+
+        <OutsideGallery bot={IRIS} />
 
         <GalleryState title="Rules and Memory" code="view=rules|memory">
           <BotPanelFrame>

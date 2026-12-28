@@ -3,6 +3,7 @@ import type { BotDocument, BotSummary } from "@sigo/bots/contract";
 /** A Bot on this computer, and what it knows. */
 export const iris: BotSummary = {
   id: "bot_iris",
+  ownerConversationId: "bot_iris",
   environmentId: "env_local",
   name: "Iris",
   preset: "issue-to-pr",

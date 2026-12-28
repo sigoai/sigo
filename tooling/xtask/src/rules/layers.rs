@@ -50,6 +50,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-notifications", 3),
     ("sigo-peer-environment", 3),
     ("sigo-model-access", 3),
+    ("sigo-chat-apps", 3),
     ("sigo-connectors", 3),
     ("sigo-routines", 3),
     ("sigo-skills", 3),
@@ -86,6 +87,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
 /// On-demand Runtime domain crates that `sigo-daemon` never depends on (ADR-0107 section 1).
 const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-model-access",
+    "sigo-chat-apps",
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",
@@ -132,6 +134,7 @@ const DAEMON_BRANCH_CRATES: &[&str] = &[
     "sigo-notifications",
     "sigo-peer-environment",
     "sigo-model-access",
+    "sigo-chat-apps",
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",

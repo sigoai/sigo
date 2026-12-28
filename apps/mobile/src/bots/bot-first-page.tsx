@@ -1,4 +1,4 @@
-// A new Bot's page before the first message (IOSBotChat `first`, decision 0220): what to do now, and three ideas.
+// A new Bot's page before the first message (IOSBotChat `first`, decision 0225): what to do now, and three ideas.
 import { BOT_IDEAS, type BotSummary } from "@sigo/bots/contract";
 import { Pressable, Text, View } from "react-native";
 

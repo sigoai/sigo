@@ -103,7 +103,7 @@ fn the_owner_gets_the_result_although_sigo_ended_three_times() {
             // The owner is asked for the Review and for nothing else.
             let request = GetBotRequest {
                 bot_id: bot.clone(),
-                protocol_version: 3,
+                protocol_version: 5,
             };
             let read: GetBotResponse = local
                 .rpc()

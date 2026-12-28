@@ -4,7 +4,7 @@ component: apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentReq
 
 # AgentRequestCard (Mobile)
 
-What an agent asks while it works for a Bot, when the Bot did not answer it: a question, a permission, or something that a Guardrail stopped. Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) with `kind` `agent*`, rules [answering](../../../../../../docs/design/rules/answering.md) A8, A19 and A24, design decisions [0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0220](../../../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md). `DelegatedAnswers` beside it lists what the Bot did answer.
+What an agent asks while it works for a Bot, when the Bot did not answer it: a question, a permission, or something that a Guardrail stopped. Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) with `kind` `agent*`, rules [answering](../../../../../../docs/design/rules/answering.md) A8, A19 and A24, design decisions [0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0225](../../../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md). `DelegatedAnswers` beside it lists what the Bot did answer.
 
 ## Structure
 

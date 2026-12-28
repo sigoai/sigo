@@ -145,6 +145,17 @@ function review(label: string, part: Partial<ReviewView> = {}, place = CHAT) {
     label,
     render: () => (
       <ReviewCard
+        origin={
+          label.includes("asked=true")
+            ? {
+                conversationId: "group",
+                title: "Payout export",
+                speaker: "Mei",
+                sourceLabel: "#eng (Telegram)",
+              }
+            : undefined
+        }
+        onOpenOutside={noop}
         review={{ ...REVIEW, ...part }}
         botName="Iris"
         place={place}
@@ -267,6 +278,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
   {
     component: "ReviewCard",
     states: [
+      review("platform=ios, place=chat, state=open, asked=true"),
       review("platform=ios, place=chat, state=open, checks=unverified"),
       review("platform=ios, place=home, state=open", {}, HOME),
       review("platform=ios, place=chat, state=open, checks=met", { checklist: MET }),

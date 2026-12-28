@@ -13,24 +13,29 @@ import type { BotLocalTasks } from "./bots-api.ts";
 import { LocalTaskCard, LocalTaskChangesDialog } from "./local-task-card.tsx";
 
 /**
- * The Local Tasks of a Bot in its conversation (decision 0220): what was settled, one row for each Task that goes on, and
+ * The Local Tasks of a Bot in its conversation (decision 0225): what was settled, one row for each Task that goes on, and
  * last the results to look at. What asks something stands in the card at the bottom instead.
  */
 export function BotLocalTaskCards({
   botName,
+  linked,
   rows,
   tasks: { answer, cards, failed, retry, target },
   onOpenTask,
   onRequestChanges,
   onOpenPreview,
+  onOpenOutside,
 }: {
   readonly botName: string;
+  /** The result that a link led to. */
+  readonly linked?: string | undefined;
   readonly rows: readonly LocalTaskRow[];
   readonly tasks: Pick<BotLocalTasks, "answer" | "cards" | "failed" | "retry" | "target">;
   readonly onOpenTask: (taskId: string) => void;
   /** The next words in the message field say what should change. */
   readonly onRequestChanges: (card: LocalTaskCardModel) => void;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
+  readonly onOpenOutside: (id: string) => void;
 }) {
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const shown = useRef(new Map<string, HTMLElement>());
@@ -45,9 +50,15 @@ export function BotLocalTaskCards({
     const preview = card.kind === "review" ? card.preview : undefined;
     return (
       // The page of the Task leads here.
-      <div key={card.key} data-task-id={card.task.id}>
+      <div
+        key={card.key}
+        data-task-id={card.task.id}
+        data-linked-decision={linked === card.key ? "" : undefined}
+        className={linked === card.key ? "max-w-170 rounded-panel ring-2 ring-accent" : undefined}
+      >
         <LocalTaskCard
           card={card}
+          onOpenOutside={onOpenOutside}
           botName={botName}
           place={{ kind: "chat" }}
           onAnswer={(value) => answer(card, value)}

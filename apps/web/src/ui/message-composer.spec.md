@@ -4,7 +4,7 @@ component: apps/web/src/ui/message-composer.tsx#MessageComposer
 
 # MessageComposer
 
-The one card at the bottom of a Bot conversation: what waits on top, and the message field as its last row, drawn like the session Chat's composer so the two read the same. Board [DeskBotChat](../../../../docs/design/DeskBotChat.dc.html), decisions [0119](../../../../docs/design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md), [0199](../../../../docs/design/decisions/0199-one-card-at-the-bottom-of-a-chat.md) and [0220](../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md); its classes are shared with [ChatComposer](./chat-composer.tsx) through `lib/composer-look.ts`. Purely presentational: sending, attachments, and the `+` menu are handed to callbacks.
+The one card at the bottom of a Bot conversation: what waits on top, and the message field as its last row, drawn like the session Chat's composer so the two read the same. Board [DeskBotChat](../../../../docs/design/DeskBotChat.dc.html), decisions [0119](../../../../docs/design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md), [0199](../../../../docs/design/decisions/0199-one-card-at-the-bottom-of-a-chat.md) and [0225](../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md); its classes are shared with [ChatComposer](./chat-composer.tsx) through `lib/composer-look.ts`. Purely presentational: sending, attachments, and the `+` menu are handed to callbacks.
 
 ## Structure
 

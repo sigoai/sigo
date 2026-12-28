@@ -40,7 +40,7 @@ export interface BotModelSettingsSurfaceProps {
 }
 
 /**
- * The rows of the Model page (DeskBotMaterials `view=model`, ADR-0070, decisions 0137 and 0220): the
+ * The rows of the Model page (DeskBotMaterials `view=model`, ADR-0070, decisions 0137 and 0225): the
  * provider, its model and how long it thinks. Rendered inside `BotModelPage` and in the Gallery.
  */
 export function BotModelSettingsSurface({

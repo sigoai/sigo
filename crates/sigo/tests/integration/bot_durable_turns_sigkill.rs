@@ -304,7 +304,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 3,
+                        protocol_version: 5,
                     },
                     RpcCallOptions::default(),
                 )
@@ -377,6 +377,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: "Trigger external deploy".to_owned(),
                     operation_id: "op_before_tool_1".to_owned(),
@@ -516,6 +517,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: "Charge invoice".to_owned(),
                     operation_id: "op_after_tool_1".to_owned(),
@@ -649,6 +651,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Remember: First tainted note".to_owned(),
                 operation_id: "op_tainted_park_1".to_owned(),
@@ -856,6 +859,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "MUST: Never deploy without running integration tests".to_owned(),
                 operation_id: "op_compact_tainted_1".to_owned(),
@@ -891,6 +895,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             .unary::<CompactBotContextRequest, CompactBotContextResponse>(
                 bots_service::methods::COMPACT_BOT_CONTEXT,
                 &CompactBotContextRequest {
+                    conversation_id: bid_compact.clone(),
                     bot_id: bid_compact,
                     instructions: "Preserve all constraints".to_owned(),
                 },
@@ -927,6 +932,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::COMPACT_BOT_CONTEXT,
             &CompactBotContextRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 instructions: "Preserve all constraints".to_owned(),
             },
@@ -960,6 +966,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Post-compaction write".to_owned(),
                 operation_id: "op_post_compact_write_1".to_owned(),
@@ -1084,6 +1091,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Tell the reporter it shipped".to_owned(),
                 operation_id: "op_connector".to_owned(),
@@ -1246,6 +1254,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Which issues are open?".to_owned(),
                 operation_id: "op_sign_in".to_owned(),
@@ -1359,6 +1368,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                conversation_id: bot_id.clone(),
                 bot_id,
                 text: "Take your time".to_owned(),
                 operation_id: "op_activity_1".to_owned(),

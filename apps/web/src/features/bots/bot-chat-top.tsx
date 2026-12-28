@@ -57,6 +57,7 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModelSettings: () => void;
+  readonly onOpenOutside: (id: string) => void;
   readonly onReplaceKey: (credentialId: string) => void;
   readonly onTogglePause: () => void;
   readonly onViewPlans: () => void;
@@ -85,7 +86,7 @@ export function hasBotChatTop({
 }
 
 /**
- * What stands above the message field (DeskBotChat board, decision 0220), one thing at a time: what the Bot or one of
+ * What stands above the message field (DeskBotChat board, decision 0225), one thing at a time: what the Bot or one of
  * its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
  */
 export function BotChatTop(props: BotChatTopProps) {
@@ -162,6 +163,7 @@ function Ask({ ask, ...props }: BotChatTopProps & { readonly ask: BotAsk }) {
         onAnswer={(answer) => props.onAnswerCard(ask.card, answer)}
         onUseAnotherModel={props.onOpenModelSettings}
         onOpenBotSettings={props.onOpenSettings}
+        onOpenOutside={props.onOpenOutside}
       />
     );
   const { card } = ask;
@@ -173,8 +175,10 @@ function Ask({ ask, ...props }: BotChatTopProps & { readonly ask: BotAsk }) {
     ...(terminal &&
       props.hasTerminal(terminal) && { onOpenTerminal: () => props.onOpenTerminal(terminal) }),
   } as const;
+  const from = { origin: card.task.outsideOrigin, onOpenOutside: props.onOpenOutside };
   return card.kind === "request" ? (
     <AgentRequestCard
+      {...from}
       request={card.view}
       place={place}
       steps={props.steps}
@@ -182,7 +186,13 @@ function Ask({ ask, ...props }: BotChatTopProps & { readonly ask: BotAsk }) {
       onAnswer={onAnswer}
     />
   ) : (
-    <FailedQuestionCard question={card.view} botName={bot.name} place={place} onAnswer={onAnswer} />
+    <FailedQuestionCard
+      {...from}
+      question={card.view}
+      botName={bot.name}
+      place={place}
+      onAnswer={onAnswer}
+    />
   );
 }
 

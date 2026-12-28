@@ -6,7 +6,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { BotDock } from "./bot-dock.tsx";
 
-// ModelNeededCard (ADR-0070, decisions 0122 and 0220): what a Bot needs before it can answer, above its message field.
+// ModelNeededCard (ADR-0070, decisions 0122 and 0225): what a Bot needs before it can answer, above its message field.
 
 const noop = () => undefined;
 

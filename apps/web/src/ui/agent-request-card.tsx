@@ -40,10 +40,13 @@ import {
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 import { KEYS_WAIT_MS, RequestOptions } from "./request-card.tsx";
 
 export interface AgentRequestCardProps {
   readonly request: AgentRequestView;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   /** Held by the message field below, which takes the words. Without it the card has a field of its own. */
   readonly steps?: RequestSteps | undefined;
@@ -56,6 +59,8 @@ export interface AgentRequestCardProps {
 /** What an agent of a Bot asks its owner, because the Bot did not answer it (rules A19 and A24). */
 export function AgentRequestCard({
   request,
+  origin,
+  onOpenOutside,
   place,
   steps,
   keys = true,
@@ -174,6 +179,7 @@ export function AgentRequestCard({
           </p>
         ))}
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {explanation && <CardText>{explanation}</CardText>}
       {about && step === 0 && <CardText raw>{about}</CardText>}
       {question?.several && !line && <CardText>You can choose more than one.</CardText>}

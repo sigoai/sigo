@@ -18,7 +18,7 @@ import {
 const RECENT_DONE = 3;
 
 /**
- * Tasks (DeskBotMaterials `view=tasks|tasksEmpty`, decision 0220): what goes on now, what nobody started and what is
+ * Tasks (DeskBotMaterials `view=tasks|tasksEmpty`, decision 0225): what goes on now, what nobody started and what is
  * done. The rows are the ones of the conversation.
  */
 export function LocalTasksView({

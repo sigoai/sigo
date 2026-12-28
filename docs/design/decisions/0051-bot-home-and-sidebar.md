@@ -7,7 +7,7 @@ date: 2026-12-03
 
 # 0051 Bots in the sidebar and home page: a flat list and two tabs
 
-> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`; Materials is gone.
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`; Materials is gone.
 
 ## Background
 

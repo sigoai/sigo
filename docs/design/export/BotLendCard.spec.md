@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:c38dc8bc6ed8f9f5`
+- Source hash: `sha256:4ebf8547f20f377a`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740

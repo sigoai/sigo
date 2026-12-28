@@ -5,7 +5,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { BotPanelFrame } from "./bot-panel-frame.tsx";
 
-// DeskBotMaterials `asks` and `limits` (decision 0220).
+// DeskBotMaterials `asks` and `limits` (decision 0225).
 
 const noop = () => undefined;
 

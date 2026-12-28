@@ -1,4 +1,4 @@
-// Who this is and where it works, in the bar of a Bot's chat (IOSBotChat board, decision 0220).
+// Who this is and where it works, in the bar of a Bot's chat (IOSBotChat board, decision 0225).
 import type { BotSummary } from "@sigo/bots/contract";
 import { Text, View } from "react-native";
 

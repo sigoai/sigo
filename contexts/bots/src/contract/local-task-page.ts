@@ -1,4 +1,4 @@
-// The page of one Task: what it is, when it is done, and what happened from now back to the start (decision 0220).
+// The page of one Task: what it is, when it is done, and what happened from now back to the start (decision 0225).
 import { formatBotRelativeTime } from "./bot-helpers.ts";
 import type { BotAgentDriver } from "./core-schemas.ts";
 import { aboutOf } from "./lending-view.ts";

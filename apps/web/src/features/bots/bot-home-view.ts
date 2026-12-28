@@ -5,10 +5,11 @@ export type BotConnectorsRequest = (typeof BOT_CONNECTORS_REQUESTS)[number];
 /** What the link to a Bot page asks for, until it was done once. */
 export interface BotHomeRequest {
   readonly connectors: BotConnectorsRequest | undefined;
+  readonly outside?: string | undefined;
   readonly onTaken: () => void;
 }
 
-/** What stands beside the conversation: `Tasks`, `Settings`, or a page of one of them (decision 0220). */
+/** What stands beside the conversation: `Tasks`, `Settings`, or a page of one of them (decision 0225). */
 export type BotHomeView =
   | { readonly page: "tasks" }
   | { readonly page: "task"; readonly taskId: string }
@@ -17,13 +18,16 @@ export type BotHomeView =
   | { readonly page: "asks" }
   | { readonly page: "limits" }
   | { readonly page: "connectors"; readonly request?: BotConnectorsRequest }
+  | { readonly page: "chatApps" }
   | { readonly page: "routines" }
   | { readonly page: "knowledge" }
   | { readonly page: "rules" }
   | { readonly page: "memory" }
   | { readonly page: "skills" }
   | { readonly page: "skill"; readonly slug: string }
-  | { readonly page: "importSkill" };
+  | { readonly page: "importSkill" }
+  | { readonly page: "outsideList" }
+  | { readonly page: "outside"; readonly id: string };
 
 type BotHomePage = BotHomeView["page"];
 
@@ -35,29 +39,34 @@ export const BOT_HOME_TABS: readonly { readonly id: BotHomeTab; readonly label: 
   { id: "settings", label: "Settings" },
 ];
 
-/** What a page is called, in its own bar and on the way back to it. A Task and a skill have names of their own. */
-export const BOT_HOME_TITLES: Readonly<Record<Exclude<BotHomePage, "task" | "skill">, string>> = {
+/** What a page is called, in its own bar and on the way back to it. Those that are missing have names of their own. */
+export const BOT_HOME_TITLES: Readonly<
+  Record<Exclude<BotHomePage, "task" | "skill" | "outside">, string>
+> = {
   tasks: "Tasks",
   settings: "Settings",
   model: "Model",
   asks: "Asks you",
   limits: "What Sigo makes sure of",
   connectors: "Connectors",
+  chatApps: "Chat apps",
   routines: "Routines",
   knowledge: "Knowledge",
   rules: "Rules",
   memory: "Memory",
   skills: "Skills",
   importSkill: "Add a skill",
+  outsideList: "Outside conversations",
 };
 
-type BotHomeParent = "tasks" | "settings" | "asks" | "knowledge" | "skills";
+type BotHomeParent = "tasks" | "settings" | "asks" | "knowledge" | "skills" | "outsideList";
 
 const PARENTS: Readonly<Partial<Record<BotHomePage, BotHomeParent>>> = {
   task: "tasks",
   model: "settings",
   asks: "settings",
   connectors: "settings",
+  chatApps: "settings",
   routines: "settings",
   knowledge: "settings",
   limits: "asks",
@@ -66,6 +75,8 @@ const PARENTS: Readonly<Partial<Record<BotHomePage, BotHomeParent>>> = {
   skills: "knowledge",
   skill: "skills",
   importSkill: "skills",
+  outsideList: "knowledge",
+  outside: "outsideList",
 };
 
 /** The page that a page was opened from. `Tasks` and `Settings` have none. */

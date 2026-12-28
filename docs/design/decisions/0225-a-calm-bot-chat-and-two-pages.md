@@ -1,11 +1,11 @@
 ---
-id: 0220
+id: 0225
 title: "A Bot chats like any agent, and shows its Tasks and the other Bots: one plain sentence for each, one card at the bottom, and Tasks and Settings beside it"
 group: Bots (decided 2026-12-28)
 date: 2026-12-28
 ---
 
-# 0220 A Bot chats like any agent, and shows its Tasks and the other Bots: one plain sentence for each, one card at the bottom, and Tasks and Settings beside it
+# 0225 A Bot chats like any agent, and shows its Tasks and the other Bots: one plain sentence for each, one card at the bottom, and Tasks and Settings beside it
 
 > 2026-12-28, asked for by the owner: "light, little to decide and little to press". The look was approved on 2026-12-26 for the Bot of that time; this decision draws it again for the Bot of [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md) and [ADR-0110](../../adr/0110-connectors.md). The look, the places and some words change. What a Bot has and no other chat (below) was added the same day, when the owner saw that the first draw had made a Bot too much like a plain session. The third draw, also the same day, answers "not intuitive enough, less to do and less to understand, and more refined": what is below is that one. The owner said yes to it the same day, and it is in the code of Web, Desktop (which shows the same pages) and the phone, without the parts that have nothing behind them yet ("Not covered"). Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html), [`DeskBotNew`](../DeskBotNew.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`BotBlocks`](../BotBlocks.dc.html), [`BotDecisionCard`](../BotDecisionCard.dc.html), [`ReviewCard`](../ReviewCard.dc.html), [`BotLendCard`](../BotLendCard.dc.html), [`ModelNeededCard`](../ModelNeededCard.dc.html).
 
@@ -60,13 +60,15 @@ How Bots work together, as far as the boards need it:
 
 - **Two words at the right of the title row, `Tasks` and `Settings`.** Each opens beside the conversation and closes with a second press. No icon for a panel, no tabs and no `⋯` menu.
 - **Tasks** has the rows of the Task card: what goes on now, `Not started`, and `Done` with ticks.
-- **Settings is six rows, and three things to do with the Bot.** Every row shows its answer, so nothing has to be opened to know it.
+- **Settings is seven rows, and three things to do with the Bot.** Every row shows its answer, so nothing has to be opened to know it.
   1. `Computer`, `Model`
-  2. `Asks you`, `Connectors` with the marks of the services, `Routines` with the next time, `Knowledge`
+  2. `Asks you`, `Connectors` with the marks of the services, `Chat apps`, `Routines` with the next time, `Knowledge`
   3. `Pause`, `Start fresh…`, `Delete…`
 - **`Computer` and `Model` are menus and count at once.** `Model` lists the plans and keys that are ready, each with the model it used last. When the model cannot answer, the row says why and has the button that fixes it.
 - **`Asks you` is one page for one question, when it asks**: `When unsure` or `Every time`, what it asks about in any case, and under them the sentence of ADR-0104 about access. What Sigo makes sure of, and what it cannot, is one press further. It has no switches on any device.
+- **`Chat apps`** says `Telegram` or `None`, with the red dot when the account needs its owner. Its page has the account, the groups that may use the Bot and `Remove...`; what it asks and says is [0220](./0220-chat-apps.md).
 - **`Knowledge`** holds Rules, Memory, Skills and Outside conversations, each with a line that says what it is.
+- **A conversation with other people** ([0219](./0219-outside-conversations-are-read-in-bot-home.md)) opens in the same place on the desk and as a page of its own on the phone. The line `Asked by Mei in #eng (Telegram)` on a card leads there.
 
 ### New Bot
 
@@ -105,13 +107,12 @@ P1 and P2: the next step is always at the same place, and there is one of it. Th
 - **`@` offers nothing yet**, and pictures and recordings of a result have no way into the card yet.
 - **`Always approve …`** reaches the agent's own setting only where the agent offers it.
 - **Routines run without a model today**, so nothing is done when one fires. The board draws them as they are meant to be. The row is in the app because the page was there before, and a Routine that exists must stay reachable to be switched off.
-- Outside conversations and chat apps are drawn, but there is no code for them ([0219](./0219-outside-conversations-are-read-in-bot-home.md)).
 - **No app can switch a guardrail off any more.** One that an older phone app switched off stands under `Does not ask you about` on the phone, with `Ask me` to switch it on again; Web only says so. Whether the setting itself goes is a decision about the product.
 - Changing the live database is not one of the two rules that exist, on the card and on the page `Asks you`. The sample stays until there is a better one for a guardrail with a long command.
 
 ## Where the code differs from the boards
 
-Left out until something is behind it: the blocks of another Bot and of a Routine, `@`, Outside conversations, a Task of a Workspace, two kinds of agents under one Bot, pictures in a result, `Always approve …`, and what a Bot proposes after a failure. Besides that:
+Left out until something is behind it: the blocks of another Bot and of a Routine, `@`, a Task of a Workspace, two kinds of agents under one Bot, pictures in a result, `Always approve …`, and what a Bot proposes after a failure. Besides that:
 
 - **The Task card stands at the end of the text** and changes there, so it is in sight wherever the newest message is. The line `2 agents working` in the bottom card is therefore not built.
 - **The page of a Task** has `Tell Iris what to do…` as a button when nobody works on it. `Edit…` and `Cancel Task…` are behind `⋯` on the desk and rows at the end on the phone. `Show in chat` is there when the panel covers the conversation, and on the phone when the Task needs the owner.
@@ -119,6 +120,8 @@ Left out until something is behind it: the blocks of another Bot and of a Routin
 - **Done** shows three Tasks, then `Show all 12`. The marks of `Connectors` stop at four, then `+3`, with a red dot when one of them has to be signed in again.
 - **The avatar can still be changed** when a Bot is made. On the phone, `Computer` there keeps its two cards.
 - **The number of an option is at 55% while it does not work**, that is while the focus is not on the card, as in every chat ([0224](./0224-the-numbers-of-options-always-show-on-desktop.md)).
+- **A link to a decision** ([0219](./0219-outside-conversations-are-read-in-bot-home.md)) puts it first in the card at the bottom, or shows its result in the text with a frame around it. When there is nothing left to decide, one line above the message field says so.
+- **The setup of a chat app on the phone** takes the place of the page `Chat apps` until it is done or canceled.
 - **On the phone** the ground of a command has radius 16, the mark of an agent is 24, the mark of a new Bot is 52, and the sheet has the app's own title bar. On its Model page a press on a plan that cannot answer does what makes it answer.
 - **Every page scrolls with the app's one thin scrollbar**, in the conversation, the bottom card, Tasks and Settings.
 

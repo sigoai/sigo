@@ -220,6 +220,8 @@ test("an unknown --reset-state namespace lists the choices and exits non-zero be
   );
   expect(result.status).toBe(2);
   expect(result.stderr).toContain("Unknown state namespace: bot.");
-  expect(result.stderr).toContain("Choose one of: access, bots, connectors, environment,");
+  expect(result.stderr).toContain(
+    "Choose one of: access, bots, chat-apps, connectors, environment,",
+  );
   expect(result.stdout).toBe("");
 });

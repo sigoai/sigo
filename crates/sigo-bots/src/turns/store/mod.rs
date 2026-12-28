@@ -6,6 +6,7 @@ mod cards;
 mod connections;
 mod helpers;
 mod machine;
+mod outside;
 mod recovery;
 mod tools;
 mod turns;
@@ -51,7 +52,9 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
 ) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(b"sigo-cli-cursor-v1\0");
+    // Sessions started with the owner's configuration may already contain private
+    // instructions and tool results. Re-seed them under the restricted launch policy.
+    hasher.update(b"sigo-cli-cursor-v2\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
     hasher.update(model_id.as_str().trim().as_bytes());

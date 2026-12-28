@@ -33,7 +33,7 @@ import { useConnectorChanges, type ConnectorChange } from "./use-connector-chang
 const SLOW_MS = 5_000;
 
 /**
- * `Connectors`, a page of Bot settings (DeskBotMaterials `view=connectors*`, decisions 0218 and 0220): the connections of the
+ * `Connectors`, a page of Bot settings (DeskBotMaterials `view=connectors*`, decisions 0218 and 0225): the connections of the
  * Bot's computer, what the Bot may do with each, and what fixes one that does not work.
  */
 export function ConnectorsSection({

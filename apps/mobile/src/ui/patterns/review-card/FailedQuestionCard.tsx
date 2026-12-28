@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 import { View } from "react-native";
 
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import { ChatQuote } from "../chat-thread/ChatNote.tsx";
 import {
   CardActions,
@@ -31,6 +32,8 @@ import {
 export interface FailedQuestionCardProps {
   readonly question: FailedQuestionView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: FailureAnswer) => void;
 }
@@ -47,6 +50,8 @@ const CHOOSING: Step = { step: "choosing" };
 export function FailedQuestionCard({
   question,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
 }: FailedQuestionCardProps) {
@@ -90,6 +95,7 @@ export function FailedQuestionCard({
     >
       <CardHeader place={place} mark="failed" what={about} waiting={waiting} />
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       <CardText>{canceling?.text ?? words.text}</CardText>
       {!canceling && said && <ChatQuote {...said} />}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}

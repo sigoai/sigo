@@ -121,7 +121,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
-    // mentionBot: in the field of a Bot, @ names another Bot or a Task (decision 0220). plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
+    // mentionBot: in the field of a Bot, @ names another Bot or a Task (decision 0225). plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
     // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed: what stands there when there is no list.
     // skill, skillFilter: Codex's `$`, skills only, at the start or after a space; for the other agents `$` is plain text and no menu opens
     const state = this.props.state ?? 'idle';

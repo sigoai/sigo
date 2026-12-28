@@ -18,6 +18,7 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ApprovalText } from "../bot-decision-card/ApprovalText.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import { useAfter } from "../chat-thread/useAfter.ts";
 import { RequestOptions } from "../request-card/RequestOptions.tsx";
 import { NEW_CARD_MS } from "../request-card/useChatAnswer.ts";
@@ -39,6 +40,8 @@ import {
 
 export interface AgentRequestCardProps {
   readonly request: AgentRequestView;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   /** Held by the message field below, which takes the words. Without it the card has a field of its own. */
   readonly steps?: RequestSteps | undefined;
@@ -46,7 +49,14 @@ export interface AgentRequestCardProps {
 }
 
 /** What an agent of a Bot asks its owner, because the Bot did not answer it (rules A19 and A24). */
-export function AgentRequestCard({ request, place, steps, onAnswer }: AgentRequestCardProps) {
+export function AgentRequestCard({
+  request,
+  origin,
+  onOpenOutside,
+  place,
+  steps,
+  onAnswer,
+}: AgentRequestCardProps) {
   const colors = useThemeColors();
   const { ask, state, waiting, taskTitle, about, guardrail } = request;
   const questions = ask.kind === "questions" ? ask.questions : [];
@@ -115,6 +125,7 @@ export function AgentRequestCard({ request, place, steps, onAnswer }: AgentReque
           <Text className="mb-1 text-body text-fg-muted">{count}</Text>
         ))}
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {explanation && <CardText>{explanation}</CardText>}
       {about !== "" && step === 0 && <CardText>{about}</CardText>}
       {question?.several && !line && <CardText>You can choose more than one.</CardText>}

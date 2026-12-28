@@ -1,12 +1,14 @@
+use serde::Deserialize;
 use serde_json::Value;
-use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, OperationId, TurnId};
 
 use crate::turn_machine::CONNECTOR_CARD_KIND;
 
+use super::store::new_turn_id;
 use super::{
-    AnswerCardOutcome, BotConversationItem, BotSummary, DecisionCardView, InsertUserTurnInput,
-    ResumedParkedTurn, TurnCommandError, TurnEngine, bot_item_to_json, bot_summary_to_json,
-    short_hex_12,
+    AnswerCardOutcome, BotConversationItem, BotSummary, DecisionCardView, InsertQuietTurnInput,
+    InsertUserTurnInput, QuietTurnOutcome, RETRY_OPERATION_PREFIX, StoreError, TurnCommandError,
+    TurnEngine, TurnRecord, bot_item_to_json, bot_summary_to_json, io, short_hex_12,
 };
 
 pub(super) enum CardAnswer {
@@ -27,26 +29,117 @@ pub(super) struct CardReply {
 }
 
 impl TurnEngine {
+    /// Runs the turn of an error card again, when the card offers it.
+    async fn start_retry_turn_from_card(&self, bot: &BotSummary, card: &DecisionCardView) {
+        if bot.status != "active" {
+            return;
+        }
+        let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
+        let item_id = field("retryItemId").and_then(|id| id.parse().ok());
+        let turn_id = field("retryTurnId").and_then(|id| id.parse().ok());
+        match self.insert_retry_turn(card, item_id, turn_id).await {
+            Ok(Some((turn, _))) if turn.status == "queued" => self.start_waiting(&bot.id).await,
+            Ok(Some((turn, item_id))) => self.spawn_turn(turn, item_id).await,
+            Ok(None) => {}
+            Err(error) => {
+                tracing::error!(card = %card.id, %error, "A turn could not be retried");
+            }
+        }
+    }
+
+    /// Inserts the turn that repeats the turn `turn_id`, or the message `item_id` of the owner.
+    async fn insert_retry_turn(
+        &self,
+        card: &DecisionCardView,
+        item_id: Option<ConversationItemId>,
+        turn_id: Option<TurnId>,
+    ) -> Result<Option<(TurnRecord, Option<ConversationItemId>)>, StoreError> {
+        let store = &self.core.turn_store;
+        let (kind, prompt_text, original, item_id) = if let Some(turn_id) = turn_id {
+            let turn = store.get_turn(&turn_id).await?;
+            let Some(turn) = turn.filter(|turn| turn.bot_id == card.bot_id) else {
+                return Ok(None);
+            };
+            let prompt = turn.prompt_text.clone().unwrap_or_default();
+            (turn.kind.clone(), prompt, Some(turn), None)
+        } else {
+            let Some(item_id) = item_id else {
+                return Ok(None);
+            };
+            let Some(item) = store.find_item_by_id(&card.bot_id, &item_id).await? else {
+                return Ok(None);
+            };
+            let turn = match &item.turn_id {
+                Some(turn_id) => store.get_turn(turn_id).await?,
+                None => None,
+            };
+            ("user".to_owned(), item.text, turn, Some(item.id))
+        };
+        let input = InsertQuietTurnInput {
+            bot_id: card.bot_id.clone(),
+            turn_id: new_turn_id()?,
+            operation_id: format!("{RETRY_OPERATION_PREFIX}{}", card.id)
+                .parse()
+                .map_err(io::Error::other)?,
+            kind,
+            prompt_text,
+            // What is sent again keeps its taint even after a clean context start.
+            tainted: original.is_none_or(|original| original.tainted),
+            only_when_idle: false,
+            now_ms: self.core.now_ms(),
+        };
+        Ok(match store.insert_quiet_turn(input).await? {
+            QuietTurnOutcome::Inserted(turn) => Some((*turn, item_id)),
+            _ => None,
+        })
+    }
+
     pub(super) async fn settle_decision(
         &self,
         bot_id: BotId,
         card_id: DecisionCardId,
         expected_version: u32,
-        answer: Value,
+        mut answer: Value,
         device_label: &str,
+        source: crate::MessageSource,
     ) -> Result<CardAnswer, TurnCommandError> {
         let answered_by = if device_label.trim().is_empty() {
             "This computer".to_owned()
         } else {
             device_label.trim().to_owned()
         };
-        if let Some(card) = self.core.turn_store.get_decision_card(&card_id).await?
-            && card.bot_id == bot_id
-            && card.kind == CONNECTOR_CARD_KIND
-        {
-            return self
-                .answer_connector_card(card, expected_version, &answer, answered_by)
-                .await;
+        let card = self
+            .core
+            .turn_store
+            .get_decision_card(&card_id)
+            .await?
+            .filter(|card| card.bot_id == bot_id);
+        if let Some(card) = card {
+            if matches!(source, crate::MessageSource::ChatAccount { .. })
+                && (card.kind != "question"
+                    || card
+                        .payload
+                        .get("answerableOn")
+                        .and_then(|access| crate::QuestionAccess::deserialize(access).ok())
+                        != Some(crate::QuestionAccess::Typing)
+                    || card.payload.get("allowFreeText").and_then(Value::as_bool) == Some(false))
+            {
+                return Ok(CardAnswer::Rejected {
+                    reason: "trusted_device_required",
+                    detail: Some("Answer this decision on a trusted device.".to_owned()),
+                    card: Some(card),
+                });
+            }
+            if card.kind == CONNECTOR_CARD_KIND {
+                return self
+                    .answer_connector_card(card, expected_version, &answer, answered_by)
+                    .await;
+            }
+            if card.kind == "question"
+                && let Some(fields) = answer.as_object_mut()
+            {
+                fields.insert("source".to_owned(), serde_json::json!(source));
+            }
         }
 
         // Preflight: if this is an Error turn Retry, verify the Bot's model is Ready first.
@@ -119,6 +212,7 @@ impl TurnEngine {
                 &answer,
                 &answered_by,
                 now_ms,
+                self.ports.local_tasks.as_ref().ok().cloned(),
             )
             .await?;
 
@@ -156,7 +250,9 @@ impl TurnEngine {
             AnswerCardOutcome::Answered {
                 card,
                 bot,
-                resumed_turn,
+                resume_parked,
+                place_question,
+                queued_answer,
             } => {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -181,29 +277,27 @@ impl TurnEngine {
                 }
                 self.emit_bots_updated().await;
 
-                // Resume parked guardrail turn OR retry failed turn!
-                if let Some(resumed) = resumed_turn {
-                    let engine = self.clone();
-                    let _ = self
-                        .supervisor
-                        .spawn_task(Box::pin(async move {
-                            let ResumedParkedTurn {
-                                turn,
-                                tool_call,
-                                approved,
-                                ..
-                            } = *resumed;
-                            engine
-                                .resume_parked_turn_async(turn, approved.then_some(tool_call))
-                                .await;
-                        }))
-                        .await;
+                if let Some(opened) = place_question {
+                    self.emit_parked(
+                        &bot_id,
+                        opened.card_item.as_ref(),
+                        &opened.card,
+                        &opened.bot,
+                    )
+                    .await;
+                    if let Ok(work) = &self.ports.local_tasks {
+                        work.attempts.look_again();
+                    }
+                }
+
+                if resume_parked {
+                    self.go_on_later(&bot_id).await;
                 } else if card.kind == "error"
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
                 {
                     self.start_retry_turn_from_card(&bot, &card).await;
-                } else if let Some(text) = answer_for_bot(&card, &answer) {
-                    self.start_answer_turn(&card, text).await;
+                } else if queued_answer {
+                    self.start_waiting(&bot_id).await;
                 }
 
                 Ok(CardAnswer::Answered {
@@ -271,6 +365,10 @@ impl TurnEngine {
 
         let now_ms = self.core.now_ms();
 
+        if card.payload.get("proposal").is_some() {
+            return Err(TurnCommandError::InvalidAnswer);
+        }
+
         // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
             let user_item_and_bot = self
@@ -302,6 +400,7 @@ impl TurnEngine {
                     card.version,
                     answer,
                     device_label,
+                    crate::MessageSource::TrustedDevice,
                 ))
                 .await?;
                 if let CardAnswer::Answered { bot, .. } = outcome {
@@ -324,21 +423,23 @@ impl TurnEngine {
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            conversation_id: sigo_types::id::ConversationId::owner(&bot_id),
+            speaker: None,
             bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
             display_text: text.to_owned(),
+            source: crate::MessageSource::TrustedDevice,
+            quote: None,
             prompt_text: prompt,
-            steered_turn_id: None,
             tainted: false,
             taint_source: None,
             reply_to_card_id: Some(card.id.clone()),
             reply_to_title: Some(title),
             now_ms,
         };
-        let Some(outcome) = ts.insert_user_turn_and_message(input).await? else {
-            return Err(TurnCommandError::BotNotFound);
-        };
+        let _admission = self.admission(&input.conversation_id).lock_owned().await;
+        let outcome = ts.insert_user_turn_and_message(input).await?.accepted()?;
 
         if !outcome.replayed {
             let rev = self.next_revision();
@@ -355,15 +456,10 @@ impl TurnEngine {
             );
             self.emit_bots_updated().await;
 
-            let engine = self.clone();
-            let turn = outcome.turn.clone();
-            let user_item_id = outcome.user_item.id.clone();
-            let _ = self
-                .supervisor
-                .spawn_task(Box::pin(async move {
-                    Box::pin(engine.execute_turn_async(turn, Some(user_item_id), None)).await;
-                }))
-                .await;
+            if !outcome.steered {
+                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
+                    .await;
+            }
         }
 
         Ok(CardReply {
@@ -371,15 +467,6 @@ impl TurnEngine {
             user_item: outcome.user_item,
         })
     }
-}
-
-/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
-fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question" || card.payload.get("taskId").is_none() {
-        return None;
-    }
-    let text = answer.get("text").or_else(|| answer.get("label"))?;
-    text.as_str()
 }
 
 /// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.

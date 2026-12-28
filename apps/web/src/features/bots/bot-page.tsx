@@ -1,5 +1,5 @@
 import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
-import { freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
+import { decisionTarget, freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +37,7 @@ import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
 /**
- * A Bot's page (DeskBotChat board, decisions 0050, 0055, 0203, 0220): its one conversation, and `Tasks`
+ * A Bot's page (DeskBotChat board, decisions 0050, 0055, 0203, 0225): its one conversation, and `Tasks`
  * or `Settings` beside or over it. It is the same page in the browser and in a Desktop tab.
  */
 export function BotPage(props: BotPageProps) {
@@ -51,9 +51,11 @@ interface BotPageProps {
   /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  /** What a link, such as the one in a chat app, asks the person to decide. */
+  readonly decision?: string | undefined;
 }
 
-function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) {
+function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotPageProps) {
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
@@ -118,6 +120,7 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
   const botFailed = !isLoading && (Boolean(failure) || !bot);
   const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
+  const linked = decisionTarget(decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
     botId,
@@ -236,7 +239,9 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
   const asks = waitingAsks(decisionCards, localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
+    linked: linked?.key,
   });
+  const openOutside = (id: string) => home.show({ page: "outside", id });
   const write = (draft?: string) => {
     if (draft && composerDraft.trim() === "") setComposerDraft(draft);
     composerRef.current?.focus();
@@ -280,6 +285,12 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
               computerName={computerName}
               livePreview={livePreview}
               documents={documents}
+              outsideConversations={view.outsideConversations}
+              savedOutside={
+                controller.read?.source === "snapshot"
+                  ? controller.read.snapshot.outsideConversations
+                  : undefined
+              }
               modelReadiness={view.modelReadiness}
               cloudUsage={cloudUsage.data}
               canReadLive={canReadLive}
@@ -305,16 +316,23 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
           )
         }
       >
+        {linked?.notice && (
+          <p role="status" className="m-0 px-5 py-2 text-body text-fg-muted">
+            {linked.notice}
+          </p>
+        )}
         {nobodyWroteYet ? (
           <BotFirstPage bot={bot} onPick={write} />
         ) : (
           <BotChatTimeline
             timelineRef={timelineRef}
+            linked={linked?.key}
             items={items}
             taskCards={
               <BotWorkCards
                 botName={bot.name}
                 lend={lend}
+                linked={linked?.key}
                 rows={[...taskHome.now, ...taskHome.notStarted]}
                 tasks={localTasks}
                 onOpenTask={openTask}
@@ -323,6 +341,7 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
                   composerRef.current?.focus();
                 }}
                 onOpenPreview={livePreview.open}
+                onOpenOutside={openOutside}
               />
             }
             activeTurn={activeTurn}
@@ -333,6 +352,7 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
             hasEarlierMessages={hasEarlierMessages}
             loadingEarlier={loadingEarlier}
             onLoadEarlier={loadEarlierMessages}
+            onOpenOutside={openOutside}
           />
         )}
 
@@ -369,6 +389,7 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
           onTogglePause={handleTogglePause}
           onOpenSettings={() => home.show({ page: "settings" })}
           onOpenModelSettings={() => home.show({ page: "model" })}
+          onOpenOutside={openOutside}
           onReplaceKey={setReplaceCredentialId}
           onViewPlans={() => void navigate(settingsLink("plan"))}
           onMoveToCloud={() => setMigrationDirection("to_cloud")}

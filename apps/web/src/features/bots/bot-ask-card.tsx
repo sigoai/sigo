@@ -19,6 +19,7 @@ export function BotAskCard({
   onAnswer,
   onUseAnotherModel,
   onOpenBotSettings,
+  onOpenOutside,
 }: {
   readonly environmentId: string;
   readonly bot: { readonly id: string; readonly name: string };
@@ -30,6 +31,7 @@ export function BotAskCard({
   readonly onAnswer: (answer: BotDecisionAnswer) => void;
   readonly onUseAnotherModel?: () => void;
   readonly onOpenBotSettings?: () => void;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
 }) {
   const now = useNow();
   const when = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
@@ -71,6 +73,7 @@ export function BotAskCard({
       settingContent={settingContent}
       onUseAnotherModel={onUseAnotherModel}
       onOpenBotSettings={onOpenBotSettings}
+      onOpenOutside={onOpenOutside}
     />
   );
 }

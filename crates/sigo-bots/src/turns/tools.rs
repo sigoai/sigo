@@ -177,7 +177,8 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
         "bot_read_materials" | "bot_read_result" | "bot_read_tasks" | "bot_read_terminals"
         | "read_skill" | "list_routines" | SEARCH_TOOLS => Some(ToolEffect::Read),
-        "bot_create_task"
+        super::proposals::PROPOSE_TASK
+        | "bot_create_task"
         | "bot_dispatch_task"
         | "bot_present_result"
         | "bot_restart_task"

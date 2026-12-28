@@ -10,6 +10,7 @@ use super::{
     GrantLevel, McpListing, McpLiveTool, SecretString, StoredConnection, StoredToolList,
     invalid_request, schema_without_prose, wrap_untrusted_content,
 };
+use crate::ConversationKind;
 use crate::store::NEVER_LISTED;
 use crate::tool_match::{Rank, ToolQuery};
 
@@ -27,6 +28,7 @@ const MAX_QUERY_CHARS: usize = 200;
 /// A search of a Bot for tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolSearch {
+    pub conversation: ConversationKind,
     pub bot_id: BotId,
     /// What the tool should do, in a few words.
     pub query: String,
@@ -102,6 +104,10 @@ impl ConnectorsServiceState {
             ));
         };
         let mut used = self.used_connections(&search.bot_id).await?;
+        let reads_only = search.conversation == ConversationKind::OutsideRead;
+        if reads_only {
+            used.retain(|(connection, _)| connection.status == "active");
+        }
         if used.is_empty() {
             return Ok(
                 "No tool matches: this Bot has no connection to any service. The owner adds one in Connectors."
@@ -141,6 +147,9 @@ impl ConnectorsServiceState {
         for (_, connection, Searched { tools, note }) in searched {
             let service = self.service_name(&connection);
             for (effect, tool) in tools {
+                if reads_only && effect != "read" {
+                    continue;
+                }
                 if let Some(rank) = query.rank(&service, &tool) {
                     matches.push(Match {
                         rank,
@@ -152,7 +161,9 @@ impl ConnectorsServiceState {
                 }
             }
             services.push(service);
-            notes.extend(note);
+            if !reads_only {
+                notes.extend(note);
+            }
         }
         // Stable, so tools of one rank stay in the order of their servers.
         matches.sort_by_key(|found| found.rank);
@@ -165,7 +176,7 @@ impl ConnectorsServiceState {
                 services.join(", ")
             )
         } else {
-            describe_matches(&matches)?
+            describe_matches(&matches, reads_only)?
         }];
         parts.extend(notes);
         Ok(parts.join("\n\n"))
@@ -339,7 +350,7 @@ fn state_of(connection: &StoredConnection) -> Result<&'static str, ConnectorsErr
 
 /// The best matches with their whole definitions, and the names of the others. All that a server
 /// wrote is JSON inside one fence, names and schemas too.
-fn describe_matches(matches: &[Match]) -> Result<String, ConnectorsError> {
+fn describe_matches(matches: &[Match], reads_only: bool) -> Result<String, ConnectorsError> {
     let mut lines: Vec<String> = Vec::new();
     let mut bytes = 0;
     for found in matches.iter().take(DESCRIBED_TOOLS) {
@@ -373,6 +384,9 @@ fn describe_matches(matches: &[Match]) -> Result<String, ConnectorsError> {
             "tools match"
         }
     );
+    if reads_only {
+        text = format!("{} granted read tools match the search.", matches.len());
+    }
     if matches.len() > described {
         text.push_str(
             " The last lines only name a tool. Search for its name to read how to call it.",

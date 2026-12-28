@@ -1,4 +1,4 @@
-// `Asks you` in the settings of a Bot (IOSBotChat `asks|limits`, decisions 0208 and 0220): when the Bot comes to its
+// `Asks you` in the settings of a Bot (IOSBotChat `asks|limits`, decisions 0208 and 0225): when the Bot comes to its
 // owner, what it asks in any case, and behind the last row what Sigo makes sure of and what it cannot.
 import {
   ANSWERING_TITLE,

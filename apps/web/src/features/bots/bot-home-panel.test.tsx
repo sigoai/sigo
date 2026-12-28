@@ -1,4 +1,4 @@
-import type { BotConversationRead } from "@sigo/bots/client";
+import { createBotConversationStore, type BotConversationRead } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDocument,
@@ -7,7 +7,11 @@ import {
   type LocalTask,
   type TaskAttempt,
 } from "@sigo/bots/contract";
-import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
+import {
+  botDetailQueryOptions,
+  useBotConversationSubscription,
+  useBotMutations,
+} from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -17,6 +21,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { toast } from "../../ui/index.ts";
 import { BotLiveActivity } from "./bot-activity-row.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import { BotTimeline } from "./bot-timeline.tsx";
@@ -273,15 +278,15 @@ describe("Tasks of a Bot", () => {
   });
 });
 
-test("renders a warm conversation on its first render while both live transports are pending", () => {
+test("uses a warm conversation on its first render while both live transports are pending", async () => {
+  const send = vi.fn<(request: unknown) => Promise<unknown>>(
+    () => new Promise<unknown>(() => undefined),
+  );
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
     environmentId: iris.environmentId,
-    rpc: createFakeRpcClient(
-      () => new Promise<unknown>(() => undefined),
-      () => new ReadableStream<unknown>(),
-    ),
+    rpc: createFakeRpcClient(send, () => new ReadableStream<unknown>()),
     snapshots: {
       readPresence: async () => null,
       readConversation: async () => null,
@@ -294,6 +299,7 @@ test("renders a warm conversation on its first render while both live transports
     conversation: {
       bot: iris,
       items: [],
+      outsideConversations: [],
       decisionCards: [],
       documents: [],
       activeTurn: null,
@@ -302,8 +308,13 @@ test("renders a warm conversation on its first render while both live transports
   const seen: (string | undefined)[] = [];
   function Conversation() {
     const model = useBotConversationSubscription(client, iris.id, {});
+    const mutations = useBotMutations(client, iris.id, model.conversation, () => "op1");
     seen.push(model.view.bot?.name);
-    return <h1>{model.view.bot?.name}</h1>;
+    return (
+      <button type="button" onClick={() => mutations.markRead.mutate(4)}>
+        {model.view.bot?.name}
+      </button>
+    );
   }
   const { unmount } = render(
     <QueryClientProvider client={queryClient}>
@@ -312,7 +323,15 @@ test("renders a warm conversation on its first render while both live transports
   );
   try {
     expect(seen[0]).toBe("Iris");
-    expect(screen.getByRole("heading", { name: "Iris" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Iris" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "MarkBotRead",
+          input: { botId: iris.id, conversationId: iris.ownerConversationId, readSeq: 4 },
+        }),
+      ),
+    );
   } finally {
     unmount();
     queryClient.clear();
@@ -340,6 +359,7 @@ test("keeps the open conversation while its source changes, but never shows it f
     conversation: {
       bot: iris,
       items: [],
+      outsideConversations: [],
       decisionCards: [],
       documents: [],
       activeTurn: null,
@@ -433,9 +453,11 @@ test("streams a formatted reply without rendering the timeline and announces set
       conversation: {
         bot: iris,
         items: [],
+        outsideConversations: [],
         decisionCards: [],
         documents: [],
         activeTurn: {
+          conversationId: botId,
           turnId,
           startedAt: 1,
           parts: [{ kind: "status", id: "status", status: "thinking" }, part],
@@ -455,6 +477,7 @@ test("streams a formatted reply without rendering the timeline and announces set
     await emit({
       kind: "part_started",
       botId,
+      conversationId: botId,
       turnId,
       revision: 2,
       startedAt: 1,
@@ -489,6 +512,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "part_delta",
         botId,
+        conversationId: botId,
         turnId,
         partId: part.id,
         offset: part.text.length,
@@ -501,15 +525,24 @@ test("streams a formatted reply without rendering the timeline and announces set
       expect(announcements).toEqual([]);
 
       const finished = { ...part, text: part.text + delta };
-      await emit({ kind: "part_completed", botId, turnId, part: finished, revision: 3 });
+      await emit({
+        kind: "part_completed",
+        botId,
+        conversationId: botId,
+        turnId,
+        part: finished,
+        revision: 3,
+      });
       await emit({
         kind: "conversation_item",
         botId,
+        conversationId: botId,
         revision: 4,
         item: {
           kind: "assistant_message",
           id: "reply_1",
           botId,
+          conversationId: botId,
           turnId,
           seq: 5,
           parts: [finished],
@@ -519,6 +552,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "turn_finished",
         botId,
+        conversationId: botId,
         turnId,
         status: "done",
         bot: iris,
@@ -527,6 +561,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       await emit({
         kind: "turn_finished",
         botId,
+        conversationId: botId,
         turnId,
         status: "done",
         bot: iris,
@@ -613,4 +648,37 @@ describe("Import of Rules and Memory (SIGO-644)", () => {
     choose(markdown("MEMORY.md", "- Fails to save\n"));
     expect(await screen.findByText("Could not save MEMORY.md. Please try again.")).toBeVisible();
   });
+});
+
+test("a chat label is isolated below its message and device messages have no label", () => {
+  const message = {
+    kind: "user_message" as const,
+    botId: iris.id,
+    conversationId: iris.id,
+    turnId: "t1",
+    createdAt: 1000,
+    text: "Hello",
+  };
+  const label = "\u05d0\u05d1 (Chat)";
+  render(
+    <BotChatTimeline
+      timelineRef={{ current: null }}
+      items={[
+        { ...message, seq: 1, id: "m1", source: { kind: "trusted_device" } },
+        { ...message, seq: 2, id: "m2", source: { kind: "chat_account", label } },
+      ]}
+      bot={iris}
+      cardsById={new Map()}
+      activeTurn={null}
+      taskCards={null}
+      conversation={createBotConversationStore(iris.id)}
+      environmentId={iris.environmentId}
+      hasEarlierMessages={false}
+      loadingEarlier={false}
+      onLoadEarlier={vi.fn()}
+      onOpenOutside={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(label).tagName).toBe("BDI");
+  expect(screen.getAllByText("via")).toHaveLength(1);
 });

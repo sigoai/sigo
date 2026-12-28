@@ -1,4 +1,4 @@
-// The bottom of a Bot's chat (IOSBotChat board, decision 0220): one card with what waits and the message field, as in
+// The bottom of a Bot's chat (IOSBotChat board, decision 0225): one card with what waits and the message field, as in
 // the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
 // field and never sends (decision 0053).
 import {

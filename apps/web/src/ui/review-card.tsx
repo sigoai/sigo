@@ -32,6 +32,7 @@ import {
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 import { cn } from "./lib/utils.ts";
 import { ReviewChecklist } from "./review-checklist.tsx";
 import { ReviewResultLine } from "./review-result-line.tsx";
@@ -39,6 +40,8 @@ import { ReviewResultLine } from "./review-result-line.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the whole diff, which `ReviewChanges` shows. */
@@ -59,6 +62,8 @@ const ROW_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-foc
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
@@ -119,6 +124,7 @@ export function ReviewCard({
         </h3>
         {count && <span className="flex-none text-fg-muted tabular-nums">{count}</span>}
       </div>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
       {(away || checklist.length === 0) && review.agentSummary && (
         <div className="mt-0.5">

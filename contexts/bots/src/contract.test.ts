@@ -1,9 +1,12 @@
 import { expect, test } from "vitest";
 
 import {
+  botConversationItemSchema,
+  botDecisionCardViewSchema,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   countRules,
+  decisionCardLine,
   createDefaultBotGuardrails,
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
@@ -63,6 +66,7 @@ test("first-message contract: created notice, defaults of a new Bot, and state d
       kind: "system_notice",
       id: "n1",
       botId: "bot_1",
+      conversationId: "bot_1",
       seq: 1,
       code: "created",
       text: "Just created · running on MacBook Pro",
@@ -72,6 +76,7 @@ test("first-message contract: created notice, defaults of a new Bot, and state d
       kind: "assistant_message",
       id: "a1",
       botId: "bot_1",
+      conversationId: "bot_1",
       seq: 2,
       turnId: "t1",
       parts: [
@@ -93,6 +98,7 @@ test("first-message contract: created notice, defaults of a new Bot, and state d
           kind: "decision_card",
           id: "d1",
           botId: "bot_1",
+          conversationId: "bot_1",
           seq: 3,
           cardId: "card_connect",
           createdAt: 1001,
@@ -117,8 +123,10 @@ test("first-message contract: created notice, defaults of a new Bot, and state d
         ...baseItems,
         {
           kind: "user_message",
+          source: { kind: "trusted_device" as const },
           id: "u1",
           botId: "bot_1",
+          conversationId: "bot_1",
           seq: 3,
           turnId: "t2",
           text: "Take my Linear issues",
@@ -166,4 +174,69 @@ test("default responder issues bot_update_memory tool calls for remember request
     toolNames: ["bot_update_memory"],
   });
   expect(step2.kind).toBe("text");
+});
+
+test("a chat account stays visible on the owner's message and answer", () => {
+  const source = { kind: "chat_account", label: "Direct chat" };
+  const common = { id: "u1", botId: "bot_1", conversationId: "bot_1", createdAt: 1000 };
+  const item = {
+    ...common,
+    kind: "user_message",
+    seq: 1,
+    turnId: "t1",
+    text: "Tell me",
+    quote: "Other words",
+    source,
+  };
+  expect(botConversationItemSchema.parse(item)).toEqual(item);
+  const card = botDecisionCardViewSchema.parse({
+    ...common,
+    kind: "question",
+    status: "answered",
+    version: 2,
+    updatedAt: 2000,
+    payload: {
+      title: "Which?",
+      prompt: "Choose",
+      options: [],
+      allowFreeText: true,
+      answerableOn: "typing",
+    },
+    answer: { kind: "text", text: "This one", source },
+    answeredBy: "Direct chat",
+  });
+  expect(card).toMatchObject({ payload: { answerableOn: "typing" }, answer: { source } });
+  expect(decisionCardLine(card, "2m", "iPhone")?.note).toContain("via \u2068Direct chat\u2069");
+});
+
+test("an Outside proposal keeps its draft and origin on the owner's Question", () => {
+  const card = {
+    id: "card_1",
+    botId: "bot_1",
+    conversationId: "group_1",
+    kind: "question",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    origin: { conversationId: "group_1", title: "#eng", sourceLabel: "Telegram", speaker: "Mei" },
+    payload: {
+      title: "Fix login",
+      prompt: "Proposed Task",
+      answerableOn: "trusted_device",
+      allowFreeText: false,
+      options: [
+        { key: "start", label: "Start" },
+        { key: "decline", label: "Don't start" },
+      ],
+      proposal: { description: "Fix the redirect", checklist: ["Sign in twice"] },
+    },
+  };
+  expect(botDecisionCardViewSchema.parse(card)).toEqual(card);
+  expect(
+    botDecisionCardViewSchema.safeParse({
+      ...card,
+      payload: { ...card.payload, answerableOn: "typing" },
+    }).success,
+  ).toBe(false);
 });

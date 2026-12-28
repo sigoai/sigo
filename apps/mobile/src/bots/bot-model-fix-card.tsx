@@ -6,7 +6,7 @@ import { openLink } from "../platform/open-link.ts";
 import { ChatNote } from "../ui/patterns/chat-thread/ChatNote.tsx";
 
 /**
- * What the Bot needs before it can answer (ModelNeededCard board, decisions 0122 and 0220), in the card at the bottom.
+ * What the Bot needs before it can answer (ModelNeededCard board, decisions 0122 and 0225), in the card at the bottom.
  * `Sign in` opens a terminal on the Bot's computer that runs the agent's own login command.
  */
 export function BotModelFixCard({

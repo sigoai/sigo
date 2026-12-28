@@ -4,7 +4,7 @@ import type {
   CoreTerminalRef,
   LocalTaskHome,
 } from "@sigo/bots/contract";
-import { unreadTasks, type ReviewChangesRef } from "@sigo/bots/headless";
+import { unreadTasks, type OutsideWindow, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -29,6 +29,7 @@ import { LocalTasksView } from "./bot-home-tasks.tsx";
 import { botHomeParent, type BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import { BotModelDialog, BotModelPage } from "./bot-model-settings.tsx";
+import { OutsidePages } from "./bot-outside-conversation.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 import {
   BotKnowledgePage,
@@ -36,6 +37,7 @@ import {
   type BotSettingsPageProps,
 } from "./bot-settings-view.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
+import { ChatAppsPage } from "./chat-apps-section.tsx";
 import { LocalTaskChangesDialog } from "./local-task-card.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
 import { useBotModel } from "./use-bot-model.ts";
@@ -65,13 +67,15 @@ export type BotHomeLocalTasks = Pick<
 
 export interface BotHomePanelProps extends Omit<
   BotSettingsPageProps,
-  "model" | "onDelete" | "onOpen"
+  "model" | "target" | "onDelete" | "onOpen"
 > {
   readonly tasks: BotHomeLocalTasks;
   readonly taskHome: LocalTaskHome;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   /** Model readiness pushed on the Bot stream (ADR-0057). */
   readonly modelReadiness: BotModelReadiness | undefined;
+  /** What this device keeps of the Outside conversations, for when the computer is away. */
+  readonly savedOutside?: readonly OutsideWindow[] | undefined;
   readonly savingDocument: boolean;
   readonly updatingPolicy: boolean;
   readonly view: BotHomeView;
@@ -90,7 +94,7 @@ export interface BotHomePanelProps extends Omit<
 }
 
 /**
- * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203 and 0220): `Tasks` or
+ * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203 and 0225): `Tasks` or
  * `Settings`, and the pages behind their rows, each with a way back. The page around it owns the card, its width and
  * whether it is open.
  */
@@ -165,7 +169,9 @@ function BotHomePageOf({
   const parent = botHomeParent(view) ?? "settings";
   const onBack = () => open({ page: parent });
   const offline = !tasks.place.live;
-  const settingsPage = () => <BotSettingsPage {...props} model={model} onOpen={open} />;
+  const settingsPage = () => (
+    <BotSettingsPage {...props} target={tasks.target} model={model} onOpen={open} />
+  );
   const write = (draft?: string) => {
     revealConversation();
     props.onWrite(draft);
@@ -244,6 +250,20 @@ function BotHomePageOf({
           onBack={onBack}
         />
       );
+    case "chatApps":
+      if (!canReadLive && offlineComputer === undefined) return settingsPage();
+      return (
+        <ChatAppsPage
+          environmentKey={tasks.target.environmentKey}
+          rpc={tasks.target.rpc}
+          bot={bot}
+          computerName={props.computerName}
+          offline={offlineComputer !== undefined}
+          onTryAgain={props.onTryAgain}
+          onOpenModel={() => open({ page: "model" })}
+          onBack={onBack}
+        />
+      );
     case "routines":
       if (!canReadLive) return settingsPage();
       return (
@@ -303,6 +323,19 @@ function BotHomePageOf({
           botId={bot.id}
           onBack={onBack}
           onImported={(slug) => open({ page: "skill", slug })}
+        />
+      );
+    case "outsideList":
+    case "outside":
+      return (
+        <OutsidePages
+          bot={bot}
+          target={tasks.target}
+          initial={props.outsideConversations}
+          saved={props.savedOutside}
+          offline={offline}
+          id={view.page === "outside" ? view.id : undefined}
+          onOpen={open}
         />
       );
   }

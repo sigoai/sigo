@@ -1,9 +1,9 @@
-use sigo_types::id::{BotId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
 use super::{
     BotConversationItem, BotSummary, Duration, InsertUserTurnInput, TurnCommandError, TurnEngine,
-    Value, bot_item_to_json, bot_summary_to_json, scrub_webhook_tokens, short_hex_12,
-    truncate_preview, wrap_untrusted_content,
+    bot_item_to_json, bot_summary_to_json, scrub_webhook_tokens, short_hex_12, truncate_preview,
+    wrap_untrusted_content,
 };
 
 pub(super) struct SentMessage {
@@ -26,80 +26,107 @@ impl TurnEngine {
         bot_id: BotId,
         op_id: OperationId,
         text: &str,
-        untrusted_source: &str,
+        source: super::MessageSource,
+        quote: Option<&str>,
+        outside: Option<(&ConversationId, &str)>,
     ) -> Result<SentMessage, TurnCommandError> {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
         };
+        let conversation =
+            outside.map_or_else(|| ConversationId::owner(&bot_id), |(id, _)| id.clone());
+        // Idempotent replay before model-readiness check.
+        if let Some(outcome) = self
+            .core
+            .turn_store
+            .replay_message(bot.clone(), &conversation, &op_id)
+            .await?
+        {
+            return Ok(SentMessage {
+                bot,
+                turn_id: outcome.turn.id,
+                user_item: outcome.user_item,
+                steered: outcome.steered,
+            });
+        }
+
         if bot.status == "paused" || bot.status == "quota_exhausted" {
             return Err(TurnCommandError::BotPaused(bot.name));
         }
 
-        // Idempotent replay before model-readiness check.
-        if let Some(existing_turn) = self
-            .core
-            .turn_store
-            .get_turn_by_operation_id(&op_id)
-            .await?
-            && existing_turn.bot_id == bot_id
-            && let Some(item) = self
-                .core
-                .turn_store
-                .find_user_item_for_turn(&bot_id, &existing_turn.id)
-                .await?
-        {
-            let steered = serde_json::from_str::<Value>(&item.payload_json)
-                .ok()
-                .and_then(|v| v.get("steered").and_then(Value::as_bool))
-                .unwrap_or(false);
-            return Ok(SentMessage {
-                bot,
-                turn_id: existing_turn.id,
-                user_item: item,
-                steered,
-            });
-        }
-
         self.require_ready_model(&bot_id, &bot).await?;
 
+        if outside.is_some()
+            && !self
+                .resolve_brain_target(&bot_id)
+                .await
+                .is_ok_and(|target| target.isolated_for_outside())
+        {
+            return Err(TurnCommandError::ModelNotIsolated);
+        }
         let now_ms = self.core.now_ms();
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
-        let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
-            let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
-            (wrapped.wrapped, true, Some(wrapped.source))
-        } else if let Some(skills) = &self.ports.skills
-            && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
-        {
-            (
-                preprocessed.content,
-                preprocessed.tainted,
-                preprocessed.taint_source,
-            )
-        } else {
-            (text.to_owned(), false, None)
+        let (raw_prompt_text, tainted, taint_source) =
+            if let super::MessageSource::Untrusted { label } = &source {
+                let content = outside.map(|(_, speaker)| format!("{speaker}: {text}"));
+                let wrapped =
+                    wrap_untrusted_content(content.as_deref().unwrap_or(text), Some(label));
+                (wrapped.wrapped, true, Some(wrapped.source))
+            } else if let Some(skills) = &self.ports.skills
+                && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
+            {
+                (
+                    preprocessed.content,
+                    preprocessed.tainted,
+                    preprocessed.taint_source,
+                )
+            } else {
+                (text.to_owned(), false, None)
+            };
+        let source = match source {
+            super::MessageSource::Untrusted { .. } if outside.is_none() => {
+                super::MessageSource::Untrusted {
+                    label: taint_source.clone().unwrap_or_default(),
+                }
+            }
+            source => source,
         };
         let (display_text, _) = scrub_webhook_tokens(text);
-        let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
-
-        let steered_turn_id = self.supervisor.steered_turn_id(&bot_id);
+        let (mut prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
+        let quote = quote
+            .filter(|q| !q.is_empty())
+            .map(|q| scrub_webhook_tokens(q).0);
+        let (tainted, taint_source) = if let Some(quote) = &quote {
+            let wrapped = wrap_untrusted_content(quote, Some("quoted message"));
+            prompt_text.push('\n');
+            prompt_text.push_str(&wrapped.wrapped);
+            (true, Some(wrapped.source))
+        } else {
+            (tainted, taint_source)
+        };
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            conversation_id: conversation,
+            speaker: outside.map(|(_, speaker)| speaker.to_owned()),
             bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
             display_text,
+            source,
+            quote,
             prompt_text,
-            steered_turn_id,
             tainted,
             taint_source,
             reply_to_card_id: None,
             reply_to_title: None,
             now_ms,
         };
-        let Some(outcome) = turn_store.insert_user_turn_and_message(input).await? else {
-            return Err(TurnCommandError::BotNotFound);
-        };
+        let _admission = self.admission(&input.conversation_id).lock_owned().await;
+        let outcome = turn_store
+            .insert_user_turn_and_message(input)
+            .await?
+            .accepted()?;
 
         if outcome.replayed {
             return Ok(SentMessage {
@@ -110,6 +137,9 @@ impl TurnEngine {
             });
         }
 
+        if let Some(marker) = &outcome.reset {
+            self.emit_reset_marker(marker);
+        }
         // Emit user_message & bots_updated immediately.
         let rev = self.next_revision();
         self.emit_event(
@@ -133,19 +163,18 @@ impl TurnEngine {
                 "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
                 "createdAt": now_ms,
             });
-            self.push_live_activity(&bot_id, steer_entry).await;
+            self.push_live_activity(&bot_id, &outcome.turn.id, steer_entry)
+                .await;
         }
 
-        // Spawn the durable turn execution loop (holding an active lease until completion or park).
-        let engine = self.clone();
-        let turn_for_bg = outcome.turn.clone();
-        let user_item_id = outcome.user_item.id.clone();
-        let _ = self
-            .supervisor
-            .spawn_task(Box::pin(async move {
-                Box::pin(engine.execute_turn_async(turn_for_bg, Some(user_item_id), None)).await;
-            }))
-            .await;
+        if !outcome.steered {
+            if outcome.turn.status == "queued" {
+                self.start_waiting(&bot_id).await;
+            } else {
+                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
+                    .await;
+            }
+        }
 
         Ok(SentMessage {
             bot: outcome.bot,
@@ -160,9 +189,20 @@ impl TurnEngine {
         bot_id: BotId,
         turn_id: TurnId,
     ) -> Result<StopOutcome, TurnCommandError> {
+        let Some(turn) = self
+            .core
+            .turn_store
+            .get_turn(&turn_id)
+            .await?
+            .filter(|turn| turn.bot_id == bot_id)
+        else {
+            return Ok(StopOutcome::Noop);
+        };
+        let admission = self.admission(&turn.conversation_id).lock_owned().await;
         let active_wait = self.supervisor.cancel_matching(&bot_id, &turn_id).await;
 
         if let Some(done) = active_wait {
+            drop(admission);
             let waited = tokio::time::timeout(Duration::from_secs(10), done.cancelled()).await;
             if waited.is_err() {
                 return Ok(StopOutcome::StillWorking);
@@ -178,7 +218,10 @@ impl TurnEngine {
         // Check if the turn is durably parked waiting for a DecisionCard.
         if let Some(turn) = self.core.turn_store.get_turn(&turn_id).await?
             && turn.bot_id == bot_id
-            && turn.status == "parked_decision"
+            && matches!(
+                turn.status.as_str(),
+                "parked_decision" | "queued" | "running"
+            )
         {
             let now_ms = self.core.now_ms();
             let duration = (now_ms - turn.started_at).max(0);
@@ -227,11 +270,14 @@ impl TurnEngine {
                         "revision": rev,
                         "botId": bot_id,
                         "turnId": turn_id,
+                        "conversationId": turn.conversation_id,
                         "status": "stopped",
                         "bot": bot_summary_to_json(&bot),
                     }),
                 );
                 self.emit_bots_updated().await;
+                drop(admission);
+                self.release_slot(&bot_id, &turn.conversation_id).await;
             }
             return Ok(StopOutcome::Stopped);
         }
@@ -242,12 +288,13 @@ impl TurnEngine {
     pub(super) async fn mark_conversation_read(
         &self,
         bot_id: BotId,
+        conversation_id: &ConversationId,
         read_seq: u32,
     ) -> Result<BotSummary, TurnCommandError> {
         let Some(bot) = self
             .core
             .turn_store
-            .mark_bot_read(&bot_id, read_seq, self.core.now_ms())
+            .mark_bot_read(&bot_id, conversation_id, read_seq, self.core.now_ms())
             .await?
         else {
             return Err(TurnCommandError::BotNotFound);

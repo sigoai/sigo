@@ -44,6 +44,10 @@ vi.mock("./bot-lend-cards.tsx", () => ({
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
 vi.mock("./bot-home-settings.tsx", () => ({
   BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
@@ -107,6 +111,7 @@ const field = (root: Root) => byTestID(root, "chat-field-input").props;
 const history: BotConversationItem = {
   id: "assistant-t0",
   botId: "iris",
+  conversationId: "iris",
   kind: "assistant_message",
   turnId: "t0",
   seq: 2,
@@ -131,7 +136,7 @@ const history: BotConversationItem = {
   createdAt: 1100,
 };
 
-const answering = { turnId: "t1", startedAt: 2000, parts: [] };
+const answering = { conversationId: "iris", turnId: "t1", startedAt: 2000, parts: [] };
 
 /** The live store says that the Bot writes an answer. */
 function startLiveTurn() {
@@ -145,7 +150,9 @@ function startLiveTurn() {
       items: [],
       decisionCards: [],
       documents: [],
+      outsideConversations: [],
       activeTurn: {
+        conversationId: "iris",
         turnId: "t1",
         startedAt: 2000,
         parts: [
@@ -219,6 +226,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
         kind: "part_started",
         revision: 2,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         startedAt: 2000,
         part: {
@@ -238,7 +246,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     );
     expect(textOf(byTestID(root, "bot-activity-entries-t1"))).toContain("Review the source.");
 
-    const reply = { botId: "iris", turnId: "t1", partId: "reply" } as const;
+    const reply = { botId: "iris", conversationId: "iris", turnId: "t1", partId: "reply" } as const;
     act(() => {
       live.apply({ kind: "part_reset", revision: 2, ...reply });
       live.apply({
@@ -255,6 +263,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
         kind: "part_completed",
         revision: 4,
         botId: "iris",
+        conversationId: "iris",
         turnId: "t1",
         part: { id: "reply", kind: "text", text: "**Retried reply** **Final**" },
       }),
@@ -273,6 +282,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
             kind: "system_notice",
             id: "notice-2",
             botId: "iris",
+            conversationId: "iris",
             seq: 3,
             code: "stopped",
             text: "Stopped",
@@ -296,6 +306,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
             kind: "assistant_message",
             id: "assistant-t1",
             botId: "iris",
+            conversationId: "iris",
             turnId: "t1",
             seq: 3,
             parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
@@ -304,6 +315,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
         ],
         activeTurn: null,
         documents: [],
+        outsideConversations: [],
         decisionCards: [],
       },
     } as const;
@@ -324,6 +336,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
             kind: "activity_summary",
             id: "act-1",
             botId: "iris",
+            conversationId: "iris",
             turnId: "t0",
             label: "Worked for 6m",
             seq: 1,
@@ -437,12 +450,15 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
 
   it("says that a computer is offline only when it is, and sends once it is connected", async () => {
     const saved = { state: { items: [history] }, readOnlySource: "snapshot" } as const;
-    const { root, show } = open(saved, { online: false });
+    const { root, show } = open(saved, { online: false, decision: "task:t1:r2" });
+    const cannotCheck = "Computer offline. Reconnect to check this decision.";
     expect(shows(root, "bot-chat-offline")).toBe(true);
+    expect(textOf(root.container)).toContain(cannotCheck);
     expect(shows(root, "bot-chat-connecting")).toBe(false);
 
     show(saved, { online: true });
     expect(shows(root, "bot-chat-offline")).toBe(false);
+    expect(textOf(root.container)).not.toContain(cannotCheck);
     expect(textOf(byTestID(root, "bot-chat-connecting"))).toBe("Connecting to MacBook\u2026");
     type(root, "Hello");
     expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);

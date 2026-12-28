@@ -18,6 +18,7 @@ mod views;
 pub use apply::apply_effect;
 pub(crate) use connection_wait::CONNECTOR_CARD_KIND;
 pub(crate) use decide::decide_expire_card_effect;
+pub(crate) use helpers::card_payload_for_turn;
 pub use reconcile::reconcile_on_startup;
 pub use types::*;
 pub use views::{pending_intent_counts, sorted_cards, sorted_tool_calls, sorted_turns};

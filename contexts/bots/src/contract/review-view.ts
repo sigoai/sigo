@@ -241,7 +241,7 @@ export function offlineNotice(
 /** The one line of something that is settled: what happened, and when or where (rule A13). */
 export interface SettledLine {
   readonly result: string;
-  /** Unset where nothing more helps: a result says no time and no revision in the conversation (decision 0220). */
+  /** Unset where nothing more helps: a result says no time and no revision in the conversation (decision 0225). */
   readonly note?: string;
   /** The owner took it, so it has a tick. */
   readonly done?: boolean;

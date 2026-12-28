@@ -3,7 +3,7 @@ import { BOT_IDEAS, type BotSummary } from "@sigo/bots/contract";
 import { BotAvatar, BotIdeas, thinScrollPointer } from "../../ui/index.ts";
 
 /**
- * A Bot that nobody wrote to yet asks one thing (DeskBotNew board, `step=firstMessage`, decision 0220). A press writes
+ * A Bot that nobody wrote to yet asks one thing (DeskBotNew board, `step=firstMessage`, decision 0225). A press writes
  * the words in the message field, where they can still be changed.
  */
 export function BotFirstPage({

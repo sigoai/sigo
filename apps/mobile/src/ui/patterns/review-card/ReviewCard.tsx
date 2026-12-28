@@ -18,6 +18,7 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import {
   CardActions,
   CardBlock,
@@ -40,6 +41,8 @@ import { ReviewChecklist } from "./ReviewChecklist.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the page with the whole diff, which `ReviewChanges` shows. */
@@ -56,6 +59,8 @@ export interface ReviewCardProps {
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
@@ -94,6 +99,7 @@ export function ReviewCard({
       )}
       <CardTitle>{taskTitle}</CardTitle>
       {count && <Text className="mt-0.5 text-body tabular-nums text-fg-muted">{count}</Text>}
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
       {(away || checklist.length === 0) && review.agentSummary !== "" && (
         <CardText>{`The agent says: ${review.agentSummary}`}</CardText>

@@ -1,4 +1,4 @@
-// The text of a Bot's chat (IOSBotChat board, decision 0220): messages, settled cards, the Tasks it gave out and their
+// The text of a Bot's chat (IOSBotChat board, decision 0225): messages, settled cards, the Tasks it gave out and their
 // results. What it asks stands in the card below.
 import {
   formatBotRelativeTime,
@@ -50,6 +50,7 @@ export function BotChatTimeline({
   active,
   taskCards,
   onProblem,
+  onOpenOutside,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
@@ -64,9 +65,9 @@ export function BotChatTimeline({
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly onProblem: (text: string) => void;
+  readonly onOpenOutside: (id: string) => void;
 }) {
   const colors = useThemeColors();
-  const { reading } = useChatLook();
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
 
@@ -121,17 +122,7 @@ export function BotChatTimeline({
             </View>
           );
         }
-        if (item.kind === "user_message")
-          return (
-            <View
-              testID={`bot-msg-user-${item.seq}`}
-              className="max-w-[82%] self-end rounded-[22px] bg-fill-strong px-4 py-2.5"
-            >
-              <Text selectable className={`text-fg ${reading}`}>
-                {item.text}
-              </Text>
-            </View>
-          );
+        if (item.kind === "user_message") return <BotOwnerMessage item={item} />;
         if (item.kind === "assistant_message")
           return (
             <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1 px-1">
@@ -161,6 +152,7 @@ export function BotChatTimeline({
               when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
               botName={botName}
               onAnswer={NO_ANSWER}
+              onOpenOutside={onOpenOutside}
             />
           ) : null;
         }
@@ -182,6 +174,32 @@ export function BotChatTimeline({
         );
       }}
     />
+  );
+}
+
+/** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
+export function BotOwnerMessage({
+  item: { seq, source, text },
+}: {
+  readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
+}) {
+  const { reading } = useChatLook();
+  return (
+    <View className="max-w-[82%] gap-1 self-end">
+      <View
+        testID={`bot-msg-user-${seq}`}
+        className="self-end rounded-[22px] bg-fill-strong px-4 py-2.5"
+      >
+        <Text selectable className={`text-fg ${reading}`}>
+          {text}
+        </Text>
+      </View>
+      {source.kind === "chat_account" && (
+        <Text className="self-end pr-4 text-label text-fg-muted">
+          {`via \u2068${source.label}\u2069`}
+        </Text>
+      )}
+    </View>
   );
 }
 

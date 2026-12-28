@@ -7,7 +7,7 @@ date: 2026-12-27
 
 # 0219 Outside conversations are read in Bot home, and what comes from them says so
 
-> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Outside conversations are a row in `Settings`, not in Materials; a proposed Task stands in the one card at the bottom.
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Outside conversations are a row of `Knowledge` in `Settings`, not of Materials; a proposed Task stands in the one card at the bottom.
 
 > 2026-12-27, for SIGO-1335, under [ADR-0105](../../adr/0105-outside-conversations.md) and [ADR-0109](../../adr/0109-chat-apps.md). Decided by the agent on delegation; the owner has not looked at the boards yet. Code follows in SIGO-1340 and SIGO-1341.
 

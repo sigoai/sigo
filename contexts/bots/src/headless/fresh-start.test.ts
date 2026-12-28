@@ -70,7 +70,7 @@ test("a refused fresh start is told apart by its code, never by its message", ()
 
 test("asks the Host daemon for an empty context of this Bot", async () => {
   const unary = vi.fn<(call: FakeRpcCall) => Promise<unknown>>(async () => ({}));
-  await startCleanBotContext(createFakeRpcClient(unary), "bot_abc");
+  await startCleanBotContext(createFakeRpcClient(unary), "bot_abc", "bot_abc");
   expect(unary).toHaveBeenCalledOnce();
   expect(unary.mock.calls[0]?.[0]).toMatchObject({ input: { botId: "bot_abc" } });
 });

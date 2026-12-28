@@ -36,6 +36,7 @@ export const quietBottom: BotChatComposerProps = {
   onOpenTerminal: nothing,
   onOpenSettings: nothing,
   onOpenModelSettings: nothing,
+  onOpenOutside: nothing,
   onReplaceKey: nothing,
   onTogglePause: nothing,
   onViewPlans: nothing,

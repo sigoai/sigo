@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:9ec2cf064749df0b`
+- Source hash: `sha256:7af526fa0ab61861`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -31,7 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
 | view=asks | web | partial | 0 |
 | view=limits | web | partial | 0 |
-| view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | not-started | 0 |
+| view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
 | view=task / tasksDetails | web | partial | 0 |
 | view=settingsNew / settingsOn / settingsWith | web | partial | 0 |
 | view=knowledge | web | partial | 0 |
@@ -446,6 +446,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “When unsure”
 - “None”
 - “GitHub, Linear, Sentry, Acme wiki”
+- “Chat apps”
+- “Telegram”
 - “Routines”
 - “Weekdays at 9:00”
 - “Knowledge”

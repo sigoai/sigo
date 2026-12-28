@@ -3,7 +3,7 @@
 # Desktop · Bot settings · Connectors (DeskBotConnectors)
 
 - Source: [DeskBotConnectors.dc.html](../DeskBotConnectors.dc.html)
-- Source hash: `sha256:d359bd962214b8e6`
+- Source hash: `sha256:8de8bab46c45d58f`
 - Page title: Desktop · Bot settings · Connectors
 - Group: Desktop / Web
 - Preview size: 1440 × 900

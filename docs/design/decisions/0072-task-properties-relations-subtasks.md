@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
+> **Revised 2026-12-28 by [ADR-0114](../../adr/0114-attempts-are-their-own-context.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md) (both proposed)**: Owner and Bot are one property, Assignee, and `Agent` says who works on the Task ([0065](./0065-task-first-class.md#one-assignee-and-who-works-on-it)); blockers cannot form a cycle; what the work on a blocked Task starts from is settled.
+
 > "Activity and comments" is completed and partly revised by [0215](./0215-task-comments.md) (2026-12-27): threads can be resolved, the Owner may delete any comment, and a mention shows on the Workspaces icon.
 
 > **Revised 2026-12-16 by [0147](./0147-task-labels.md)**: labels can be grouped, and Members as well as the Owner manage them.
@@ -26,7 +28,7 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 - **Priority**: `No priority`, `Urgent`, `High`, `Medium`, `Low`. Glyph: three rising bars filled by level; `Urgent` is a filled `status-attention` square with `!`; `No priority` is three dashes. Shortcut `P`. Lists sort by priority inside each group by default.
 - **Labels**: Workspace-scoped. A label has a name and a color from a fixed eight-color label palette, the `label-*` tokens (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `violet`); new labels take the next unused color. Members create labels from the label picker by typing a new name. Owners rename, recolor, merge, and delete them in `Workspace settings` > `Labels`. No label groups. Shortcut `L`. Moving a Task to another Workspace keeps labels whose names exist there and records the dropped ones in the timeline.
 - **Due date**: optional date. Shown in rows and cards only when it is within 7 days (`fg-muted`) or past (`status-attention`). An overdue Task does not enter `Needs you`. Shortcut `Shift D`.
-- **Right column order** (wide) and chip order (narrow): Status, Priority, Owner, Bot, Execution, Reviewer, Labels, Due date, then the Relations block, Links, Created, Updated.
+- **Right column order** (wide) and chip order (narrow): Status, Priority, Assignee, Agent (only while someone works on the Task; the execution state is shown there), Reviewer, Labels, Due date, then the Relations block, Links, Created, Updated.
 
 ### Relations
 
@@ -34,21 +36,23 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 - The right column shows one block per kind with the related Task's status glyph, number, and title. Each change adds a system line ("Mei marked this as blocked by PAY-38").
 - A relation can point to any Task the person can see. Members who cannot see the other Workspace see "A Task on another Workspace" with no title.
 - Rows and cards show a `status-attention` blocked glyph with the count of open blockers. A blocker stops counting once it reaches a Completed or Canceled status.
-- **Blocked Tasks and Bots**: delegating a Task with open blockers is allowed. The Bot does not start; execution shows `Waiting on PAY-38` (a new execution state, `Waiting on blockers`). It starts by itself when the last blocker closes, and the timeline records "Ada started: PAY-38 was accepted". The delegation still needs the Bot owner's acceptance first ([ADR-0033](../../adr/0033-personal-accounts-and-boards.md)).
+- **No cycles**: two Tasks that wait for each other would never start, so a `Blocked by` that closes a circle is refused, and the message names the Task that already waits.
+- **Blocked Tasks and Bots**: assigning a Task with open blockers to a Bot is allowed. The Bot does not start; execution shows `Waiting on PAY-38` (the execution state `Waiting on blockers`). It starts by itself when the last blocker is accepted or canceled, and the timeline records "Ada started: PAY-38 was accepted". For now only the owner of a Bot can assign a Task to it.
+- **What the work starts from**: the base branch when it already has the accepted results of the blockers, otherwise the result of the blocker, or a merge of them when there are several. A result nobody has accepted is never built on. A merge that conflicts is a `Question`.
 
 ### Sub-tasks
 
 - Any Task can have sub-tasks on the same Workspace; nesting is allowed, and each page lists only direct children.
 - Under the title: "Sub-task of PAY-40 Safari checkout fixes" with the parent's progress.
-- Between the description and Activity: a `Sub-tasks` section with `done/total` progress and `+`. Rows show status glyph, number, title, priority, owner or Bot avatar. Progress counts Completed sub-tasks; Canceled ones leave the total.
-- **No status roll-up**: the parent's status never changes because of its sub-tasks. When every sub-task is Completed, the progress reads "All sub-tasks accepted", a system line is added, and the parent owner gets the parent in `Inbox` > `Needs you` until they accept, reopen, or open it.
-- **Bots may split work**: a Bot delegated on a Task may create sub-tasks on the same Workspace. They start in `Planned`, keep the parent's owner, labels, and priority, and are delegated to the same Bot under the parent's accepted delegation (no new request to the Bot owner). The timeline records "Ada created 3 sub-tasks".
+- Between the description and Activity: a `Sub-tasks` section with `done/total` progress and `+`. Rows show status glyph, number, title, priority, and the Assignee. Progress counts Completed sub-tasks; Canceled ones leave the total.
+- **No status roll-up**: the parent's status never changes because of its sub-tasks. When every sub-task is Completed, the progress reads "All sub-tasks accepted", a system line is added, and the person behind the parent's Assignee gets the parent in `Inbox` > `Needs you` until they accept, reopen, or open it.
+- **Bots may split work**: a Bot that has a Task may create sub-tasks on the same Workspace. They start in `Planned`, keep the parent's priority, and are assigned to the same Bot. The timeline records "Ada created 3 sub-tasks".
 - List rows of a sub-task carry the parent number as a muted prefix (`PAY-40 ›`). `Show sub-tasks` in display options can hide them ([0073](./0073-task-list-and-board-views.md)).
 
 ### Activity and comments
 
 - **Collapsing**: runs of more than three system lines collapse into "Show N earlier events". Comments, review blocks, execution lines, and revision cards never collapse.
-- **Subscriptions**: the Activity header has `Subscribe` / `Unsubscribe` and the subscribers' avatars. The Task owner, the delegator, reviewers, commenters, and anyone mentioned are subscribed automatically. Subscribers get comments, status changes, and review decisions as unread updates on the Task's Inbox row; this never by itself places the Task in `Needs you`.
+- **Subscriptions**: the Activity header has `Subscribe` / `Unsubscribe` and the subscribers' avatars. The Assignee (for a Bot, its owner), whoever assigned the Task, reviewers, commenters, and anyone mentioned are subscribed automatically. Subscribers get comments, status changes, and review decisions as unread updates on the Task's Inbox row; this never by itself places the Task in `Needs you`.
 - **Threads**: every comment has `Reply`; replies form one level under it, with their own composer ("Leave a reply…").
 - **Reactions**: emoji reactions on comments and replies, shown as count chips under the body.
 - **Mentions**: `@` mentions Workspace members, `#` or a bare `PAY-12` links Tasks. Mentioning a person puts the Task in their `Needs you` until they reply or open it. Mentioning a Task adds "mentioned in PAY-41" to the target's timeline.

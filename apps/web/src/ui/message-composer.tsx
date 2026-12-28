@@ -16,7 +16,7 @@ import { cn } from "./lib/utils.ts";
 type MessageComposerProps = {
   /** Who reads the message; it names the field and the stop button. */
   name: string;
-  /** What waits above the field in the same card (decision 0220). */
+  /** What waits above the field in the same card (decision 0225). */
   top?: ReactNode;
   /** What the words are for when that is not above: one line, with a cross that gives the field back. */
   about?: { text: string; clear: string; onClear: () => void } | undefined;
@@ -44,7 +44,7 @@ type MessageComposerProps = {
 };
 
 /**
- * The bottom of a Bot's chat (DeskBotChat board, decision 0220): one card with what waits on top and the message field
+ * The bottom of a Bot's chat (DeskBotChat board, decision 0225): one card with what waits on top and the message field
  * as its last row, as in the session Chat. Enter sends, Shift+Enter inserts a newline; Enter during IME composition only
  * confirms the candidate and does not send.
  */

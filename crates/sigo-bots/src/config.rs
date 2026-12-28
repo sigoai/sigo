@@ -194,6 +194,18 @@ pub trait RoutinesPort: Send + Sync + 'static {
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()>;
 }
 
+/// Runtime-owned data that must move in the same transaction as the Bot.
+pub trait MigrationPort: Send + Sync {
+    /// The oldest bundle version that can carry this extension without dropping data.
+    fn bundle_version(&self, data: &Value) -> u32;
+
+    fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
+    fn import(&self, conn: &Connection, bot: &BotId, data: Option<Value>)
+    -> Result<(), StoreError>;
+    fn remove(&self, conn: &Connection, bot: &BotId) -> Result<(), StoreError>;
+    fn committed(&self);
+}
+
 /// Immutable dependencies and configuration for the Bots domain aggregate.
 #[derive(Clone)]
 pub struct Config {
@@ -211,6 +223,7 @@ pub struct Config {
     /// Why Bots cannot move to or from this computer: the store of a capability that travels
     /// with a Bot is unavailable, and a bundle without it would lose that data.
     pub migration_blocked: Option<DomainError>,
+    pub migration: Option<Arc<dyn MigrationPort>>,
     /// The `sigo` that agents report with. `None` for the running program.
     pub sigo_program: Option<PathBuf>,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
@@ -252,6 +265,7 @@ impl Config {
             connectors: None,
             routines: None,
             migration_blocked: None,
+            migration: None,
             sigo_program: None,
             attempt_executor: None,
             attempt_terminals: None,

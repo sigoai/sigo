@@ -53,6 +53,7 @@ jobs:
         working-directory: candidate
         env:
           VITE_SIGO_OFFICIAL_RELEASE: "1"
+          VITE_SIGO_ANDROID_APP_SIGNING_SHA256: ${{ vars.SIGO_ANDROID_APP_SIGNING_SHA256 }}
           SIGO_RELEASE_SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail

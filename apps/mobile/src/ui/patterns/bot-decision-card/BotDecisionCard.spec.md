@@ -5,7 +5,7 @@ component: apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#Bot
 
 # BotDecisionCard (iOS)
 
-What a Bot itself asks for, on the phone: a question, a guardrail, a turn without an answer, or something to set up. While it waits it is the top of the card at the bottom of the conversation; afterwards it is one line in the text. What a Local Task asks has cards of its own ([ReviewCard](../review-card/ReviewCard.spec.md), [AgentRequestCard](../review-card/AgentRequestCard.spec.md)). Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) with `bare`, `platform=ios` and `android`; on the desk it is the Web [BotDecisionCard](../../../../../web/src/ui/bot-decision-card.spec.md) with the same words. Design decisions [0053](../../../../../../docs/design/decisions/0053-mobile-bots.md), [0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0220](../../../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+What a Bot itself asks for, on the phone: a question, a guardrail, a turn without an answer, or something to set up. While it waits it is the top of the card at the bottom of the conversation; afterwards it is one line in the text. What a Local Task asks has cards of its own ([ReviewCard](../review-card/ReviewCard.spec.md), [AgentRequestCard](../review-card/AgentRequestCard.spec.md)). Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) with `bare`, `platform=ios` and `android`; on the desk it is the Web [BotDecisionCard](../../../../../web/src/ui/bot-decision-card.spec.md) with the same words. Design decisions [0053](../../../../../../docs/design/decisions/0053-mobile-bots.md), [0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0225](../../../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 ## Structure
 
@@ -18,6 +18,8 @@ What a Bot itself asks for, on the phone: a question, a guardrail, a turn withou
 ## Variants
 
 - `question`: its options as rows. Words in the message field answer it as well.
+- `question` with a `proposal`: a Task that somebody asked for in an Outside conversation (decision [0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)), as plain text: what it is, and when it is done. `Start` waits for the full text like `Approve` does; `Don't start` never waits.
+- `card.origin`: who asked for it and where, under the title, also when it is settled. It opens that conversation.
 - `guardrail`: the rule by its name, then each value that the approval uses. A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `Show full text` was pressed. Words in the message field decline it and say what to do instead.
 - `guardrail` caused by text from outside (`approvalCause`, decision 0205): fixed plain words, and `Open Settings`.
 - `error` of a turn: what is in the way, the last output of the model or the message that was not finished, and `Retry`, `Use another model` or `Dismiss` (decision 0122).
@@ -34,7 +36,7 @@ What a Bot itself asks for, on the phone: a question, a guardrail, a turn withou
 - `focused`: true / false
 - `bare`: true / false
 
-A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)).
 
 `signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
@@ -46,7 +48,7 @@ A `proposal` is a Task that the Bot proposes because someone asked for it in an 
 | `kind`     | `card.kind`         | A question with a `cause` is `error` in code; `reconnect`, `connect` and `turnOn` are `payload.ask` of `connector`                                                                                                                     |
 | `state`    | `card.status`       | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `note` is the message field; `notSent` is `problem` |
 | `cause`    | `payload.cause`     | `model` gave no answer, `interrupted` was cut off (decision 0122). The others are failures of a Task, which `FailedQuestionCard` shows. Nothing is sent again by itself                                                                |
-| `asked`    | Pending             | Who asked and where; other people's text, shown as it is                                                                                                                                                                               |
+| `asked`    | `card.origin`       | Who asked and where; other people's text, shown as it is                                                                                                                                                                               |
 | `focused`  | —                   | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                  |
 | `bare`     | `place` is `bottom` | It has no other form here: a card of the Bot stands nowhere else on the phone                                                                                                                                                          |
 | `place`    | -                   | Pending: the header away from the chat                                                                                                                                                                                                 |

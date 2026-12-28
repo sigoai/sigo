@@ -10,7 +10,7 @@ import { useChatLook } from "../chat-thread/useChatLook.ts";
 const SHOWN = 5;
 
 /**
- * The Tasks that a Bot gave out, in the text of its conversation (BotBlocks board, decision 0220): whoever works is one
+ * The Tasks that a Bot gave out, in the text of its conversation (BotBlocks board, decision 0225): whoever works is one
  * row, a mark, a name, one plain sentence about now, and the sign of the Agents list. A press opens the Task.
  */
 export function LocalTaskRows({

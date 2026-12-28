@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:e7efa72f5d8874d2`
+- Source hash: `sha256:4de54d87f16bb808`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -71,24 +71,21 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=agentQuestion / agentPermission, state=note, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentGuardrail, state=longText, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentAnswers, state=open / note, cause=none | ios | partial | 0 |
-| platform=desk, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | desktop | not-started | 0 |
-| platform=desk, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | desktop | not-started | 0 |
-| platform=ios, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | ios | not-started | 0 |
-| platform=ios, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | ios | not-started | 0 |
-| platform=android, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | android | not-started | 0 |
-| platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | not-started | 0 |
+| platform=desk, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | desktop | partial | 0 |
+| platform=desk, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | desktop | partial | 0 |
+| platform=ios, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | ios | partial | 0 |
+| platform=ios, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | ios | partial | 0 |
+| platform=android, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | android | partial | 0 |
+| platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | partial | 0 |
 | platform=desk, bare=true / false, kind=question / guardrail, state=open, cause=none | desktop | partial | 0 |
 | platform=desk, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | desktop | partial | 0 |
 | platform=desk, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | desktop | partial | 0 |
-| platform=desk, bare=true / false, kind=proposal, state=open, cause=none | desktop | not-started | 0 |
 | platform=ios, bare=true / false, kind=question / guardrail, state=open, cause=none | ios | partial | 0 |
 | platform=ios, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | ios | partial | 0 |
 | platform=ios, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | ios | partial | 0 |
-| platform=ios, bare=true / false, kind=proposal, state=open, cause=none | ios | not-started | 0 |
 | platform=android, bare=true / false, kind=question / guardrail, state=open, cause=none | android | partial | 0 |
 | platform=android, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | android | partial | 0 |
 | platform=android, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | android | partial | 0 |
-| platform=android, bare=true / false, kind=proposal, state=open, cause=none | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 
@@ -580,10 +577,6 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=desk, kind=agentTerminal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-desk__kind-agentTerminal__state-open__cause-none__bare-true.light.png` |
 | platform=desk, kind=agentTerminal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-desk__kind-agentTerminal__state-open__cause-none__bare-false.dark.png` |
 | platform=desk, kind=agentTerminal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-desk__kind-agentTerminal__state-open__cause-none__bare-false.light.png` |
-| platform=desk, kind=proposal, state=open, cause=none, bare=true | dark | `BotDecisionCard/platform-desk__kind-proposal__state-open__cause-none__bare-true.dark.png` |
-| platform=desk, kind=proposal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-desk__kind-proposal__state-open__cause-none__bare-true.light.png` |
-| platform=desk, kind=proposal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-desk__kind-proposal__state-open__cause-none__bare-false.dark.png` |
-| platform=desk, kind=proposal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-desk__kind-proposal__state-open__cause-none__bare-false.light.png` |
 | platform=ios, kind=question, state=open, cause=none, bare=true | dark | `BotDecisionCard/platform-ios__kind-question__state-open__cause-none__bare-true.dark.png` |
 | platform=ios, kind=question, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-ios__kind-question__state-open__cause-none__bare-true.light.png` |
 | platform=ios, kind=question, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-ios__kind-question__state-open__cause-none__bare-false.dark.png` |
@@ -624,10 +617,6 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=ios, kind=agentTerminal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-ios__kind-agentTerminal__state-open__cause-none__bare-true.light.png` |
 | platform=ios, kind=agentTerminal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-ios__kind-agentTerminal__state-open__cause-none__bare-false.dark.png` |
 | platform=ios, kind=agentTerminal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-ios__kind-agentTerminal__state-open__cause-none__bare-false.light.png` |
-| platform=ios, kind=proposal, state=open, cause=none, bare=true | dark | `BotDecisionCard/platform-ios__kind-proposal__state-open__cause-none__bare-true.dark.png` |
-| platform=ios, kind=proposal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-ios__kind-proposal__state-open__cause-none__bare-true.light.png` |
-| platform=ios, kind=proposal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-ios__kind-proposal__state-open__cause-none__bare-false.dark.png` |
-| platform=ios, kind=proposal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-ios__kind-proposal__state-open__cause-none__bare-false.light.png` |
 | platform=android, kind=question, state=open, cause=none, bare=true | dark | `BotDecisionCard/platform-android__kind-question__state-open__cause-none__bare-true.dark.png` |
 | platform=android, kind=question, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-android__kind-question__state-open__cause-none__bare-true.light.png` |
 | platform=android, kind=question, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-android__kind-question__state-open__cause-none__bare-false.dark.png` |
@@ -668,10 +657,6 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=android, kind=agentTerminal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-android__kind-agentTerminal__state-open__cause-none__bare-true.light.png` |
 | platform=android, kind=agentTerminal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-android__kind-agentTerminal__state-open__cause-none__bare-false.dark.png` |
 | platform=android, kind=agentTerminal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-android__kind-agentTerminal__state-open__cause-none__bare-false.light.png` |
-| platform=android, kind=proposal, state=open, cause=none, bare=true | dark | `BotDecisionCard/platform-android__kind-proposal__state-open__cause-none__bare-true.dark.png` |
-| platform=android, kind=proposal, state=open, cause=none, bare=true | light | `BotDecisionCard/platform-android__kind-proposal__state-open__cause-none__bare-true.light.png` |
-| platform=android, kind=proposal, state=open, cause=none, bare=false | dark | `BotDecisionCard/platform-android__kind-proposal__state-open__cause-none__bare-false.dark.png` |
-| platform=android, kind=proposal, state=open, cause=none, bare=false | light | `BotDecisionCard/platform-android__kind-proposal__state-open__cause-none__bare-false.light.png` |
 
 ## Shared components
 

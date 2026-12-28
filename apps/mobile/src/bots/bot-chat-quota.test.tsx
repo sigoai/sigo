@@ -47,6 +47,10 @@ vi.mock("./bot-lend-cards.tsx", () => ({
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
 vi.mock("./bot-home-settings.tsx", () => ({
   BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
@@ -100,6 +104,7 @@ async function open(
 const reply: BotConversationItem = {
   id: "m1",
   botId: "iris",
+  conversationId: "iris",
   turnId: "turn-1",
   seq: 1,
   kind: "assistant_message",
@@ -110,6 +115,7 @@ const cardItem = (cardId: string): BotConversationItem => ({
   kind: "decision_card",
   id: `item-${cardId}`,
   botId: "iris",
+  conversationId: "iris",
   seq: 2,
   cardId,
   createdAt: 1_000,

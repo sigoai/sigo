@@ -64,7 +64,7 @@ export function newBotModelChoices(
 }
 
 /**
- * `Model` of New Bot (DeskBotNew `state=models|noModel`, decision 0220): already answered with what is ready on the
+ * `Model` of New Bot (DeskBotNew `state=models|noModel`, decision 0225): already answered with what is ready on the
  * computer. Showing it looks again, so it knows of agents installed or signed in since.
  */
 export function NewBotModelRow({

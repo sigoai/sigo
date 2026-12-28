@@ -26,6 +26,7 @@ import {
 import { BotsListNotice } from "./bots-list-notice.tsx";
 
 export interface SelectedBotRef {
+  readonly outsideId?: string;
   readonly environmentId: string;
   readonly botId: string;
 }

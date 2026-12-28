@@ -21,7 +21,7 @@ body{margin:0}
 .item.on .note{color:var(--fg-muted)}
 </style>
 </helmet>
-<!-- Beside a Bot's conversation: Tasks or Settings, each opened by its name in the title row of the conversation (decision 0220). Tasks says what goes on now, what nobody started and what is done. Settings is six rows, each one a noun with its answer, and what to do with the Bot itself. Plain rows, no boxes in the card (rules D9, D11) -->
+<!-- Beside a Bot's conversation: Tasks or Settings, each opened by its name in the title row of the conversation (decision 0225). Tasks says what goes on now, what nobody started and what is done. Settings is seven rows, each one a noun with its answer, and what to do with the Bot itself. Plain rows, no boxes in the card (rules D9, D11) -->
 <div class="{{themeClass}}" style="{{s.ground}}">
 <aside aria-label="{{label}}" style="{{s.card}}">
   <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px">
@@ -193,7 +193,7 @@ class Component extends DCLogic {
     // asks: when it asks its owner; limits opens from there. knowledge: rules, memory, skills and what was said in chat apps, each in one line; each opens from there
     // model, routines and connectors* open from Settings; model holds every plan, key and model, behind `Another model…`. skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Skills
     // connectorsEmpty to connectorsAdded: the page of Connectors in another state. The last three are the moment after a change: turned off, another account took the place of one, just connected
-    // task: one Task, opened from its line in the conversation or in Tasks (decision 0220)
+    // task: one Task, opened from its line in the conversation or in Tasks (decision 0225)
     // A press on any Task opens its page; from there the way leads to what it asks, to its terminal and to its changes
     const view = this.props.view ?? 'tasks';
     // outside: every Outside conversation, the last active first. oneOutside*: one of them. outsideOffline and oneOutsideOffline: the Bot's computer cannot be reached, and this device shows what it has
@@ -256,7 +256,7 @@ class Component extends DCLogic {
       // Three groups without names: where it runs and what it thinks with; when it asks, what it reaches, does by itself and knows; and what to do with the Bot itself. No dots menu: what was in it is the last group
       settings: [
         section('Where it runs', [row('Computer', { value: 'MacBook Pro', menu: true, tall: true, open: view === 'settingsOn' }), fix ? row('Model', { sub: 'Key rejected', bad: true, button: 'Replace key', lined: true }) : row('Model', { value: 'DeepSeek Chat', menu: true, tall: true, lined: view !== 'settingsOn', open: view === 'settingsWith' })], { unnamed: true }),
-        section('How it works', [row('Asks you', { value: 'When unsure', opens: true, tall: true }), row('Connectors', { ...(isNew ? { value: 'None' } : { marks: ['github', 'linear', 'sentry', 'url'], marksLabel: 'GitHub, Linear, Sentry, Acme wiki' }), opens: true, tall: true, lined: true }), row('Routines', { value: isNew ? 'None' : 'Weekdays at 9:00', opens: true, tall: true, lined: true }), row('Knowledge', { value: isNew ? '3 skills' : '8 rules, 4 skills', opens: true, tall: true, lined: true })], { unnamed: true }),
+        section('How it works', [row('Asks you', { value: 'When unsure', opens: true, tall: true }), row('Connectors', { ...(isNew ? { value: 'None' } : { marks: ['github', 'linear', 'sentry', 'url'], marksLabel: 'GitHub, Linear, Sentry, Acme wiki' }), opens: true, tall: true, lined: true }), row('Chat apps', { value: isNew ? 'None' : 'Telegram', opens: true, tall: true, lined: true }), row('Routines', { value: isNew ? 'None' : 'Weekdays at 9:00', opens: true, tall: true, lined: true }), row('Knowledge', { value: isNew ? '3 skills' : '8 rules, 4 skills', opens: true, tall: true, lined: true })], { unnamed: true }),
         section('This Bot', [row('Pause', { tall: true }), row('Start fresh…', { tall: true, lined: true }), row('Delete…', { tall: true, lined: true, bad: true })], { unnamed: true })
       ],
       // What each of them is stands under its name, because the words alone do not say it

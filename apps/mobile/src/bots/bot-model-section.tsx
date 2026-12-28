@@ -33,7 +33,7 @@ function alertModelNotSwitched() {
 }
 
 /**
- * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132 and 0220). Opening it looks again
+ * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132 and 0225). Opening it looks again
  * for the agents of the computer.
  */
 export function BotModelSection({

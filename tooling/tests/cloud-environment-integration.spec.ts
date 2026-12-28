@@ -131,18 +131,21 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       await saveBotDocument(cloudComp.rpc, cloudBotId, "soul", `# SOUL\n${secretSoul}\n`);
       await saveBotDocument(cloudComp.rpc, cloudBotId, "memory", `# MEMORY\n- ${secretMemory}\n`);
       await sendBotMessage(cloudComp.rpc, {
+        conversationId: created.bot.ownerConversationId,
         botId: cloudBotId,
         text: secretMsg1,
         operationId: "op-1",
       });
       await waitForBotIdle(cloudComp.rpc, cloudBotId);
       await sendBotMessage(cloudComp.rpc, {
+        conversationId: created.bot.ownerConversationId,
         botId: cloudBotId,
         text: secretMsg2,
         operationId: "op-2",
       });
       await waitForBotIdle(cloudComp.rpc, cloudBotId);
       await sendBotMessage(cloudComp.rpc, {
+        conversationId: created.bot.ownerConversationId,
         botId: cloudBotId,
         text: secretMsg3,
         operationId: "op-3",

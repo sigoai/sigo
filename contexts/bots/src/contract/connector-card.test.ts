@@ -7,6 +7,7 @@ import { decisionCardLine } from "./decision-card-view.ts";
 const RECONNECT = {
   id: "card_1",
   botId: "bot_1",
+  conversationId: "bot_1",
   status: "pending",
   version: 1,
   createdAt: 1,
@@ -46,6 +47,7 @@ test("a client can only put a connector card off: the computer says when it is d
   const request = (decision: string) =>
     answerDecisionCardRequestSchema.safeParse({
       botId: "bot_1",
+      conversationId: "bot_1",
       cardId: "card_1",
       expectedVersion: 1,
       answer: { decision },

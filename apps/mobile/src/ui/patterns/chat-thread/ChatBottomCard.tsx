@@ -1,4 +1,4 @@
-// The card at the bottom of a chat, with an agent or a Bot (IOSChat and IOSBotChat boards, decisions 0199 and 0220):
+// The card at the bottom of a chat, with an agent or a Bot (IOSChat and IOSBotChat boards, decisions 0199 and 0225):
 // one thing that needs the person, a hairline, and the message field.
 import type { ReactNode } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";

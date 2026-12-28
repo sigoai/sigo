@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:96c656179ddb3040`
+- Source hash: `sha256:0048db47609b5b14`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -40,8 +40,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=waits | android | partial | 0 |
 | platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | android | partial | 0 |
 | platform=android, state=asks | android | partial | 0 |
-| platform=ios, state=viaTelegram / proposal / outside / outsideEmpty / outsideOffline | ios | not-started | 0 |
-| platform=android, state=viaTelegram / proposal / outside / outsideEmpty / outsideOffline | android | not-started | 0 |
+| platform=ios, state=proposal / outside / outsideEmpty / outsideOffline | ios | partial | 0 |
+| platform=ios, state=viaTelegram | ios | partial | 0 |
+| platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | partial | 0 |
+| platform=android, state=viaTelegram | android | partial | 0 |
 | platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
 | platform=ios, state=task | ios | partial | 0 |
@@ -179,8 +181,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=failure | light | `IOSBotChat/platform-android__state-failure.light.png` |
 | platform=android, state=asks | dark | `IOSBotChat/platform-android__state-asks.dark.png` |
 | platform=android, state=asks | light | `IOSBotChat/platform-android__state-asks.light.png` |
-| platform=ios, state=viaTelegram | dark | `IOSBotChat/platform-ios__state-viaTelegram.dark.png` |
-| platform=ios, state=viaTelegram | light | `IOSBotChat/platform-ios__state-viaTelegram.light.png` |
 | platform=ios, state=proposal | dark | `IOSBotChat/platform-ios__state-proposal.dark.png` |
 | platform=ios, state=proposal | light | `IOSBotChat/platform-ios__state-proposal.light.png` |
 | platform=ios, state=outside | dark | `IOSBotChat/platform-ios__state-outside.dark.png` |
@@ -189,8 +189,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=outsideEmpty | light | `IOSBotChat/platform-ios__state-outsideEmpty.light.png` |
 | platform=ios, state=outsideOffline | dark | `IOSBotChat/platform-ios__state-outsideOffline.dark.png` |
 | platform=ios, state=outsideOffline | light | `IOSBotChat/platform-ios__state-outsideOffline.light.png` |
-| platform=android, state=viaTelegram | dark | `IOSBotChat/platform-android__state-viaTelegram.dark.png` |
-| platform=android, state=viaTelegram | light | `IOSBotChat/platform-android__state-viaTelegram.light.png` |
+| platform=ios, state=viaTelegram | dark | `IOSBotChat/platform-ios__state-viaTelegram.dark.png` |
+| platform=ios, state=viaTelegram | light | `IOSBotChat/platform-ios__state-viaTelegram.light.png` |
 | platform=android, state=proposal | dark | `IOSBotChat/platform-android__state-proposal.dark.png` |
 | platform=android, state=proposal | light | `IOSBotChat/platform-android__state-proposal.light.png` |
 | platform=android, state=outside | dark | `IOSBotChat/platform-android__state-outside.dark.png` |
@@ -199,6 +199,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=outsideEmpty | light | `IOSBotChat/platform-android__state-outsideEmpty.light.png` |
 | platform=android, state=outsideOffline | dark | `IOSBotChat/platform-android__state-outsideOffline.dark.png` |
 | platform=android, state=outsideOffline | light | `IOSBotChat/platform-android__state-outsideOffline.light.png` |
+| platform=android, state=viaTelegram | dark | `IOSBotChat/platform-android__state-viaTelegram.dark.png` |
+| platform=android, state=viaTelegram | light | `IOSBotChat/platform-android__state-viaTelegram.light.png` |
 | platform=ios, state=longText | dark | `IOSBotChat/platform-ios__state-longText.dark.png` |
 | platform=ios, state=longText | light | `IOSBotChat/platform-ios__state-longText.light.png` |
 | platform=ios, state=outsideText | dark | `IOSBotChat/platform-ios__state-outsideText.dark.png` |
@@ -577,6 +579,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “When unsure”
 - “Connectors”
 - “GitHub, Linear, Sentry”
+- “Chat apps”
+- “Telegram”
 - “Knowledge”
 - “Pause”
 - “Start fresh…”

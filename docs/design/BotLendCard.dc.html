@@ -19,7 +19,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- What a Bot shows in its conversation about terminals it looks after (decision 0209). First the terminals it proposes: nothing happens until the owner presses Lend on one. Then the Task it drafted from the conversation in that terminal, which the owner can change at any time.
-     It is not a decision card: a draft asks for nothing, so it has no filled button and nothing waits in Needs you. The surface and sizes are those of BotDecisionCard. The proposal is a question, so in the conversation it stands in the one card at the bottom, as rows to press (bare, decision 0220); the Task stays a card in the text -->
+     It is not a decision card: a draft asks for nothing, so it has no filled button and nothing waits in Needs you. The surface and sizes are those of BotDecisionCard. The proposal is a question, so in the conversation it stands in the one card at the bottom, as rows to press (bare, decision 0225); the Task stays a card in the text -->
 <section aria-label="{{label}}" class="{{themeClass}}" style="{{s.root}}">
   <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
     <p style="{{s.line}}"><span style="font-weight: 500; color: var(--fg-muted)">{{line.result}}</span> {{line.title}} <span style="{{s.small}}">{{line.note}}</span></p>

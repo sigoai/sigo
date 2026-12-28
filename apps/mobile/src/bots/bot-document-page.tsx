@@ -1,4 +1,4 @@
-// Rules or Memory of a Bot, one text to write in like a note (IOSBotChat `rules`, decision 0220).
+// Rules or Memory of a Bot, one text to write in like a note (IOSBotChat `rules`, decision 0225).
 import type { BotDocumentKind } from "@sigo/bots/contract";
 import { useEffect, useEffectEvent } from "react";
 import { Text, TextInput, View } from "react-native";

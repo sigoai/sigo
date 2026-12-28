@@ -1,4 +1,4 @@
-// `Tasks` of a Bot (IOSBotChat `tasks|tasksEmpty`, decision 0220): what goes on now, what nobody started and what is done.
+// `Tasks` of a Bot (IOSBotChat `tasks|tasksEmpty`, decision 0225): what goes on now, what nobody started and what is done.
 // The rows are the ones of the conversation.
 import type { LocalTaskHome, LocalTaskRow } from "@sigo/bots/contract";
 import type { UnreadTasks } from "@sigo/bots/headless";

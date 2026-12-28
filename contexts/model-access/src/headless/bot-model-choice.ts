@@ -1,4 +1,4 @@
-// The model of a Bot as one value and at most one problem (decision 0220). The Web page and the phone share it.
+// The model of a Bot as one value and at most one problem (decision 0225). The Web page and the phone share it.
 import {
   getCredentialDisplayName,
   getModelProvider,

@@ -4,6 +4,7 @@ import {
   botAgentDriverSchema,
   botAvatarSchema,
   botIdSchema,
+  conversationIdSchema,
   botPresetIdSchema,
   botRuntimeTargetSchema,
   botStatusSchema,
@@ -22,6 +23,7 @@ import {
 /** Summary row rendered in the sidebar Bots list and header capsule. */
 export interface BotSummary {
   readonly id: string;
+  readonly ownerConversationId: string;
   readonly environmentId: string;
   readonly name: string;
   readonly preset: BotPresetId;
@@ -51,6 +53,7 @@ export interface BotSummary {
 
 export const botSummarySchema: z.ZodType<BotSummary> = z.object({
   id: botIdSchema,
+  ownerConversationId: conversationIdSchema,
   environmentId: z.string().min(1).max(128),
   name: z.string().min(1).max(80),
   preset: botPresetIdSchema,

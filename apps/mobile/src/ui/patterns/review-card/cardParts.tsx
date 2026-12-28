@@ -18,7 +18,7 @@ export type DecisionCardPlace =
   /** In the text of the conversation. */
   | { readonly kind: "chat" }
   /**
-   * In the one card at the bottom of the conversation, above the message field (decision 0220). It has no frame of its
+   * In the one card at the bottom of the conversation, above the message field (decision 0225). It has no frame of its
    * own, and no button for words: they go in the field below.
    */
   | {

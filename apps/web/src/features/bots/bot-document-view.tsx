@@ -16,7 +16,7 @@ export function botDocumentTitle(doc: Pick<BotDocument, "kind">): string {
 }
 
 /**
- * Rules or Memory, one text to write in like a note (DeskBotMaterials `view=rules|memory`, decision 0220). It is saved
+ * Rules or Memory, one text to write in like a note (DeskBotMaterials `view=rules|memory`, decision 0225). It is saved
  * when the text is left, and a notice offers Undo, so there is no Save. Only a text that somebody else changed
  * meanwhile asks first.
  */

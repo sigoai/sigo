@@ -21,10 +21,15 @@ export function useBotHome(
     setBotHomeOpen(true);
   }
   const connectors = ready ? request?.connectors : undefined;
-  const [taken, setTaken] = useState<BotConnectorsRequest>();
-  if (connectors !== taken) {
-    setTaken(connectors);
-    if (connectors) setView({ page: "connectors", request: connectors });
+  const outside = ready ? request?.outside : undefined;
+  const [taken, setTaken] = useState<{
+    readonly connectors?: BotConnectorsRequest | undefined;
+    readonly outside?: string | undefined;
+  }>({});
+  if (connectors !== taken.connectors || outside !== taken.outside) {
+    setTaken({ connectors, outside });
+    if (outside) setView({ page: "outside", id: outside });
+    else if (connectors) setView({ page: "connectors", request: connectors });
   }
   const take = useEffectEvent(() => {
     setBotHomeOpen(true);
@@ -32,8 +37,8 @@ export function useBotHome(
   });
   // The address is outside of React, and it changes under a page that stays.
   useEffect(() => {
-    if (connectors) take();
-  }, [connectors]);
+    if (connectors || outside) take();
+  }, [connectors, outside]);
   const view: BotHomeView = shown ?? { page: "tasks" };
   return {
     open,

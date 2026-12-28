@@ -1,4 +1,4 @@
-// Tasks and Settings of a Bot (IOSBotChat board, decision 0220), behind `⋯`: one sheet on a phone, the right column on
+// Tasks and Settings of a Bot (IOSBotChat board, decision 0225), behind `⋯`: one sheet on a phone, the right column on
 // an iPad. The pages behind their rows open in place, each with a way back.
 import type {
   BotAutonomyLevel,
@@ -7,7 +7,7 @@ import type {
   LocalTask,
   LocalTaskHome,
 } from "@sigo/bots/contract";
-import type { UnreadTasks } from "@sigo/bots/headless";
+import type { BotActionTarget, UnreadTasks } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
@@ -25,6 +25,8 @@ import {
 } from "./bot-home-settings.tsx";
 import { BotHomeTasks } from "./bot-home-tasks.tsx";
 import { BotModelSection } from "./bot-model-section.tsx";
+import { BotOutsideList, LiveOutsideList } from "./bot-outside-list.tsx";
+import { ChatAppsPage } from "./chat-apps-page.tsx";
 import { LocalTaskView, type LocalTaskPlace } from "./local-task-view.tsx";
 import { SheetNoticeBar } from "./sheet-notice-bar.tsx";
 import { useBotDocuments } from "./use-bot-documents.ts";
@@ -49,6 +51,9 @@ export interface BotHomeProps extends Omit<BotHomeSettingsProps, "onOpen"> {
   readonly taskHome: LocalTaskHome;
   readonly unread: UnreadTasks | undefined;
   readonly taskPlace: LocalTaskPlace;
+  /** The computer of the Bot, to read what people asked in chat apps. */
+  readonly outsideTarget: BotActionTarget | undefined;
+  readonly onOpenOutside: (id: string) => void;
   readonly onWrite: () => void;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   readonly onChangeLevel: (level: BotAutonomyLevel) => Promise<void>;
@@ -207,7 +212,37 @@ function HomePage({
     case "limits":
       return <BotLimitsPage botName={bot.name} />;
     case "knowledge":
-      return <BotHomeKnowledge bot={bot} documents={documents} onOpen={home.show} />;
+      return (
+        <BotHomeKnowledge
+          bot={bot}
+          documents={documents}
+          outsideConversations={props.outsideConversations}
+          onOpen={home.show}
+        />
+      );
+    case "chatApps":
+      return (
+        <ChatAppsPage
+          place={place}
+          bot={bot}
+          onTryAgain={props.onTryAgain}
+          onOpenModel={() => home.show({ page: "model" })}
+        />
+      );
+    case "outside": {
+      const list = {
+        botName: bot.name,
+        conversations: props.outsideConversations,
+        offline: props.taskPlace.offline,
+        now: props.now,
+        onOpen: props.onOpenOutside,
+      };
+      return props.outsideTarget ? (
+        <LiveOutsideList {...list} target={props.outsideTarget} botId={bot.id} />
+      ) : (
+        <BotOutsideList {...list} />
+      );
+    }
     case "rules":
     case "memory": {
       const kind = view.page === "rules" ? "soul" : "memory";

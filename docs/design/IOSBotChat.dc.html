@@ -16,7 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat with a Bot: it looks and answers like the chat with an agent (board IOSChat, decision 0220). What the Bot asks, or what stops it, stands in the one card at the bottom with the message field (boards BotDecisionCard, BotLendCard); only a result is a card in the text (board ReviewCard). Home and a notification show the same words, so there is no second full-screen card (decision 0208). Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
+<!-- Chat with a Bot: it looks and answers like the chat with an agent (board IOSChat, decision 0225). What the Bot asks, or what stops it, stands in the one card at the bottom with the message field (boards BotDecisionCard, BotLendCard); only a result is a card in the text (board ReviewCard). Home and a notification show the same words, so there is no second full-screen card (decision 0208). Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
 <main class="{{themeClass}}" aria-label="Chat with {{who.name}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
   <div style="{{stream}}">
@@ -223,7 +223,7 @@ class Component extends DCLogic {
     const talkRows = [outsideRow('The payout export times out', '#eng (Telegram)', '13m', true), outsideRow('Which test covers the Safari button?', 'Payments (Telegram)', '26m'), outsideRow('Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'), outsideRow('Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'), outsideRow('Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'), outsideRow('Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9')];
     // Settings holds what the phone can change, in the order of the desk. The computer stands under the name in the bar
     const settings = (first) => ({ title: 'Settings', tab: true, text: '', action: '', foot: 'Computer, routines and skills are set on your computer.', groups: [
-      { label: '', rows: [first, { name: 'Asks you', value: 'When unsure', opens: true }, { name: 'Connectors', marks: ['github', 'linear', 'sentry'], marksLabel: 'GitHub, Linear, Sentry', opens: true }, { name: 'Knowledge', value: '8 rules', opens: true }] },
+      { label: '', rows: [first, { name: 'Asks you', value: 'When unsure', opens: true }, { name: 'Connectors', marks: ['github', 'linear', 'sentry'], marksLabel: 'GitHub, Linear, Sentry', opens: true }, { name: 'Chat apps', value: 'Telegram', opens: true }, { name: 'Knowledge', value: '8 rules', opens: true }] },
       { label: '', rows: [{ name: 'Pause' }, { name: 'Start fresh…' }, { name: 'Delete…', danger: true }] }] });
     const plans = (deep) => ({ title: 'Model', back: true, text: '', action: 'Add provider…', groups: [{ label: '', rows: [{ ...deepseek, name: 'DeepSeek Chat', line: 'API key', on: true, ...deep }, { who: 'codex', name: 'Codex', line: 'Your plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in required' }] }] });
     const sheet = {

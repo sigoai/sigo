@@ -46,6 +46,10 @@ vi.mock("./bot-lend-cards.tsx", () => ({
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
 vi.mock("./bot-home-settings.tsx", () => ({
   BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
@@ -70,6 +74,7 @@ const target = {
 const said: BotConversationItem = {
   id: "m1",
   botId: "iris",
+  conversationId: "iris",
   turnId: "turn-1",
   seq: 1,
   kind: "assistant_message",

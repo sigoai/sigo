@@ -76,23 +76,9 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             upsert_tool_call(state, tool_call.clone());
             state.turn_messages.push(message.clone());
         }
-        TurnEffect::AnswerDecisionCard {
-            card,
-            parked_turn,
-            reject_tool_call,
-            tool_message,
-            ..
-        } => {
+        TurnEffect::AnswerDecisionCard { card, .. }
+        | TurnEffect::EndConnectionWait { card, .. } => {
             upsert_card(state, card.clone());
-            if let Some(turn) = parked_turn {
-                update_turn(state, turn);
-            }
-            if let Some(call) = reject_tool_call {
-                upsert_tool_call(state, call.clone());
-            }
-            if let Some(message) = tool_message {
-                state.turn_messages.push(message.clone());
-            }
             recompute_counts(state);
         }
         TurnEffect::ExpireDecisionCard {
@@ -108,10 +94,6 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             if let Some(call) = expired_tool_call {
                 upsert_tool_call(state, call.clone());
             }
-            recompute_counts(state);
-        }
-        TurnEffect::EndConnectionWait { card, .. } => {
-            upsert_card(state, card.clone());
             recompute_counts(state);
         }
         TurnEffect::GoOn { turn, answered } => {

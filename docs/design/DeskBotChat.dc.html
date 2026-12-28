@@ -24,7 +24,7 @@ body{margin:0}
   <!-- The shell draws its own cards; this page takes their place -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{s.left}}; background: var(--surface-ground)"></div>
 
-  <!-- A Bot's conversation: one card with its title row (rules M1, M2). It looks like the chat with any agent (board ChatThread): text on the page, and one card at the bottom that holds what the Bot asks, or what keeps it from working, and the message field. Only a result is a card in the text, because it is something to look at (decision 0220) -->
+  <!-- A Bot's conversation: one card with its title row (rules M1, M2). It looks like the chat with any agent (board ChatThread): text on the page, and one card at the bottom that holds what the Bot asks, or what keeps it from working, and the message field. Only a result is a card in the text, because it is something to look at (decision 0225) -->
   <main aria-label="{{bot.name}}" style="{{s.main}}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 {{s.lead}}">
       <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{bot.who}}" size="18" quiet="{{bot.quiet}}" hint-size="18px,18px"></dc-import>

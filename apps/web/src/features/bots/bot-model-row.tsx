@@ -15,7 +15,7 @@ import {
 import type { BotModel } from "./use-bot-model.ts";
 
 /**
- * `Model` (DeskBotMaterials `view=settings|settingsWith|settingsFix`, decision 0220): every plan and key that can
+ * `Model` (DeskBotMaterials `view=settings|settingsWith|settingsFix`, decision 0225): every plan and key that can
  * answer now, each with the model it uses. The long list of models is one press further.
  */
 export function BotModelRow({

@@ -53,10 +53,6 @@ impl FakeActivity {
             active: Arc::new(AtomicUsize::new(0)),
         }
     }
-
-    pub(crate) fn active_leases(&self) -> usize {
-        self.active.load(Ordering::SeqCst)
-    }
 }
 
 impl ActivityPort for FakeActivity {
@@ -371,9 +367,10 @@ impl ModelAccessPort for CliModelAccess {
         &'a self,
         _bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
-        let is_claude = self.executable.ends_with("claude");
-        let (adapter, cli_kind, model_id) = if is_claude {
+        let (adapter, cli_kind, model_id) = if self.executable.ends_with("claude") {
             ("claude-agent-sdk", "claude", "claude-sonnet-4-5")
+        } else if self.executable.ends_with("agy") {
+            ("antigravity-acp", "antigravity", "default")
         } else {
             ("codex-app-server", "codex", "gpt-5-codex")
         };

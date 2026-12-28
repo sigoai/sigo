@@ -2,7 +2,7 @@ import type { BotSummary, LocalTask, TaskAttempt } from "@sigo/bots/contract";
 
 import { GALLERY_NOW } from "../fixtures.ts";
 
-// The Tasks of DeskBotMaterials and BotBlocks (decision 0220).
+// The Tasks of DeskBotMaterials and BotBlocks (decision 0225).
 
 const NOW = GALLERY_NOW.getTime();
 const MIN = 60_000;
@@ -11,6 +11,7 @@ const DAY = 24 * HOUR;
 
 export const IRIS: BotSummary = {
   id: "bot_iris",
+  ownerConversationId: "bot_iris",
   environmentId: "env_local",
   name: "Iris",
   preset: "issue-to-pr",

@@ -32,6 +32,7 @@ vi.mock("../environment/relay.ts", () => ({
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({ useRefetchOnReadinessPush: () => undefined }));
 vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: "ConnectorsRow" }));
+vi.mock("./chat-apps-page.tsx", () => ({ ChatAppsRow: "ChatAppsRow" }));
 
 function ask(state: Partial<FreshStart>) {
   const content = (next: Partial<FreshStart>) => (
@@ -62,6 +63,8 @@ describe("Start fresh in the Settings of a Bot (IOSBotChat fresh)", () => {
           }}
           bot={sampleBot()}
           documents={[]}
+          outsideConversations={[]}
+          onTryAgain={vi.fn()}
           modelReadiness={undefined}
           freshStart={{ ...freshStart, reset, start }}
           onFreshStarted={onFreshStarted}

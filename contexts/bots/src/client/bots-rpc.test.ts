@@ -39,6 +39,7 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Nova", status = "acti
   const now = 1_734_200_000_000;
   return {
     id,
+    ownerConversationId: id,
     environmentId: "env-local",
     name,
     preset: "blank",
@@ -92,13 +93,17 @@ describe("BotsService client", () => {
             kind: "system_notice",
             id: "item_1",
             botId: "bot_created00001",
+            conversationId: "bot_created00001",
             seq: 1,
             turnId: "",
             code: "created",
             text: "Just created · running on this computer",
             parts: [],
             createdAt: summary.createdAt,
-            payloadJson: "",
+            payloadJson: JSON.stringify({
+              code: "created",
+              text: "Just created · running on this computer",
+            }),
           },
         ],
         documents: [
@@ -131,6 +136,7 @@ describe("BotsService client", () => {
         }
         return {
           protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+          outsideConversations: [],
           bot: summary,
           items: [],
           documents: [],
@@ -228,6 +234,7 @@ describe("BotsService client", () => {
     const cardView = {
       id: "card_0001",
       botId: summary.id,
+      conversationId: summary.id,
       kind: "guardrail" as const,
       status: "pending" as const,
       version: 1,
@@ -260,11 +267,13 @@ describe("BotsService client", () => {
         }
         return {
           bot: summary,
+          conversationId: req.conversationId,
           turnId: "turn_0001",
           userItem: {
             kind: "user_message",
             id: "item_u1",
             botId: req.botId,
+            conversationId: req.botId,
             seq: 3,
             turnId: "turn_0001",
             code: "",
@@ -273,8 +282,10 @@ describe("BotsService client", () => {
             createdAt: now,
             payloadJson: JSON.stringify({
               kind: "user_message",
+              source: { kind: "trusted_device" as const },
               id: "item_u1",
               botId: req.botId,
+              conversationId: req.botId,
               seq: 3,
               turnId: "turn_0001",
               text: req.text,
@@ -304,6 +315,7 @@ describe("BotsService client", () => {
           kind: "user_message",
           id: "item_u2",
           botId: req.botId,
+          conversationId: req.botId,
           seq: 4,
           turnId: "turn_0002",
           code: "",
@@ -312,8 +324,10 @@ describe("BotsService client", () => {
           createdAt: now,
           payloadJson: JSON.stringify({
             kind: "user_message",
+            source: { kind: "trusted_device" as const },
             id: "item_u2",
             botId: req.botId,
+            conversationId: req.botId,
             seq: 4,
             turnId: "turn_0002",
             text: req.text,
@@ -347,6 +361,7 @@ describe("BotsService client", () => {
 
     const sent = await sendBotMessage(rpc, {
       botId: summary.id,
+      conversationId: summary.id,
       text: "Hello",
       operationId: "op_1",
     });
@@ -355,6 +370,7 @@ describe("BotsService client", () => {
 
     const refusalError = await sendBotMessage(rpc, {
       botId: summary.id,
+      conversationId: summary.id,
       text: "FAIL_412",
       operationId: "op_412",
     }).catch((err: unknown) => err);
@@ -364,10 +380,14 @@ describe("BotsService client", () => {
       details: { model_readiness: JSON.stringify(readiness) },
     });
 
-    const stopped = await stopBotTurn(rpc, { botId: summary.id, turnId: "turn_0001" });
+    const stopped = await stopBotTurn(rpc, {
+      botId: summary.id,
+      conversationId: summary.id,
+      turnId: "turn_0001",
+    });
     expect(stopped).toEqual({ status: "stopped" });
 
-    const marked = await markBotRead(rpc, summary.id, 3);
+    const marked = await markBotRead(rpc, summary.id, summary.id, 3);
     expect(marked.bot.id).toBe(summary.id);
 
     const answered = await answerDecisionCard(rpc, {

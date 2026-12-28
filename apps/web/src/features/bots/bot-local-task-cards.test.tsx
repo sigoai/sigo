@@ -222,6 +222,7 @@ function showCards(first: Answer) {
           onOpenTask={(taskId) => opened.push(taskId)}
           onRequestChanges={setChangesTo}
           onOpenPreview={(preview) => opened.push(preview)}
+          onOpenOutside={(id) => opened.push(id)}
         />
         <BotChatComposer
           {...quietBottom}

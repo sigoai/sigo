@@ -1,5 +1,5 @@
 // What stands in the card at the bottom of a Bot's conversation: what the Bot asks, or one of its agents (decision
-// 0220). The Web page and the phone read the same order and the same words.
+// 0225). The Web page and the phone read the same order and the same words.
 import {
   isTurnErrorCard,
   ownWords,
@@ -28,6 +28,8 @@ export function waitingAsks(
     readonly answering: boolean;
     /** The Task whose ask the person went to; it comes before the others. */
     readonly taskId?: string | undefined;
+    /** The ask that a link led to. */
+    readonly linked?: string | undefined;
   },
 ): readonly BotAsk[] {
   const ofBot = decisions
@@ -39,7 +41,10 @@ export function waitingAsks(
     .filter((card): card is TaskAskCard => isTaskAsk(card) && card.open)
     .map((card): BotAsk => ({ from: "task", key: card.key, since: askedAt(card), card }));
   const late = (ask: BotAsk) =>
-    Number(!options.taskId || ask.from !== "task" || ask.card.task.id !== options.taskId);
+    Number(
+      ask.key !== options.linked &&
+        (!options.taskId || ask.from !== "task" || ask.card.task.id !== options.taskId),
+    );
   const offer = (ask: BotAsk) => Number(ask.from === "bot" && ask.card.kind === "setting");
   return [...ofBot, ...ofTasks].toSorted(
     (a, b) => late(a) - late(b) || offer(a) - offer(b) || a.since - b.since,
@@ -76,7 +81,8 @@ const INSTEAD = "Or say what to do instead";
 export function askReply(ask: BotAsk, step = 0): AskReply | undefined {
   if (ask.from === "bot") {
     const { card } = ask;
-    if (card.kind === "question")
+    // A proposed Task is started or not, in Sigo only (decision 0219).
+    if (card.kind === "question" && !card.payload.proposal)
       return {
         to: "bot_question",
         placeholder: card.payload.options.length > 0 ? `Or ${ANSWER}` : "Answer in your own words",

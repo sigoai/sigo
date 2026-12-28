@@ -18,6 +18,8 @@ import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 
 interface BotChatTimelineProps {
+  /** The result that a link led to. */
+  readonly linked?: string | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
   /** The Local Tasks and their results, below what was said. */
@@ -30,6 +32,7 @@ interface BotChatTimelineProps {
   readonly hasEarlierMessages: boolean;
   readonly loadingEarlier: boolean;
   readonly onLoadEarlier: () => Promise<void>;
+  readonly onOpenOutside: (id: string) => void;
 }
 
 const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
@@ -45,6 +48,7 @@ const NO_ANSWER = () => undefined;
 /** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
   timelineRef,
+  linked,
   items,
   taskCards,
   activeTurn,
@@ -55,9 +59,10 @@ export function BotChatTimeline({
   hasEarlierMessages,
   loadingEarlier,
   onLoadEarlier,
+  onOpenOutside,
 }: BotChatTimelineProps) {
   return (
-    <BotTimeline ref={timelineRef}>
+    <BotTimeline ref={timelineRef} linked={linked}>
       {hasEarlierMessages && (
         <div className="flex justify-center">
           <Button
@@ -116,30 +121,37 @@ export function BotChatTimeline({
               bot={bot}
               card={card}
               onAnswer={NO_ANSWER}
+              onOpenOutside={onOpenOutside}
             />
           );
         }
         if (item.kind === "user_message") {
           return (
-            <div
-              key={item.id}
-              data-slot="bot-user-message"
-              data-steered={item.steered ? "true" : undefined}
-              data-reply-card={item.replyToCardId}
-              className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
-            >
-              {item.replyToCardId && (
-                <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
-                  <Reply aria-hidden="true" className="size-3 flex-none" />
-                  <span>{item.replyToTitle ?? "Quoted decision"}</span>
+            <div key={item.id} className="flex max-w-[78%] flex-col gap-1 self-end">
+              <div
+                data-slot="bot-user-message"
+                data-steered={item.steered ? "true" : undefined}
+                data-reply-card={item.replyToCardId}
+                className="flex flex-col gap-1 rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
+              >
+                {item.replyToCardId && (
+                  <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
+                    <Reply aria-hidden="true" className="size-3 flex-none" />
+                    <span>{item.replyToTitle ?? "Quoted decision"}</span>
+                  </span>
+                )}
+                <span>{item.text}</span>
+              </div>
+              {item.source.kind === "chat_account" && (
+                <span className="self-end pr-4 text-label text-fg-subtle">
+                  via <bdi>{item.source.label}</bdi>
                 </span>
               )}
-              <span>{item.text}</span>
             </div>
           );
         }
         if (item.kind === "activity_summary") {
-          // What it read or ran is not told; what it changed or answered for its owner is (decision 0220).
+          // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).
           if (!item.entries.some(({ kind }) => TOLD.has(kind))) return null;
           return <ActivitySummaryRow key={item.id} label={item.label} entries={item.entries} />;
         }

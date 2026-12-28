@@ -1,5 +1,5 @@
 // What a card of the Bot itself says: the words of a turn without an answer, and the one line of a settled card
-// (design decision 0220). Presentational, like review-view.ts.
+// (design decision 0225). Presentational, like review-view.ts.
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 import { canRetryTurn } from "./decision-card-schemas.ts";
 import type {
@@ -66,6 +66,17 @@ export function decisionCardLine(
   if (card.status === "pending" && card.kind !== "delivery") return undefined;
   if (card.status !== "answered")
     return { result: "No longer needed", note: card.staleReason ?? when };
+  // Two groups can ask for the same Task, and the source keeps the two lines apart (decision 0219).
+  if (card.kind === "question" && card.payload.proposal)
+    return {
+      result: chosen(card),
+      note: card.origin ? `\u2068${card.origin.sourceLabel}\u2069 \u00b7 ${when}` : when,
+    };
+  if (card.kind === "question" && card.answer?.source.kind === "chat_account")
+    return {
+      result: chosen(card),
+      note: `Answered via \u2068${card.answer.source.label}\u2069 \u00b7 ${when}`,
+    };
   const by = card.answeredBy?.trim();
   const elsewhere =
     by && by !== "You" && by.toLowerCase() !== currentDeviceLabel.trim().toLowerCase();

@@ -61,9 +61,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 1 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
-| platform=desk, place=chat / needsYou, state=open, asked=true / false | desktop | not-started | 0 |
-| platform=ios, place=chat / home, state=open, asked=true / false | ios | not-started | 0 |
-| platform=android, place=chat / home, state=open, asked=true / false | android | not-started | 0 |
+| platform=desk, place=chat / needsYou, state=open, asked=true / false | desktop | partial | 0 |
+| platform=ios, place=chat / home, state=open, asked=true / false | ios | partial | 0 |
+| platform=android, place=chat / home, state=open, asked=true / false | android | partial | 0 |
 
 State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/ReviewCard/`, 2×, not committed):
 

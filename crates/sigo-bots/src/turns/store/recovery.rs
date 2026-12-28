@@ -1,11 +1,11 @@
-use super::machine::{apply_effect_tx, load_bot_state_conn};
+use super::machine::{apply_effect_tx, load_conversation_state_conn};
 use super::{StartupRecoveryReport, StoreError, TurnStore};
 use crate::approval_text::{ApprovalText, mark_unreadable};
 use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_store::row_id;
-use sigo_types::id::{BotId, DecisionCardId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 
 /// The new version number makes the Host daemon refuse an answer to the old payload.
@@ -32,7 +32,7 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
         let mut stmt = conn.prepare(
             "SELECT c.id, c.payload_json, t.tool_name, t.args_json
              FROM bot_decision_cards c
-             JOIN bot_tool_idempotency t ON t.bot_id = c.scope_id AND t.card_id = c.id
+             JOIN bot_tool_idempotency t ON t.conversation_id = c.conversation_id AND t.card_id = c.id
              WHERE c.kind = 'guardrail' AND c.status = 'pending' AND t.status = 'parked'
                AND json_extract(c.payload_json, '$.fields') IS NULL
                AND json_extract(c.payload_json, '$.fullTextRequired') IS NULL",
@@ -62,17 +62,47 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
     Ok(())
 }
 
+/// Ending a conversation closes admission first. A crash before Stop can leave its turn
+/// queued, including a running Outside turn just requeued by the machine.
+fn stop_ended_turns(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
+    let turns: Vec<(BotId, TurnId)> = {
+        let mut stmt = conn.prepare(
+            "UPDATE bot_turns SET status = 'aborted', finished_at = ?1, updated_at = ?1
+             WHERE status = 'queued' AND conversation_id IN (
+                SELECT id FROM bot_conversations WHERE kind = 'outside' AND ended = 1
+             ) RETURNING bot_id, id",
+        )?;
+        let rows = stmt.query_map([now_ms], |row| Ok((row_id(row, 0)?, row_id(row, 1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (bot, turn) in turns {
+        super::append_conversation_item_tx(
+            conn,
+            &bot,
+            "system_notice",
+            Some(&turn),
+            &serde_json::json!({"kind": "system_notice", "code": "stopped", "text": "Stopped"}),
+            now_ms,
+            None,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
 impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
     /// Decisions come from the pure [`crate::turn_machine::reconcile_on_startup`] state machine;
-    /// this method only loads each Bot's durable state and applies the resulting atomic effects
+    /// this method only loads each conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
-    /// 2. Transitions every `running` / `compacting` turn to `interrupted`, marks every
+    /// 2. Requeues active Outside turns and eligible owner HTTP turns with chat input once.
+    ///    Interrupts other active owner turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
-    ///    `Error` DecisionCard naming any uncertain external actions.
-    /// 3. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
+    ///    `Error` DecisionCard for interrupted owner messages naming any uncertain external actions.
+    /// 3. Stops work left behind in ended Outside conversations.
+    /// 4. Preserves every `parked_decision` turn and its non-expired or settled DecisionCard intact.
     pub async fn reconcile_on_startup(
         &self,
         now_ms: i64,
@@ -85,9 +115,11 @@ impl TurnStore {
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
 
-                let bot_ids: Vec<BotId> = {
-                    let mut stmt =
-                        tx.prepare("SELECT id FROM bot_bots ORDER BY created_at ASC, id ASC")?;
+                let conversation_ids: Vec<ConversationId> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT c.id FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
+                            ORDER BY b.created_at ASC, c.id ASC",
+                    )?;
                     let rows = stmt.query_map([], |row| row_id(row, 0))?;
                     let mut ids = Vec::new();
                     for row in rows {
@@ -96,10 +128,13 @@ impl TurnStore {
                     ids
                 };
 
-                for bot_id in bot_ids {
-                    let Some(state) = load_bot_state_conn(&tx, &bot_id, &computer_name)? else {
+                for conversation_id in conversation_ids {
+                    let Some(state) =
+                        load_conversation_state_conn(&tx, &conversation_id, &computer_name)?
+                    else {
                         continue;
                     };
+                    let bot_id = state.bot_id.clone();
                     let effects = reconcile_machine(state, UnixMs(now_ms));
                     for effect in effects {
                         match &effect {
@@ -122,9 +157,13 @@ impl TurnStore {
                         }
                         apply_effect_tx(&tx, &effect)?;
                     }
+                    if conversation_id != ConversationId::owner(&bot_id) {
+                        super::outside::expire_idle_tx(&tx, &bot_id, &conversation_id, now_ms)?;
+                    }
                 }
 
-                let preserved_parked: Vec<sigo_types::id::TurnId> = {
+                stop_ended_turns(&tx, now_ms)?;
+                let preserved_parked: Vec<TurnId> = {
                     let mut stmt = tx.prepare(
                         "SELECT id FROM bot_turns
                      WHERE status = 'parked_decision'

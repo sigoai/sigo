@@ -15,7 +15,7 @@ import { useModelAccessOverview } from "./model-access-api.ts";
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 
 /**
- * What the Bot needs before it can answer (ModelNeededCard board, decisions 0122 and 0220). `Sign in` opens a terminal
+ * What the Bot needs before it can answer (ModelNeededCard board, decisions 0122 and 0225). `Sign in` opens a terminal
  * on the Bot's computer that runs the agent's own login command; the other ways lead to a page or to the settings.
  */
 export function BotModelFix({

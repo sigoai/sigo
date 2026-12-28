@@ -584,7 +584,7 @@ describe("The Model page (ADR-0070, decision 0137)", () => {
   });
 });
 
-describe("Model in Settings (decision 0220)", () => {
+describe("Model in Settings (decision 0225)", () => {
   const codexPlan = botModel({
     mode: "subscription_cli",
     provider: "codex-app-server",

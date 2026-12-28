@@ -6,6 +6,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { freshStart, localTask, native, sampleBot } from "../test/bot-chat.tsx";
+import { outsideTarget } from "../test/bot-outside.ts";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { nativeSheetFake } from "../test/trueSheetFake.ts";
@@ -33,6 +34,10 @@ vi.mock("../environment/relay.ts", () => ({
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({ useRefetchOnReadinessPush: () => undefined }));
 vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: "ConnectorsRow" }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
 vi.mock("./bot-model-section.tsx", () => ({ BotModelSection: "BotModelSection" }));
 
 afterEach(() => {
@@ -85,6 +90,10 @@ function open(props: Partial<BotHomeProps> = {}) {
         }}
         bot={sampleBot()}
         documents={[]}
+        outsideConversations={[]}
+        outsideTarget={undefined}
+        onOpenOutside={vi.fn()}
+        onTryAgain={vi.fn()}
         modelReadiness={undefined}
         freshStart={freshStart}
         onFreshStarted={vi.fn()}
@@ -248,6 +257,27 @@ describe("BotHome (IOSBotChat), Tasks", () => {
     act(() => byTestID(root, "bot-home-task-asks").props.onPress());
     await press(root, "Show in chat");
     expect(place.onShowInChat).toHaveBeenCalledExactlyOnceWith("asks");
+  });
+});
+
+describe("BotHome (IOSBotChat), what other people asked", () => {
+  it("lists their conversations in Knowledge, also one that the page was not told of", async () => {
+    const onOpenOutside = vi.fn();
+    const { root, back } = open({ onOpenOutside, outsideTarget: outsideTarget(sampleBot()) });
+    await press(root, "Settings");
+    act(() => byTestID(root, "bot-knowledge-open").props.onPress());
+    act(() => byTestID(root, "bot-knowledge-outside").props.onPress());
+    const list = () => byTestID(root, "bot-outside-list");
+    await act(() => vi.waitFor(() => expect(textOf(list())).toContain("Payout export")));
+    expect(textOf(list())).toContain("#eng (Telegram)");
+    act(() =>
+      list()
+        .queryAll(({ props }) => props.onPress !== undefined)[0]
+        ?.props.onPress(),
+    );
+    expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group");
+    back();
+    expect(shows(root, "bot-knowledge-outside")).toBe(true);
   });
 });
 

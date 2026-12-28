@@ -175,7 +175,7 @@ pub(super) fn decide_wait_for_connection(
             state,
             CONNECTOR_CARD_KIND,
             &wait.intent_hash,
-            wait.card_payload,
+            super::card_payload_for_turn(wait.card_payload, &tool_call.turn_id),
             None,
             now,
         )
@@ -274,16 +274,20 @@ fn answer_after_wait(card: &DecisionCardState) -> String {
 }
 
 impl BotDurableState {
-    /// The settled card about a connection that `turn` still waits on.
+    /// The settled card that `turn` still waits on.
     fn settled_wait(&self, turn: &TurnState) -> Option<&DecisionCardState> {
         if turn.progress.status != TurnStatus::ParkedDecision {
             return None;
         }
         let card = self.card(turn.progress.parked_card_id.as_ref()?)?;
-        (card.kind == CONNECTOR_CARD_KIND && card.status != CardStatus::Pending).then_some(card)
+        match card.kind.as_str() {
+            CONNECTOR_CARD_KIND if card.status != CardStatus::Pending => Some(card),
+            "guardrail" if card.status == CardStatus::Answered => Some(card),
+            _ => None,
+        }
     }
 
-    /// The oldest turn whose wait for a connection is over.
+    /// The oldest turn whose decision is settled.
     pub(crate) fn next_to_go_on(&self) -> Option<&TurnId> {
         self.turns
             .iter()
@@ -293,8 +297,8 @@ impl BotDurableState {
     }
 }
 
-/// Lets one turn go on after its wait: a call to the service runs from the start, and every other one
-/// gets its result here. A paused Bot keeps its turns parked.
+/// Claim the owner slot and either release the exact call or record its result. A paused Bot
+/// keeps its turns parked.
 pub(super) fn decide_go_on(
     state: &BotDurableState,
     turn_id: &TurnId,
@@ -313,6 +317,17 @@ pub(super) fn decide_go_on(
             bot_id: state.bot_id.clone(),
         });
     }
+    if state
+        .turns
+        .iter()
+        .any(|turn| turn.progress.status.holds_lease())
+    {
+        return Err(TurnError::InvalidTransition {
+            turn_id: turn_id.clone(),
+            from: turn.progress.status,
+            event: "GoOn while the conversation is busy",
+        });
+    }
     let mut progress = turn.progress.advance(TurnStatus::Running, now);
     progress.parked_card_id = None;
     let call = turn
@@ -321,15 +336,32 @@ pub(super) fn decide_go_on(
         .as_ref()
         .and_then(|id| state.tool_call(&state.bot_id, id));
     let granted = is_granted(card);
-    if granted && call.and_then(ConnectionWaitKind::of) == Some(ConnectionWaitKind::Call) {
+    let approved = card.kind == "guardrail" && decision(card) == Some("approve");
+    if approved
+        || (granted && call.and_then(ConnectionWaitKind::of) == Some(ConnectionWaitKind::Call))
+    {
         return Ok(vec![TurnEffect::GoOn {
             turn: progress,
             answered: None,
         }]);
     }
     progress.parked_call_id = None;
-    let text = answer_after_wait(card);
     let answered = call.map(|call| {
+        let declined = card.kind == "guardrail";
+        let text = if declined {
+            let note = card
+                .answer
+                .as_ref()
+                .and_then(|answer| answer.get("note"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|note| !note.is_empty())
+                .map(|note| format!(" ({note})"))
+                .unwrap_or_default();
+            format!("{} was declined by the user{note}.", call.tool_name)
+        } else {
+            answer_after_wait(card)
+        };
         let message = make_turn_message(
             state,
             turn_id,
@@ -337,7 +369,7 @@ pub(super) fn decide_go_on(
             Some(&call.tool_name),
             Some(&call.call_id),
             &text,
-            false,
+            declined && turn.progress.tainted,
             now,
         );
         let call = ToolCallState {

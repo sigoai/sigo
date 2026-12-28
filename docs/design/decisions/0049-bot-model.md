@@ -27,7 +27,7 @@ Before drawing the boards, we first need to settle the Bot's classification, ses
   - A local Bot's brain runs on the user's computer, hosted by Host daemon;
   - A cloud Bot's brain runs in the user's own cloud environment.
   - Conversation and code context never pass through the Sigo backend. When the local machine is offline, external events are queued by the relay.
-- **A Bot has only one session** (narrowed by [0068](./0068-workspace-bots.md): the session belongs to the owner of the bound computer). This follows Grok, with no side conversations.
+- **A Bot has one conversation with its owner.** Each outside thread has its own Outside conversation ([ADR-0105](../../adr/0105-outside-conversations.md), [0219](./0219-outside-conversations-are-read-in-bot-home.md)). The Bot page shows the owner's conversation and decisions. Bot home lists Outside conversations for reading. Each conversation has its own sequence, turn and model context.
 - **The unit of work has two layers:**
   - **Task**: visible to the user. It has a number (`#41`) and fields for title, source, description, status, questions waiting for your answer, delivery evidence, and PR.
   - **Run**: one Agent session, that is, the existing "worktree + terminal + agent". Its lifecycle belongs to core.
@@ -54,7 +54,7 @@ Before drawing the boards, we first need to settle the Bot's classification, ses
 
 - **Only one kind of Bot:** moving from local to cloud only requires migrating the whole Bot, not rebuilding it. This is also the paid entry point.
 - **The brain follows the environment:** this keeps the end-to-end encryption boundary intact. The cost is that a local Bot cannot chat in real time while offline. The interface states this cost clearly, and it is also a paid feature.
-- **Single session:** users do not have to choose "which conversation to speak in" before they start. Each task's context already lives in its own Run, so side conversations are not needed.
+- **One place to speak:** the owner can start typing on the Bot page. Outside transcripts open in Bot home, and the owner speaks in the original chat app.
 - **Two-layer model:** it meets the four conditions that call for splitting a layer in systems like this:
   1. one task corresponds to multiple executions;
   2. the task exists before execution starts;

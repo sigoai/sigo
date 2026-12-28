@@ -78,7 +78,7 @@ export interface NewBotDialogViewProps {
 }
 
 /**
- * New Bot (DeskBotNew board, decisions 0052 and 0220): a name to type, and two rows that are already answered. One
+ * New Bot (DeskBotNew board, decisions 0052 and 0225): a name to type, and two rows that are already answered. One
  * sentence says what they mean.
  */
 export function NewBotDialogView(props: NewBotDialogViewProps) {

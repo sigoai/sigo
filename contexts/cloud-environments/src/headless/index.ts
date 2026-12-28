@@ -198,7 +198,7 @@ export function resolveNewBotCreateDisabledReason(input: {
   return undefined;
 }
 
-/** What the answers in New Bot mean, in one sentence (decision 0220). */
+/** What the answers in New Bot mean, in one sentence (decision 0225). */
 export function newBotMeans(input: {
   readonly name: string;
   readonly runtime: "local" | "cloud";

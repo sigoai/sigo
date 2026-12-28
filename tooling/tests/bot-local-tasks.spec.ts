@@ -99,7 +99,7 @@ test("a result and a failure are answered from Needs you and settle in the conve
   test.setTimeout(180_000);
   await withTwoBrowsers(browser, async ({ env, root, botId, pages: [here, there] }) => {
     const state = join(root, "state");
-    seedPresentedTask(state, {
+    const task = seedPresentedTask(state, {
       botId,
       title: "Fix the login page",
       description: "- [ ] The button works in Safari\n- [ ] VoiceOver reads the label",
@@ -116,10 +116,14 @@ test("a result and a failure are answered from Needs you and settle in the conve
       said: "The tests need a database that is not here.",
     });
 
-    await there.goto(env.botHref(botId), { waitUntil: "domcontentloaded" });
+    const link = new URL(env.botHref(botId));
+    link.searchParams.set("decision", `task:${task.id}:r1`);
+    await there.goto(link.href, { waitUntil: "domcontentloaded" });
     const inChat = there.getByRole("region", { name: "Review: Fix the login page" });
     await expect(inChat).toContainText("VoiceOver reads the label", { timeout: 30_000 });
     await expect(inChat).toContainText("1 of 2 checked");
+    await expect(inChat).toBeInViewport();
+    await expect(there.locator("[data-linked-decision]")).toContainText("Fix the login page");
     const failure = there.getByRole("region", { name: /^Question, failed/ });
     await expect(failure).toContainText("The tests need a database that is not here.");
     await capture(there, "bot-local-tasks-conversation");
@@ -155,6 +159,11 @@ test("a result and a failure are answered from Needs you and settle in the conve
     await expect(
       there.getByRole("button", { name: /^Fix the login page.*Accepted on another device/ }),
     ).toBeVisible();
+
+    await expect(there.getByText("This decision has already been handled.")).toBeVisible();
+    link.searchParams.set("decision", `task:${task.id}:r2`);
+    await there.goto(link.href);
+    await expect(there.getByText("This decision could not be found.")).toBeVisible();
 
     // The failure is answered in the conversation, and the other browser loses its row.
     await failure.getByRole("button", { name: "Cancel Task\u2026" }).click();

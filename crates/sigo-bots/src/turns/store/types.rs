@@ -12,10 +12,16 @@ use sigo_types::id::{
 
 use crate::turns::taint::ToolEffect;
 
+pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
+    let id = format!("turn_{}", crate::turns::short_hex_12()).parse();
+    Ok(id.map_err(std::io::Error::other)?)
+}
+
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
     pub id: TurnId,
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     pub operation_id: OperationId,
     pub kind: String,
@@ -127,11 +133,26 @@ pub struct ToolIdempotencyRecord {
     pub updated_at: i64,
 }
 
+/// Display metadata from the conversation and the user item that prompted the decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionOrigin {
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub speaker: String,
+    pub title: String,
+    pub source_label: String,
+}
+
 /// Durable row in `bot_decision_cards` serialized directly to the contract `BotDecisionCardView`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCardView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<DecisionOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
     pub id: DecisionCardId,
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<TaskId>,
@@ -173,6 +194,7 @@ pub struct TurnMessageRecord {
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCursorRecord {
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     pub adapter: String,
     pub compaction_epoch: u32,
@@ -196,7 +218,15 @@ pub enum CliCursorResolution {
 
 /// Outcome of inserting a user turn with `operation_id` idempotency.
 #[derive(Debug, Clone)]
+pub enum UserTurnAdmission {
+    Accepted(Box<InsertUserTurnOutcome>),
+    Paused(String),
+    Unavailable,
+}
+
+#[derive(Debug, Clone)]
 pub struct InsertUserTurnOutcome {
+    pub reset: Option<BotConversationItem>,
     pub replayed: bool,
     pub turn: TurnRecord,
     pub user_item: BotConversationItem,
@@ -207,12 +237,15 @@ pub struct InsertUserTurnOutcome {
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub speaker: Option<String>,
     pub bot_id: BotId,
     pub turn_id: TurnId,
     pub operation_id: OperationId,
     pub display_text: String,
+    pub source: crate::MessageSource,
+    pub quote: Option<String>,
     pub prompt_text: String,
-    pub steered_turn_id: Option<TurnId>,
     pub tainted: bool,
     pub taint_source: Option<String>,
     pub reply_to_card_id: Option<DecisionCardId>,
@@ -260,7 +293,9 @@ pub enum AnswerCardOutcome {
     Answered {
         card: DecisionCardView,
         bot: BotSummary,
-        resumed_turn: Option<Box<ResumedParkedTurn>>,
+        resume_parked: bool,
+        place_question: Option<Box<OpenDecisionCardOutcome>>,
+        queued_answer: bool,
     },
     Rejected {
         reason: &'static str,
@@ -268,15 +303,6 @@ pub enum AnswerCardOutcome {
         card: Option<DecisionCardView>,
         bot: Option<BotSummary>,
     },
-}
-
-/// Information about a parked turn unlocked by settling its DecisionCard.
-#[derive(Debug, Clone)]
-pub struct ResumedParkedTurn {
-    pub turn: TurnRecord,
-    pub tool_call: ToolIdempotencyRecord,
-    pub approved: bool,
-    pub rejection_note: Option<String>,
 }
 
 /// Summary of startup crash recovery actions performed before accepting RPC traffic.
@@ -288,6 +314,7 @@ pub struct StartupRecoveryReport {
     pub expired_cards: Vec<DecisionCardId>,
 }
 
+#[derive(Debug, Clone)]
 pub struct OpenDecisionCardOutcome {
     pub created: bool,
     pub card: DecisionCardView,

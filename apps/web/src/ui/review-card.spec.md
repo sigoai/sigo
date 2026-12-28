@@ -5,7 +5,7 @@ component: apps/web/src/ui/review-card.tsx#ReviewCard
 
 # ReviewCard (Web)
 
-One Delivery revision of a Local Task, put before the owner: in the Bot conversation, opened from its row under `Needs you` in `Agents`, and on the phone's Home. Same content, order, words and buttons in all three. Board [ReviewCard](../../../../docs/design/ReviewCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), design decisions [0208](../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0220](../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+One Delivery revision of a Local Task, put before the owner: in the Bot conversation, opened from its row under `Needs you` in `Agents`, and on the phone's Home. Same content, order, words and buttons in all three. Board [ReviewCard](../../../../docs/design/ReviewCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), design decisions [0208](../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md) and [0225](../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 ## Structure
 

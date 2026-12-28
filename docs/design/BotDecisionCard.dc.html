@@ -136,7 +136,7 @@ class Component extends DCLogic {
     const agent = kind.startsWith('agent'), proposal = kind === 'proposal', asked = proposal || this.props.asked === true || this.props.asked === 'true';
     // chat, needsYou (opened from its row in Agents, over the page) or home (the phone), as on ReviewCard
     const place = this.props.place ?? 'chat';
-    // bare: it stands in the one card at the bottom of the conversation, above the message field (decision 0220). It has no frame of its own, says only what the page does not say yet, and has no button for words: they go in the field below
+    // bare: it stands in the one card at the bottom of the conversation, above the message field (decision 0225). It has no frame of its own, says only what the page does not say yet, and has no button for words: they go in the field below
     const bare = this.props.bare === true || this.props.bare === 'true';
     // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note was pressed, or the button of a failure that needs words. confirm: Cancel Task was pressed. offline: the computer that keeps the Task cannot be reached. notSent: the answer did not leave (rule A14). signingIn and notSignedIn: a connector card while its page is open in the browser, and when that ended without a sign-in. resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';

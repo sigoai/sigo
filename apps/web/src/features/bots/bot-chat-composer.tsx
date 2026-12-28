@@ -36,7 +36,7 @@ export interface BotChatComposerProps extends Omit<
 
 /**
  * The bottom of a Bot's conversation: one card with what is asked and the message field (DeskBotChat board, decision
- * 0220). What is written belongs to what is asked, and the field says so.
+ * 0225). What is written belongs to what is asked, and the field says so.
  */
 export function BotChatComposer({
   inputRef,

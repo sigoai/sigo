@@ -7,7 +7,7 @@ date: 2026-12-26
 
 # 0218 Connectors: one row for each sign-in, turned on in a Bot, ended in Settings
 
-> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Connectors of a Bot are a page of their own, behind one row in `Settings`.
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Connectors of a Bot are a page of their own, behind one row in `Settings`.
 
 > 2026-12-26, drawn after the owner accepted [ADR-0110](../../adr/0110-connectors.md). Boards: [`DeskBotConnectors`](../DeskBotConnectors.dc.html), [`DeskAddConnector`](../DeskAddConnector.dc.html), [`DeskConnectors`](../DeskConnectors.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html) (`view=connectors*`), [`BotDecisionCard`](../BotDecisionCard.dc.html) (`kind=reconnect | connect | turnOn`), [`DeskBotChat`](../DeskBotChat.dc.html), [`ConnectorMark`](../ConnectorMark.dc.html).
 

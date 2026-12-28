@@ -77,7 +77,14 @@ const review: LocalTask = {
   agentRequests: [],
 };
 /** A phone that has read `tasks`, whose computer never answers. */
-function showCards(tasks: readonly LocalTask[], { live = false, offline = false } = {}) {
+function showCards(
+  tasks: readonly LocalTask[],
+  {
+    live = false,
+    offline = false,
+    linked,
+  }: { live?: boolean; offline?: boolean; linked?: string } = {},
+) {
   const sent: unknown[] = [];
   const previews: LivePreviewTarget[] = [];
   const calls = { onOpenTask: vi.fn(), onRequestChanges: vi.fn(), onShowCard: vi.fn() };
@@ -105,9 +112,11 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
       <BotLocalTaskCards
         ref={handle}
         botName="Iris"
+        linked={linked}
         rows={[...now, ...notStarted]}
         tasks={{ ...local, target }}
         onOpenPreview={(preview) => previews.push(preview)}
+        onOpenOutside={vi.fn()}
         {...calls}
       />
     );
@@ -162,6 +171,16 @@ it("opens the changes as a page of their own", async () => {
   const [bar] = card.container.queryAll(({ type }) => type === "PageStack");
   act(() => bar?.props["header"].left[0].onPress());
   expect(card.container.queryAll(({ type }) => type === "ScreenModal")).toHaveLength(0);
+});
+
+it("reveals the result that a link leads to, once its place is known", () => {
+  const card = showCards([review], { linked: "t1:r1" });
+  const [all, one] = card.container.queryAll(({ props }) => props["onLayout"] !== undefined);
+  expect(card.onShowCard).not.toHaveBeenCalled();
+  act(() => one?.props["onLayout"]({ nativeEvent: { layout: { y: 120 } } }));
+  act(() => all?.props["onLayout"]({ nativeEvent: { layout: { height: 500 } } }));
+  expect(card.onShowCard).toHaveBeenCalledExactlyOnceWith(380);
+  expect(one?.props["className"]).toContain("border-accent");
 });
 
 it("opens the preview from a checklist item that nobody could verify", async () => {

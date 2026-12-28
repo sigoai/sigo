@@ -4,7 +4,7 @@ board: BotBlocks
 
 # BotBlocks
 
-What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0220](../../design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx` and `apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx`, with the views of `localTaskHome` in `@sigo/bots/contract`. The blocks of another Bot and of a Routine have nothing behind them yet.
 

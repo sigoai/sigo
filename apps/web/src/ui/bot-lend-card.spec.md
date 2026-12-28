@@ -5,7 +5,7 @@ component: apps/web/src/ui/bot-lend-card.tsx#LendTaskCard
 
 # BotLendCard
 
-What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../../../docs/design/BotLendCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), design decisions [0209](../../../../docs/design/decisions/0209-lent-terminals-stay-with-agents.md) and [0220](../../../../docs/design/decisions/0220-a-calm-bot-chat-and-two-pages.md).
+What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../../../docs/design/BotLendCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), design decisions [0209](../../../../docs/design/decisions/0209-lent-terminals-stay-with-agents.md) and [0225](../../../../docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
 
 ## Structure
 
@@ -32,7 +32,7 @@ What a Bot shows in its conversation about terminals it looks after: the ones it
 | ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `platform` | Web `LendProposalCard` and `LendTaskCard` (Desktop shows the same page), Mobile the same names | Separate Web, Desktop and Mobile components                                                                                                                              |
 | `state`    | `proposalView()`, `lendTaskView()` and `taskDetailsView()` of `@sigo/bots/contract`            | From the proposal, the Attempt and the Task. `draftWaits` is a draft that cannot be typed because the person has text in the field; `editConflict` is `version_conflict` |
-| `bare`     | `LendProposalCard`                                                                             | It has no other form: the proposal stands only in the card at the bottom of the conversation (decision 0220)                                                             |
+| `bare`     | `LendProposalCard`                                                                             | It has no other form: the proposal stands only in the card at the bottom of the conversation (decision 0225)                                                             |
 
 ## Tokens
 

@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:ff48e3d5cf04820e`
+- Source hash: `sha256:d9cdd2893c6b31d2`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled / hand-off / create-more / created / draft-restored / suggested / sub-task / label-picker | "filled" |
+| `state` | enum | blank / filled / assigned-bot / create-more / created / draft-restored / suggested / sub-task / label-picker | "filled" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -32,8 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-task, width=wide / narrow, platform=web | web | partial | 1 |
 | state=suggested / label-picker, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=suggested / label-picker, width=wide / narrow, platform=web | web | partial | 1 |
-| state=hand-off / created, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=hand-off / created, platform=web, width=wide | web | not-started | 0 |
+| state=assigned-bot / created, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=assigned-bot / created, platform=web, width=wide | web | not-started | 0 |
 | state=create-more, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=create-more, platform=web, width=wide | web | not-started | 0 |
 
@@ -77,12 +77,12 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 | platform=web, state=label-picker, width=wide | light | `DeskNewTask/platform-web__state-label-picker__width-wide.light.png` |
 | platform=web, state=label-picker, width=narrow | dark | `DeskNewTask/platform-web__state-label-picker__width-narrow.dark.png` |
 | platform=web, state=label-picker, width=narrow | light | `DeskNewTask/platform-web__state-label-picker__width-narrow.light.png` |
-| platform=desktop, state=hand-off, width=wide | dark | `DeskNewTask/platform-desktop__state-hand-off__width-wide.dark.png` |
-| platform=desktop, state=hand-off, width=wide | light | `DeskNewTask/platform-desktop__state-hand-off__width-wide.light.png` |
+| platform=desktop, state=assigned-bot, width=wide | dark | `DeskNewTask/platform-desktop__state-assigned-bot__width-wide.dark.png` |
+| platform=desktop, state=assigned-bot, width=wide | light | `DeskNewTask/platform-desktop__state-assigned-bot__width-wide.light.png` |
 | platform=desktop, state=created, width=wide | dark | `DeskNewTask/platform-desktop__state-created__width-wide.dark.png` |
 | platform=desktop, state=created, width=wide | light | `DeskNewTask/platform-desktop__state-created__width-wide.light.png` |
-| platform=web, state=hand-off, width=wide | dark | `DeskNewTask/platform-web__state-hand-off__width-wide.dark.png` |
-| platform=web, state=hand-off, width=wide | light | `DeskNewTask/platform-web__state-hand-off__width-wide.light.png` |
+| platform=web, state=assigned-bot, width=wide | dark | `DeskNewTask/platform-web__state-assigned-bot__width-wide.dark.png` |
+| platform=web, state=assigned-bot, width=wide | light | `DeskNewTask/platform-web__state-assigned-bot__width-wide.light.png` |
 | platform=web, state=created, width=wide | dark | `DeskNewTask/platform-web__state-created__width-wide.dark.png` |
 | platform=web, state=created, width=wide | light | `DeskNewTask/platform-web__state-created__width-wide.light.png` |
 | platform=desktop, state=create-more, width=wide | dark | `DeskNewTask/platform-desktop__state-create-more__width-wide.dark.png` |
@@ -95,7 +95,6 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 - **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{behind}}, width={{width}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{target.who}}, letter={{target.letter}}, size=18)
 
 ## Token
 
@@ -146,13 +145,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{picker}}`
         - component **LabelPicker**
     - footer
-      - “Hand it to”
-      - button aria-expanded=“false” type=“button”
-        - if `{{target}}`
-          - component **MarkIcon**
-        - “{{targetName}}”
-        - svg
-      - “{{targetNote}}”
+      - “{{startNote}}”
       - button type=“button” “Cancel”
       - button type=“button”
         - “{{submit}}”
@@ -184,7 +177,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add details, or a list of what done looks like”
 - “Facts”
 - “Add the label {{l.name}}”
-- “Hand it to”
 - “Cancel”
 - “⌘⏎”
 - “Other ways to create”
@@ -211,7 +203,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout”
 - “Safari”
 - “, not set”
-- “Owner”
+- “Assignee”
+- “Unassigned”
+- “M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0”
+- “Iris”
 - “Mei”
 - “Priority”
 - “M3 13v-3M8 13V7M13 13V3”
@@ -236,8 +231,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Chrome and Firefox behave as before”
 - “VoiceOver reads the button label and the price”
 - “Copy”
-- “Iris”
-- “Nobody yet”
-- “Starts at once”
+- “Iris starts at once on the Cloud computer”
 - “Create and start”
 - “Create”

@@ -436,6 +436,7 @@ test.describe("Bots (SIGO-370)", () => {
       const owner = await localEnv.owner();
       const sendRes = await owner("/api/bots/message", {
         botId,
+        conversationId: botId,
         text: "Ping from another device",
         operationId: "op_multi_device_1",
       });

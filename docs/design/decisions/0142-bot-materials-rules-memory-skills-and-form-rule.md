@@ -7,7 +7,7 @@ date: 2026-12-15
 
 # 0142 Bot home Materials: Rules and Memory rows with a document view, Skills grouped by source with a Switch, a skill detail and an Import skill view, and one form rule for Bot home and Settings
 
-> Amended by [0220](./0220-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Rules, Memory and Skills are rows in `Settings`; Materials is gone. Their own pages hold.
+> Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Rules, Memory and Skills are rows in `Settings`; Materials is gone. Their own pages hold.
 
 > 2026-12-15, asked for by the owner: rules, memory and skills stay in Bot home's **Materials** tab (not in the gear's Settings), and their configuration should be clear. Board: [DeskBotMaterials](../DeskBotMaterials.dc.html) (`view` list | rules | memory | skill | skillOfficial | skillUntrusted | import | importError, `focus`); [DeskBotChat](../DeskBotChat.dc.html) `panel=materials` imports its list. Revises [0137](./0137-bot-home-card-and-settings-forms.md) (field shape) and [0133](./0133-unified-flat-right-rail-and-bot-home.md) (document editor title). Terms follow GLOSSARY **Bot home**, **Soul**, **Bot memory**, **Skill**, **Official skill** and **Skill catalog**.
 

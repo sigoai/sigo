@@ -23,7 +23,7 @@ import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-pa
 export const RevealConversationContext = createContext<() => void>(() => undefined);
 
 /**
- * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0220): the conversation, and Bot home beside it
+ * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0225): the conversation, and Bot home beside it
  * or, while the page leaves the conversation less than 480px, over it. `Tasks` and `Settings` in the title row open it,
  * and a second press closes it. It needs nothing from the shell around it.
  */

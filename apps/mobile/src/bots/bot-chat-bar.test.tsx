@@ -42,6 +42,10 @@ vi.mock("./bot-lend-cards.tsx", () => ({
 vi.mock("./connectors/use-connector-cards.tsx", () => ({
   useConnectorCards: () => ({ render: () => null, sheet: null }),
 }));
+vi.mock("./chat-apps-page.tsx", () => ({
+  ChatAppsPage: "ChatAppsPage",
+  ChatAppsRow: "ChatAppsRow",
+}));
 vi.mock("./bot-home-settings.tsx", () => ({
   BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
@@ -85,6 +89,7 @@ const CREATED: readonly BotConversationItem[] = [
     kind: "system_notice",
     id: "n-1",
     botId: "iris",
+    conversationId: "iris",
     seq: 1,
     code: "created",
     text: "Just created \u00b7 running on MacBook Pro",
@@ -94,6 +99,7 @@ const CREATED: readonly BotConversationItem[] = [
     kind: "assistant_message",
     id: "a-1",
     botId: "iris",
+    conversationId: "iris",
     turnId: "t-open",
     seq: 2,
     parts: [{ id: "reply", kind: "text", text: "I am Iris. What should I take on?" }],
@@ -180,8 +186,10 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     );
     const said: BotConversationItem = {
       kind: "user_message",
+      source: { kind: "chat_account", label: "\u05d0\u05d1 (Chat)" },
       id: "u-1",
       botId: "iris",
+      conversationId: "iris",
       seq: 3,
       turnId: "t-1",
       text: "Go on",
@@ -190,6 +198,8 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     };
     conversation.current = botConversation({ state: { items: [...CREATED, said] } });
     const root = render(inBar());
+    // The name of the app comes from outside, so its direction stays its own.
+    expect(textOf(root.container)).toContain("via \u2068\u05d0\u05d1 (Chat)\u2069");
     const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks and Settings");
     act(() => (more?.type === "button" ? more.onPress() : undefined));
     act(() => byTestID(root, "bot-home-tab-settings").props.onPress());

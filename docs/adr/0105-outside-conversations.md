@@ -55,6 +55,16 @@ An `Answer only` group could therefore ask for what is on the computer.
 - **Each adapter proves it by a test with the real CLI,** and states in code whether it is isolated. An older version than the one that was tried counts as not isolated. A newer one is accepted, because these CLIs update themselves; so the first use of a tool that is not Sigo's ends the turn, and nothing of its answer is kept or sent.
 - **An Outside turn starts only on an isolated model:** an API model, or a CLI whose adapter is proven. Otherwise the port refuses, and the owner is told to choose another model for the Bot. The Bot conversation goes on as it does today.
 
+**SIGO-1387 verification.** The disposable home had no login, so no signed-in turn or genuine resume completed. Claude Code connected to the Sigo bridge and listed its one fixture tool before authentication failed. Codex reached the login check in both modes. Antigravity's print adapter has no bridge integration. See [ADR-0032](./0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md) for the launch restrictions and probe details.
+
+| CLI tried           | Isolation | Minimum verified version |
+| ------------------- | --------- | ------------------------ |
+| Codex 0.180.0       | Unproven  | None                     |
+| Claude Code 2.1.358 | Unproven  | None                     |
+| Antigravity 1.6.4   | Unproven  | None                     |
+
+The Outside port must refuse all three until a signed-in probe establishes a minimum version. The Bot conversation still accepts them.
+
 ### What a conversation owns, and what the Bot owns (P2)
 
 | Owned by each conversation          | Owned by the Bot, shared by its conversations                                  |
@@ -115,4 +125,4 @@ Both begin after the Connectors work of [ADR-0110](./0110-connectors.md) is on `
 
 - **How many turns of one Bot may run at once.** Proposed: 4, of which Outside conversations take at most 3, with further ones waiting in order. Not measured. Attempts have their own limit (SIGO-1320: three dispatched per computer).
 - **How long an idle Outside conversation is kept.** Proposed: its transcript stays, and its context is dropped after 30 days without a message.
-- **Whether a subscription CLI allows several sessions of one account at once** on every supported agent. Where one does not, that Bot's conversations take turns.
+- **Same-account CLI concurrency (SIGO-1339).** On 2026-12-28, two simultaneous print/exec invocations per CLI shared a disposable, logged-out home with network and Keychain access denied. Codex 0.180.0 and Claude Code 2.1.358 both reported missing login. Antigravity 1.6.4 failed both launches. These probes did not establish signed-in session concurrency. All three use a single slot per Bot until signed-in tests establish support. The separate isolation requirement above still applies.

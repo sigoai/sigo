@@ -131,6 +131,7 @@ export const safeAreaMock = () => ({
 export function sampleBot(overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id: "iris",
+    ownerConversationId: "iris",
     environmentId: "env-mac",
     name: "Iris",
     preset: "issue-to-pr",
@@ -199,6 +200,7 @@ export function approvalCard(
   return {
     id,
     botId: "iris",
+    conversationId: "iris",
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -221,6 +223,7 @@ export function questionCard(
   return {
     id,
     botId: "iris",
+    conversationId: "iris",
     kind: "question",
     status: "pending",
     version: 1,
@@ -229,6 +232,7 @@ export function questionCard(
     payload: {
       title: "Safari payment button",
       prompt: "Also fix Chrome?",
+      answerableOn: "trusted_device",
       options: [
         { key: "1", label: "Fix together" },
         { key: "2", label: "Ignore for now" },
@@ -260,6 +264,7 @@ export function botConversation({
       bot: sampleBot(),
       items: [],
       documents: [],
+      outsideConversations: [],
       decisionCards: [],
       activeTurn: null,
       deleted: false,

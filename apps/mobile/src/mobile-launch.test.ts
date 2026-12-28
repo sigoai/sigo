@@ -21,6 +21,31 @@ const pairLink = `sigo://add?${new URLSearchParams({
   n: "3",
 }).toString()}`;
 
+it("preserves the opaque decision from a linked service across a signed-out launch", () => {
+  const href =
+    "https://bots.example.org:8443/computers/01234567-89ab-cdef-0123-456789abcdef/bots/iris?decision=task%3At1%3Arequest%3AQ+%2B%26%23%2F%E9%9B%AA";
+  expect(resolveMobileLaunch(href, false, undefined).destination).toEqual({
+    kind: "decision",
+    origin: "https://bots.example.org:8443",
+    ref: { environmentId: "01234567-89ab-cdef-0123-456789abcdef", botId: "iris" },
+    decision: "task:t1:request:Q +&#/雪",
+  });
+  for (const invalid of [
+    href + "&decision=another",
+    href + "&service=https://elsewhere.example",
+    href + "#extra",
+    href.replace("https:", "http:"),
+    href.replace("https://", "https://user@"),
+    href.replace("/iris?", "/../iris?"),
+    href.replace("iris?", "i?"),
+    href.replace("task%3At1", "%00"),
+    href.replace("task%3At1", "%FF"),
+    href.replace("task%3At1", "雪".repeat(43)),
+  ]) {
+    expect(resolveMobileLaunch(invalid, false, service).destination).toBeUndefined();
+  }
+});
+
 it("leaves destination empty on ordinary cold start and push notification launches", () => {
   expect(resolveMobileLaunch(null, false, service)).toEqual({
     destination: undefined,

@@ -1,4 +1,4 @@
-// `Settings` and `Knowledge` of a Bot (IOSBotChat `settings|knowledge`, decision 0220): each row is a word with its
+// `Settings` and `Knowledge` of a Bot (IOSBotChat `settings|knowledge`, decision 0225): each row is a word with its
 // answer, and under them what to do with the Bot itself.
 import {
   ANSWERING_TITLE,
@@ -7,6 +7,7 @@ import {
   type BotDocument,
   type BotModelReadiness,
   type BotSummary,
+  type OutsideConversation,
 } from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
 import {
@@ -22,6 +23,7 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import { SettingsGroup, SettingsRow, useConfirmDestructive, useSheet } from "../ui/index.ts";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 import { HomeProblem, HomeText } from "./bot-home-parts.tsx";
+import { ChatAppsRow } from "./chat-apps-page.tsx";
 import { ConnectorsRow, type ConnectorsTarget } from "./connectors/connectors-sheet.tsx";
 import type { BotHomeView } from "./use-bot-home.ts";
 import { useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
@@ -30,11 +32,14 @@ export interface BotHomeSettingsProps {
   readonly place: Omit<ConnectorsTarget, "bot">;
   readonly bot: BotSummary;
   readonly documents: readonly BotDocument[];
+  /** What other people asked the Bot in a chat app. */
+  readonly outsideConversations: readonly OutsideConversation[];
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
   readonly onTogglePause: () => Promise<void>;
   readonly onDeleteBot: () => Promise<void>;
+  readonly onTryAgain: () => void;
   readonly onOpen: (view: BotHomeView) => void;
 }
 
@@ -79,6 +84,7 @@ export function BotHomeSettings({
           onPress={() => onOpen({ page: "asks" })}
         />
         <ConnectorsRow {...place} bot={bot} />
+        <ChatAppsRow place={place} bot={bot} onOpen={() => onOpen({ page: "chatApps" })} />
         <SettingsRow
           testID="bot-knowledge-open"
           accessibilityRole="button"
@@ -167,8 +173,9 @@ function ModelRow({
 export function BotHomeKnowledge({
   bot,
   documents,
+  outsideConversations,
   onOpen,
-}: Pick<BotHomeSettingsProps, "bot" | "documents" | "onOpen">) {
+}: Pick<BotHomeSettingsProps, "bot" | "documents" | "outsideConversations" | "onOpen">) {
   const rows = [
     { page: "rules", label: "Rules", about: "What you always want", count: countRules(documents) },
     {
@@ -176,6 +183,12 @@ export function BotHomeKnowledge({
       label: "Memory",
       about: `What ${bot.name} learned by itself`,
       count: bot.memoryNoteCount,
+    },
+    {
+      page: "outside",
+      label: "Outside conversations",
+      about: "What people asked in chat apps",
+      count: outsideConversations.length,
     },
   ] as const;
   return (
