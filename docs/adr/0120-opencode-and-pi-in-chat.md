@@ -17,7 +17,7 @@ Measured with OpenCode 2.5.1 and Pi 1.5.2, with a local model that only pretends
 ### Which conversation
 
 - **OpenCode** keeps every session of the computer in one SQLite database. Its terminal title is the session's title, cut after 37 characters, and core knows the session's id while it works. A session of the terminal's folder with that title is the one. When two have it and none works, Chat says so and names `/rename`: a guess could show the wrong conversation.
-- **Pi** names nothing outside. Sigo starts it with one small extension (`pi -e <file>`) that writes the session, its file, the models and the commands to a report in Sigo's state folder. The person's Pi settings are not touched. The report holds the process id, so a second Pi in the same terminal is not taken for the first. The `+` menu, the New terminal dialog and the Web menu all start it this way: a command that is only the name of an agent is that agent ([decision 0226](../design/decisions/0226-every-agent-in-new-terminal.md)). A Pi that somebody started by hand in a shell has no Chat, and Chat says why.
+- **Pi** names nothing outside. Sigo starts it with one small extension (`pi -e <file>`) that writes the session, its file, the models and the commands to a report in Sigo's state folder. The person's Pi settings are not touched. The report holds the process id, so a second Pi in the same terminal is not taken for the first. The `+` menu, the New terminal dialog and the Web menu all start it this way: a command that is only the name of an agent is that agent ([decision 0228](../design/decisions/0228-every-agent-in-new-terminal.md)). A Pi that somebody started by hand in a shell has no Chat, and Chat says why.
 
 ### What is in it
 

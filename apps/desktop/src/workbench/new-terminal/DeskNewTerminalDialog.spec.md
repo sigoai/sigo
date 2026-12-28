@@ -11,7 +11,7 @@ Starts an agent or a shell in a Space ([DeskNewTerminal.dc.html](../../../../../
 ## Structure
 
 - `Dialog` of 480px with `DialogBody`: the title, the fields, one line above the buttons when it did not start, then `Cancel` and the filled button, `Start` and the name of the agent.
-- **Start**: Claude Code, Codex, OpenCode, Antigravity, Pi and No agent, three in a row (decision [0226](../../../../../docs/design/decisions/0226-every-agent-in-new-terminal.md)). What was used last is chosen already. One that is not installed cannot be chosen, and one line under them says which.
+- **Start**: Claude Code, Codex, OpenCode, Antigravity, Pi and No agent, three in a row (decision [0228](../../../../../docs/design/decisions/0228-every-agent-in-new-terminal.md)). What was used last is chosen already. One that is not installed cannot be chosen, and one line under them says which.
 - **Where**: a native menu of computers and Spaces, and last `New worktree of <Space>…`.
 - **Options**, closed at first: a name, a command, and where the terminal goes.
 
