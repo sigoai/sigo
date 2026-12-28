@@ -208,7 +208,7 @@ impl Attempts {
         conn.execute(
             "INSERT INTO bot_kept_worktrees (attempt_id, directory, reason, base, changes,
                 content_token, kept_at)
-             VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (attempt_id) DO UPDATE SET reason = excluded.reason,
                 changes = excluded.changes, content_token = excluded.content_token",
             params![

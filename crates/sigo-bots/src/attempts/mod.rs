@@ -118,6 +118,7 @@ pub enum AttemptsError {
 impl From<LocalTaskError> for AttemptsError {
     fn from(error: LocalTaskError) -> Self {
         match error {
+            LocalTaskError::NotFound => Self::NotFound,
             LocalTaskError::Unreadable { task, what, source } => {
                 Self::Unreadable { task, what, source }
             }
