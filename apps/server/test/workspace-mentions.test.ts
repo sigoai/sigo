@@ -1,0 +1,193 @@
+import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+  workspaceInboxOutputSchema,
+  workspaceSyncRpcBasePath,
+} from "@sigo/workspaces/contract";
+import { expect, onTestFinished, test } from "vitest";
+
+import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
+import { startService } from "./service.ts";
+import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
+
+// Who waits for a person, as their account Inbox says it on every device (ADR-0112), through the built API
+// Worker with its real store, alarm and D1.
+
+const SECRET = "the launch code is 4711";
+
+async function setup() {
+  const service = await startService({ email: "recording" });
+  onTestFinished(() => service.dispose());
+  const d1 = await service.d1();
+  const people = {
+    ada: await createTestAccount(d1, { name: "Ada", email: "ada@example.com" }),
+    bea: await createTestAccount(d1, { name: "Bea", email: "bea@example.com" }),
+    cem: await createTestAccount(d1, { name: "Cem", email: "cem@example.com" }),
+  };
+  const { ada, bea, cem } = people;
+  const open = async (key: string, name: string) => {
+    const workspace = await createWorkspaceViaApi(service, bea.sessionToken, { key, name });
+    for (const { sessionToken } of [ada, cem])
+      await joinMemberViaInviteLink(service, bea.sessionToken, sessionToken, workspace.id);
+    return workspace;
+  };
+  const request = (account: TestAccount, method: string, path: string, body?: object) =>
+    service.fetch(path, {
+      method,
+      headers: {
+        Origin: "https://web.test",
+        Authorization: `Bearer ${account.sessionToken}`,
+        "Content-Type": "application/json",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  const send = async (account: TestAccount, workspaceId: string, type: string, payload: object) => {
+    const mutationId = crypto.randomUUID();
+    const response = await request(
+      account,
+      "POST",
+      `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
+      { json: { mutationId, type: `tasks.${type}`, payload } },
+    );
+    expect(response.status, `tasks.${type}`).toBe(200);
+  };
+  const inbox = async (token: string) => {
+    const response = await service.fetch("/v1/workspaces/inbox", {
+      headers: { Origin: "https://web.test", Authorization: `Bearer ${token}` },
+    });
+    expect(response.status).toBe(200);
+    return workspaceInboxOutputSchema.strict().parse(await response.json());
+  };
+  /** All that D1 keeps about who waits. */
+  const stored = async () =>
+    JSON.stringify(
+      (await d1.prepare("SELECT * FROM workspace_mention_summaries ORDER BY account_id").all())
+        .results,
+    );
+  const mention = (account: TestAccount, workspaceId: string, id: string, more: object = {}) =>
+    send(bea, workspaceId, "postComment", {
+      id,
+      taskId: "task",
+      body: `[@You](sigo://member/${account.accountId}) ${SECRET}`,
+      ...more,
+    });
+  const payments = await open("PAY", "Payments");
+  await send(bea, payments.id, "create", { id: "task", title: "Pay suppliers" });
+  return { ...people, service, d1, open, request, send, inbox, stored, mention, payments };
+}
+
+test("tells a person on every device who waits in each Workspace, and nobody else", async () => {
+  const s = await setup();
+  const { ada, bea, cem, payments } = s;
+  await s.mention(ada, payments.id, "first");
+  await expect.poll(() => s.inbox(ada.sessionToken)).toHaveProperty("mentions");
+  const crit = await s.open("CRIT", "Design Crit");
+  await s.send(bea, crit.id, "create", { id: "task", title: "Pick a color" });
+  await s.mention(ada, crit.id, "second", { via: "Codex" });
+
+  const phone = await createTestSession(s.d1, ada.accountId);
+  await expect.poll(async () => (await s.inbox(phone)).mentions?.length).toBe(2);
+  const said = await s.inbox(phone);
+  const { items, mentions } = said;
+  // An installed app that does not know them still reads the rest.
+  const installed = workspaceInboxOutputSchema.omit({ mentions: true });
+  expect(installed.parse(said)).toEqual({ items: [], notifications: [] });
+  expect(items).toEqual([]);
+  expect(mentions).toMatchObject([
+    {
+      workspace: { id: payments.id, name: "Payments", color: "tile-1" },
+      taskKey: "PAY-1",
+      taskTitle: "Pay suppliers",
+      commentId: "first",
+      actorName: "Bea",
+      via: null,
+      excerpt: `@You ${SECRET}`,
+    },
+    { workspace: { name: "Design Crit" }, taskKey: "CRIT-1", via: "Codex" },
+  ]);
+  for (const other of [bea, cem])
+    expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
+
+  // Reading on one device settles it on all.
+  await s.send(ada, payments.id, "markUpdatesRead", { taskIds: ["task"], through: 1_000 });
+  await expect
+    .poll(async () => (await s.inbox(phone)).mentions?.map(({ taskKey }) => taskKey))
+    .toEqual(["CRIT-1"]);
+  await s.send(ada, crit.id, "postComment", { id: "reply", threadId: "second", body: "Red" });
+  await expect.poll(async () => (await s.inbox(phone)).mentions).toBeUndefined();
+  expect(await s.stored()).not.toContain(SECRET);
+});
+
+test("posts a comment while D1 cannot be written, and tells of it once it can", async () => {
+  const s = await setup();
+  const { ada, payments } = s;
+  await s.d1.prepare("ALTER TABLE workspace_mention_summaries RENAME TO away").run();
+  await s.mention(ada, payments.id, "first");
+  await s.send(ada, payments.id, "update", { id: "task", title: "Pay all suppliers" });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await s.d1.prepare("ALTER TABLE away RENAME TO workspace_mention_summaries").run();
+  expect(await s.stored()).toBe("[]");
+  // The alarm of the store comes back by itself. Nobody writes anything in between.
+  await expect
+    .poll(async () => (await s.inbox(ada.sessionToken)).mentions?.[0]?.taskTitle, {
+      timeout: 45_000,
+      interval: 500,
+    })
+    .toBe("Pay all suppliers");
+}, 60_000);
+
+test("forgets the text of what is taken back, in D1 too", async () => {
+  const s = await setup();
+  const { ada, bea, cem, payments } = s;
+  const waits = () => expect.poll(() => s.stored()).toContain(SECRET);
+  const gone = async () => {
+    await expect.poll(() => s.stored()).not.toContain(SECRET);
+    expect((await s.inbox(ada.sessionToken)).mentions).toBeUndefined();
+  };
+  await s.mention(ada, payments.id, "edited");
+  await waits();
+  await s.send(bea, payments.id, "editComment", { id: "edited", body: "Never mind" });
+  await gone();
+  await s.mention(ada, payments.id, "deleted");
+  await waits();
+  await s.send(bea, payments.id, "deleteComment", { id: "deleted" });
+  await gone();
+  await s.mention(ada, payments.id, "with-task");
+  await waits();
+  await s.send(bea, payments.id, "delete", { id: "task" });
+  await gone();
+  await s.send(bea, payments.id, "restore", { id: "task" });
+  await waits();
+
+  // In the same write as the departure, whatever the store does afterwards.
+  const left = await s.request(ada, "POST", `/v1/workspaces/${payments.id}/leave`, {});
+  expect(left.status).toBe(200);
+  expect(await s.stored()).not.toContain(ada.accountId);
+  await s.mention(cem, payments.id, "for-cem");
+  await waits();
+  const path = `/v1/workspaces/${payments.id}`;
+  const removed = await s.request(bea, "DELETE", `${path}/members/${cem.accountId}`, {});
+  expect(removed.status).toBe(200);
+  expect(await s.stored()).not.toContain(SECRET);
+});
+
+test("a deleted Workspace waits for nobody, until it is restored", async () => {
+  const s = await setup();
+  const { ada, bea, payments } = s;
+  await s.mention(ada, payments.id, "first");
+  await expect.poll(() => s.stored()).toContain(SECRET);
+  const path = `/v1/workspaces/${payments.id}`;
+  const { version } = payments;
+  expect((await s.request(bea, "DELETE", path, { version })).status).toBe(200);
+  expect(await s.stored()).toBe("[]");
+  expect((await s.inbox(ada.sessionToken)).mentions).toBeUndefined();
+  expect((await s.request(bea, "POST", `${path}/restore`)).status).toBe(200);
+  await expect
+    .poll(async () => (await s.inbox(ada.sessionToken)).mentions)
+    .toMatchObject([{ commentId: "first" }]);
+
+  const deleted = await s.request(ada, "POST", "/api/auth/delete-user", {});
+  expect(deleted.status).toBe(200);
+  await expect.poll(() => s.stored()).not.toContain(ada.accountId);
+});

@@ -2431,7 +2431,7 @@ export interface SidebarBotsSliceVm {
   pausedBots: (SidebarBotItemSliceVm)[];
   hiddenBotIds: (string)[];
   newBotRoute: string;
-  hasWorkspacesEntry: boolean;
+  mentionWaiting: boolean;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
   footerAttentionDot: boolean;
   explainer: SidebarExplainerVm;

@@ -52,7 +52,7 @@ export type TaskNews = z.infer<typeof taskNewsSchema>;
 
 export const taskUpdateSchema: z.ZodObject<{
   id: z.ZodString;
-  mentionsYou: z.ZodBoolean;
+  mentionedAt: z.ZodNullable<z.ZodNumber>;
   news: typeof taskNewsSchema;
   at: z.ZodNumber;
   firstCommentId: z.ZodNullable<z.ZodString>;
@@ -60,7 +60,8 @@ export const taskUpdateSchema: z.ZodObject<{
 }> = z.object({
   /** The Task. */
   id: taskIdSchema,
-  mentionsYou: z.boolean(),
+  /** Since when somebody waits who named the person. Null when nobody does. */
+  mentionedAt: z.number().int().nonnegative().nullable(),
   news: taskNewsSchema,
   /** When the news came. */
   at: z.number().int().nonnegative(),
@@ -91,7 +92,7 @@ export function isTaskUpdate(raw: unknown): raw is TaskUpdate {
   return (
     isRecord(raw) &&
     isId(raw["id"]) &&
-    typeof raw["mentionsYou"] === "boolean" &&
+    (raw["mentionedAt"] === null || isCount(raw["mentionedAt"])) &&
     isCount(raw["at"]) &&
     isCount(raw["through"]) &&
     raw["through"] > 0 &&

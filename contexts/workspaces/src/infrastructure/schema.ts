@@ -305,6 +305,33 @@ export const accountNotifications: Table<
 );
 
 /**
+ * Who waits for a person in a Workspace, published by its `WorkspaceStore`, which stays the authority
+ * (ADR-0112). `mention` is the JSON of the longest wait, null once nobody waits. The row then keeps its
+ * `revision`, so that an older write that arrives late changes nothing.
+ */
+export const workspaceMentionSummaries: Table<
+  "workspace_mention_summaries",
+  {
+    workspaceId: NotNull<Text<"workspace_id">>;
+    accountId: NotNull<Text<"account_id">>;
+    revision: NotNull<Int<"revision">>;
+    mention: Text<"mention">;
+  }
+> = sqliteTable(
+  "workspace_mention_summaries",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    accountId: text("account_id").notNull(),
+    revision: integer("revision").notNull(),
+    mention: text("mention"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.accountId] }),
+    index("workspace_mention_summaries_account_idx").on(table.accountId),
+  ],
+);
+
+/**
  * Non-member requests to join a Workspace (ADR-0052, SIGO-589). At most one pending request exists per
  * `(workspace_id, account_id)` at a time (partial unique index), and callers may request at most once per Workspace per 24h.
  * Pending requests are derived directly into Inbox `Needs you` for everyone who may invite, and resolve everywhere

@@ -747,7 +747,8 @@ pub struct SidebarBotsSlice {
     pub hidden_bot_ids: Vec<BotId>,
     /// Web surface route that opens New Bot on this computer.
     pub new_bot_route: String,
-    pub has_workspaces_entry: bool,
+    /// Somebody who mentioned the person waits in a Workspace. Ordinary updates never set it.
+    pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSlice>,
     pub explainer_entry_visible: bool,
     pub explainer_count: u32,

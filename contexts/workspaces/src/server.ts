@@ -26,6 +26,7 @@ export {
   workspacesRouter,
   type WorkspacesContext,
 } from "./application/workspaces-router.ts";
+export { writeMentionSummaries } from "./infrastructure/mention-summary-store.ts";
 export { readWorkspaceRosterSnapshot } from "./infrastructure/roster-store.ts";
 export {
   listAccountWorkspaceInbox,

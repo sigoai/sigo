@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | desktop | not-started | 0 |
 | platform=web, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | web | not-started | 0 |
-| state=mention, platform=desktop | desktop | not-started | 0 |
-| state=mention, platform=web | web | not-started | 0 |
+| state=mention, platform=desktop | desktop | partial | 2 |
+| state=mention, platform=web | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/design/export/DeskWorkspaceWaiting/`, 2×, not committed):
 

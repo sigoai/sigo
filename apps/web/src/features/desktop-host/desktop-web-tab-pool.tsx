@@ -5,6 +5,7 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
@@ -264,6 +265,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
+      <WaitingMentionsReport desktopHost={desktopHost} />
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"

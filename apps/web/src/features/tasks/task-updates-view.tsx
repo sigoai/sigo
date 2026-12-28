@@ -35,7 +35,7 @@ function group(name: string, rows: readonly TaskWithUpdate[]): VirtualListItem[]
 
 function updateRows(listed: readonly TaskWithUpdate[]): readonly VirtualListItem[] {
   // Mentions stand first in the list.
-  const firstOther = listed.findIndex(({ update }) => !update.mentionsYou);
+  const firstOther = listed.findIndex(({ update }) => update.mentionedAt === null);
   const mentions = firstOther < 0 ? listed.length : firstOther;
   return [
     ...group("Mentions you", listed.slice(0, mentions)),

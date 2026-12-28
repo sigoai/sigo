@@ -10,6 +10,7 @@ import {
   type TaskNews,
   type TaskUpdate,
 } from "../contract/task-updates.ts";
+import { markMentionSummary } from "./task-mention-outbox.ts";
 import type { TaskEventContext } from "./task-write-attribution.ts";
 
 // What is new for whom (ADR-0112). A row is written to the change log for its person only, and nobody
@@ -31,7 +32,7 @@ const itemSchema = z.object({
 type Item = z.infer<typeof itemSchema>;
 
 const accountSchema = z.object({ account_id: z.string() });
-const taskSchema = z.object({ task_id: z.string() });
+const touchedSchema = z.object({ task_id: z.string(), is_mention: z.number() });
 
 /** A comment that names somebody still does so, and nobody took it away. */
 const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
@@ -67,14 +68,15 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
   const rows: { readonly accountId: string; readonly update: TaskUpdate }[] = [];
   let latest: Item | undefined;
   let through = 0;
+  let mentionedAt: number | null = null;
   let firstCommentId: string | null = null;
   function finish() {
     if (!latest) return;
-    const { account_id: accountId, task_id: id, mentions, at } = latest;
+    const { account_id: accountId, task_id: id, at } = latest;
     const news = newsOf(latest);
     rows.push({
       accountId,
-      update: { id, mentionsYou: mentions === 1, news, at, firstCommentId, through },
+      update: { id, mentionedAt, news, at, firstCommentId, through },
     });
   }
   for (const value of raw) {
@@ -83,6 +85,7 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
       finish();
       latest = undefined;
       through = 0;
+      mentionedAt = null;
       firstCommentId = null;
     }
     // A mention stands before anything that came after it.
@@ -93,6 +96,7 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
     )
       latest = item;
     through = Math.max(through, item.seq);
+    if (item.mentions === 1) mentionedAt = Math.min(mentionedAt ?? item.at, item.at);
     if (item.kind === "comment") firstCommentId ??= item.comment_id;
   }
   finish();
@@ -109,10 +113,13 @@ function readUpdatesOfTask(tx: SqliteExecutor, taskId: string): ReadonlyMap<stri
   return new Map(rows.map(({ accountId, update }) => [accountId, update]));
 }
 
-type Emitting = Pick<WorkspaceMutationContext, "emitChange">;
+type Emitting = Pick<
+  WorkspaceMutationContext,
+  "tx" | "now" | "emitChange" | "nextCounter" | "scheduleAlarm"
+>;
 
 function emitUpdate(
-  ctx: Emitting,
+  ctx: Pick<Emitting, "emitChange">,
   accountId: string,
   taskId: string,
   update: TaskUpdate | undefined,
@@ -131,26 +138,33 @@ function emitUpdate(
  * Call it before a write that may change what is new on a Task, and call what it returns after the write:
  * everyone whose row is another one gets it.
  */
-export function watchTaskUpdates(
-  ctx: Pick<WorkspaceMutationContext, "tx" | "emitChange">,
-  taskId: string,
-): () => void {
+export function watchTaskUpdates(ctx: Emitting, taskId: string): () => void {
   const before = readUpdatesOfTask(ctx.tx, taskId);
   return () => emitTaskUpdates(ctx, taskId, before);
 }
 
 /** Gives everyone their row of a Task, except those who have the same one already. */
 export function emitTaskUpdates(
-  ctx: Pick<WorkspaceMutationContext, "tx" | "emitChange">,
+  ctx: Emitting,
   taskId: string,
   before: ReadonlyMap<string, TaskUpdate> = new Map(),
 ): void {
   const after = readUpdatesOfTask(ctx.tx, taskId);
   for (const accountId of new Set([...before.keys(), ...after.keys()])) {
     const update = after.get(accountId);
-    if (JSON.stringify(update) !== JSON.stringify(before.get(accountId)))
-      emitUpdate(ctx, accountId, taskId, update);
+    const known = before.get(accountId);
+    if (JSON.stringify(update) === JSON.stringify(known)) continue;
+    emitUpdate(ctx, accountId, taskId, update);
+    if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
   }
+}
+
+const isWaiting = (update: TaskUpdate | undefined) => typeof update?.mentionedAt === "number";
+
+/** The summary of a mention names its Task, so a new title is for everyone who is waited for there. */
+export function announceTaskTitle(ctx: Emitting, taskId: string): void {
+  for (const [accountId, update] of readUpdatesOfTask(ctx.tx, taskId))
+    if (isWaiting(update)) markMentionSummary(ctx, accountId);
 }
 
 interface NewItem {
@@ -314,13 +328,14 @@ function knownStatus(tx: SqliteExecutor, accountId: string, taskId: string): str
   return raw && z.object({ known_status_id: z.string() }).parse(raw).known_status_id;
 }
 
-/** Tells a person's replicas what is left of the rows of these Tasks. */
+/** Tells a person what is left of the rows of these Tasks, after `rawItems` of theirs were touched. */
 export function emitUpdatesOf(
-  ctx: Pick<WorkspaceMutationContext, "tx" | "emitChange">,
+  ctx: Emitting,
   accountId: string,
-  rawTaskIds: readonly Record<string, unknown>[],
+  rawItems: readonly Record<string, unknown>[],
 ): void {
-  const taskIds = [...new Set(rawTaskIds.map((raw) => taskSchema.parse(raw).task_id))];
+  const touched = rawItems.map((raw) => touchedSchema.parse(raw));
+  const taskIds = [...new Set(touched.map(({ task_id }) => task_id))];
   const rows = ctx.tx.all(
     unreadItemsSql("i.account_id = ? AND i.task_id IN (SELECT value FROM json_each(?))"),
     accountId,
@@ -328,13 +343,14 @@ export function emitUpdatesOf(
   );
   const left = new Map(rowsOf(rows).map(({ update }) => [update.id, update]));
   for (const taskId of taskIds) emitUpdate(ctx, accountId, taskId, left.get(taskId));
+  if (touched.some(({ is_mention }) => is_mention === 1)) markMentionSummary(ctx, accountId);
 }
 
 /** Nothing waits for a person who left, also when they come back. */
 export function forgetTaskUpdates(ctx: WorkspaceSystemTxContext, accountId: string): void {
-  const taskIds = ctx.tx.all(
-    "DELETE FROM task_update_items WHERE account_id = ? RETURNING task_id",
+  const forgotten = ctx.tx.all(
+    "DELETE FROM task_update_items WHERE account_id = ? RETURNING task_id, is_mention",
     accountId,
   );
-  emitUpdatesOf(ctx, accountId, taskIds);
+  emitUpdatesOf(ctx, accountId, forgotten);
 }

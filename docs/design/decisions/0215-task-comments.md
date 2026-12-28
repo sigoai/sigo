@@ -58,6 +58,7 @@ date: 2026-12-27
 - `Updates` stands beside `My tasks` and `All tasks`, for Guests too: `Mentions you` first, then `New`, each with the newest on top. A row says what is new where the labels are, and when. `Mark all as read` empties it. It has a count only while there is one, and nothing to filter or arrange.
 - Opening the Task reads it, on every device. A mention is settled by opening it or by replying.
 - **A red dot still means that somebody waits for you.** Ordinary updates never get one, and no dot of any color says unread ([0009](./0009-unread-bold-no-dot.md)).
+- The card shows one Task at a time, the longest wait first, and names the Workspace when it is another one. `Later` closes it for this Task on this device, and the next one takes its place; it is back when Sigo starts again or when somebody writes again. It does not come up while the person writes, and it never lies over a Task, a Project or a Document that is open.
 - The Activity header says `Following`, or `Follow`. The person who created the Task follows it too. In words to people it is always follow, never subscribe.
 
 ## Rationale

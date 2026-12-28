@@ -27,7 +27,8 @@ interface ColumnCardsProps {
   readonly revealTaskId?: string | undefined;
 }
 
-const scrollClass = "flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-2";
+const scrollClass =
+  "flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-[calc(--spacing(2)+var(--waiting-card,0rem))]";
 
 export function TaskBoardColumnCards(props: ColumnCardsProps) {
   const scroll = useRef<HTMLDivElement>(null);

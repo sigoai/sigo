@@ -474,7 +474,7 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
-            has_workspaces_entry: s.has_workspaces_entry,
+            mention_waiting: s.mention_waiting,
             workspaces: s
                 .workspaces
                 .into_iter()
@@ -702,19 +702,6 @@ impl ShellProjectionController {
     pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
         self.projection
             .set_appearance(theme_preference, resolved_theme, density);
-    }
-
-    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
-        self.projection
-            .set_explainer_summary(available, count, has_unread);
-    }
-
-    pub fn set_web_palette_results(&self, items: Vec<sigo_shell_client::PaletteWebResultItem>) {
-        self.projection.set_web_palette_results(items);
-    }
-
-    pub fn reset_web_bridge_summaries(&self) {
-        self.projection.reset_web_bridge_summaries();
     }
 
     /// Projection state for native controllers that act on it.

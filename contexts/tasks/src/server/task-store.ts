@@ -86,6 +86,11 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { releaseTasksOfMember } from "./task-member-departure.ts";
+import {
+  markAllMentionSummaries,
+  publishMentionSummaries,
+  type PublishMentionSummaries,
+} from "./task-mention-summary.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -168,7 +173,12 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 // never calls `CollabRoom` directly, and handles member departure & 30-day permanent purge alarms.
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
-export function createTasksWorkspaceModule(): WorkspaceContentModule {
+export function createTasksWorkspaceModule({
+  publishMentions = () => Promise.resolve(),
+}: {
+  /** Copies who waits for whom to where the account Inbox reads it. */
+  readonly publishMentions?: PublishMentionSummaries | undefined;
+} = {}): WorkspaceContentModule {
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
@@ -315,6 +325,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         });
       },
       onMemberRemoved: releaseTasksOfMember,
+      onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {
       // Only roots project this reference. Clear old stored child references too.
@@ -330,6 +341,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       }
     },
     async onAlarm(ctx) {
+      await publishMentionSummaries(ctx, publishMentions);
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
       await forgetDeletedTaskComments(ctx);

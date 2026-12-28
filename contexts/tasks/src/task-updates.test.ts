@@ -92,7 +92,7 @@ it("tells followers of a comment, and not the person who wrote it", async () => 
   await f.comment("bea", "why", "Only **Safari 17** is affected.\n\nMore below.");
   const expected = {
     id: "task",
-    mentionsYou: false,
+    mentionedAt: null,
     at: 4_000,
     firstCommentId: "why",
     through: expect.any(Number),
@@ -115,7 +115,10 @@ it("tells a person what their own coding agent wrote for them", async () => {
   const f = await openWorkspace();
   await f.comment("ada", "done", `${naming("ada")} the refund works`, { via: "Codex" });
   expect(await f.updates("ada")).toMatchObject([
-    { mentionsYou: true, news: { actorId: "ada", via: "Codex", excerpt: "@ada the refund works" } },
+    {
+      mentionedAt: expect.any(Number),
+      news: { actorId: "ada", via: "Codex", excerpt: "@ada the refund works" },
+    },
   ]);
   // Only what it writes. A status that it sets is the person's own change.
   await f.read("ada");
@@ -175,7 +178,7 @@ it("tells somebody who stopped following only that they are named", async () => 
   expect(await f.updates("bea")).toEqual([]);
   await f.comment("cem", "you", naming("ada"));
   expect(await f.updates("ada")).toMatchObject([
-    { mentionsYou: true, firstCommentId: "you", news: { commentId: "you" } },
+    { mentionedAt: expect.any(Number), firstCommentId: "you", news: { commentId: "you" } },
   ]);
   expect(await f.updates("bea")).toEqual([]);
 });
@@ -190,12 +193,12 @@ it("tells of an edit only the people it names for the first time", async () => {
   expect(await f.updates("cem")).toEqual([]);
   expect(await f.updates("bea")).toEqual([]);
   expect(await f.updates("gus")).toMatchObject([
-    { mentionsYou: true, news: { excerpt: "@cem @gus @bea" } },
+    { mentionedAt: expect.any(Number), news: { excerpt: "@cem @gus @bea" } },
   ]);
   // Without the name it is no mention any more, and they had read the comment.
   await f.mutate("bea", "tasks.editComment", { id: "why", body: "Never mind" });
   expect(await f.updates("gus")).toMatchObject([
-    { mentionsYou: false, news: { excerpt: "Never mind" } },
+    { mentionedAt: null, news: { excerpt: "Never mind" } },
   ]);
 });
 
@@ -208,7 +211,21 @@ it("puts a mention before what came later, and starts at the first new comment o
   await f.reply("bea", "in-first", "first", "Later");
   await f.mutate("bea", "tasks.update", { id: "task", statusId: "status_in_progress" });
   expect(await f.updates("ada")).toMatchObject([
-    { mentionsYou: true, news: { commentId: "in-second" }, firstCommentId: "in-first" },
+    {
+      mentionedAt: expect.any(Number),
+      news: { commentId: "in-second" },
+      firstCommentId: "in-first",
+    },
+  ]);
+});
+
+it("says since when somebody waits, and shows the latest that they wrote", async () => {
+  const f = await openWorkspace();
+  await f.comment("bea", "why", naming("ada"));
+  await f.reply("bea", "still", "why", naming("ada"));
+  await f.reply("bea", "plain", "why", "Never mind the tone");
+  expect(await f.updates("ada")).toMatchObject([
+    { mentionedAt: 3_000, at: 4_000, news: { commentId: "still" } },
   ]);
 });
 
@@ -217,10 +234,10 @@ it("settles a thread for the person who replies to it, and not for their agent",
   await f.comment("bea", "why", naming("ada"));
   await f.comment("cem", "other");
   await f.reply("ada", "by-agent", "why", "Working on it", { via: "Codex" });
-  expect(await f.updates("ada")).toMatchObject([{ mentionsYou: true }]);
+  expect(await f.updates("ada")).toMatchObject([{ mentionedAt: expect.any(Number) }]);
   await f.reply("ada", "because", "why");
   expect(await f.updates("ada")).toMatchObject([
-    { mentionsYou: false, firstCommentId: "other", news: { commentId: "other" } },
+    { mentionedAt: null, firstCommentId: "other", news: { commentId: "other" } },
   ]);
 });
 
@@ -403,7 +420,7 @@ it("answers a repeated mutation without the rows of others", async () => {
 it("reads a row without Zod as the contract does", () => {
   const by = { actorId: "bea", actorName: null, via: "Codex" };
   const comment = { kind: "comment", ...by, commentId: "why", excerpt: "" };
-  const row = { id: "task", mentionsYou: false, at: 0, firstCommentId: null, through: 1 };
+  const row = { id: "task", mentionedAt: null, at: 0, firstCommentId: null, through: 1 };
   const rows: unknown[] = [
     { ...row, news: comment },
     { ...row, firstCommentId: "why", news: { kind: "status", ...by, actorName: "Bea", via: null } },
@@ -417,7 +434,7 @@ it("reads a row without Zod as the contract does", () => {
     { ...row, at: 1.5, news: comment },
     { ...row, at: 2 ** 53, news: comment },
     { ...row, firstCommentId: 1, news: comment },
-    { ...row, mentionsYou: 1, news: comment },
+    { ...row, mentionedAt: false, news: comment },
     { ...row, news: { ...comment, excerpt: null } },
     { ...row, news: { ...comment, via: undefined } },
     { ...row, news: { kind: "status", actorName: null, via: null } },

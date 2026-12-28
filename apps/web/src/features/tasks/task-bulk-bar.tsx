@@ -93,7 +93,7 @@ export function TaskBulkBar({
       aria-label="Selected Tasks"
       aria-describedby={overLimit ? reasonId : undefined}
       data-slot="task-bulk-bar"
-      className="absolute bottom-5 left-1/2 z-(--z-overlay) flex h-11 max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-capsule bg-surface-popover pr-1.5 pl-4 text-body whitespace-nowrap text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className="absolute bottom-[calc(--spacing(5)+var(--waiting-card,0rem))] left-1/2 z-(--z-overlay) flex h-11 max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-capsule bg-surface-popover pr-1.5 pl-4 text-body whitespace-nowrap text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
     >
       <span aria-live="polite" className="font-semibold tabular-nums">
         {count}

@@ -14774,8 +14774,31 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "desktop"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1384"
+        },
+        {
+          "state": {
+            "state": "mention",
+            "platform": "desktop"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1384"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -14784,8 +14807,31 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "web"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1384"
+        },
+        {
+          "state": {
+            "state": "mention",
+            "platform": "web"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1384"
+        }
+      ]
     },
     {
       "board": "OutsideConversation",

@@ -120,7 +120,7 @@ export function TaskListItemRow({
         item.update && {
           text: taskNewsText(item.update.news, shared.memberNameById, status?.name),
           at: item.update.at,
-          mentionsYou: item.update.mentionsYou,
+          mentionsYou: item.update.mentionedAt !== null,
         }
       }
       project={
