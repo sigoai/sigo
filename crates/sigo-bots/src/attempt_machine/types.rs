@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 pub use sigo_tasks::{DeliveryRevision, ReviewStatus, RevisionNumber, TaskOutcome};
 pub use sigo_types::id::AttemptId;
-use sigo_types::id::{ChatRequestId, IdError, TerminalRef};
+use sigo_types::id::{ChatRequestId, CliSessionId, IdError, TerminalRef};
 use thiserror::Error;
 
 /// Times the Bot may send work back before a person sees it.
@@ -150,10 +150,10 @@ pub enum WorkDirectory {
 /// Only the state machine makes one, and only this type can be stopped:
 ///
 /// ```compile_fail
-/// use sigo_bots::{BotCommand, LentTerminal};
+/// use sigo_bots::{SupervisorCommand, LentTerminal};
 ///
-/// fn stop(terminal: LentTerminal) -> BotCommand {
-///     BotCommand::Stop { terminal }
+/// fn stop(terminal: LentTerminal) -> SupervisorCommand {
+///     SupervisorCommand::Stop { terminal }
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -194,6 +194,7 @@ pub enum TerminalHold {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptOrigin {
     Dispatched,
+    Started,
     Lent,
     /// The Bot sent back the result of this Attempt.
     SentBack(AttemptId),
@@ -246,7 +247,7 @@ pub struct Attempt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AskedOf {
-    Bot,
+    Supervisor,
     /// A `Question` for the owner.
     OwnerQuestion,
     /// A `Guardrail` for the owner.
@@ -331,7 +332,7 @@ pub enum AgentReply {
 
 /// What the Bot does with a Request it was asked to judge.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BotAnswer {
+pub enum SupervisorAnswer {
     Reply(AgentReply),
     PassToOwner,
     /// The agent stopped and needs nothing: it waits for something that runs. Sigo looks again later.
@@ -340,14 +341,14 @@ pub enum BotAnswer {
 
 /// Everything a Bot can ask for. Accepting, approving a guardrail and lending are not here.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BotCommand {
+pub enum SupervisorCommand {
     Dispatch {
         attempt: AttemptId,
         directory: WorkDirectory,
     },
     Answer {
         request: RequestId,
-        answer: BotAnswer,
+        answer: SupervisorAnswer,
     },
     /// Starts `attempt` in the terminal that delivered `result`.
     SendBack {
@@ -395,6 +396,12 @@ pub enum GuardrailDecision {
 /// What only a person can do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnerCommand {
+    /// The agent takes the Task in the person's existing terminal.
+    Start {
+        attempt: AttemptId,
+        terminal: LentTerminal,
+        conversation: CliSessionId,
+    },
     Lend {
         attempt: AttemptId,
         terminal: LentTerminal,
@@ -457,7 +464,7 @@ pub enum RequestClass {
 /// Who judges a [`RequestClass::Judgeable`] Request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Judge {
-    Bot,
+    Supervisor,
     /// `Ask me everything`, the Bot's own model is not `Ready`, or an answer would last.
     Owner,
 }
@@ -512,7 +519,7 @@ pub enum SystemEvent {
         attempt: AttemptId,
     },
     /// The Bot had its turn after the Attempt ended or was stopped.
-    BotTurnOver {
+    SupervisorTurnOver {
         attempt: AttemptId,
     },
     /// The agent stopped because its own **Agent limit** is used up.
@@ -543,15 +550,22 @@ pub enum SystemEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttemptInput {
-    Bot(BotCommand),
+    Supervisor(SupervisorCommand),
     Owner(OwnerCommand),
     System(SystemEvent),
+}
+
+/// A routing fact supplied for this transition by the Task. Never stored on the Attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Supervision {
+    Person,
+    Automated,
 }
 
 /// Why the Bot is woken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum BotWake {
+pub enum SupervisorWake {
     /// A person lent the terminal of this Attempt, and nobody has written down its Task.
     Lent(AttemptId),
     Asked(RequestId),
@@ -613,7 +627,7 @@ pub enum AttemptEffect {
         attempt: AttemptId,
     },
     /// Look once the Bot's turn is over whether anybody goes on after this Attempt, which has ended.
-    AfterBotTurn {
+    AfterSupervisorTurn {
         attempt: AttemptId,
     },
     /// Have the agent go on after its limit was reset at `since_ms`.
@@ -649,7 +663,7 @@ pub enum AttemptEffect {
     StopTerminal(BotTerminal),
     /// End the loan. The terminal and its agent keep running.
     ReturnTerminal(LentTerminal),
-    WakeBot(BotWake),
+    WakeSupervisor(SupervisorWake),
     AskOwner(OwnerDecision),
 }
 

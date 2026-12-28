@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use sigo_bots::{
     AttemptEffect as Effect, AttemptEnd as End, AttemptExecutor, AttemptId, AttemptInput as Input,
-    AttemptRefused as Refused, AttemptStatus as Status, Attempts, AttemptsError, BotCommand as Bot,
-    BotStore, EffectOutcome, EventId, EvidenceId, Feedback, LentTerminal, OwnerCommand as Owner,
-    OwnerDecision, PendingEffect, RequestClass, RequestId, RevisionNumber, SystemEvent as System,
-    TaskOutcome, TaskWork, WorkDirectory,
+    AttemptRefused as Refused, AttemptStatus as Status, Attempts, AttemptsError, BotStore,
+    EffectOutcome, EventId, EvidenceId, Feedback, LentTerminal, OwnerCommand as Owner,
+    OwnerDecision, PendingEffect, RequestClass, RequestId, RevisionNumber,
+    SupervisorCommand as Bot, SystemEvent as System, TaskOutcome, TaskWork, WorkDirectory,
 };
 use sigo_store::{SqliteStore, StoreError};
 use sigo_tasks::{
@@ -162,7 +162,7 @@ fn worktree() -> WorkDirectory {
 }
 
 fn dispatch(id: &str) -> Input {
-    Input::Bot(Bot::Dispatch {
+    Input::Supervisor(Bot::Dispatch {
         attempt: attempt(id),
         directory: worktree(),
     })
@@ -201,7 +201,7 @@ fn reported(id: &str) -> Input {
 }
 
 fn present(id: &str) -> Input {
-    Input::Bot(Bot::Present {
+    Input::Supervisor(Bot::Present {
         result: attempt(id),
     })
 }
@@ -284,17 +284,17 @@ async fn everything_the_machine_decided_reads_back_after_a_restart() {
             attempt: attempt("a1"),
             request: RequestId::try_from("q1").unwrap(),
             class: RequestClass::Guardrail,
-            judge: sigo_bots::Judge::Bot,
+            judge: sigo_bots::Judge::Supervisor,
         }),
         Input::System(System::Asked {
             attempt: attempt("a1"),
             request: RequestId::try_from("q2").unwrap(),
             class: RequestClass::Judgeable,
-            judge: sigo_bots::Judge::Bot,
+            judge: sigo_bots::Judge::Supervisor,
         }),
-        Input::Bot(Bot::Answer {
+        Input::Supervisor(Bot::Answer {
             request: RequestId::try_from("q2").unwrap(),
-            answer: sigo_bots::BotAnswer::Reply(sigo_bots::AgentReply::Option(0)),
+            answer: sigo_bots::SupervisorAnswer::Reply(sigo_bots::AgentReply::Option(0)),
         }),
         Input::System(System::ReplySent {
             request: RequestId::try_from("q2").unwrap(),
@@ -309,7 +309,7 @@ async fn everything_the_machine_decided_reads_back_after_a_restart() {
         Input::System(System::TerminalLost {
             attempt: attempt("a2"),
         }),
-        Input::Bot(Bot::Restart {
+        Input::Supervisor(Bot::Restart {
             attempt: attempt("a3"),
             directory: worktree(),
         }),
@@ -437,7 +437,10 @@ async fn a_new_agent_waits_until_the_old_one_has_ended() {
         attempt: attempt("a2"),
         directory: worktree(),
     };
-    bench.apply("t1", "e4", Input::Bot(restart)).await.unwrap();
+    bench
+        .apply("t1", "e4", Input::Supervisor(restart))
+        .await
+        .unwrap();
 
     let runs_on = FakeExecutor::new(|effect: &Effect| match effect {
         Effect::StopTerminal(_) => EffectOutcome::NotYet,
@@ -872,7 +875,7 @@ async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
         ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
             Box::pin(std::future::ready(!matches!(
                 effect.effect,
-                Effect::WakeBot(_)
+                Effect::WakeSupervisor(_)
             )))
         }
     }
@@ -887,7 +890,7 @@ async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
         .unwrap();
     assert!(matches!(
         executor.0.effects().as_slice(),
-        [Effect::AfterBotTurn { .. }, Effect::AskOwner(_)]
+        [Effect::AfterSupervisorTurn { .. }, Effect::AskOwner(_)]
     ));
     assert_eq!(
         bench.attempts.tasks_with_effects().await.unwrap(),
@@ -982,10 +985,10 @@ async fn the_stored_form_is_pinned() {
             r#"{"bot":"a1"} held"#,
             r#"{"lent":{"coreId":"core","terminalId":"term"}} held"#,
             r#"1 "changes_requested""#,
-            r#"{"wake_bot":{"attempt_ended":"a1"}}"#,
+            r#"{"wake_supervisor":{"attempt_ended":"a1"}}"#,
             r#"{"ask_owner":{"review":1}}"#,
             r#"{"send_feedback":{"attempt":"a2","feedback":"Add a test."}}"#,
-            r#"{"wake_bot":{"lent":"b1"}}"#,
+            r#"{"wake_supervisor":{"lent":"b1"}}"#,
             r#"{"give_requirements":{"attempt":"b1"}}"#,
         ]
     );
@@ -1070,9 +1073,13 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
         assert!(
             effects
                 .iter()
-                .any(|effect| matches!(effect.effect, Effect::WakeBot(_)))
+                .any(|effect| matches!(effect.effect, Effect::WakeSupervisor(_)))
         );
-        assert!(effects.iter().all(|effect| effect.bot == bot()));
+        assert!(
+            effects
+                .iter()
+                .all(|effect| effect.assignee == LocalAssignee::Bot(bot()))
+        );
     }
     bench
         .store
@@ -1091,4 +1098,57 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
     );
     bench.store.close().await;
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn personal_work_recovers_without_a_bot_or_a_published_snapshot() {
+    let dir = std::env::temp_dir().join(format!("sigo-attempts-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&dir).unwrap();
+    let bench = Bench::open(&dir).await;
+    let tasks = bench.tasks;
+    let new = NewLocalTask {
+        id: task("t1"),
+        title: TaskTitle::try_from("Fix the login page").unwrap(),
+        description: TaskDescription::try_from("- [ ] Safari works").unwrap(),
+        created_by: TaskAuthor::Person,
+    };
+    bench
+        .sqlite()
+        .write(move |conn| {
+            tasks.create(conn, &new, 1_000).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let Input::Owner(Owner::Lend { terminal, .. }) = lend("a1") else {
+        unreachable!()
+    };
+    let start = Input::Owner(Owner::Start {
+        attempt: attempt("a1"),
+        terminal,
+        conversation: "session".parse().unwrap(),
+    });
+    let running = bench.apply("t1", "start", start).await.unwrap();
+    let bench = bench.restart().await;
+    assert!(sigo_host_state::has_unfinished_attempts(&dir));
+    assert_eq!(bench.work("t1").await, running);
+    let executor = working_executor();
+    assert!(bench.attempts.has_unfinished_work(&executor).await.unwrap());
+    let ended = bench.apply("t1", "done", reported("a1")).await.unwrap();
+    assert_eq!(
+        ended.open_decisions(),
+        [OwnerDecision::Review(RevisionNumber(1))]
+    );
+    assert_eq!(
+        bench.apply("t1", "done", reported("a1")).await.unwrap(),
+        ended
+    );
+    let bench = bench.restart().await;
+    assert_eq!(bench.carry_out("t1", &executor).await, 0);
+    assert_eq!(
+        executor.effects(),
+        [Effect::AskOwner(OwnerDecision::Review(RevisionNumber(1)))]
+    );
+    assert_eq!(bench.work("t1").await, ended);
+    assert!(!bench.attempts.has_unfinished_work(&executor).await.unwrap());
+    assert!(!sigo_host_state::has_unfinished_attempts(&dir));
 }

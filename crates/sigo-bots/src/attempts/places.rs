@@ -38,8 +38,8 @@ impl Attempts {
             | AttemptEffect::KeepResult { .. }
             | AttemptEffect::StopTerminal(_)
             | AttemptEffect::ReturnTerminal(_)
-            | AttemptEffect::AfterBotTurn { .. }
-            | AttemptEffect::WakeBot(_)
+            | AttemptEffect::AfterSupervisorTurn { .. }
+            | AttemptEffect::WakeSupervisor(_)
             | AttemptEffect::AskOwner(_) => return Ok(true),
         };
         let Some(attempt) = effect.effect.attempt().cloned() else {

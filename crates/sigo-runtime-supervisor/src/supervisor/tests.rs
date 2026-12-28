@@ -367,6 +367,26 @@ async fn sim_unfinished_work_wakes_the_runtime_again_after_a_crash() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_start_committed_before_publication_wakes_runtime_on_boot_and_after_a_crash() {
+    let dir = temp_state_dir("sigo-attempt-recovery");
+    sigo_host_state::set_unfinished_attempts(&dir, true).unwrap();
+    assert!(crate::has_configured_work(&dir));
+    let mut actor = test_actor(&dir);
+    actor.config.executable = Some(dir.join("missing-runtime"));
+    actor.handle_command(Command::ReconcileStartup).await;
+    assert!(actor.state.wake_deadline.is_some() || actor.state.active.is_some());
+    let fake = FakeChild::new(None, true);
+    actor.state.active = Some(fake_active_runtime(RuntimeChild::Fake(fake), 4246));
+    actor.state.wake_deadline = None;
+    actor.handle_child_exit(1, 4246, Some(1));
+    assert!(actor.state.wake_deadline.is_some());
+    sigo_host_state::set_unfinished_attempts(&dir, false).unwrap();
+    assert!(!crate::has_configured_work(&dir));
+    assert!(!actor.has_unfinished_work());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
 async fn sim_runtime_supervisor_never_spawns_without_runtime_state() {
     let dir = temp_state_dir("sigo-rt-sim-idle");
     let missing_exe = dir.join("must-never-spawn");

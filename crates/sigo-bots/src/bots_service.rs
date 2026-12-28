@@ -156,6 +156,14 @@ impl BotsServiceState {
         self.turns.wait_for_active_turns().await;
     }
 
+    pub async fn has_unfinished_attempts(&self) -> Result<bool, DomainError> {
+        let attempts = &self.local_tasks()?.attempts;
+        Ok(attempts
+            .sqlite()
+            .read_async(crate::attempts::has_unfinished_attempts)
+            .await?)
+    }
+
     pub async fn has_pending_durable_work(&self) -> Result<bool, DomainError> {
         if self.core.store.has_pending_durable_work().await? {
             return Ok(true);

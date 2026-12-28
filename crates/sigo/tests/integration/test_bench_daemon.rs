@@ -7,7 +7,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_bots::{AttemptId, AttemptInput, Attempts, BotCommand, BotsStore, EventId, WorkDirectory};
+use sigo_bots::{
+    AttemptId, AttemptInput, Attempts, BotsStore, EventId, SupervisorCommand, WorkDirectory,
+};
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
@@ -228,7 +230,7 @@ async fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
         })
         .await
         .unwrap();
-    let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+    let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
         attempt: AttemptId::from_static("a1"),
         directory: WorkDirectory::NewWorktree {
             repository: repository.to_owned(),

@@ -49,8 +49,8 @@ pub(crate) fn next_stop(
             return Ok(NextStop::AfterAnswer);
         }
         if record.asked.kind == AskedKind::Stopped {
-            let by_owner =
-                request.asked_of != AskedOf::Bot && request.status == RequestStatus::Answered;
+            let by_owner = request.asked_of != AskedOf::Supervisor
+                && request.status == RequestStatus::Answered;
             stops = if by_owner { 0 } else { stops + 1 };
             since = record.answered_at.unwrap_or(record.asked_at);
         }
@@ -71,8 +71,10 @@ impl RequestIntake {
         it: &RunningAttempt,
         said: Option<&str>,
     ) -> Result<(), AttemptsError> {
+        let Some((supervisor, judge, rules)) = self.judge_of(it).await? else {
+            return Ok(());
+        };
         let asked = Asked::of_stop(said);
-        let (judge, rules) = self.judge_of(it).await?;
         let (place, words) = (it.clone(), asked.clone());
         let read = move |_: &Attempts, conn: &Connection| {
             Ok(sort(&words, &rules, directory_of(conn, &place)?.as_deref()))
@@ -81,6 +83,9 @@ impl RequestIntake {
         let judge = if sorted.for_bot { judge } else { Judge::Owner };
         let it = it.clone();
         let store = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
+            if attempts.supervisor(tx, &it.task)? != sigo_tasks::LocalAssignee::Bot(supervisor) {
+                return Ok(());
+            }
             let (work, _) = attempts.read_in(tx, &it.task)?;
             let runs = work
                 .attempt(&it.attempt)

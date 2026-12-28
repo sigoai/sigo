@@ -2,12 +2,12 @@
 
 use sigo_bots::{
     AgentReply, AttemptEffect as Effect, AttemptEnd as End, AttemptId, AttemptInput as Input,
-    AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal, BotAnswer,
-    BotCommand as Bot, BotTerminal, BotWake as Wake, CannotLend, EventId, EvidenceId, Feedback,
-    GuardrailDecision, Judge, LentTerminal, LossReason, OwnerCommand as Owner,
-    OwnerDecision as Decision, RequestClass, RequestId, RequestStatus, ReviewStatus,
-    RevisionNumber, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
-    step_attempt,
+    AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal, BotTerminal, CannotLend,
+    EventId, EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason,
+    OwnerCommand as Owner, OwnerDecision as Decision, RequestClass, RequestId, RequestStatus,
+    ReviewStatus, RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand as Bot,
+    SupervisorWake as Wake, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork,
+    WorkDirectory, step_attempt,
 };
 use sigo_types::id::TerminalRef;
 
@@ -21,23 +21,33 @@ fn worktree() -> WorkDirectory {
     }
 }
 
-#[derive(Default)]
 struct Driver {
     work: TaskWork,
     events: usize,
+    supervision: Supervision,
+}
+
+impl Default for Driver {
+    fn default() -> Self {
+        Self {
+            work: TaskWork::default(),
+            events: 0,
+            supervision: Supervision::Automated,
+        }
+    }
 }
 
 impl Driver {
     fn send(&mut self, input: Input) -> Result<Vec<Effect>, Refused> {
         self.events += 1;
         let id = EventId::new(format!("event-{}", self.events));
-        let (next, effects) = step_attempt(&self.work, id, input)?;
+        let (next, effects) = step_attempt(&self.work, id, input, self.supervision)?;
         self.work = next;
         Ok(effects)
     }
 
     fn bot(&mut self, command: Bot) -> Vec<Effect> {
-        self.send(Input::Bot(command)).expect("bot command")
+        self.send(Input::Supervisor(command)).expect("bot command")
     }
 
     fn system(&mut self, event: System) -> Vec<Effect> {
@@ -53,7 +63,7 @@ impl Driver {
     }
 
     fn refuse_bot(&mut self, command: Bot) -> Refused {
-        self.send(Input::Bot(command)).expect_err("refused")
+        self.send(Input::Supervisor(command)).expect_err("refused")
     }
 
     fn refuse_system(&mut self, event: System) -> Refused {
@@ -75,6 +85,22 @@ impl Driver {
         let mut driver = Self::default();
         driver.bot(dispatch("a1"));
         driver.system(started("a1"));
+        driver
+    }
+
+    fn personal() -> Self {
+        let mut driver = Self {
+            supervision: Supervision::Person,
+            ..Self::default()
+        };
+        assert_eq!(
+            driver.owner(Owner::Start {
+                attempt: attempt("a1"),
+                terminal: lent_terminal("t1"),
+                conversation: "session".parse().unwrap(),
+            }),
+            []
+        );
         driver
     }
 
@@ -127,7 +153,7 @@ fn asked(id: &str, class: RequestClass, judge: Judge) -> System {
     }
 }
 
-fn answer(id: &str, answer: BotAnswer) -> Bot {
+fn answer(id: &str, answer: SupervisorAnswer) -> Bot {
     Bot::Answer {
         request: request(id),
         answer,
@@ -241,8 +267,8 @@ fn delivered(id: &str) -> Status {
 /// The Bot has its turn, and what it leaves undone does not stay so.
 fn ended(id: &str) -> [Effect; 2] {
     [
-        Effect::WakeBot(Wake::AttemptEnded(attempt(id))),
-        Effect::AfterBotTurn {
+        Effect::WakeSupervisor(Wake::AttemptEnded(attempt(id))),
+        Effect::AfterSupervisorTurn {
             attempt: attempt(id),
         },
     ]
@@ -350,10 +376,10 @@ fn a_quiet_agent_is_asked_for_its_report_once() {
 #[test]
 fn the_bot_can_leave_a_stopped_agent_alone() {
     let mut driver = Driver::dispatched();
-    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor));
     let wait = Bot::Answer {
         request: request("q1"),
-        answer: BotAnswer::Wait,
+        answer: SupervisorAnswer::Wait,
     };
     assert_eq!(driver.bot(wait), []);
     assert_eq!(driver.work.requests[0].status, RequestStatus::Gone);
@@ -361,7 +387,7 @@ fn the_bot_can_leave_a_stopped_agent_alone() {
 }
 
 fn bot_turn_over(id: &str) -> System {
-    System::BotTurnOver {
+    System::SupervisorTurnOver {
         attempt: attempt(id),
     }
 }
@@ -406,7 +432,7 @@ fn an_agent_that_the_bot_stopped_is_not_left_without_a_successor() {
         }),
         [
             Effect::StopTerminal(terminal),
-            Effect::AfterBotTurn {
+            Effect::AfterSupervisorTurn {
                 attempt: attempt("a1")
             }
         ]
@@ -442,7 +468,7 @@ fn a_long_attempt_wakes_the_bot_and_stays_running() {
         driver.system(System::RanLong {
             attempt: attempt("a1")
         }),
-        [Effect::WakeBot(Wake::RanLong(attempt("a1")))]
+        [Effect::WakeSupervisor(Wake::RanLong(attempt("a1")))]
     );
     assert_eq!(driver.status("a1"), &Status::Running);
 }
@@ -454,7 +480,7 @@ fn an_agent_that_shows_no_progress_wakes_the_bot_and_is_told_nothing() {
         driver.system(System::StoodStill {
             attempt: attempt("a1")
         }),
-        [Effect::WakeBot(Wake::StoodStill(attempt("a1")))]
+        [Effect::WakeSupervisor(Wake::StoodStill(attempt("a1")))]
     );
     assert_eq!(driver.status("a1"), &Status::Running);
 }
@@ -542,8 +568,8 @@ fn an_agent_that_goes_on_before_the_reset_gets_no_message() {
 
     driver.system(limit_reached(5_000));
     assert_eq!(
-        driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot)),
-        [Effect::WakeBot(Wake::Asked(request("q1")))]
+        driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor)),
+        [Effect::WakeSupervisor(Wake::Asked(request("q1")))]
     );
     assert_eq!(driver.status("a1"), &Status::Running);
 }
@@ -597,11 +623,19 @@ fn an_agent_can_go_away_while_its_next_attempt_waits_for_a_place() {
 #[test]
 fn a_repeated_event_changes_nothing() {
     let id = EventId::new("source-7");
-    let input = Input::Bot(dispatch("a1"));
-    let (first, effects) =
-        step_attempt(&TaskWork::default(), id.clone(), input.clone()).expect("first");
+    let input = Input::Supervisor(dispatch("a1"));
+    let (first, effects) = step_attempt(
+        &TaskWork::default(),
+        id.clone(),
+        input.clone(),
+        Supervision::Automated,
+    )
+    .expect("first");
     assert_eq!(effects.len(), 1);
-    assert_eq!(step_attempt(&first, id, input), Ok((first, vec![])));
+    assert_eq!(
+        step_attempt(&first, id, input, Supervision::Automated),
+        Ok((first, vec![]))
+    );
 }
 
 #[test]
@@ -617,7 +651,7 @@ fn a_second_agent_is_not_dispatched_while_one_works() {
 
 #[test]
 fn a_guardrail_goes_to_the_owner_and_only_the_owner_decides_it() {
-    for judge in [Judge::Bot, Judge::Owner] {
+    for judge in [Judge::Supervisor, Judge::Owner] {
         let mut driver = Driver::dispatched();
         assert_eq!(
             driver.system(asked("q1", RequestClass::Guardrail, judge)),
@@ -625,8 +659,8 @@ fn a_guardrail_goes_to_the_owner_and_only_the_owner_decides_it() {
         );
         assert_eq!(driver.work.display(), TaskDisplay::NeedsYou);
         for bot_answer in [
-            BotAnswer::Reply(AgentReply::Option(0)),
-            BotAnswer::PassToOwner,
+            SupervisorAnswer::Reply(AgentReply::Option(0)),
+            SupervisorAnswer::PassToOwner,
         ] {
             assert_eq!(
                 driver.refuse_bot(answer("q1", bot_answer)),
@@ -656,8 +690,8 @@ fn a_guardrail_goes_to_the_owner_and_only_the_owner_decides_it() {
 #[test]
 fn requests_the_bot_may_not_judge_go_to_the_owner() {
     for (class, judge) in [
-        (RequestClass::Unreadable, Judge::Bot),
-        (RequestClass::SeveralQuestions, Judge::Bot),
+        (RequestClass::Unreadable, Judge::Supervisor),
+        (RequestClass::SeveralQuestions, Judge::Supervisor),
         (RequestClass::Judgeable, Judge::Owner),
     ] {
         let mut driver = Driver::dispatched();
@@ -681,12 +715,12 @@ fn the_bot_answers_what_it_can_judge_or_passes_it_on() {
     let mut driver = Driver::dispatched();
     for id in ["q1", "q2"] {
         assert_eq!(
-            driver.system(asked(id, RequestClass::Judgeable, Judge::Bot)),
-            [Effect::WakeBot(Wake::Asked(request(id)))]
+            driver.system(asked(id, RequestClass::Judgeable, Judge::Supervisor)),
+            [Effect::WakeSupervisor(Wake::Asked(request(id)))]
         );
     }
     assert_eq!(driver.work.display(), TaskDisplay::Working);
-    let reply = BotAnswer::Reply(AgentReply::Option(1));
+    let reply = SupervisorAnswer::Reply(AgentReply::Option(1));
     assert_eq!(
         driver.bot(answer("q1", reply.clone())),
         [Effect::SendReply {
@@ -700,16 +734,16 @@ fn the_bot_answers_what_it_can_judge_or_passes_it_on() {
         Refused::DecisionClosed
     );
     assert_eq!(
-        driver.bot(answer("q2", BotAnswer::PassToOwner)),
+        driver.bot(answer("q2", SupervisorAnswer::PassToOwner)),
         [Effect::AskOwner(Decision::Question(request("q2")))]
     );
     assert_eq!(
-        driver.refuse_bot(answer("q2", BotAnswer::PassToOwner)),
+        driver.refuse_bot(answer("q2", SupervisorAnswer::PassToOwner)),
         Refused::NotAskedOfYou
     );
     assert_eq!(driver.work.display(), TaskDisplay::NeedsYou);
     assert_eq!(
-        driver.refuse_system(asked("q2", RequestClass::Judgeable, Judge::Bot)),
+        driver.refuse_system(asked("q2", RequestClass::Judgeable, Judge::Supervisor)),
         Refused::IdTaken {
             id: "q2".to_owned()
         }
@@ -718,7 +752,7 @@ fn the_bot_answers_what_it_can_judge_or_passes_it_on() {
 
 #[test]
 fn the_report_command_is_let_through_without_asking_anyone() {
-    for judge in [Judge::Bot, Judge::Owner] {
+    for judge in [Judge::Supervisor, Judge::Owner] {
         let mut driver = Driver::dispatched();
         assert_eq!(
             driver.system(asked("q1", RequestClass::ReportCommand, judge)),
@@ -760,8 +794,8 @@ fn correct(id: &str) -> Owner {
 /// A Request the Bot has answered, with the answer on its way.
 fn answered_by_bot(id: &str) -> Driver {
     let mut driver = Driver::dispatched();
-    driver.system(asked(id, RequestClass::Judgeable, Judge::Bot));
-    driver.bot(answer(id, BotAnswer::Reply(AgentReply::Option(0))));
+    driver.system(asked(id, RequestClass::Judgeable, Judge::Supervisor));
+    driver.bot(answer(id, SupervisorAnswer::Reply(AgentReply::Option(0))));
     driver
 }
 
@@ -789,14 +823,14 @@ fn an_answer_the_agent_did_not_take_waits_for_the_owner() {
     assert_eq!(driver.work.display(), TaskDisplay::Working);
 
     let mut driver = Driver::dispatched();
-    driver.system(asked("q1", RequestClass::Guardrail, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Guardrail, Judge::Supervisor));
     driver.owner(decide_guardrail("q1"));
     assert_eq!(
         driver.system(failed("q1")),
         [Effect::AskOwner(Decision::Guardrail(request("q1")))]
     );
     assert_eq!(
-        driver.refuse_bot(answer("q1", BotAnswer::PassToOwner)),
+        driver.refuse_bot(answer("q1", SupervisorAnswer::PassToOwner)),
         Refused::NotAskedOfYou
     );
 }
@@ -804,18 +838,18 @@ fn an_answer_the_agent_did_not_take_waits_for_the_owner() {
 #[test]
 fn a_request_a_person_answered_in_the_terminal_takes_no_other_answer() {
     let mut driver = Driver::dispatched();
-    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor));
     assert_eq!(driver.system(gone("q1")), []);
     assert_eq!(
-        driver.refuse_bot(answer("q1", BotAnswer::Reply(AgentReply::Option(0)))),
+        driver.refuse_bot(answer("q1", SupervisorAnswer::Reply(AgentReply::Option(0)))),
         Refused::DecisionClosed
     );
-    driver.system(asked("q2", RequestClass::Guardrail, Judge::Bot));
+    driver.system(asked("q2", RequestClass::Guardrail, Judge::Supervisor));
     driver.system(gone("q2"));
     assert_eq!(driver.work.display(), TaskDisplay::Working);
     // The person was faster than the key press.
-    driver.system(asked("q3", RequestClass::Judgeable, Judge::Bot));
-    driver.bot(answer("q3", BotAnswer::Reply(AgentReply::Option(0))));
+    driver.system(asked("q3", RequestClass::Judgeable, Judge::Supervisor));
+    driver.bot(answer("q3", SupervisorAnswer::Reply(AgentReply::Option(0))));
     assert_eq!(driver.system(gone("q3")), []);
     assert_eq!(
         driver.refuse_owner(correct("q3")),
@@ -826,7 +860,7 @@ fn a_request_a_person_answered_in_the_terminal_takes_no_other_answer() {
 #[test]
 fn a_request_the_bot_does_not_judge_goes_to_the_owner() {
     let mut driver = Driver::dispatched();
-    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor));
     let not_judged = || System::NotJudged {
         request: request("q1"),
     };
@@ -836,7 +870,7 @@ fn a_request_the_bot_does_not_judge_goes_to_the_owner() {
     );
     assert_eq!(driver.refuse_system(not_judged()), Refused::NotAskedOfYou);
     assert_eq!(
-        driver.refuse_bot(answer("q1", BotAnswer::PassToOwner)),
+        driver.refuse_bot(answer("q1", SupervisorAnswer::PassToOwner)),
         Refused::NotAskedOfYou
     );
 }
@@ -901,13 +935,13 @@ fn a_correction_reaches_the_agent_at_its_next_attempt_and_not_a_new_agent() {
 #[test]
 fn unanswered_requests_expire_with_their_attempt() {
     let mut driver = Driver::dispatched();
-    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor));
     driver.system(asked("q2", RequestClass::Judgeable, Judge::Owner));
-    driver.system(asked("q3", RequestClass::Guardrail, Judge::Bot));
+    driver.system(asked("q3", RequestClass::Guardrail, Judge::Supervisor));
     driver.system(done("a1"));
     assert_eq!(driver.work.open_decisions(), []);
     assert_eq!(
-        driver.refuse_bot(answer("q1", BotAnswer::PassToOwner)),
+        driver.refuse_bot(answer("q1", SupervisorAnswer::PassToOwner)),
         Refused::DecisionClosed
     );
     assert_eq!(
@@ -931,8 +965,8 @@ fn a_loan_takes_effect_at_once() {
     );
     assert_eq!(driver.status("a1"), &Status::Running);
     assert_eq!(
-        driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot)),
-        [Effect::WakeBot(Wake::Asked(request("q1")))]
+        driver.system(asked("q1", RequestClass::Judgeable, Judge::Supervisor)),
+        [Effect::WakeSupervisor(Wake::Asked(request("q1")))]
     );
 }
 
@@ -949,7 +983,7 @@ fn the_bot_writes_the_task_of_a_loan_before_the_agent_gets_it() {
     assert_eq!(
         effects,
         [
-            Effect::WakeBot(Wake::Lent(attempt("a1"))),
+            Effect::WakeSupervisor(Wake::Lent(attempt("a1"))),
             Effect::GiveRequirements {
                 attempt: attempt("a1")
             }
@@ -986,7 +1020,7 @@ fn a_terminal_that_cannot_be_lent_says_why() {
 #[test]
 fn a_terminal_taken_back_keeps_running_and_can_be_lent_again() {
     let mut driver = Driver::lent();
-    driver.system(asked("q1", RequestClass::Guardrail, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Guardrail, Judge::Supervisor));
     assert_eq!(
         driver.owner(take_back("t1")),
         [Effect::ReturnTerminal(lent_terminal("t1"))]
@@ -1105,7 +1139,7 @@ fn a_closed_task_refuses_every_new_input_and_still_ignores_a_repeated_one() {
         };
         for command in [
             dispatch("a9"),
-            answer("q1", BotAnswer::PassToOwner),
+            answer("q1", SupervisorAnswer::PassToOwner),
             send_back("a1", "a9"),
             present("a1"),
             restart("a9"),
@@ -1132,7 +1166,8 @@ fn a_closed_task_refuses_every_new_input_and_still_ignores_a_repeated_one() {
             step_attempt(
                 &driver.work,
                 EventId::new("event-1"),
-                Input::Bot(dispatch("a1"))
+                Input::Supervisor(dispatch("a1")),
+                Supervision::Automated
             ),
             Ok((before, vec![]))
         );
@@ -1226,7 +1261,7 @@ fn a_failed_attempt_restarts_once_in_a_new_terminal_then_the_owner_decides() {
         assert_eq!(
             driver.system(start_failed("a2")),
             [
-                Effect::WakeBot(Wake::AttemptEnded(attempt("a2"))),
+                Effect::WakeSupervisor(Wake::AttemptEnded(attempt("a2"))),
                 Effect::AskOwner(Decision::Failure(attempt("a2")))
             ]
         );
@@ -1235,7 +1270,7 @@ fn a_failed_attempt_restarts_once_in_a_new_terminal_then_the_owner_decides() {
 
         assert_eq!(
             driver.owner(answer_failure("a2")),
-            [Effect::WakeBot(Wake::OwnerAnsweredFailure {
+            [Effect::WakeSupervisor(Wake::OwnerAnsweredFailure {
                 attempt: attempt("a2"),
                 text: "Try again.".to_owned(),
             })]
@@ -1371,6 +1406,7 @@ fn a_result_from_a_terminal_taken_back_cannot_be_reworked_until_it_is_lent_again
     let mut lent_again = Driver {
         work: driver.work.clone(),
         events: driver.events,
+        supervision: driver.supervision,
     };
     lent_again.owner(lend("a2", "t1"));
     lent_again.system(gave_up("a2"));
@@ -1389,7 +1425,7 @@ fn a_result_from_a_terminal_taken_back_cannot_be_reworked_until_it_is_lent_again
 #[test]
 fn canceling_ends_everything_and_returns_a_lent_terminal() {
     let mut driver = Driver::lent();
-    driver.system(asked("q1", RequestClass::Guardrail, Judge::Bot));
+    driver.system(asked("q1", RequestClass::Guardrail, Judge::Supervisor));
     assert_eq!(
         driver.owner(Owner::CancelTask),
         [Effect::ReturnTerminal(lent_terminal("t1"))]
@@ -1402,4 +1438,88 @@ fn canceling_ends_everything_and_returns_a_lent_terminal() {
     driver.bot(present("a1"));
     driver.owner(Owner::CancelTask);
     assert_eq!(driver.work.revisions[0].review, ReviewStatus::Expired);
+}
+
+#[test]
+fn personal_work_ends_once_without_a_supervisor_turn() {
+    for event in [lost("a1"), gave_up("a1")] {
+        let mut driver = Driver::personal();
+        assert_eq!(driver.system(event), []);
+        assert_eq!(driver.work.display(), TaskDisplay::NobodyWorking);
+        assert!(driver.work.open_decisions().is_empty());
+        assert!(driver.work.unfinished_attempt().is_none());
+        assert_eq!(driver.work.attempts.len(), 1);
+    }
+    let mut driver = Driver::personal();
+    assert_eq!(driver.system(lost("a1")), []);
+    assert_eq!(
+        driver.status("a1"),
+        &Status::Ended(End::Lost(LossReason::TerminalGone))
+    );
+    assert_eq!(
+        driver.refuse_system(lost("a1")),
+        Refused::AttemptNotRunning {
+            attempt: attempt("a1")
+        }
+    );
+}
+
+#[test]
+fn a_person_handles_the_terminal_and_receives_an_unchecked_result() {
+    let mut driver = Driver::personal();
+    for class in [
+        RequestClass::Guardrail,
+        RequestClass::Judgeable,
+        RequestClass::ReportCommand,
+    ] {
+        assert_eq!(driver.system(asked("q1", class, Judge::Supervisor)), []);
+    }
+    assert!(driver.work.requests.is_empty());
+    assert_eq!(
+        driver.system(System::WentQuiet {
+            attempt: attempt("a1")
+        }),
+        []
+    );
+    assert_eq!(
+        driver.system(System::StoodStill {
+            attempt: attempt("a1")
+        }),
+        []
+    );
+    assert_eq!(
+        driver.system(System::RanLong {
+            attempt: attempt("a1")
+        }),
+        []
+    );
+    assert_eq!(
+        driver.system(System::LimitReached {
+            attempt: attempt("a1"),
+            resets_at_ms: 123
+        }),
+        []
+    );
+    assert_eq!(
+        driver.system(System::LimitReset {
+            attempt: attempt("a1")
+        }),
+        []
+    );
+    assert_eq!(
+        driver.system(done("a1")),
+        [Effect::AskOwner(Decision::Review(RevisionNumber(1)))]
+    );
+    assert_eq!(driver.work.revisions[0].attempt, attempt("a1"));
+    assert_eq!(driver.work.revisions[0].review, ReviewStatus::Open);
+    assert_eq!(driver.work.display(), TaskDisplay::NeedsYou);
+    assert_eq!(driver.system(bot_turn_over("a1")), []);
+    assert_eq!(
+        driver.refuse_bot(send_back("a1", "a2")),
+        Refused::NotAskedOfYou
+    );
+    assert_eq!(
+        driver.owner(accept(1)),
+        [Effect::ReturnTerminal(lent_terminal("t1"))]
+    );
 }

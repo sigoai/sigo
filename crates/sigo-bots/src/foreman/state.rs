@@ -165,7 +165,7 @@ fn write_requests(
         let Some(request) = work.request(&record.request) else {
             continue;
         };
-        let by_bot = request.asked_of == AskedOf::Bot;
+        let by_bot = request.asked_of == AskedOf::Supervisor;
         let answer = record.answer.as_deref().unwrap_or_default();
         let state = match request.status {
             RequestStatus::Open if by_bot => "it waits for you".to_owned(),

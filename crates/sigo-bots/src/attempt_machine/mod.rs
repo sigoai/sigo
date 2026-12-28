@@ -20,12 +20,13 @@ pub fn step_attempt(
     work: &TaskWork,
     id: EventId,
     input: AttemptInput,
+    supervision: Supervision,
 ) -> Result<(TaskWork, Vec<AttemptEffect>), AttemptRefused> {
     if work.applied.contains(&id) {
         return Ok((work.clone(), Vec::new()));
     }
     let mut next = work.clone();
-    let effects = decide::decide(&mut next, input)?;
+    let effects = decide::decide(&mut next, input, supervision)?;
     next.applied.insert(id);
     Ok((next, effects))
 }

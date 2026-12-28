@@ -409,11 +409,18 @@ impl Records<'_> {
         request: &RequestId,
         answer: &str,
         now_ms: i64,
+        bot: Option<&sigo_types::id::BotId>,
     ) -> Result<(), AttemptsError> {
         self.conn.execute(
-            "UPDATE bot_attempt_asked SET answer = ?3, answered_at = ?4
+            "UPDATE bot_attempt_asked SET answer = ?3, answered_at = ?4, answered_by_bot = ?5
              WHERE task_id = ?1 AND request_id = ?2",
-            params![self.task.as_str(), request.as_str(), answer, now_ms],
+            params![
+                self.task.as_str(),
+                request.as_str(),
+                answer,
+                now_ms,
+                bot.map(sigo_types::id::BotId::as_str)
+            ],
         )?;
         Ok(())
     }

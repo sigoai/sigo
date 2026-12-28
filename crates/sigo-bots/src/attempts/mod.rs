@@ -10,6 +10,7 @@ mod chat_hook;
 mod cleanup;
 mod earlier_work;
 mod evidence_rows;
+pub(crate) mod guardrails;
 mod launcher;
 mod loans;
 mod message_waits;
@@ -47,7 +48,7 @@ pub(crate) use self::launcher::AttemptLauncher;
 pub(crate) use self::loans::{AgentIs, Giving, HeldLoan, LEND_TERMINALS, Loan, NewLoan};
 pub(crate) use self::message_waits::{MessageWait, NOTE_MESSAGE_WAITS};
 pub(crate) use self::places::MAX_PLACES;
-pub use self::port::TaskPort;
+pub use self::port::{Supervisor, TaskPort};
 pub(crate) use self::report::{OFFER_REPORT_TOKENS, ReportToken, Reporting, redact_report_tokens};
 pub(crate) use self::requests::RunningAttempt;
 pub(crate) use self::requirements::{
@@ -62,9 +63,9 @@ pub(crate) use self::worktree::check_directory;
 use uuid::Uuid;
 
 use crate::attempt_machine::{
-    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, BotWake, EventId,
-    OwnerCommand, RequestId, RequestStatus, SystemEvent, TaskOutcome, TaskWork, TerminalHold,
-    WorkDirectory, step_attempt,
+    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, EventId, OwnerCommand,
+    RequestId, RequestStatus, Supervision, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
+    TerminalHold, WorkDirectory, step_attempt,
 };
 use crate::store::sync_bot_task_counts_tx;
 
@@ -82,7 +83,7 @@ pub(crate) fn new_attempt_id() -> AttemptId {
 /// Why an input was not applied. Nothing changed.
 #[derive(Debug, Error)]
 pub enum AttemptsError {
-    #[error("No Bot works this Task.")]
+    #[error("No work was found on this Task.")]
     NotFound,
     #[error(transparent)]
     Refused(#[from] AttemptRefused),
@@ -221,8 +222,14 @@ pub struct PendingEffect {
     /// Stays the same when the effect is handed out again.
     pub id: i64,
     pub task: TaskId,
-    pub bot: BotId,
+    pub assignee: LocalAssignee,
     pub effect: AttemptEffect,
+}
+
+impl PendingEffect {
+    pub(crate) fn bot(&self) -> Result<&BotId, AttemptsError> {
+        bot_assignee(&self.assignee)
+    }
 }
 
 /// What came of an effect.
@@ -252,7 +259,7 @@ pub trait AttemptExecutor: Send + Sync {
     }
 }
 
-/// The Attempts of every Bot on this computer.
+/// The Attempts on this computer.
 #[derive(Clone)]
 pub struct Attempts {
     sqlite: SqliteStore,
@@ -348,13 +355,28 @@ impl Attempts {
                 let now_ms = this.clock.now().0;
                 let changed = change(&this, &tx, now_ms);
                 if changed.is_ok() {
+                    let unfinished = has_unfinished_attempts(&tx)?;
+                    if unfinished {
+                        this.set_recovery_hint(true)?;
+                    }
                     tx.commit()?;
+                    if !unfinished && let Err(error) = this.set_recovery_hint(false) {
+                        tracing::warn!(%error, "Cannot clear the Attempt recovery hint");
+                    }
                     tell(&this);
                     this.stored.send_replace(());
                 }
                 Ok(changed)
             })
             .await?
+    }
+
+    fn set_recovery_hint(&self, unfinished: bool) -> Result<(), StoreError> {
+        let path = self.sqlite.path();
+        if let Some(dir) = path.parent() {
+            sigo_host_state::set_unfinished_attempts(dir, unfinished)?;
+        }
+        Ok(())
     }
 
     /// Runs `read` on one snapshot of the database.
@@ -429,7 +451,7 @@ impl Attempts {
         parse_tasks(ids)
     }
 
-    /// Every Task that a Bot has worked on, also the closed ones.
+    /// Every Task with work, also the closed ones.
     pub(crate) fn all_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn
             .prepare_cached("SELECT task_id FROM bot_task_work ORDER BY created_at, task_id")?
@@ -449,14 +471,21 @@ impl Attempts {
     }
 
     pub(crate) fn bot_of(conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
-        bot_assignee(LocalTasks::assignee(conn, task)?)
+        bot_assignee(&LocalTasks::assignee(conn, task)?).cloned()
     }
 
-    fn supervisor(&self, conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
-        bot_assignee(self.tasks.assignee(conn, task)?)
+    pub(crate) fn supervisor(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<LocalAssignee, AttemptsError> {
+        Ok(self.tasks.assignee(conn, task)?)
     }
 
-    pub(crate) async fn supervisor_for(&self, task: &TaskId) -> Result<BotId, AttemptsError> {
+    pub(crate) async fn supervisor_for(
+        &self,
+        task: &TaskId,
+    ) -> Result<LocalAssignee, AttemptsError> {
         let task = task.clone();
         self.snapshot(move |this, conn| this.supervisor(conn, &task))
             .await
@@ -550,12 +579,32 @@ impl Attempts {
         now_ms: i64,
     ) -> Result<TaskWork, AttemptsError> {
         let rows = Rows { conn, task };
+        if matches!(&input, AttemptInput::Owner(OwnerCommand::Start { .. })) {
+            conn.execute(
+                "INSERT INTO bot_task_work (task_id, created_at, updated_at)
+                          VALUES (?1, ?2, ?2) ON CONFLICT(task_id) DO NOTHING",
+                (task.as_str(), now_ms),
+            )?;
+        }
         let (before, _) = self.read_in(conn, task)?;
         let changes = match &input {
             AttemptInput::Owner(OwnerCommand::RequestChanges { revision, .. }) => Some(*revision),
             _ => None,
         };
-        let (after, effects) = step_attempt(&before, id, input)?;
+        let assignee = self.tasks.assignee(conn, task)?;
+        let supervision = match &assignee {
+            LocalAssignee::Person => Supervision::Person,
+            LocalAssignee::Bot(_) => Supervision::Automated,
+        };
+        let started = match &input {
+            AttemptInput::Owner(OwnerCommand::Start {
+                attempt,
+                conversation,
+                ..
+            }) => Some((attempt.clone(), conversation.clone())),
+            _ => None,
+        };
+        let (after, effects) = step_attempt(&before, id, input, supervision)?;
         if after == before {
             return Ok(after);
         }
@@ -581,14 +630,29 @@ impl Attempts {
             || Ok(self.tasks.requirements(conn, task)?.version),
             now_ms,
         )?;
+        if let Some((attempt, conversation)) = started {
+            conn.execute(
+                "UPDATE bot_attempts SET conversation_id = ?2 WHERE id = ?1",
+                (attempt.as_str(), conversation.as_str()),
+            )?;
+        }
         for (effect, pending) in rows.effects()? {
-            if is_moot(&pending, &after) {
+            let delegated = matches!(
+                pending,
+                AttemptEffect::WakeSupervisor(_)
+                    | AttemptEffect::AfterSupervisorTurn { .. }
+                    | AttemptEffect::Nudge { .. }
+                    | AttemptEffect::Continue { .. }
+                    | AttemptEffect::AllowReport { .. }
+                    | AttemptEffect::GiveRequirements { .. }
+            );
+            if is_moot(&pending, &after) || (assignee == LocalAssignee::Person && delegated) {
                 rows.remove_effect(effect)?;
             }
         }
         rows.add_effects(&effects, now_ms)?;
         super::turns::record_proposal_lines(conn, task, &before, &after)?;
-        if let LocalAssignee::Bot(bot) = self.tasks.assignee(conn, task)? {
+        if let LocalAssignee::Bot(bot) = assignee {
             sync_bot_task_counts_tx(conn, &bot)?;
         }
         Ok(after)
@@ -599,16 +663,7 @@ impl Attempts {
         &self,
         executor: &dyn AttemptExecutor,
     ) -> Result<bool, AttemptsError> {
-        let unfinished = self
-            .sqlite
-            .read_async(|conn| {
-                Ok(conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)",
-                    [],
-                    |row| row.get(0),
-                )?)
-            })
-            .await?;
+        let unfinished = self.sqlite.read_async(has_unfinished_attempts).await?;
         if unfinished {
             return Ok(true);
         }
@@ -651,8 +706,8 @@ impl Attempts {
         Ok(pending.iter().any(|(_, effect)| {
             matches!(
                 effect,
-                AttemptEffect::WakeBot(
-                    BotWake::StoodStill(it) | BotWake::RanLong(it)
+                AttemptEffect::WakeSupervisor(
+                    SupervisorWake::StoodStill(it) | SupervisorWake::RanLong(it)
                 ) if it == attempt
             )
         }))
@@ -823,20 +878,28 @@ impl Attempts {
         if effects.is_empty() {
             return Ok(Vec::new());
         }
-        let bot = self.supervisor(conn, task)?;
+        let assignee = self.supervisor(conn, task)?;
         Ok(effects
             .into_iter()
             .map(|(id, effect)| PendingEffect {
                 id,
                 task: task.clone(),
-                bot: bot.clone(),
+                assignee: assignee.clone(),
                 effect,
             })
             .collect())
     }
 }
 
-fn bot_assignee(assignee: LocalAssignee) -> Result<BotId, AttemptsError> {
+pub(crate) fn has_unfinished_attempts(conn: &Connection) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+fn bot_assignee(assignee: &LocalAssignee) -> Result<&BotId, AttemptsError> {
     match assignee {
         LocalAssignee::Bot(bot) => Ok(bot),
         LocalAssignee::Person => Err(AttemptsError::NotFound),
@@ -869,12 +932,12 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
     };
     let has_ended = |id: &AttemptId| work.attempt(id).is_none_or(|it| !it.is_unfinished());
     match effect {
-        AttemptEffect::WakeBot(BotWake::Asked(request)) => {
+        AttemptEffect::WakeSupervisor(SupervisorWake::Asked(request)) => {
             !has_status(request, RequestStatus::Open)
         }
-        AttemptEffect::WakeBot(BotWake::Lent(attempt)) => has_ended(attempt),
+        AttemptEffect::WakeSupervisor(SupervisorWake::Lent(attempt)) => has_ended(attempt),
         // Somebody went on after it, or the owner closed the Task.
-        AttemptEffect::AfterBotTurn { attempt } => {
+        AttemptEffect::AfterSupervisorTurn { attempt } => {
             work.outcome != TaskOutcome::Open
                 || work.attempts.last().is_none_or(|last| last.id != *attempt)
         }
