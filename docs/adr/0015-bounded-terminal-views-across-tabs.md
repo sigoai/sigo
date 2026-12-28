@@ -47,6 +47,5 @@ Local workbenches multiplexed multiple terminal streams over a single HTTP respo
 ## References
 
 - [Herdr keeping per-tab terminal connections while painting only visible panes](https://github.com/herdrdev/herdr-app/blob/4c14b47be28c917022991184ea4cfdb70646aaa7/src/window.rs#L1579-L1598)
-- [Orca hidden terminal view retention limits](https://github.com/stablyai/orca/blob/aa7691f73aa8a758b11a862f4bfc41e8213ff783/src/renderer/src/components/terminal-pane/parking/retention/terminal-hidden-view-parking.ts#L9-L15)
 - [Sigo terminal view performance baseline](../research/terminal-view-performance.md)
 - [Chromium per-origin socket pool configuration](https://chromium.googlesource.com/chromium/chromium/+/master/net/socket/client_socket_pool_manager.cc)

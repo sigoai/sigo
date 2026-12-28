@@ -73,7 +73,7 @@ When nothing waits, the stack is not drawn.
 
 ## Rationale
 
-Orca turns around a worktree, T3 Code around a thread, Rex around a session that never drops. People who run several agents on several computers run out of attention first, so ours turns around what waits. A fixed place for the next step means nobody has to look for it, and the stack on Home clears one card at a time instead of asking people to choose from a list.
+Some agent tools turn around a worktree, T3 Code around a thread, Rex around a session that never drops. People who run several agents on several computers run out of attention first, so ours turns around what waits. A fixed place for the next step means nobody has to look for it, and the stack on Home clears one card at a time instead of asking people to choose from a list.
 
 ## Rejected alternatives
 

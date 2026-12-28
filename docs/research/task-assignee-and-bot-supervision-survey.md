@@ -6,7 +6,7 @@ Research date: 2026-12-28. Scope: about 25 products that run coding agents for a
 
 | Mark      | Meaning                                                                                                                                                                                             |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Local     | Read on this machine from the installed CLI and the guides it ships: Orca 1.4.316, Multica 0.17.2, Paseo 0.20.1, and the Paradev plugin                                                             |
+| Local     | Read on this machine from the installed CLI and the guides it ships: Product A, Multica 0.17.2, Paseo 0.20.1, and the Paradev plugin                                                                |
 | Docs      | Read on the vendor's documentation, repository or changelog by a research agent on 2026-12-28. The citations were not opened a second time, so a quote of them needs a check before it is relied on |
 | Press     | Reported by the press only, with no vendor page that could be read                                                                                                                                  |
 | Not found | Looked for and not documented. It does not mean the product lacks it                                                                                                                                |
@@ -30,7 +30,7 @@ Two documentation pages held text that told automated readers to call a search e
 | GitHub Copilot                                   | The agent is picked in the Assignees of an issue, as third-party agents are                                                                                             | Docs        |
 | Beads and Gas Town                               | One assignee. Claiming a bead sets the assignee and the status in one step                                                                                              | Docs        |
 | Paperclip                                        | One assignee, with a lock so that two runs do not compete                                                                                                               | Docs        |
-| Orca                                             | A bot item has one assignee, the person or another bot on the same host. A workspace has none                                                                           | Local, Docs |
+| Product A                                        | A bot item has one assignee, the person or another bot on the same host. A workspace has none                                                                           | Local, Docs |
 | Vibe Kanban                                      | One assignee, a team member. The agent is chosen when a workspace starts                                                                                                | Docs        |
 | Jira with Rovo                                   | The announcement calls the agent an assignee. The support page shows a separate agents picker beside a person. The exact field is not documented                        | Docs        |
 | Linear                                           | A human assignee and a separate delegate. "issues can only be assigned to humans, and only delegated to agents" (Linear developer docs). The assignee stays responsible | Docs        |
@@ -43,7 +43,7 @@ Linear's reason for two fields is that an agent cannot be held accountable. Its 
 
 | Product        | Supervising agent                                   | Its context                                                                                                                                                                     | Source      |
 | -------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Orca           | Bot: name, purpose, memory in a folder, automations | One new chat for each job, with the memory shared. A coordinator ends its turn and is woken by a report, a question or a stop                                                   | Local, Docs |
+| Product A      | Bot: name, purpose, memory in a folder, automations | One new chat for each job, with the memory shared. A coordinator ends its turn and is woken by a report, a question or a stop                                                   | Local, Docs |
 | Devin          | Bot, and a coordinator session over child sessions  | One chat for everything the Bot owns and one child session for each piece of work. The coordinator is woken when a child finishes or needs input                                | Docs        |
 | Claude Code    | Project coordinator (beta); lead of an agent team   | The coordinator sees what threads report, and works from recent messages, recent threads and project memory, not its whole history. Teammates do not inherit the lead's history | Docs        |
 | Factory        | Workstream orchestrator                             | Does no work itself, briefs each agent, and records each deliverable as a task                                                                                                  | Docs        |
@@ -56,14 +56,14 @@ Linear's reason for two fields is that an agent cannot be held accountable. Its 
 | Symphony       | A scheduler, not a model                            | Each run is rendered from a workflow file and the issue                                                                                                                         | Docs        |
 | Paseo, Paradev | None fixed. Any agent may start and prompt others   | The parent keeps its own conversation, and reports return into it                                                                                                               | Local       |
 
-Two shapes show in this table. Orca gives a Bot a chat for each job and shares the memory. Devin and Claude Projects give it one chat with its owner and a session for each piece of work. [ADR-0116](../adr/0116-work-on-a-task-is-answered-on-the-task.md) takes both: one main conversation, a conversation for each Task that is shown on the Task page, and conversations the owner starts. A working agent usually keeps its session for one issue (Multica, Linear and Paperclip resume it), and Sigo keeps the agent in the same Terminal and Conversation when work is sent back (ADR-0104). Symphony and Gas Town build a worker's context from the issue record every time; ADR-0116 keeps a conversation for the Task and treats the record as what decides.
+Two shapes show in this table. Product A gives a Bot a chat for each job and shares the memory. Devin and Claude Projects give it one chat with its owner and a session for each piece of work. [ADR-0116](../adr/0116-work-on-a-task-is-answered-on-the-task.md) takes both: one main conversation, a conversation for each Task that is shown on the Task page, and conversations the owner starts. A working agent usually keeps its session for one issue (Multica, Linear and Paperclip resume it), and Sigo keeps the agent in the same Terminal and Conversation when work is sent back (ADR-0104). Symphony and Gas Town build a worker's context from the issue record every time; ADR-0116 keeps a conversation for the Task and treats the record as what decides.
 
 ## Who answers a working agent
 
 | Product     | Rule                                                                                                                                                                                   | Source      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | Claude Code | A teammate's permission prompt shows in the lead session for the person. A message from the lead cannot answer it                                                                      | Docs        |
-| Orca        | A worker asks its coordinator, which answers what follows from the task and asks the person for the rest. A permission prompt is a person's unless a setting lets coordinators approve | Local, Docs |
+| Product A   | A worker asks its coordinator, which answers what follows from the task and asks the person for the rest. A permission prompt is a person's unless a setting lets coordinators approve | Local, Docs |
 | Paseo       | An agent may answer a permission request of its own descendants only                                                                                                                   | Docs        |
 | Codex       | Auto-review: a separate reviewer model answers approval requests, and the turn is interrupted after three denials in a row                                                             | Docs        |
 | Factory     | Agents report blockers to the orchestrator and ask the person only what is the person's alone                                                                                          | Docs        |
@@ -75,7 +75,7 @@ Every product with several agents has a list of what waits for the person. The B
 
 ## Checking a result before a person reads it
 
-Not documented for Orca, Devin, Conductor or the cloud agents. Multica's squad leader reads the reports of its members before it moves the parent issue to review, and the lead of a Claude agent team approves a teammate's plan. The Bot's check of ADR-0104, with two send-backs, has no close match.
+Not documented for Product A, Devin, Conductor or the cloud agents. Multica's squad leader reads the reports of its members before it moves the parent issue to review, and the lead of a Claude agent team approves a teammate's plan. The Bot's check of ADR-0104, with two send-backs, has no close match.
 
 ## After a person approves
 
@@ -83,7 +83,7 @@ Not documented for Orca, Devin, Conductor or the cloud agents. Multica's squad l
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------ |
 | Claude Code, Cursor, Jules, Devin, Factory | The agent opens a pull request and keeps fixing failed checks and review comments. A person merges          | Docs   |
 | GitHub Copilot                             | Pushes a branch, opens a pull request and asks the starter for review. Workflows need a person's approval   | Docs   |
-| Orca                                       | A person merges from the app, with auto-merge and a merge queue. A bot merges only when asked               | Docs   |
+| Product A                                  | A person merges from the app, with auto-merge and a merge queue. A bot merges only when asked               | Docs   |
 | Symphony                                   | A person moves the issue to a merging state, and the agent then lands the pull request and closes the issue | Docs   |
 | Gas Town                                   | The Refinery merges into the main branch after its checks. Workers never push there                         | Docs   |
 | Claude Squad                               | Stops at commit and push                                                                                    | Docs   |
@@ -92,7 +92,7 @@ ADR-0117 is nearest to Symphony: a person's decision comes first, and the agent 
 
 ## Dependencies
 
-Multica holds back an assigned issue while a blocker is unfinished and starts it when the blocker clears. Beads lists as ready only what has no open blocker, and Paperclip has blockers as well. An Orca orchestration task unblocks its dependents when it succeeds, also when its report lists problems. ADR-0115 waits until a person has accepted the blocker, which is stricter than Orca and trades work done overnight for never building on a result that is sent back.
+Multica holds back an assigned issue while a blocker is unfinished and starts it when the blocker clears. Beads lists as ready only what has no open blocker, and Paperclip has blockers as well. A Product A orchestration task unblocks its dependents when it succeeds, also when its report lists problems. ADR-0115 waits until a person has accepted the blocker, which is stricter than Product A and trades work done overnight for never building on a result that is sent back.
 
 ## What teammates see
 
@@ -107,11 +107,11 @@ ADR-0115 stores nothing private on the Service, which is stricter than all four.
 
 ## One go at a task as its own object
 
-Orca calls it a Dispatch, one attempt of a task on a terminal. Multica has a run, and Symphony a run attempt beside a live session. This matches the **Attempt** of ADR-0104 and its own context in ADR-0114.
+Product A calls it a Dispatch, one attempt of a task on a terminal. Multica has a run, and Symphony a run attempt beside a live session. This matches the **Attempt** of ADR-0104 and its own context in ADR-0114.
 
 ## Sources
 
-- Orca: the `orca` CLI and its bundled orchestration guide; [repository](https://github.com/stablyai/orca); `orca.dev/docs` pages on bots, orchestration, worktrees, review and mobile.
+- Product A, left unnamed: its CLI, its bundled orchestration guide, its repository and its documentation.
 - Multica: the `multica` CLI; [repository](https://github.com/multica-ai/multica); `multica.ai/docs` pages on issues, assigning, agents, squads and runtimes.
 - Paseo: the Paseo skill; [repository](https://github.com/getpaseo/paseo); `paseo.sh/docs`.
 - Paradev, formerly Superset: its orchestrate skill; `docs.paradev.com`.
@@ -133,7 +133,7 @@ Orca calls it a Dispatch, one attempt of a task on a terminal. Multica has a run
 
 - **Renames reported by the press only:** Cursor as Grok Build on 2026-11-30 (its documentation does redirect to `docs.grok.com`), and the Codex app merged into the ChatGPT desktop app on 2026-07-09.
 - **Changes read on vendor pages by an agent and not opened again:** Vibe Kanban announced its shutdown on 2026-04-10; Conductor announced a wind-down in November 2026 and withdrew it; Crystal was replaced by Nimbalyst in February 2026.
-- Whether an Orca Bot or a Devin Bot checks a worker's result before its owner reads it.
+- Whether a Product A Bot or a Devin Bot checks a worker's result before its owner reads it.
 - Whether a Devin Bot answers the questions of its child sessions.
 - How the Mayor of Gas Town keeps memory.
 - Which issue state clears a blocker in Multica.

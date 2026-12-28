@@ -12,7 +12,7 @@ A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in 
 - **A token is never refreshed.** The refresh token and the expiry are saved and never used, so a connection ends in `reauth_required` when its token expires.
 - **A service is a release.** The catalog is code, written once in Rust and once in TypeScript: four services, eighteen tools.
 
-Two products were read for this, not tested: Orca (most sign-ins belong to one bot; no difference between reading and writing) and berth (one sign-in shared by a user's bots through grants; its own OAuth apps, with their secrets on its servers).
+Two products were read for this, not tested: another agent tool (most sign-ins belong to one bot; no difference between reading and writing) and berth (one sign-in shared by a user's bots through grants; its own OAuth apps, with their secrets on its servers).
 
 ## Words
 
@@ -174,7 +174,7 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## Considered options
 
-- **A sign-in that belongs to one Bot** (Orca, for its MCP servers). Rejected: five Bots on six services are thirty sign-ins and thirty places for a token to expire. Its one gain, a different choice at sign-in for each Bot, is kept by allowing several connections for one account.
+- **A sign-in that belongs to one Bot**. Rejected: five Bots on six services are thirty sign-ins and thirty places for a token to expire. Its one gain, a different choice at sign-in for each Bot, is kept by allowing several connections for one account.
 - **A connection every Bot may use at once.** Rejected: a new Bot would hold the owner's write access before the owner gave it anything, and a Bot can be spoken to from a group.
 - **OAuth apps registered by Sigo, with their secrets on Sigo's servers** (berth). Rejected: the servers would exchange every code and could mint tokens for the owner's accounts, which ADR-0030 rules out.
 - **Keep the tools written by hand and add more.** Rejected: each service is code in two languages that follows an API the vendor already publishes as an MCP server.
@@ -183,9 +183,9 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 - **Have the owner review the tools of catalog servers too.** Rejected: dozens of tools for each service, and the catalog is the review.
 - **Hand every tool to the model, or do so below some number.** Rejected: a few services are hundreds of tools, and a threshold is a second path to test.
 - **Rebuild the connector condition on MCP:** call a read tool on a schedule and take a number from its answer. Rejected: a condition is a check that needs no model, and what an MCP tool answers is mostly text for one. A condition on one named figure of one service can come when someone needs it.
-- **Redirect to a port on the computer** (Orca). Rejected above.
+- **Redirect to a port on the computer**. Rejected above.
 - **A GitHub OAuth App.** Rejected: one scope opens every repository of the account, and GitHub recommends a GitHub App for this.
-- **GitHub through the `gh` on the computer** (Orca). Rejected: it exists only where the owner installed and signed in to it, and it is outside the grant and the policy.
+- **GitHub through the `gh` on the computer**. Rejected: it exists only where the owner installed and signed in to it, and it is outside the grant and the policy.
 
 ## Open
 
