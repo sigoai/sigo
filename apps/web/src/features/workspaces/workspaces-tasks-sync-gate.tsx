@@ -34,6 +34,13 @@ export function WorkspacesTasksSyncGate({
       members={members}
       taskCreationEnabled={taskCreationEnabled}
       viewLink={viewLink}
+      onRosterUpdated={() => {
+        if (workspace) {
+          void queryClient.invalidateQueries({
+            queryKey: workspacesQueryKeys.members(api.origin, workspace.id),
+          });
+        }
+      }}
       onRoleChanged={onRoleChanged}
       onManageLabels={onManageLabels}
       onAccessRevoked={() => {

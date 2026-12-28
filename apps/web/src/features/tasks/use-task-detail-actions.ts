@@ -26,7 +26,7 @@ interface UseTaskDetailActionsOptions {
   readonly menuOpen: boolean;
   readonly activePicker: string | null;
   readonly setActivePicker: (
-    picker: "status" | "priority" | "owner" | "dueDate" | "labels",
+    picker: "status" | "priority" | "assignee" | "dueDate" | "labels",
   ) => void;
   readonly openNewTask: () => void;
   readonly onOpenSubTasks: () => void;
@@ -35,7 +35,7 @@ interface UseTaskDetailActionsOptions {
 }
 
 /**
- * Task detail copy-link/ID shortcuts and global keyboard actions (create, status, priority, owner,
+ * Task detail copy-link/ID shortcuts and global keyboard actions (create, status, priority, assignee,
  * due date, delete), with IME and editable-target guards.
  */
 export function useTaskDetailActions({
@@ -153,7 +153,7 @@ export function useTaskDetailActions({
     }
     if (lower === "a" && !event.shiftKey) {
       event.preventDefault();
-      setActivePicker("owner");
+      setActivePicker("assignee");
       return;
     }
     if (lower === "d" && event.shiftKey) {

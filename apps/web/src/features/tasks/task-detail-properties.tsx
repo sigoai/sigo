@@ -23,21 +23,21 @@ import {
 } from "./task-detail-properties-parts.tsx";
 import {
   formatShortDueDate,
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
-// matching DeskTaskDetail (`planned`, `owner-cleared`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
+// matching DeskTaskDetail (`planned`, `former-member`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
 
-export type DetailPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
+export type DetailPickerKind = "status" | "priority" | "assignee" | "dueDate" | "labels";
 
 export interface TaskDetailPropertiesProps {
   readonly labelControls: ReactNode;
@@ -50,7 +50,7 @@ export interface TaskDetailPropertiesProps {
   readonly onActivePickerChange: (picker: DetailPickerKind | null) => void;
   readonly onChangeStatus: (statusId: string) => void;
   readonly onChangePriority: (priority: TaskPriority) => void;
-  readonly onChangeOwner: (accountId: string | null) => void;
+  readonly onChangeAssignee: (accountId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly projects: readonly WorkspaceProject[];
   readonly project: WorkspaceProject | undefined;
@@ -71,7 +71,7 @@ export function TaskDetailPropertiesSidebar({
   onActivePickerChange,
   onChangeStatus,
   onChangePriority,
-  onChangeOwner,
+  onChangeAssignee,
   onChangeDueDate,
   creatorFallbackName,
   labelControls,
@@ -82,10 +82,10 @@ export function TaskDetailPropertiesSidebar({
     statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const ownerMember = assigneeAccountId(task.assignee)
+  const assigneeMember = assigneeAccountId(task.assignee)
     ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
     : undefined;
-  const ownerLabel = ownerMember?.name ?? "Unassigned";
+  const assigneeLabel = assigneeMember?.name ?? "Unassigned";
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueLabel = task.dueDate ? formatShortDueDate(task.dueDate) : "None";
   const createdLabel = resolveCreatorLabel(task, members, creatorFallbackName);
@@ -108,12 +108,12 @@ export function TaskDetailPropertiesSidebar({
       {priorityLabel}
     </DetailPropertyValue>
   );
-  const ownerValue = (
+  const assigneeValue = (
     <DetailPropertyValue
-      glyph={<TaskOwnerAvatar name={ownerMember?.name} size="xs" withRole={false} />}
-      subdued={!ownerMember}
+      glyph={<TaskAssigneeAvatar name={assigneeMember?.name} size="xs" withRole={false} />}
+      subdued={!assigneeMember}
     >
-      {ownerLabel}
+      {assigneeLabel}
     </DetailPropertyValue>
   );
   const dueValue = (
@@ -176,26 +176,26 @@ export function TaskDetailPropertiesSidebar({
         )}
       </DetailPropertyRow>
 
-      <DetailPropertyRow label="Owner">
+      <DetailPropertyRow label="Assignee">
         {canMutate ? (
-          <TaskOwnerPicker
+          <TaskAssigneePicker
             value={assigneeAccountId(task.assignee)}
             members={members}
-            open={activePicker === "owner"}
-            onOpenChange={setOpen("owner")}
-            onChange={onChangeOwner}
+            open={activePicker === "assignee"}
+            onOpenChange={setOpen("assignee")}
+            onChange={onChangeAssignee}
             trigger={
               <button
                 type="button"
-                aria-label={`Owner: ${ownerLabel}`}
+                aria-label={`Assignee: ${assigneeLabel}`}
                 className={WIDE_ROW_TRIGGER_CLASS}
               >
-                {ownerValue}
+                {assigneeValue}
               </button>
             }
           />
         ) : (
-          <span className={WIDE_ROW_VALUE_CLASS}>{ownerValue}</span>
+          <span className={WIDE_ROW_VALUE_CLASS}>{assigneeValue}</span>
         )}
       </DetailPropertyRow>
 
@@ -271,7 +271,7 @@ export function TaskDetailPropertyChips({
   onActivePickerChange,
   onChangeStatus,
   onChangePriority,
-  onChangeOwner,
+  onChangeAssignee,
   onChangeDueDate,
   creatorFallbackName: _creatorFallbackName,
   labelControls,
@@ -282,10 +282,10 @@ export function TaskDetailPropertyChips({
     statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const ownerMember = assigneeAccountId(task.assignee)
+  const assigneeMember = assigneeAccountId(task.assignee)
     ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
     : undefined;
-  const ownerLabel = ownerMember?.name ?? "Unassigned";
+  const assigneeLabel = assigneeMember?.name ?? "Unassigned";
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueShort = task.dueDate ? formatShortDueDate(task.dueDate) : null;
 
@@ -311,7 +311,7 @@ export function TaskDetailPropertyChips({
           Priority: {priorityLabel}
         </li>
         <li className="inline-flex h-6.5 items-center text-label text-fg-muted">
-          Owner: {ownerLabel}
+          Assignee: {assigneeLabel}
         </li>
         {dueShort && (
           <li
@@ -372,16 +372,22 @@ export function TaskDetailPropertyChips({
         />
       </li>
       <li>
-        <TaskOwnerPicker
+        <TaskAssigneePicker
           value={assigneeAccountId(task.assignee)}
           members={members}
-          open={activePicker === "owner"}
-          onOpenChange={setOpen("owner")}
-          onChange={onChangeOwner}
+          open={activePicker === "assignee"}
+          onOpenChange={setOpen("assignee")}
+          onChange={onChangeAssignee}
           trigger={
-            <button type="button" aria-label={`Owner: ${ownerLabel}`} className={NARROW_CHIP_CLASS}>
-              <TaskOwnerAvatar name={ownerMember?.name} size="xs" withRole={false} />
-              <span className={cn("truncate", !ownerMember && "text-fg-subtle")}>{ownerLabel}</span>
+            <button
+              type="button"
+              aria-label={`Assignee: ${assigneeLabel}`}
+              className={NARROW_CHIP_CLASS}
+            >
+              <TaskAssigneeAvatar name={assigneeMember?.name} size="xs" withRole={false} />
+              <span className={cn("truncate", !assigneeMember && "text-fg-subtle")}>
+                {assigneeLabel}
+              </span>
             </button>
           }
         />

@@ -118,7 +118,7 @@ export {
 export {
   formatShortDueDate,
   formatTaskUpdatedTime,
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
@@ -133,11 +133,11 @@ export type { TaskViewLink } from "./use-task-view.ts";
 export { TaskListView, type TaskListViewProps } from "./task-list-view.tsx";
 export {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
   type TaskDueDatePickerProps,
-  type TaskOwnerPickerProps,
+  type TaskAssigneePickerProps,
   type TaskPriorityPickerProps,
   type TaskStatusPickerProps,
 } from "./task-pickers.tsx";

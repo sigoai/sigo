@@ -20,7 +20,7 @@ import {
 } from "./sub-task-paste.ts";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
-import { TaskOwnerPicker, TaskPriorityPicker } from "./task-pickers.tsx";
+import { TaskAssigneePicker, TaskPriorityPicker } from "./task-pickers.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
 export function SubTaskComposer({
@@ -217,7 +217,7 @@ export function SubTaskComposer({
           value={draft.priority}
           onChange={(priority) => updateDraft({ priority })}
         />
-        <TaskOwnerPicker
+        <TaskAssigneePicker
           value={assigneeAccountId(draft.assignee)}
           members={members}
           onChange={(accountId) => updateDraft({ assignee: memberAssignee(accountId) })}

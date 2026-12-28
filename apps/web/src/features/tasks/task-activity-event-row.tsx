@@ -61,7 +61,7 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 }
 
 interface FormattedActivityLine {
-  readonly kind: "person" | "owner-cleared" | "parent-recovered";
+  readonly kind: "person" | "unassigned" | "parent-recovered";
   readonly actor: string;
   readonly actorLetter: string;
   readonly isFormerMember: boolean;
@@ -76,24 +76,24 @@ function formatActivityLine(
     readonly memberNames: ReadonlyMap<string, string>;
     readonly activeMemberIds: ReadonlySet<string>;
     readonly hasRoster: boolean;
+    readonly currentAccountId: string | undefined;
   },
 ): FormattedActivityLine {
   if (event.kind === "unassigned" && event.actorAccountId === null) {
-    const rawNote =
-      event.note ??
-      formatUnassignedNote(
-        (event.fromValue ? options.memberNames.get(event.fromValue) : undefined) ??
-          event.actorName ??
-          "Former member",
-      );
-    const prefix = "Owner cleared:";
-    const rest = rawNote.startsWith(prefix) ? rawNote.slice(prefix.length).trim() : rawNote;
+    const name =
+      event.previousAssigneeName ??
+      (event.fromValue ? options.memberNames.get(event.fromValue) : undefined) ??
+      "Former member";
+    const note = event.note ?? formatUnassignedNote(name);
     return {
-      kind: "owner-cleared",
-      actor: prefix,
+      kind: "unassigned",
+      actor: name,
       actorLetter: "",
-      isFormerMember: false,
-      actionText: rest,
+      isFormerMember:
+        options.hasRoster &&
+        event.fromValue !== null &&
+        !options.activeMemberIds.has(event.fromValue),
+      actionText: note.startsWith(name) ? note.slice(name.length).trim() : note,
     };
   }
 
@@ -159,14 +159,28 @@ function formatActivityLine(
     }
     case "unassigned":
     case "assigned": {
-      if (event.toValue === null) {
-        actionText = "cleared the Task owner";
-      } else {
-        const isDepartedAssignee = options.hasRoster && !options.activeMemberIds.has(event.toValue);
-        const assigneeName = memberLabel(event.toValue, event.nextAssigneeName);
-        actionText = `assigned to ${assigneeName}`;
-        targetFormerMember = isDepartedAssignee && Boolean(event.nextAssigneeName?.trim());
+      const assigning = event.kind === "assigned";
+      const id = assigning ? event.toValue : event.fromValue;
+      const saved = assigning ? event.nextAssigneeName : event.previousAssigneeName;
+      const name = memberLabel(id, saved);
+      targetFormerMember =
+        options.hasRoster &&
+        id !== event.actorAccountId &&
+        id !== null &&
+        !options.activeMemberIds.has(id) &&
+        name !== "Former member";
+      if (assigning && id === event.actorAccountId && id === options.currentAccountId) {
+        return {
+          kind: "person",
+          actor: "You",
+          actorLetter,
+          isFormerMember: false,
+          actionText: "assigned it to yourself",
+        };
       }
+      actionText = assigning
+        ? `assigned it to ${id === event.actorAccountId ? "themselves" : name}`
+        : `unassigned ${name}`;
       break;
     }
     case "due_date_changed":
@@ -213,6 +227,7 @@ export function ActivityEventRow({
   memberNames,
   activeMemberIds,
   hasRoster,
+  currentAccountId,
   now,
 }: {
   readonly event: TaskActivityEvent;
@@ -220,6 +235,7 @@ export function ActivityEventRow({
   readonly memberNames: ReadonlyMap<string, string>;
   readonly activeMemberIds: ReadonlySet<string>;
   readonly hasRoster: boolean;
+  readonly currentAccountId: string | undefined;
   readonly now: number;
 }) {
   const line = formatActivityLine(event, {
@@ -227,6 +243,7 @@ export function ActivityEventRow({
     memberNames,
     activeMemberIds,
     hasRoster,
+    currentAccountId,
   });
 
   const subTasks = event.payload && "subTasks" in event.payload ? event.payload.subTasks : null;
@@ -239,7 +256,7 @@ export function ActivityEventRow({
   const summary = (
     <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-muted">
       <strong className="font-semibold text-fg">{line.actor}</strong>
-      {line.isFormerMember && (
+      {line.kind === "person" && line.isFormerMember && (
         <span
           data-slot="former-member-label"
           className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
@@ -254,7 +271,7 @@ export function ActivityEventRow({
         </>
       )}{" "}
       {labels ? <LabelActivity labels={labels} /> : <span>{line.actionText}</span>}
-      {line.targetFormerMember && (
+      {(line.targetFormerMember || (line.kind === "unassigned" && line.isFormerMember)) && (
         <span
           data-slot="former-member-label"
           className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
@@ -281,7 +298,7 @@ export function ActivityEventRow({
             aria-hidden="true"
             className="grid size-5 flex-none place-items-center text-fg-subtle"
           >
-            {line.kind === "owner-cleared" ? (
+            {line.kind === "unassigned" ? (
               <UserX className="size-3.5" strokeWidth={1.5} />
             ) : (
               <Unlink className="size-3.5" strokeWidth={1.5} />

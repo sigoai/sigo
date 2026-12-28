@@ -23,7 +23,7 @@ import {
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
@@ -385,7 +385,7 @@ function NewTaskDialogBody({
             value={draft.priority}
             onChange={(priority) => updateDraft({ priority })}
           />
-          <TaskOwnerPicker
+          <TaskAssigneePicker
             value={assigneeAccountId(draft.assignee)}
             members={members}
             onChange={(accountId) => updateDraft({ assignee: memberAssignee(accountId) })}

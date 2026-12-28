@@ -26,13 +26,17 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work | desktop | not-started | 0 |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / assignments / work | web | not-started | 0 |
+| state=assignments | desktop | partial | 1 |
+| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / work | desktop | not-started | 0 |
+| state=assignments | web | partial | 1 |
+| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked / work | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=assignments | dark | `TaskActivity/state-assignments.dark.png` |
+| state=assignments | light | `TaskActivity/state-assignments.light.png` |
 | state=open | dark | `TaskActivity/state-open.dark.png` |
 | state=open | light | `TaskActivity/state-open.light.png` |
 | state=empty | dark | `TaskActivity/state-empty.dark.png` |
@@ -69,8 +73,6 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |
 | state=linked | light | `TaskActivity/state-linked.light.png` |
-| state=assignments | dark | `TaskActivity/state-assignments.dark.png` |
-| state=assignments | light | `TaskActivity/state-assignments.light.png` |
 | state=work | dark | `TaskActivity/state-work.dark.png` |
 | state=work | light | `TaskActivity/state-work.light.png` |
 

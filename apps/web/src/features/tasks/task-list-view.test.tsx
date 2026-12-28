@@ -386,7 +386,7 @@ describe("TaskListView", () => {
     expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
   });
 
-  it("switches between My tasks and All tasks and applies Status, Priority, Owner, and Due date filters", async () => {
+  it("switches between My tasks and All tasks and applies Status, Priority, Assignee, and Due date filters", async () => {
     const tasks: TaskRow[] = [
       makeTask({
         id: "t-mine",
@@ -422,6 +422,15 @@ describe("TaskListView", () => {
     // Switch back to All tasks and filter by Priority -> Low.
     await user.click(screen.getByRole("button", { name: "All tasks" }));
     expect(screen.getByText("Mei planned task")).toBeVisible();
+
+    await pickFilter(user, "Assignee");
+    const picker = within(await screen.findByRole("dialog", { name: "Filter by Assignee" }));
+    await user.click(picker.getByRole("option", { name: "Me" }));
+    expect(screen.queryByText("Mei planned task")).toBeNull();
+    await user.click(picker.getByRole("option", { name: "Mei" }));
+    expect(screen.getByText("Mei planned task")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Clear the Assignee filter" }));
 
     await pickFilter(user, "Priority");
     chooseInSubmenu("Low");
@@ -709,10 +718,10 @@ describe("TaskListView", () => {
       });
     });
 
-    // Press `A` -> Owner menu never lists Guest.
+    // Press `A` -> Assignee menu never lists Guest.
     fireEvent.keyDown(window, { key: "a" });
-    expect(await screen.findByRole("menuitem", { name: "Mei" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: "Assign to Mei" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Sam Guest/ })).toBeNull();
     await user.keyboard("{Escape}");
 
     // Delete via Meta+Backspace -> disappears and Undo restores it.

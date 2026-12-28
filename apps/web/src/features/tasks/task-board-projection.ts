@@ -202,7 +202,7 @@ export function projectTaskBoardColumns(request: TaskBoardProjectionRequest): Ta
     columns.push(
       column(
         null,
-        "No owner",
+        "Unassigned",
         all.filter((task) => assigneeAccountId(task.assignee) === null),
       ),
     );

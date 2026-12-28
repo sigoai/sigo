@@ -144,7 +144,7 @@ export function useTaskBulkActions(
         if (canApply) setPicker("labels");
         return true;
       case "a":
-        if (canApply) setPicker("owner");
+        if (canApply) setPicker("assignee");
         return true;
       default:
         return false;

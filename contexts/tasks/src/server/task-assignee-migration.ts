@@ -99,6 +99,8 @@ export function migrateTaskAssignees(tx: SqliteExecutor): string {
         CREATE INDEX task_assignee_idx ON tasks (assignee) WHERE deleted_at IS NULL;
         ALTER TABLE task_events RENAME COLUMN previous_owner_name TO previous_assignee_name;
         ALTER TABLE task_events RENAME COLUMN next_owner_name TO next_assignee_name;
+        UPDATE task_events SET note = substr(note, length('Owner cleared: ') + 1) || ', so the Task is unassigned'
+        WHERE kind = 'owner_cleared' AND note LIKE 'Owner cleared: %';
         UPDATE task_events SET kind = CASE WHEN to_value IS NULL THEN 'unassigned' ELSE 'assigned' END
         WHERE kind IN ('owner_changed', 'owner_cleared');
         CREATE TRIGGER task_field_writes_clear_on_assignee_change AFTER UPDATE OF assignee ON tasks

@@ -1,4 +1,4 @@
-import { openCollabDocument } from "@sigo/collab/client";
+import { clearWorkspaceCollabStorage, openCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { parseDocumentMoveCycleConflict } from "@sigo/documents/contract";
 import {
@@ -29,6 +29,10 @@ import type { ReactNode } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { eraseWorkspaceDocumentOfflineReasons } from "../documents/document-offline-manager.ts";
+import { eraseWorkspaceDocumentSearchIndex } from "../documents/document-search-registry.ts";
+import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { clearWorkspaceTaskDrafts, clearPendingNewTaskCollabIds } from "./task-draft-storage.ts";
 
 export const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;
@@ -300,6 +304,7 @@ export interface WorkspaceTasksSyncProviderProps {
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId?: string | null | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onRosterUpdated?: (() => void) | undefined;
   readonly onRoleChanged?: ((role: WorkspaceRole) => void) | undefined;
   /** Optional externally managed sync session (for tests and Gallery fixtures). */
   readonly sessionOverride?: WorkspaceSyncSession | undefined;
@@ -408,4 +413,13 @@ export function formatTaskMoveRejection(
     message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",
     detail: formatMutationRejectionMessage(rejection),
   };
+}
+
+export function clearRevokedWorkspaceData(serviceOrigin: string, workspaceId: string) {
+  clearWorkspaceTaskDrafts(serviceOrigin, workspaceId);
+  clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
+  clearExpandedDocumentIds(serviceOrigin, workspaceId);
+  void clearWorkspaceCollabStorage(workspaceId);
+  void eraseWorkspaceDocumentSearchIndex(workspaceId);
+  void eraseWorkspaceDocumentOfflineReasons(workspaceId);
 }

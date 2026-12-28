@@ -42,15 +42,15 @@ export function taskListRowActions({
     updateTask(task, { priority }, `${ref} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
   }
 
-  function handleChangeOwner(task: TaskRow, accountId: string | null) {
+  function handleChangeAssignee(task: TaskRow, accountId: string | null) {
     closePicker();
     if (assigneeAccountId(task.assignee) === accountId) return;
     const ref = formatTaskRefForToast(task, workspaceKey);
-    const ownerName = accountId ? (memberNameById.get(accountId) ?? "member") : null;
+    const assigneeName = accountId ? (memberNameById.get(accountId) ?? "member") : null;
     updateTask(
       task,
       { assignee: memberAssignee(accountId) },
-      ownerName ? `${ref} assigned to ${ownerName}` : `${ref} unassigned`,
+      assigneeName ? `${ref} assigned to ${assigneeName}` : `${ref} unassigned`,
     );
   }
 
@@ -65,5 +65,5 @@ export function taskListRowActions({
     );
   }
 
-  return { handleChangeStatus, handleChangePriority, handleChangeOwner, handleChangeDueDate };
+  return { handleChangeStatus, handleChangePriority, handleChangeAssignee, handleChangeDueDate };
 }

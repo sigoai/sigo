@@ -78,6 +78,7 @@ export function TaskActivityTimeline({
     activeMemberIds.add(member.accountId);
   }
   const hasRoster = members.length > 0;
+  const currentAccountId = members.find((member) => member.you)?.accountId;
 
   const collapsed = collapseTaskTimeline(mergeTaskLabelActivity(events), {
     isCollapsible: (event) =>
@@ -126,6 +127,7 @@ export function TaskActivityTimeline({
                   statusNames={statusNames}
                   memberNames={memberNames}
                   activeMemberIds={activeMemberIds}
+                  currentAccountId={currentAccountId}
                   hasRoster={hasRoster}
                   now={now}
                 />
@@ -140,6 +142,7 @@ export function TaskActivityTimeline({
                   statusNames={statusNames}
                   memberNames={memberNames}
                   activeMemberIds={activeMemberIds}
+                  currentAccountId={currentAccountId}
                   hasRoster={hasRoster}
                   now={now}
                 />

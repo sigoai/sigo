@@ -9,7 +9,7 @@ import {
 
 import { cn } from "../../ui/index.ts";
 
-// Reusable Task status glyphs, priority icons, owner avatars, and compact date/time formatters
+// Reusable Task status glyphs, priority icons, assignee avatars, and compact date/time formatters
 // matching DeskTaskList and DeskNewTask (Decisions 0071, 0072, 0124, 0154).
 
 const SHORT_MONTHS = [
@@ -241,12 +241,14 @@ export function TaskPriorityIcon({
   );
 }
 
-export function TaskOwnerAvatar({
+export function TaskAssigneeAvatar({
+  label = "Assignee",
   name,
   size = "default",
   withRole = true,
   className,
 }: {
+  readonly label?: "Assignee" | "Lead";
   readonly name: string | null | undefined;
   readonly size?: "xs" | "sm" | "default" | undefined;
   readonly withRole?: boolean | undefined;
@@ -254,12 +256,14 @@ export function TaskOwnerAvatar({
 }) {
   const assigned = typeof name === "string" && name.trim().length > 0;
   const letter = assigned ? name.trim().slice(0, 1).toLocaleUpperCase() : "";
-  const label = assigned ? `Owner: ${name.trim()}` : "Unassigned";
+  const accessibleName = assigned ? `${label}: ${name.trim()}` : "Unassigned";
   const sizeClass = size === "xs" ? "size-3.5" : size === "sm" ? "size-4.5" : "size-5";
 
   return (
     <span
-      {...(withRole ? { role: "img", "aria-label": label, title: label } : { "aria-hidden": true })}
+      {...(withRole
+        ? { role: "img", "aria-label": accessibleName, title: accessibleName }
+        : { "aria-hidden": true })}
       className={cn(
         "grid flex-none place-items-center rounded-capsule text-caption font-semibold",
         sizeClass,

@@ -165,7 +165,7 @@ export type TaskActivityEntry = z.infer<typeof taskActivityEntrySchema>;
 
 /** Canonical system note when a Task assignee leaves or is removed from the Workspace (Decision 0124). */
 export function formatUnassignedNote(memberName: string, demoted = false): string {
-  return `Owner cleared: ${memberName} ${demoted ? "was demoted to Guest" : "left the Workspace"}`;
+  return `${memberName} ${demoted ? "became a Guest" : "left the Workspace"}, so the Task is unassigned`;
 }
 
 /** Human-readable single-line summary for an Activity system event. */
@@ -212,9 +212,12 @@ export function formatTaskEventSummary(
       return `${agentName} ${action} on ${environmentName}`;
     }
     case "assigned":
-      return `${actor} assigned to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
+      return `${actor} assigned it to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
     case "unassigned":
-      return event.note ?? `${actor} cleared the Task owner`;
+      return (
+        event.note ??
+        `${actor} unassigned ${event.previousAssigneeName ?? memberLabel(event.fromValue)}`
+      );
     case "due_date_changed":
       return event.toValue === null
         ? `${actor} cleared due date`

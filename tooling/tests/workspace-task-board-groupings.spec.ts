@@ -73,19 +73,19 @@ async function verifyGroupings(browser: Browser, platform: ProjectPlatform) {
     await page.getByRole("menuitemcheckbox", { name: "Show empty columns" }).click();
     await expect(column("Urgent")).toBeVisible();
 
-    await selectColumns(page, "Owner");
+    await selectColumns(page, "Assignee");
     expect(
       await board
         .getByRole("region")
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
-    ).toEqual(["You", "Leen", "No owner"]);
+    ).toEqual(["You", "Leen", "Unassigned"]);
     await expect(
       column("You")
         .getByRole("article")
-        .getByRole("img", { name: /^Owner:/ }),
+        .getByRole("img", { name: /^Assignee:/ }),
     ).toHaveCount(0);
-    await move("You", "Leen", "Owner \u2192 Leen");
-    await move("Leen", "No owner", "Owner \u2192 No owner");
+    await move("You", "Leen", "Assignee \u2192 Leen");
+    await move("Leen", "Unassigned", "Assignee \u2192 Unassigned");
     await undo();
     await expect(card("Leen")).toBeVisible();
 

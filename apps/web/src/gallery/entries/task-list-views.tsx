@@ -220,7 +220,7 @@ function TaskListExample({
               onOpenTask={noop}
               onChangeStatus={noop}
               onChangePriority={noop}
-              onChangeOwner={noop}
+              onChangeAssignee={noop}
               onChangeDueDate={noop}
               onDeleteTask={noop}
             />

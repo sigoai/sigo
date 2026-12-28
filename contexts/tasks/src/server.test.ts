@@ -366,7 +366,7 @@ describe("createTasksWorkspaceModule", () => {
     }
   });
 
-  it("rejects Guest writes, forbids assigning Guest as Task owner, and clears owner + records event on member removal", async () => {
+  it("rejects Guest writes, forbids assigning Guest as Assignee, and clears the assignment + records event on member removal", async () => {
     const h = createHarness();
     try {
       await h.kernel.applyRosterSnapshot(
@@ -394,7 +394,7 @@ describe("createTasksWorkspaceModule", () => {
         }),
       ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
 
-      // Task owner cannot be a Guest (on create or update).
+      // Assignee cannot be a Guest (on create or update).
       await expect(
         h.kernel.executeMutation({
           accountId: "owner-1",
@@ -428,7 +428,7 @@ describe("createTasksWorkspaceModule", () => {
         }),
       ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 
-      // Remove Leen -> task-1 owner becomes null, change is broadcast, and "Owner cleared: Leen left the Workspace" event is logged.
+      // Remove Leen -> task-1 assignee becomes null, change is broadcast, and "Leen left the Workspace, so the Task is unassigned" event is logged.
       h.broadcasts.length = 0;
       h.advanceMs(5_000);
       await h.kernel.applyRosterSnapshot({
@@ -470,7 +470,7 @@ describe("createTasksWorkspaceModule", () => {
         actorAccountId: null,
         fromValue: "member-1",
         toValue: null,
-        note: "Owner cleared: Leen left the Workspace",
+        note: "Leen left the Workspace, so the Task is unassigned",
       });
     } finally {
       h.store.close();

@@ -90,7 +90,7 @@ describe("Task board moves", () => {
     expect(plan(ordering, editable, statusId)).toEqual(expected);
   });
 
-  it("changes priority and clears an owner without changing Manual order in a sorted view", () => {
+  it("changes priority and clears an Assignee without changing Manual order in a sorted view", () => {
     const result = planTaskBoardMove({
       tasks: [{ ...moving, priority: "high", assignee: { kind: "member", accountId: "ada" } }],
       destination: {
@@ -105,7 +105,7 @@ describe("Task board moves", () => {
     expect(result).toEqual({
       allowed: true,
       positions: [{ id: moving.id, priority: "none", assignee: null }],
-      lines: ["Priority \u2192 No priority", "Owner \u2192 No owner", "Placed by Priority"],
+      lines: ["Priority \u2192 No priority", "Assignee \u2192 Unassigned", "Placed by Priority"],
     });
   });
 
@@ -261,7 +261,7 @@ describe("Task board moves", () => {
 
   it.each([
     [{ dimension: "status", value: null }, "Status is no longer available"],
-    [{ dimension: "assignee", value: "guest" }, "Owner is no longer available"],
+    [{ dimension: "assignee", value: "guest" }, "Assignee is no longer available"],
     [{ dimension: "project", value: "closed" }, "Project is Completed"],
     [{ dimension: "label", value: "unknown" }, "Label is no longer available"],
   ] as const)("denies an unavailable target %j", (column, reason) => {

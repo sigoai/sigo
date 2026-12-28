@@ -109,7 +109,7 @@ async function verifySelection(browser: Browser, platform: ProjectPlatform) {
     await expect.poll(async () => (await readTask(fixture, child)).statusId).toBe("status_planned");
 
     await page.keyboard.press("a");
-    await page.getByRole("menuitem", { name: "Mei (you)", exact: true }).click();
+    await page.getByRole("option", { name: "Assign to me", exact: true }).click();
     await expect
       .poll(async () => (await readTask(fixture, child)).assignee)
       .toEqual({ kind: "member", accountId: fixture.member.accountId });

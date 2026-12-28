@@ -357,7 +357,7 @@ describe("TaskDetailView", () => {
     expect(within(desc).getByRole("img", { name: "Not yet met" })).toBeVisible();
     expect(within(desc).queryByRole("heading", { name: "Description" })).toBeNull();
 
-    // Right-hand Properties column shows Status, Priority, Owner, Due date, Created, Updated.
+    // Right-hand Properties column shows Status, Priority, Assignee, Due date, Created, Updated.
     const propsAside = screen.getByRole("complementary", { name: "Properties" });
     expect(propsAside).toHaveTextContent("Planned");
     expect(propsAside).toHaveTextContent("High");
@@ -388,10 +388,10 @@ describe("TaskDetailView", () => {
       );
     });
 
-    // Keyboard shortcut `A` opens Owner picker and excludes Guest.
+    // Keyboard shortcut `A` opens Assignee picker and excludes Guest.
     fireEvent.keyDown(window, { key: "a" });
-    expect(await screen.findByRole("menuitem", { name: /Zio/ })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: "Assign to me" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Sam Guest/ })).toBeNull();
     await user.keyboard("{Escape}");
   });
 
@@ -406,7 +406,7 @@ describe("TaskDetailView", () => {
     const chipList = screen.getByRole("list", { name: "Properties" });
     expect(within(chipList).getByRole("button", { name: /Status: Planned/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Priority: High/ })).toBeVisible();
-    expect(within(chipList).getByRole("button", { name: /Owner: Mei/ })).toBeVisible();
+    expect(within(chipList).getByRole("button", { name: /Assignee: Mei/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Due date: Dec 12/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: "Change labels" })).toBeVisible();
   });
@@ -481,8 +481,7 @@ describe("TaskDetailView", () => {
     // 5 consecutive system events -> collapses first 3 into "Show 3 earlier events", keeping last 2 visible.
     const foldButton = within(activity).getByRole("button", { name: /Show 3 earlier events/ });
     expect(foldButton).toBeVisible();
-    expect(activity).toHaveTextContent("Owner cleared:");
-    expect(activity).toHaveTextContent("Leen left the Workspace");
+    expect(activity).toHaveTextContent("Leen left the Workspace, so the Task is unassigned");
     expect(activity).toHaveTextContent("marked accepted without review");
 
     // Expanding reveals earlier events including departed member labeled "Former member".
@@ -650,7 +649,7 @@ describe("TaskDetailView", () => {
 
     const activity = screen.getByRole("region", { name: "Activity" });
     expect(activity).toHaveTextContent("Zio");
-    expect(activity).toHaveTextContent("assigned to Leen");
+    expect(activity).toHaveTextContent("assigned it to Leen");
     expect(activity).toHaveTextContent("Former member");
   });
 

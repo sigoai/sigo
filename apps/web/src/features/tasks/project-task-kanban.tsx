@@ -185,12 +185,12 @@ export function ProjectTaskKanban({
       canMutate,
       labels,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
-      hideOwner: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
+      hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
       excludedLabelId:
         column.label?.id ??
         (column.lane?.dimension.startsWith("label") ? (column.lane.value ?? undefined) : undefined),
       now,
-      ownerName: assigneeName(task.assignee, memberNameById),
+      assigneeName: assigneeName(task.assignee, memberNameById),
       onOpen: () => onOpenTask(task),
       onChangeStatus: (id) => onChangeStatus(task, id),
     };

@@ -2,7 +2,7 @@ import { taskPrioritySchema, type TaskStatusRow } from "@sigo/tasks/contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
-import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskAssigneeAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
@@ -46,7 +46,7 @@ export function TaskListGroupHeader({
           <TaskPriorityIcon priority={priority.data} size="sm" />
         )}
         {column.group.dimension === "assignee" && (
-          <TaskOwnerAvatar name={column.group.value === null ? null : label} size="sm" />
+          <TaskAssigneeAvatar name={column.group.value === null ? null : label} size="sm" />
         )}
         <span className="truncate">{label}</span>
         <span className="font-normal text-fg-subtle tabular-nums">

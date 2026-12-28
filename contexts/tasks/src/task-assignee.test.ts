@@ -33,10 +33,10 @@ it("upgrades a v2 Workspace snapshot, assignment history, saved Views and mutati
       VALUES ('ada', 'owner', 'Ada', 1)`);
     store.run(`INSERT INTO tasks (id, number, title, owner_id, created_by, created_at, updated_at)
       VALUES ('task', 1, 'ownerId', 'ada', 'ada', 1, 2)`);
-    store.run(`INSERT INTO task_events (id, task_id, kind, from_value, to_value, previous_owner_name, next_owner_name, created_at)
-      VALUES ('1', 'task', 'owner_changed', NULL, 'ada', NULL, 'Ada', 1),
-             ('2', 'task', 'owner_changed', 'ada', NULL, 'Ada', NULL, 2),
-             ('3', 'task', 'owner_cleared', 'lee', NULL, 'Lee', NULL, 3)`);
+    store.run(`INSERT INTO task_events (id, task_id, kind, from_value, to_value, previous_owner_name, next_owner_name, created_at, note)
+      VALUES ('1', 'task', 'owner_changed', NULL, 'ada', NULL, 'Ada', 1, NULL),
+             ('2', 'task', 'owner_changed', 'ada', NULL, 'Ada', NULL, 2, NULL),
+             ('3', 'task', 'owner_cleared', 'lee', NULL, 'Lee', NULL, 3, 'Owner cleared: Lee left the Workspace')`);
     const definition = {
       filters: { ownerIds: ["me", "ada", null] },
       grouping: "owner",
@@ -90,7 +90,11 @@ it("upgrades a v2 Workspace snapshot, assignment history, saved Views and mutati
     expect(events.events).toMatchObject([
       { kind: "assigned", nextAssigneeName: "Ada" },
       { kind: "unassigned", previousAssigneeName: "Ada" },
-      { kind: "unassigned", previousAssigneeName: "Lee" },
+      {
+        kind: "unassigned",
+        previousAssigneeName: "Lee",
+        note: "Lee left the Workspace, so the Task is unassigned",
+      },
     ]);
     const next = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
     expect(await next.pull({ accountId: "ada", sinceSeq: 1 })).toEqual(snapshot);
@@ -170,7 +174,7 @@ it("assigns members, refuses Bots and strangers, and records unassignment on dem
       expect(events.filter((event) => event.kind === "unassigned")).toEqual([
         expect.objectContaining({
           previousAssigneeName: "Leen",
-          note: expect.stringContaining("demoted to Guest"),
+          note: expect.stringContaining("became a Guest"),
         }),
       ]);
     }

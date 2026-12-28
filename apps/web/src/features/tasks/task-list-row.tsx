@@ -19,7 +19,7 @@ import { assigneeName } from "./task-detail-helpers.ts";
 import {
   formatShortDueDate,
   formatTaskUpdatedTime,
-  TaskOwnerAvatar,
+  TaskAssigneeAvatar,
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
@@ -30,7 +30,7 @@ import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
-  TaskOwnerPicker,
+  TaskAssigneePicker,
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
@@ -40,7 +40,7 @@ import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 // Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
-// due date (only within 7 days or overdue), owner avatar, and updated relative time.
+// due date (only within 7 days or overdue), assignee avatar, and updated relative time.
 // For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
 
 export interface TaskListRowProps {
@@ -70,7 +70,7 @@ export interface TaskListRowProps {
   readonly onOpenTask: () => void;
   readonly onChangeStatus: (statusId: string) => void;
   readonly onChangePriority: (priority: TaskPriority) => void;
-  readonly onChangeOwner: (accountId: string | null) => void;
+  readonly onChangeAssignee: (accountId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly onDeleteTask: () => void;
   readonly onMoveToEdge?: ((edge: ManualOrderEdge) => void) | undefined;
@@ -104,7 +104,7 @@ export function TaskListRow({
   onOpenTask,
   onChangeStatus,
   onChangePriority,
-  onChangeOwner,
+  onChangeAssignee,
   onChangeDueDate,
   onDeleteTask,
   onMoveToEdge,
@@ -137,7 +137,7 @@ export function TaskListRow({
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
   const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
 
-  const ownerName = assigneeName(task.assignee, memberNameById);
+  const name = assigneeName(task.assignee, memberNameById);
   const updatedText = formatTaskUpdatedTime(task.updatedAt, now);
 
   return (
@@ -371,32 +371,32 @@ export function TaskListRow({
         />
       )}
 
-      {/* Owner avatar */}
+      {/* Assignee avatar */}
       {canMutate ? (
-        <TaskOwnerPicker
+        <TaskAssigneePicker
           value={assigneeAccountId(task.assignee)}
           members={members}
           align="end"
-          open={activePicker === "owner"}
-          onOpenChange={(open) => onActivePickerChange(open ? "owner" : null)}
-          onChange={onChangeOwner}
+          open={activePicker === "assignee"}
+          onOpenChange={(open) => onActivePickerChange(open ? "assignee" : null)}
+          onChange={onChangeAssignee}
           trigger={
             <button
               type="button"
-              aria-label={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
-              title={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
+              aria-label={name ? `Assignee: ${name}` : "Unassigned"}
+              title={name ? `Assignee: ${name}` : "Unassigned"}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectRow();
               }}
               className="grid size-6 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
             >
-              <TaskOwnerAvatar name={ownerName} withRole={false} />
+              <TaskAssigneeAvatar name={name} withRole={false} />
             </button>
           }
         />
       ) : (
-        <TaskOwnerAvatar name={ownerName} />
+        <TaskAssigneeAvatar name={name} />
       )}
 
       {/* Updated relative time */}

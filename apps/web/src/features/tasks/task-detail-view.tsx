@@ -43,7 +43,7 @@ import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
-// Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `owner-cleared`, `guest`,
+// Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `former-member`, `guest`,
 // `width=narrow`; Decisions 0066, 0072, 0075, 0124; SIGO-654).
 // Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
 // collaborative editing and Description history with minimal diff.
@@ -170,7 +170,7 @@ export function TaskDetailView({
     updateTask(task, { priority }, `${refLabel} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
   }
 
-  function handleChangeOwner(accountId: string | null) {
+  function handleChangeAssignee(accountId: string | null) {
     setActivePicker(null);
     if (!canMutate || accountId === assigneeAccountId(task.assignee)) return;
     const message =
@@ -256,7 +256,7 @@ export function TaskDetailView({
     onActivePickerChange: setActivePicker,
     onChangeStatus: handleChangeStatus,
     onChangePriority: handleChangePriority,
-    onChangeOwner: handleChangeOwner,
+    onChangeAssignee: handleChangeAssignee,
     onChangeDueDate: handleChangeDueDate,
     projects,
     project,

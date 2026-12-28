@@ -1,4 +1,3 @@
-import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
 import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
@@ -37,24 +36,15 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import {
-  ensureDocumentOfflineReasonsHydrated,
-  eraseWorkspaceDocumentOfflineReasons,
-} from "../documents/document-offline-manager.ts";
+import { ensureDocumentOfflineReasonsHydrated } from "../documents/document-offline-manager.ts";
 import {
   ensureDocumentSearchIndexHydrated,
-  eraseWorkspaceDocumentSearchIndex,
   syncWorkspaceDocumentSearchMetadata,
 } from "../documents/document-search-registry.ts";
-import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import { logSyncProtocolError } from "../environment/sync-protocol-log.ts";
 import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
-import {
-  clearWorkspaceTaskDrafts,
-  clearPendingNewTaskCollabIds,
-  rememberSyncedWorkspaceId,
-} from "./task-draft-storage.ts";
+import { rememberSyncedWorkspaceId } from "./task-draft-storage.ts";
 import { taskLabelReplayNotice } from "./task-label-replay-notice.ts";
 import {
   isTaskStatusMoveMutationType,
@@ -63,6 +53,7 @@ import {
 import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
+  clearRevokedWorkspaceData,
   formatMutationRejectionMessage,
   formatTaskMoveRejection,
   readSessionSyncFields,
@@ -87,6 +78,7 @@ interface UseWorkspaceSyncStateOptions {
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
   readonly initialToast: TaskToastNotice | null | undefined;
   readonly onAccessRevoked: ((reason: string) => void) | undefined;
+  readonly onRosterUpdated: (() => void) | undefined;
   readonly onRoleChanged: ((role: WorkspaceRole) => void) | undefined;
   readonly undoStackRef: RefObject<{ remove(mutationId: string): void; clear(): void }>;
 }
@@ -101,6 +93,7 @@ export function useWorkspaceSyncState({
   initialProgress,
   initialToast,
   onAccessRevoked,
+  onRosterUpdated,
   onRoleChanged,
   undoStackRef,
 }: UseWorkspaceSyncStateOptions) {
@@ -147,19 +140,13 @@ export function useWorkspaceSyncState({
   }
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
-    clearWorkspaceTaskDrafts(serviceOrigin, revokedWorkspaceId);
-    clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
-    clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
-    void clearWorkspaceCollabStorage(revokedWorkspaceId);
-    void eraseWorkspaceDocumentSearchIndex(revokedWorkspaceId);
-    void eraseWorkspaceDocumentOfflineReasons(revokedWorkspaceId);
+    clearRevokedWorkspaceData(serviceOrigin, revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
 
+  const handleRosterUpdated = useEffectEvent(() => onRosterUpdated?.());
   const handleRoleChanged = useEffectEvent((nextRole: WorkspaceRole) => {
-    if (workspace?.role !== nextRole) {
-      onRoleChanged?.(nextRole);
-    }
+    if (workspace?.role !== nextRole) onRoleChanged?.(nextRole);
   });
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
@@ -285,12 +272,12 @@ export function useWorkspaceSyncState({
         loadProgress: initialProgress ?? null,
         toastNotice: initialToast ?? null,
       });
-      const unsubSync = sessionOverride.subscribe(() => {
-        store.setState(readSessionSyncFields(sessionOverride));
-      });
-      const unsubRejected = sessionOverride.onMutationRejected((rejection) => {
-        handleRejected(rejection);
-      });
+      const unsubSync = sessionOverride.subscribe(() =>
+        store.setState(readSessionSyncFields(sessionOverride)),
+      );
+      const unsubRejected = sessionOverride.onMutationRejected((rejection) =>
+        handleRejected(rejection),
+      );
       const docsCollection = sessionOverride.getCollection(documentsCollectionDescriptor);
       syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
       const unsubDocs = docsCollection.subscribe(() => {
@@ -326,6 +313,9 @@ export function useWorkspaceSyncState({
       accountId,
       getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
       collections: workspaceSyncCollections,
+      onRosterUpdated: () => {
+        if (!cancelled) handleRosterUpdated();
+      },
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },

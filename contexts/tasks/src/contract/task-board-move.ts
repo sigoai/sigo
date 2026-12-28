@@ -251,9 +251,9 @@ function planGroupChange(
     if (sameAssignee(task.assignee, memberAssignee(value))) return {};
     const member = request.members?.find((member) => member.accountId === value);
     if (value !== null && (!member || !canBeTaskAssignee(member.role)))
-      return { denied: "Owner is no longer available" };
+      return { denied: "Assignee is no longer available" };
     patch.assignee = memberAssignee(value);
-    return { preview: `Owner \u2192 ${member?.name ?? "No owner"}` };
+    return { preview: `Assignee \u2192 ${member?.name ?? "Unassigned"}` };
   }
   if (dimension === "project") {
     if (task.projectId === value) return {};

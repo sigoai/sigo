@@ -80,6 +80,7 @@ export function TaskListToolbar({
   } = groupingPreferences;
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [viewForm, setViewForm] = useState<TaskViewFormTarget | null>(null);
   // A picker opened from the Filter menu hangs on a chip that may be gone when it closes.
@@ -93,7 +94,6 @@ export function TaskListToolbar({
     filters,
     onFiltersChange,
     members,
-    currentAccountId,
     projects: isProjectList ? undefined : projects,
   });
   const statusFilter = {
@@ -109,6 +109,7 @@ export function TaskListToolbar({
   // A built-in View says what it shows by its name. Any other filter stands in a second row.
   const secondRow =
     view.changed ||
+    assigneeOpen ||
     statusOpen ||
     labelFilter.open ||
     ((isProjectList || view.open.saved !== undefined) && hasActiveTaskFilters(filters));
@@ -154,15 +155,26 @@ export function TaskListToolbar({
           >
             {choices.map((choice) => (
               <Fragment key={choice.name}>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
-                  <DropdownMenuPortal>
-                    <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
-                      {choice.items}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuPortal>
-                </DropdownMenuSub>
-                {choice.name === "Owner" && (
+                {choice.picker ? (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      openedFromMenu.current = true;
+                      setAssigneeOpen(true);
+                    }}
+                  >
+                    {choice.name}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
+                        {choice.items}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+                )}
+                {choice.picker && (
                   <DropdownMenuItem
                     onSelect={() => {
                       openedFromMenu.current = true;
@@ -238,8 +250,13 @@ export function TaskListToolbar({
         >
           {choices.map((choice) => (
             <Fragment key={choice.name}>
-              <TaskFilterButton choice={choice} />
-              {choice.name === "Owner" && (
+              <TaskFilterButton
+                choice={choice}
+                open={assigneeOpen}
+                onOpenChange={setAssigneeOpen}
+                restoreFocus={restoreMenuFocus}
+              />
+              {choice.picker && (
                 <TaskStatusFilterButton options={statusFilter} restoreFocus={restoreMenuFocus} />
               )}
             </Fragment>

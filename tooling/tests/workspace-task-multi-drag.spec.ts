@@ -25,7 +25,7 @@ async function setDisplay(page: Page, option: string, value: string) {
 async function verifyMultiDrag(
   browser: Browser,
   platform: ProjectPlatform,
-  grouping: "Status" | "Owner",
+  grouping: "Status" | "Assignee",
 ) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -61,21 +61,21 @@ async function verifyMultiDrag(
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     await setDisplay(page, "Ordering", "Manual");
-    if (grouping === "Owner") {
+    if (grouping === "Assignee") {
       await page.getByRole("button", { name: "Display", exact: true }).click();
-      await page.getByRole("menuitemradio", { name: "Owner", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "Assignee", exact: true }).click();
     }
     const board = page.getByRole("region", { name: "Task Kanban" });
     const you = board.getByRole("region", {
-      name: grouping === "Owner" ? "You" : "Planned",
+      name: grouping === "Assignee" ? "You" : "Planned",
       exact: true,
     });
     const unassigned = board.getByRole("region", {
-      name: grouping === "Owner" ? "No owner" : "In progress",
+      name: grouping === "Assignee" ? "Unassigned" : "In progress",
       exact: true,
     });
     const target = board.getByRole("region", {
-      name: grouping === "Owner" ? "Leen" : "Backlog",
+      name: grouping === "Assignee" ? "Leen" : "Backlog",
       exact: true,
     });
     const card = (scope: typeof you, title: string) =>
@@ -91,7 +91,8 @@ async function verifyMultiDrag(
 
     await dragTaskPointer(page, card(you, middle.title), target);
     await expect(page.locator('[data-slot="task-board-drag-count"]')).toHaveText("3");
-    const preview = grouping === "Owner" ? "Owner → Leen · 3 Tasks" : "Status → Backlog · 3 Tasks";
+    const preview =
+      grouping === "Assignee" ? "Assignee → Leen · 3 Tasks" : "Status → Backlog · 3 Tasks";
     await expect(target.getByText(preview, { exact: true })).toBeVisible();
     await expect(board.locator("[data-task-board-card].opacity-25")).toHaveCount(3);
     const gapHeight = await target
@@ -102,7 +103,7 @@ async function verifyMultiDrag(
       .first()
       .evaluate((node) => node.getBoundingClientRect().height);
     expect(gapHeight).toBeGreaterThan(sourceHeight * 2);
-    if (grouping === "Owner") {
+    if (grouping === "Assignee") {
       const gap = await target.locator("[data-active-board-gap]").boundingBox();
       if (!gap) throw new Error("Expected a visible landing gap");
       await page.mouse.move(gap.x + gap.width / 2, gap.y + sourceHeight / 2 + 8);
@@ -161,7 +162,9 @@ test("Multiple selected Tasks move across Status columns and undo together", asy
   await verifyMultiDrag(browser, "web", "Status");
 });
 
-test("Multiple selected Tasks move across Owner columns and undo together", async ({ browser }) => {
+test("Multiple selected Tasks move across Assignee columns and undo together", async ({
+  browser,
+}) => {
   test.setTimeout(120_000);
-  await verifyMultiDrag(browser, "web", "Owner");
+  await verifyMultiDrag(browser, "web", "Assignee");
 });

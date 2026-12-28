@@ -21,12 +21,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../ui/index.ts";
-import { formatShortDueDate, TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
+import { formatShortDueDate, TaskAssigneeAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
 import { CHIP_TRIGGER_CLASS } from "./task-picker-styles.ts";
 
+export { TaskAssigneePicker, type TaskAssigneePickerProps } from "./task-assignee-picker.tsx";
 export { TaskStatusPicker, type TaskStatusPickerProps } from "./task-status-picker.tsx";
 
-// Reusable Task property pickers (Priority, Owner, Due date) shared across NewTaskDialog,
+// Reusable Task property pickers (Priority, Assignee, Due date) shared across NewTaskDialog,
 // TaskListView inline/shortcut editing (SIGO-653), and TaskDetailView property sidebar (SIGO-654).
 // TaskStatusPicker lives in task-status-picker.tsx and uses the shared StatusPicker.
 
@@ -122,89 +123,45 @@ export function TaskPriorityPicker({
   );
 }
 
-export interface TaskOwnerPickerProps {
-  readonly labelKind?: "Owner" | "Lead";
-  readonly value: string | null | undefined;
-  readonly members: readonly WorkspaceMember[];
-  readonly onChange: (accountId: string | null) => void;
-  readonly open?: boolean | undefined;
-  readonly onOpenChange?: ((open: boolean) => void) | undefined;
-  readonly readOnly?: boolean | undefined;
-  readonly side?: "top" | "bottom" | undefined;
-  readonly align?: "start" | "center" | "end" | undefined;
-  readonly trigger?: ReactNode | undefined;
-  readonly className?: string | undefined;
-}
-
-export function TaskOwnerPicker({
-  value,
-  labelKind = "Owner",
+export function ProjectLeadPicker({
   members,
+  value,
   onChange,
-  open,
-  onOpenChange,
-  readOnly = false,
-  align = "start",
-  side,
-  trigger,
-  className,
-}: TaskOwnerPickerProps) {
-  // Guests are never eligible Task owners (Decision 0124).
-  const eligibleOwners = members.filter((member) => canBeTaskAssignee(member.role));
-  const selectedMember = value ? members.find((member) => member.accountId === value) : undefined;
+}: {
+  readonly members: readonly WorkspaceMember[];
+  readonly value: string | null;
+  readonly onChange: (accountId: string | null) => void;
+}) {
+  const eligibleMembers = members.filter((member) => canBeTaskAssignee(member.role));
+  const selectedMember = members.find((member) => member.accountId === value);
   const label = selectedMember?.name ?? "Unassigned";
 
-  if (readOnly) {
-    return (
-      <span className={cn("inline-flex items-center gap-1.5 text-label text-fg", className)}>
-        <TaskOwnerAvatar name={selectedMember?.name} size="xs" withRole={false} />
-        <span>{label}</span>
-      </span>
-    );
-  }
-
   return (
-    <DropdownMenu
-      {...(open !== undefined && { open })}
-      {...(onOpenChange !== undefined && { onOpenChange })}
-    >
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {trigger ?? (
-          <button type="button" className={cn(CHIP_TRIGGER_CLASS, className)}>
-            <TaskOwnerAvatar name={selectedMember?.name} size="xs" withRole={false} />
-            <span className="sr-only">{`${labelKind}: ${label}`}</span>
-            <span aria-hidden="true" className="max-w-32 truncate">
-              {label}
-            </span>
-          </button>
-        )}
+        <button type="button" aria-label={`Lead: ${label}`} className={CHIP_TRIGGER_CLASS}>
+          <TaskAssigneeAvatar name={selectedMember?.name} size="xs" withRole={false} />
+          <span className="max-w-32 truncate">{label}</span>
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side={side}
-        align={align}
-        aria-label={labelKind === "Lead" ? "Assign Project lead" : "Assign Task owner"}
-        className="w-56"
-      >
+      <DropdownMenuContent align="start" aria-label="Assign Project lead" className="w-56">
         <DropdownMenuItem onSelect={() => onChange(null)} selected={value === null}>
-          <TaskOwnerAvatar name={null} size="xs" withRole={false} />
+          <TaskAssigneeAvatar name={null} size="xs" withRole={false} />
           <span className="flex-1">Unassigned</span>
         </DropdownMenuItem>
-        {eligibleOwners.map((member) => {
-          const selected = member.accountId === value;
-          return (
-            <DropdownMenuItem
-              key={member.accountId}
-              onSelect={() => onChange(member.accountId)}
-              selected={selected}
-            >
-              <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
-              <span className="flex-1 truncate">
-                {member.name}
-                {member.you ? " (you)" : ""}
-              </span>
-            </DropdownMenuItem>
-          );
-        })}
+        {eligibleMembers.map((member) => (
+          <DropdownMenuItem
+            key={member.accountId}
+            onSelect={() => onChange(member.accountId)}
+            selected={member.accountId === value}
+          >
+            <TaskAssigneeAvatar name={member.name} size="xs" withRole={false} />
+            <span className="flex-1 truncate">
+              {member.name}
+              {member.you ? " (you)" : ""}
+            </span>
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -266,7 +266,7 @@ describe("Task pure domain rules", () => {
     expect(formatTaskBranchName("PAY", 43, "修复支付按钮")).toBe("pay-43");
   });
 
-  it("enforces role permissions for mutations, Task owners, and 30-day restoration", () => {
+  it("enforces role permissions for mutations, Assignees, and 30-day restoration", () => {
     expect(canMutateTasks("owner")).toBe(true);
     expect(canMutateTasks("member")).toBe(true);
     expect(canMutateTasks("guest")).toBe(false);
@@ -368,10 +368,10 @@ describe("Task pure domain rules", () => {
           actorName: null,
           fromValue: "acc-2",
           toValue: null,
-          note: "Owner cleared: Leen left the Workspace",
+          note: "Leen left the Workspace, so the Task is unassigned",
         }),
       ),
-    ).toBe("Owner cleared: Leen left the Workspace");
+    ).toBe("Leen left the Workspace, so the Task is unassigned");
 
     // 3 consecutive system events do NOT collapse.
     const three = [1, 2, 3].map((i) => baseEvent({ id: `ev-${String(i)}`, createdAt: i * 1000 }));

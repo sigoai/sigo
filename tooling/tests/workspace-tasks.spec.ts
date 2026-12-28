@@ -137,10 +137,10 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await page.getByRole("option", { name: "In progress" }).click();
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "High" }).click();
-      await dialog.getByRole("button", { name: "Owner: Unassigned" }).click();
-      // Guest must NEVER appear in the Owner picker.
-      await expect(page.getByRole("menuitem", { name: /Sam Guest/ })).toHaveCount(0);
-      await page.getByRole("menuitem", { name: /Leen/ }).click();
+      await dialog.getByRole("button", { name: "Assignee: Unassigned" }).click();
+      // Guest must NEVER appear in the Assignee picker.
+      await expect(page.getByRole("option", { name: /Sam Guest/ })).toHaveCount(0);
+      await page.getByRole("option", { name: "Assign to me", exact: true }).click();
       await titleInput.press(`${MOD}+Enter`);
       await expect(dialog.getByRole("status")).toContainText("Created Safari checkout fixes");
       await expect(titleInput).toHaveValue("");
@@ -155,8 +155,8 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await titleInput.fill("Remove legacy coupon table");
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "Low" }).click();
-      await dialog.getByRole("button", { name: "Owner: Unassigned" }).click();
-      await page.getByRole("menuitem", { name: "Mei" }).click();
+      await dialog.getByRole("button", { name: "Assignee: Unassigned" }).click();
+      await page.getByRole("option", { name: "Assign to Mei" }).click();
       await titleInput.press(`${MOD}+Enter`);
       await expect(dialog.getByRole("status")).toContainText("Created Remove legacy coupon table");
 
@@ -164,8 +164,8 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await titleInput.fill("Fix Safari pay click");
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "Urgent" }).click();
-      await dialog.getByRole("button", { name: "Owner: Unassigned" }).click();
-      await page.getByRole("menuitem", { name: /Leen/ }).click();
+      await dialog.getByRole("button", { name: "Assignee: Unassigned" }).click();
+      await page.getByRole("option", { name: "Assign to me", exact: true }).click();
       await titleInput.press(`${MOD}+Enter`);
       await expect(dialog.getByRole("status")).toContainText("Created Fix Safari pay click");
 
@@ -275,11 +275,11 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await undoToast.getByRole("button", { name: /Undo/ }).click();
       await expect(undoToast).toBeHidden();
 
-      // Press A -> Owner menu excludes Guest; assign Mei then undo.
+      // Press A -> Assignee picker excludes Guest; assign Mei then undo.
       await page.locator('[data-slot="task-row"]').first().hover();
       await page.keyboard.press("a");
-      await expect(page.getByRole("menuitem", { name: /Sam Guest/ })).toHaveCount(0);
-      await page.getByRole("menuitem", { name: "Mei" }).click();
+      await expect(page.getByRole("option", { name: /Sam Guest/ })).toHaveCount(0);
+      await page.getByRole("option", { name: "Assign to Mei" }).click();
       await expect(undoToast).toContainText("PAY-1 assigned to Mei");
       await page.keyboard.press(`${MOD}+z`);
 
