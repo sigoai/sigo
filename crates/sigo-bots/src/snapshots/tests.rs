@@ -803,7 +803,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(9);
+    later["version"] = json!(10);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())

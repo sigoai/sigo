@@ -203,6 +203,20 @@ async fn a_group_upgrade_moves_queued_replies_and_access_across_restart() {
     telegram.push(addressed(702, "@ada_bot first")).await;
     telegram.push(json!({"update_id":703,"message":{"chat":{"id":-100,"type":"group"},"migrate_to_chat_id":-200}})).await;
     telegram.wait_for_ack().await;
+    // A poll acknowledgement only confirms admission. Wait for the saved reply to reach
+    // the upgraded destination, then restart before Telegram confirms delivery.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !telegram
+            .attempts()
+            .await
+            .iter()
+            .any(|attempt| attempt["chat_id"] == -200)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("queued reply to the upgraded group");
     runtime.stop().await;
     telegram.fail_sends(false).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
