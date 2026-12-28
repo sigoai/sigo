@@ -1,5 +1,9 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import type { WaitingMention } from "@sigo/workspaces/contract";
+import {
+  WAITING_MENTIONS_MAX,
+  type WaitingMention,
+  type WaitingMentionSummary,
+} from "@sigo/workspaces/contract";
 import type { WorkspaceHookContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -18,8 +22,8 @@ const taskSchema = z.object({ number: z.number(), title: z.string() });
 export interface MentionSummary {
   readonly accountId: string;
   readonly revision: number;
-  /** The one that waits longest. Null when nobody waits. */
-  readonly mention: WaitingMention | null;
+  /** The Tasks where somebody waits, the longest wait first. Null when nobody waits. */
+  readonly mention: WaitingMentionSummary | null;
 }
 
 export type PublishMentionSummaries = (
@@ -37,25 +41,29 @@ export async function markAllMentionSummaries(ctx: WorkspaceHookContext): Promis
   });
 }
 
-function readWaitingMention(tx: SqliteExecutor, accountId: string): WaitingMention | null {
-  let longest: WaitingMention | null = null;
-  for (const { id, mentionedAt, news, at } of readTaskUpdates(tx, accountId)) {
-    if (mentionedAt === null || news.kind !== "comment") continue;
-    if (longest && longest.since <= mentionedAt) continue;
-    const { actorId, via, commentId, excerpt } = news;
-    const task = taskSchema.parse(tx.get("SELECT number, title FROM tasks WHERE id = ?", id));
-    longest = {
-      taskNumber: task.number,
-      taskTitle: task.title,
-      commentId,
-      actorId,
-      via,
-      excerpt,
-      at,
-      since: mentionedAt,
-    };
-  }
-  return longest;
+function readWaitingMentions(tx: SqliteExecutor, accountId: string): WaitingMentionSummary | null {
+  const [longest, ...later] = readTaskUpdates(tx, accountId)
+    .flatMap(({ id, mentionedAt, news, at }): WaitingMention[] => {
+      if (mentionedAt === null || news.kind !== "comment") return [];
+      const { actorId, via, commentId, excerpt } = news;
+      const task = taskSchema.parse(tx.get("SELECT number, title FROM tasks WHERE id = ?", id));
+      return [
+        {
+          taskNumber: task.number,
+          taskTitle: task.title,
+          commentId,
+          actorId,
+          via,
+          excerpt,
+          at,
+          since: mentionedAt,
+        },
+      ];
+    })
+    .toSorted((a, b) => a.since - b.since)
+    .slice(0, WAITING_MENTIONS_MAX);
+  if (!longest) return null;
+  return { ...longest, ...(later.length > 0 && { later }) };
 }
 
 /** Publishes what is out of date. What fails stays noted, and the alarm rings again. */
@@ -70,7 +78,7 @@ export async function publishMentionSummaries(
   const summaries = noted.map(({ account_id: accountId, revision }) => ({
     accountId,
     revision,
-    mention: readWaitingMention(ctx.store, accountId),
+    mention: readWaitingMentions(ctx.store, accountId),
   }));
   // Before the write, so that it is also there when this object stops in the middle of it.
   await ctx.scheduleAlarm(MENTION_SUMMARY_ALARM, ctx.now + RETRY_MS);

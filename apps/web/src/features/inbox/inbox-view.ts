@@ -39,11 +39,9 @@ export interface AccountInboxView {
     readonly rows: readonly InboxRow[];
   }[];
   readonly away: readonly AwayComputer[];
-  /** What needs an answer, first one first. */
+  /** Agents that need an answer, in the order of the groups. Mute is about pushes only, so muted ones are here. */
   readonly waiting: readonly InboxEntry[];
   readonly approvals: readonly OperationApproval[];
-  /** How many agents and operations need you; muted agents do not count. */
-  readonly needsYou: number;
   readonly computerNames: ReadonlyMap<string, string>;
   /** Computers that are followed and have not answered yet. */
   readonly loading: boolean;
@@ -104,8 +102,6 @@ export function accountInboxView(
     );
     rowsOf.get("pinned")?.push(...rows.filter(({ entry }) => entry.mark.pinned));
   }
-  const waiting = attentionOrder(sections);
-  const approvals = live.flatMap(({ inbox }) => inbox?.approvals ?? []);
   return {
     groups: GROUP_ORDER.map((group) => ({ group, rows: rowsOf.get(group) ?? [] })),
     away: inboxes.flatMap((item) => {
@@ -116,11 +112,8 @@ export function accountInboxView(
       const [note, reason] = awayState(item, followed.has(computer.id), now);
       return [{ id: computer.id, name: computer.name, note, reason, rows }];
     }),
-    waiting,
-    approvals,
-    needsYou:
-      waiting.filter(({ mark }) => !mark.muted).length +
-      approvals.filter(({ state }) => state === "pending").length,
+    waiting: attentionOrder(sections),
+    approvals: live.flatMap(({ inbox }) => inbox?.approvals ?? []),
     computerNames: new Map(inboxes.map(({ computer }) => [computer.id, computer.name])),
     loading: inboxes.some(
       ({ computer, connected, inbox, refused, failure }) =>

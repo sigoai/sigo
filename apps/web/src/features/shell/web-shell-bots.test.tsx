@@ -210,3 +210,26 @@ test("an open card says that its Task was answered elsewhere, and leads to the B
   await waitFor(() => expect(router.state.location.pathname).toMatch(/\/bots\/bot_nova00000001$/));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("Next that needs you opens what waits, and an answer on another device takes it off the count", async () => {
+  answer({ ...CONNECTING, "/v1/cloud/usage": unanswered });
+  const { client } = resolveEnvironmentSession({
+    service: new URL(SERVICE),
+    environmentId: MAC,
+  })!;
+  const { rpc, settle } = serveWaitingTask(MAC, "bot_nova00000001", "Nova");
+  vi.spyOn(client, "rpc", "get").mockReturnValue(rpc);
+  renderAt(`/computers/${MAC}`);
+  const side = within(await sidebar());
+  // The Inbox and the row of the Bot say the same number.
+  expect(await side.findAllByLabelText("1 item needs you")).toHaveLength(2);
+
+  fireEvent.click(side.getByRole("button", { name: /Search/ }));
+  const palette = within(await screen.findByRole("dialog", { name: "Command palette" }));
+  fireEvent.change(palette.getByRole("combobox"), { target: { value: "Next that needs you" } });
+  fireEvent.click(await palette.findByRole("option", { name: /Next that needs you/ }));
+  expect(await screen.findByRole("dialog", { name: "Nova needs you" })).toBeVisible();
+
+  settle();
+  await waitFor(() => expect(side.queryByLabelText("1 item needs you")).toBeNull());
+});

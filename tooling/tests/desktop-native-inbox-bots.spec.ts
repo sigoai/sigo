@@ -123,7 +123,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
           timeout: 25_000,
         })
         .toContain(String(waiting));
-      const item = ["Terminal", "Navigation", "Next needing you  ⇧⌘J"];
+      const item = ["Terminal", "Navigation", "Next that needs you  ⇧⌘J"];
       expect(await client.applicationMenuItem(item, true)).toBe(true);
     };
     const mainArea = async () => {

@@ -5,7 +5,6 @@ import { useStore } from "@sigo/state/react";
 import type { InboxEntry, OperationApproval, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
-import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { useAccountInbox, type AccountInbox } from "./account-inbox.ts";
 import { DeviceRequest } from "./device-requests.tsx";
 import { answerId, requestKey, saidOf } from "./held-answers.ts";
@@ -138,8 +137,8 @@ function useChats(
 /** What needs you on every computer, on the first page. Here it is answered; the sidebar opens it. */
 export function HomeInbox() {
   const inbox = useAccountInbox();
-  const { view, answers, now } = inbox;
-  const workspaceItems = useAccountWorkspaceInbox(true).items.length;
+  const { view, answers, now, waiting } = inbox;
+  const workspaceItems = waiting.filter(({ kind }) => kind === "workspace_request").length;
   const held = useStore(answers.store, (state) => state);
   const [shown, setShown] = useState<readonly ShownItem<Item>[]>([]);
   // One that has just left is followed on, because its chat says who answered it.

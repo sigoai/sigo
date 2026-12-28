@@ -87,7 +87,7 @@ function show(script: FakeChatScript) {
       answers,
       questions,
       clientFor: () => undefined,
-      needsYou: entries.length,
+      waiting: [],
       now: NOW,
       mark: vi.fn(),
       decide: vi.fn(),
