@@ -247,7 +247,6 @@ async function purgeWorkspaces(
   extra?: SQL,
   extraAccessRequests?: SQL,
   transferExtra?: SQL,
-  mentionExtra?: SQL,
 ) {
   const ids = db.select({ id: workspaces.id }).from(workspaces).where(doomed);
   await db.batch([
@@ -262,9 +261,7 @@ async function purgeWorkspaces(
     db
       .delete(workspaceOwnershipTransfers)
       .where(or(inArray(workspaceOwnershipTransfers.workspaceId, ids), transferExtra)),
-    db
-      .delete(workspaceMentionSummaries)
-      .where(or(inArray(workspaceMentionSummaries.workspaceId, ids), mentionExtra)),
+    db.delete(workspaceMentionSummaries).where(inArray(workspaceMentionSummaries.workspaceId, ids)),
     db.delete(workspaceKeyAliases).where(inArray(workspaceKeyAliases.workspaceId, ids)),
     db.delete(workspaceMemberEvents).where(inArray(workspaceMemberEvents.workspaceId, ids)),
     db.delete(workspaces).where(doomed),
@@ -422,7 +419,6 @@ export async function purgeAccountWorkspaces(
       eq(workspaceOwnershipTransfers.toAccountId, accountId),
       eq(workspaceOwnershipTransfers.fromAccountId, accountId),
     ),
-    eq(workspaceMentionSummaries.accountId, accountId),
   );
   const cleanupStatements = [
     ...(joinedIds.length > 0
@@ -443,6 +439,7 @@ export async function purgeAccountWorkspaces(
         ),
       ),
     db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
+    db.delete(workspaceMentionSummaries).where(eq(workspaceMentionSummaries.accountId, accountId)),
   ] as const;
   await db.batch([cleanupStatements[0], ...cleanupStatements.slice(1)]);
 
