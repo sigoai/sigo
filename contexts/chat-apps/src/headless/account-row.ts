@@ -1,5 +1,5 @@
 import type { LarkAccount, TelegramAccount } from "../contract.ts";
-import { larkPages } from "../lark-console.ts";
+import { LARK_READ, LARK_WHOLE_GROUP, larkPages, larkPermissionPage } from "../lark-console.ts";
 import { nextInLark } from "./lark-setup.ts";
 
 /** The state of an account and what to do about it. */
@@ -13,6 +13,32 @@ export interface AccountRow {
   action?: () => void;
   /** Where the label leads, in place of an action. */
   url?: string;
+}
+
+/** A permission that the account works without, what is different, and where to allow it. */
+export interface PermissionHint {
+  readonly text: string;
+  readonly label: string;
+  readonly url: string;
+}
+
+function permissionHint(
+  account: LarkAccount,
+  permission: string,
+  text: string,
+): PermissionHint | undefined {
+  return account.setup?.missingPermissions?.includes(permission)
+    ? { text, label: "Allow in Lark", url: larkPermissionPage(account, permission) }
+    : undefined;
+}
+
+/** Said above the groups. */
+export function mentionHint(account: LarkAccount, botName: string): PermissionHint | undefined {
+  return permissionHint(
+    account,
+    LARK_WHOLE_GROUP,
+    `Every message to ${botName} needs a mention, also in a thread it is in. To go on there without one, Lark has to allow ${LARK_WHOLE_GROUP}.`,
+  );
 }
 
 export interface RowPlace {
@@ -100,8 +126,18 @@ export function larkRow(
   const pages = larkPages(account);
   const version = account.setup?.version;
   switch (account.status) {
-    case "connected":
-      return { status: "Connected", connected: true };
+    case "connected": {
+      const missed = permissionHint(
+        account,
+        LARK_READ,
+        `After an interruption, ${botName} may answer late what you wrote in the meantime. To read it at once, Lark has to allow ${LARK_READ}.`,
+      );
+      return {
+        status: "Connected",
+        connected: true,
+        ...(missed && { help: missed.text, label: missed.label, url: missed.url }),
+      };
+    }
     case "connecting":
       return {
         status: "Connecting",

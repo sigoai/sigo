@@ -30,6 +30,7 @@ impl State {
 
 pub(super) struct Group {
     pub id: String,
+    pub chat: ChatId,
     pub name: String,
     pub state: State,
     pub access: GroupAccess,
@@ -99,18 +100,20 @@ impl Store {
         Ok(self.sqlite.read_async(move|db|Ok(db.query_row(
             "SELECT id,name,state,access,question,warned,paused_at,limited_at,model_blocked,
                 (SELECT COUNT(DISTINCT t.turn) FROM chatapp_group_turns t JOIN chatapp_threads s ON t.thread=s.id
-                 WHERE s.group_id=g.id AND t.created > ?2)
+                 WHERE s.group_id=g.id AND t.created > ?2),chat
              FROM chatapp_groups g WHERE id=?1",
             params![id,now.saturating_sub(super::HOUR)], |row| Ok(Group{
                 id:row.get(0)?,name:row.get(1)?,
                 state:match row.get::<_,String>(2)?.as_str() {"allowed"=>State::Allowed,"pending"=>State::Pending,_=>State::Blocked},
                 access:if row.get::<_,String>(3)?=="read" {GroupAccess::Read}else{GroupAccess::AnswerOnly},
                 question:row.get::<_,Option<String>>(4)?.map(|s|s.parse().map_err(|_|rusqlite::Error::InvalidQuery)).transpose()?,
-                warned:row.get(5)?,paused_at:row.get(6)?,limited_at:row.get(7)?,model_blocked:row.get(8)?,turns:row.get(9)?,
+                warned:row.get(5)?,paused_at:row.get(6)?,limited_at:row.get(7)?,model_blocked:row.get(8)?,turns:row.get(9)?,chat:row.get(10)?,
             })
         ).optional()?)).await?)
     }
 
+    /// A group that is blocked begins anew. One that waits for the owner is allowed once they add the
+    /// Bot to it, and keeps its question so that it can be taken back.
     pub(super) async fn join(
         &self,
         account: &str,
@@ -124,9 +127,9 @@ impl Store {
         let account_id = account.to_owned();
         self.sqlite.write_async(move |db|{
             db.execute("INSERT INTO chatapp_groups (id,account_id,chat,name,state) VALUES(?1,?2,?3,?4,?5)
-                ON CONFLICT(account_id,chat) DO UPDATE SET name=excluded.name,state=excluded.state,id=excluded.id,
-                    question=NULL,warned=0
-                WHERE chatapp_groups.state='blocked' AND excluded.state!='blocked'",
+                ON CONFLICT(account_id,chat) DO UPDATE SET name=excluded.name,state=excluded.state,warned=0,
+                    id=CASE state WHEN 'blocked' THEN excluded.id ELSE id END
+                WHERE state='blocked' OR (state='pending' AND excluded.state='allowed')",
                 params![key,account_id,id,name,state.key()])?;
             Ok(())
         }).await?;
@@ -158,6 +161,19 @@ impl Store {
                 )? == 1)
             })
             .await?)
+    }
+
+    pub(super) async fn forget_question(&self, group: &str) -> Result<()> {
+        let group = group.to_owned();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_groups SET question=NULL WHERE id=?1",
+                    [group],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     pub(super) async fn admit(&self, group: &str, state: State) -> Result<()> {

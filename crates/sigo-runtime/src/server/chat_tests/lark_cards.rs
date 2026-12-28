@@ -2,7 +2,7 @@
 
 use super::lark_direct::{OWNER, Paired, Setup, answer, press, toast, words};
 use super::*;
-use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, Sent, status};
+use sigo_chat_apps::test_support::{InGroup, Sent, status};
 use tokio::sync::mpsc;
 
 const SEND: &str = "/open-apis/im/v1/messages";
@@ -363,43 +363,23 @@ async fn a_crash_after_the_card_was_sent_leaves_one_card_and_a_press_survives_it
     paired.end().await;
 }
 
-/// Until Lark groups arrive with SIGO-1420, a group and what was said in it come in a bundle.
+/// A group that the owner added the Bot to, with these questions in it.
 async fn in_a_group(questions: &[(&str, &str)]) -> (Model, Paired) {
-    let (_, source) = Model::paired().await;
-    let request = source.runtime.check_migration(&source.bot).await;
-    let bot = source.bot.clone();
-    source.end().await;
-    let mut bundle = carried::open_bundle(&request);
-    let account = &mut bundle["extensions"]["accounts"][0];
-    let group = Uuid::new_v4().to_string();
-    account["groups"] = json!([{"id": group, "chat": "oc_group", "name": "Payments team",
-        "state": "allowed", "access": "read", "question": null, "warned": false,
-        "modelBlocked": false, "pausedAt": null, "limitedAt": null, "threads": [], "people": []}]);
+    let (model, paired) = Model::paired().await;
+    let app = paired.lark();
+    app.set_members(&[("ou_mei", "Mei")]).await;
+    app.join("oc_group", "Payments team", OWNER).await;
     for (message, person) in questions {
-        let work = json!({"kind": "group", "group": group, "from": person, "mentioned": true,
-            "message": {"chat": "oc_group", "name": null, "thread": message, "reply": null,
-                "message": message, "speaker": "Mei", "text": "Which test covers it?",
-                "forwarded": false, "quoted": null, "sentAtMs": 1_800_000_000_000_i64}});
-        let event = json!({"id": message, "turn": null, "work": work});
-        account["events"].as_array_mut().unwrap().push(event);
+        app.say_in_group(InGroup {
+            id: message,
+            chat: "oc_group",
+            thread: None,
+            quotes: None,
+            person,
+            text: "@Ada which test covers it?",
+        })
+        .await;
     }
-    let (model, setup) = Model::setup().await;
-    let runtime = setup.start_on("env-destination");
-    sigo_protocol::bots::v1::BotSnapshotsServiceClient::new(runtime.rpc.clone())
-        .import_migration(
-            &carried::seal_bundle(&request, &bundle),
-            RpcCallOptions::default(),
-        )
-        .await
-        .unwrap();
-    lark::connect(&runtime, &bot, APP_ID, APP_SECRET)
-        .await
-        .unwrap();
-    let paired = Paired {
-        setup,
-        runtime,
-        bot,
-    };
     (model, paired)
 }
 
@@ -421,36 +401,23 @@ async fn assert_no_details(paired: &Paired) {
 async fn a_group_sees_only_that_the_bot_works_whatever_happens() {
     let (model, paired) = in_a_group(&[("om_mei", "ou_mei")]).await;
     let app = paired.lark();
-    let card = app.wait_until_sent(1).await[0].clone();
+    let card = app.wait_until_sent(2).await[1].clone();
     assert_eq!(card.thread.as_deref(), Some("om_mei"));
     assert_eq!(card.status().0, "Working");
     model.calls("bot_read_tasks");
     tokio::time::sleep(NOTICED).await;
     assert_eq!(lines(&paired, &card.id).await, Vec::<String>::new());
     // An Outside turn goes on after a restart, and its card still says no more.
-    let paired = {
-        let Paired {
-            setup,
-            runtime,
-            bot,
-        } = paired;
-        runtime.stop().await;
-        let runtime = setup.start_on("env-destination");
-        Paired {
-            setup,
-            runtime,
-            bot,
-        }
-    };
+    let paired = restart(paired).await;
     model.says("Lost.");
     tokio::time::sleep(NOTICED).await;
-    assert_eq!(paired.lark().sent().await[0].status().0, "Working");
+    assert_eq!(paired.lark().sent().await[1].status().0, "Working");
     model.fails();
     let app = paired.lark();
     app.wait_for_status(&card.id, "Not finished").await;
-    let sent = app.wait_until_sent(2).await;
-    assert_eq!(sent[1].words(), UNFINISHED);
-    assert_eq!(sent[1].thread.as_deref(), Some("om_mei"));
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!(sent[2].words(), UNFINISHED);
+    assert_eq!(sent[2].thread.as_deref(), Some("om_mei"));
     assert_no_details(&paired).await;
     paired.end().await;
 }
@@ -459,8 +426,7 @@ async fn a_group_sees_only_that_the_bot_works_whatever_happens() {
 async fn in_a_group_whoever_asked_and_the_owner_can_stop() {
     let (model, paired) = in_a_group(&[("om_mei", "ou_mei"), ("om_bob", "ou_bob")]).await;
     let app = paired.lark();
-    app.set_members(&[("ou_mei", "Mei")]).await;
-    let sent = app.wait_until_sent(2).await;
+    let sent = app.wait_until_sent(3).await;
     let card = |thread: &str| {
         let mut sent = sent.iter();
         sent.find(|card| card.thread.as_deref() == Some(thread))
@@ -481,7 +447,7 @@ async fn in_a_group_whoever_asked_and_the_owner_can_stop() {
     app.wait_for_status(&bob.id, "Stopped by my owner").await;
     drop(model);
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(app.sent().await.len(), 2);
+    assert_eq!(app.sent().await.len(), 3);
     assert_no_details(&paired).await;
     paired.end().await;
 }

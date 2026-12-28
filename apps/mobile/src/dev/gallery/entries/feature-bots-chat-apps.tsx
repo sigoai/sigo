@@ -194,6 +194,13 @@ export const chatAppsGalleryEntry: GalleryEntry = {
     account("larkNeeded", lark("credential_needed", { groups: GROUPS })),
     account("larkRejected", lark("credential_rejected", { groups: GROUPS })),
     account("larkDisabled", lark("turned_off", { groups: GROUPS })),
+    account(
+      "larkMention",
+      lark("connected", {
+        groups: GROUPS,
+        setup: { missingPermissions: ["im:message.group_msg"] },
+      }),
+    ),
     {
       label: "view=larkOffline",
       render: () => <Page accounts={[TELEGRAM, lark("connected", { groups: GROUPS })]} offline />,

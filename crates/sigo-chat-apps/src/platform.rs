@@ -11,7 +11,7 @@ use sigo_types::{
 use crate::{
     Connection, Context, Error, FailureCause, Result,
     account::{App, Identity, Profile},
-    ids::{AppAccountId, ChatId, EventId, MessageId, ThreadId},
+    ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question},
     store::Store,
@@ -267,6 +267,30 @@ impl Platform {
             // Nothing that is sent there changes later.
             Self::Telegram(_) => Ok(()),
             Self::Lark(session) => session.change(message, part).await,
+        }
+    }
+
+    /// What a group is called now. `None` where its messages say it, or nobody knows.
+    pub(crate) async fn group_name(&self, chat: &ChatId) -> Option<String> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(session) => session.group_name(chat).await,
+        }
+    }
+
+    /// What a person in a group is called. `None` where their messages say it, or nobody knows.
+    pub(crate) async fn person_name(&self, chat: &ChatId, person: &PersonId) -> Option<String> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(session) => session.name_of(chat, person).await,
+        }
+    }
+
+    /// The words of a message in this group, if they can be read.
+    pub(crate) async fn words_of(&self, chat: &ChatId, message: &MessageId) -> Option<String> {
+        match self {
+            Self::Telegram(_) => None,
+            Self::Lark(session) => session.words_of(chat, message).await,
         }
     }
 

@@ -19,6 +19,8 @@ use crate::{
 
 pub(super) const MESSAGES: &str = "/open-apis/im/v1/messages";
 const REFUSED: &str = "Lark did not take this message. Read it in Sigo.";
+/// The same in a group, where only the owner can read it.
+const REFUSED_IN_GROUP: &str = "Lark did not take this message. My owner can read it in Sigo.";
 const SEEN: &str = "OnIt";
 
 /// How much of a message is left once Lark refused more.
@@ -38,6 +40,17 @@ impl Form {
             Self::Pointer => "pointer",
         }
     }
+}
+
+/// Whether there are no threads in this group, or under this message. Every other refusal of a reply
+/// in a thread leaves the thread as the only place for it.
+fn has_no_threads(failure: &Failure) -> bool {
+    matches!(failure, Failure::Refused(230_071 | 230_072))
+}
+
+/// Whether the message that a reply goes to is no longer there.
+fn is_gone(failure: &Failure) -> bool {
+    matches!(failure, Failure::Refused(230_011 | 230_110 | 231_003))
 }
 
 /// Whether Lark will not take any message where this one was sent, so that another form is no use.
@@ -94,7 +107,13 @@ impl Session {
             };
             (content, form) = match words {
                 Some(words) => (words, Form::Words),
-                None if form != Form::Pointer => (Message::Text(REFUSED.to_owned()), Form::Pointer),
+                None if form != Form::Pointer => {
+                    let line = match message.thread {
+                        Some(_) => REFUSED_IN_GROUP,
+                        None => REFUSED,
+                    };
+                    (Message::Text(line.to_owned()), Form::Pointer)
+                }
                 None => return Err(Error::Refused),
             };
         }
@@ -127,11 +146,40 @@ impl Session {
         }
     }
 
+    /// A reply goes in the thread under what it answers. When that is gone, it goes under the top of
+    /// the thread, and where there are no threads it is a plain reply.
     async fn post(
         &self,
         message: &Outbound<'_>,
         content: &Message,
         form: Form,
+    ) -> std::result::Result<MessageId, Failure> {
+        let top = message.thread.map(AsRef::as_ref);
+        let Some(answered) = message.reply.map(AsRef::as_ref).or(top) else {
+            return self.post_to(message, content, form, None).await;
+        };
+        let sent = self.post_to(message, content, form, Some((answered, true)));
+        match sent.await {
+            Err(failure) if has_no_threads(&failure) => {
+                self.post_to(message, content, form, Some((answered, false)))
+                    .await
+            }
+            Err(failure) if is_gone(&failure) && top.is_some_and(|top| top != answered) => {
+                let under = top.map(|top| (top, true));
+                self.post_to(message, content, form, under).await
+            }
+            sent => sent,
+        }
+    }
+
+    /// Sends to the chat, or as a reply to a message, in a thread or not. A key is free again once
+    /// Lark refused its message.
+    async fn post_to(
+        &self,
+        message: &Outbound<'_>,
+        content: &Message,
+        form: Form,
+        reply: Option<(&str, bool)>,
     ) -> std::result::Result<MessageId, Failure> {
         #[derive(Deserialize)]
         struct Sent {
@@ -139,10 +187,10 @@ impl Session {
         }
         let (kind, content) = content.wire();
         let uuid = self.uuid(message.key, form);
-        let answer = if let Some(reply) = message.reply {
-            let path = format!("{MESSAGES}/{}/reply", reply.as_ref());
+        let answer = if let Some((reply, in_thread)) = reply {
+            let path = format!("{MESSAGES}/{reply}/reply");
             let body = json!({"msg_type": kind, "content": content, "uuid": uuid,
-                "reply_in_thread": true});
+                "reply_in_thread": in_thread});
             self.call(Call::new(Method::POST, &path).body(&body))
                 .await?
         } else {

@@ -2,7 +2,7 @@
 //!
 //! One core keeps accounts, pairing, admission, groups, threads and deliveries for every chat app
 //! (ADR-0119). The module of a chat app has its connection, its API calls, its parsing and its
-//! formatting, and [`platform`] is where the two meet.
+//! formatting, and `platform.rs` is where the two meet.
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
@@ -25,6 +25,7 @@ mod working;
 pub use account::App;
 pub use groups::{
     Admission, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Overheard, Proposal,
+    Withdrawn,
 };
 pub use lark::Lark;
 pub use notices::{
@@ -447,7 +448,7 @@ impl ChatApps {
         })
     }
 
-    /// Reads the setup of a Lark account again, if it is connected and still has to be paired.
+    /// Reads the setup of a Lark account again, if it is connected.
     async fn check_lark_setup(&self, id: uuid::Uuid) -> Result<Account> {
         let id = id.to_string();
         let connection = {
@@ -513,9 +514,6 @@ impl Context {
         let Platform::Lark(session) = &connection.platform else {
             return Err(Error::Missing);
         };
-        if self.store.owner(connection.id.clone()).await?.is_some() {
-            return Ok(());
-        }
         let setup = session.check().await;
         let name = session.learn_name().await;
         // The account can be gone by now, or have another credential.

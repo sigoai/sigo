@@ -2,7 +2,7 @@ import { ChatAccountStatus, DaemonRpcError, StatusCode } from "@sigo/daemon-prot
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
@@ -21,7 +21,14 @@ const lark = {
   id: "lark-account",
   botId: "bot",
   name: "Iris for Lark",
-  app: { case: "lark", value: { region: 1, appId: "cli_sample" } },
+  app: {
+    case: "lark",
+    value: {
+      region: 1,
+      appId: "cli_sample",
+      setup: { permissions: { missing: [] as string[] } },
+    },
+  },
   status: ChatAccountStatus.CONNECTED,
   groups: [{ id: "lark-group", name: "Release", access: 2, changeModel: false }],
 };
@@ -35,6 +42,7 @@ function open(
   let current = status;
   let failLink = false;
   let failRefresh = false;
+  let allowed = false;
   const calls = vi.fn((method: string, input?: Record<string, unknown>) => {
     switch (method) {
       case "ListChatAccounts":
@@ -68,6 +76,9 @@ function open(
           }
         }
         return {};
+      case "CheckLarkSetup":
+        if (allowed) others = [lark];
+        return { account: others[0] };
       case "UseHere":
         current = ChatAccountStatus.CONNECTED;
         return {};
@@ -100,6 +111,10 @@ function open(
     calls,
     recover: () => {
       failRefresh = false;
+      return cache.refetchQueries();
+    },
+    allowInLark: () => {
+      allowed = true;
       return cache.refetchQueries();
     },
     setLinkFailure: (fail: boolean) => {
@@ -253,6 +268,31 @@ test("each account is a block of its own that ends with its own removal", async 
   expect(await screen.findByText(/Iris no longer answers on Telegram/)).toBeVisible();
   expect(screen.queryByRole("region", { name: "Telegram" })).toBeNull();
   expect(screen.getByRole("region", { name: "Lark" })).toBeVisible();
+});
+
+test("permissions that Lark does not allow yet are named where they matter", async () => {
+  const missing = ["im:message.group_msg", "im:message:readonly"];
+  const setup = { permissions: { missing } };
+  const app = { case: "lark", value: { ...lark.app.value, setup } };
+  const { calls, allowInLark } = open(undefined, false, [], [{ ...lark, app }]);
+  const account = within(await screen.findByRole("region", { name: "Lark" }));
+  expect(account.getByText("Connected")).toBeVisible();
+  expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
+  expect(account.getByText(/After an interruption, Iris may answer late/)).toBeVisible();
+  const links = account.getAllByRole("link", { name: "Allow in Lark" });
+  const page = "https://open.larksuite.com/app/cli_sample/auth";
+  const more = "op_from=openapi&token_type=tenant";
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    `${page}?q=im%3Amessage%3Areadonly&${more}`,
+    `${page}?q=im%3Amessage.group_msg&${more}`,
+  ]);
+  // It is noticed by itself once it is allowed.
+  await vi.waitFor(() => expect(calls).toHaveBeenCalledWith("CheckLarkSetup"));
+  expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
+  await allowInLark();
+  await waitFor(() => expect(account.queryByText(/needs a mention/)).toBeNull());
+  expect(account.queryByText(/may answer late/)).toBeNull();
+  expect(account.getByText("Release")).toBeVisible();
 });
 
 test("an expired link cannot be opened and asking for another replaces it", async () => {

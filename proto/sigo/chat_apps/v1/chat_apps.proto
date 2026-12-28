@@ -79,7 +79,7 @@ message LarkAccount {
   LarkRegion region = 1;
   // Names the app's pages in the console. It is no secret.
   string app_id = 2;
-  // What was read of the app. Absent until the first check, and for a paired account.
+  // What was read of the app. Absent until the first check.
   LarkSetup setup = 3;
 }
 

@@ -9,6 +9,8 @@ import { SettingsRow, type SettingsRowProps } from "../settings-row/SettingsRow.
 interface SettingsGroupProps {
   title?: ReactNode;
   caption?: string;
+  /** What is true of the whole group, between the caption and the card. */
+  note?: ReactNode;
   footer?: string;
   children: ReactNode;
   fill?: boolean;
@@ -24,6 +26,7 @@ function isSettingsRow(child: ReactNode): child is ReactElement<SettingsRowProps
 export function SettingsGroup({
   title,
   caption,
+  note,
   footer,
   children,
   fill = false,
@@ -45,6 +48,7 @@ export function SettingsGroup({
       {caption !== undefined && (
         <Text className="mb-[7px] px-1 text-label font-semibold text-fg-muted">{caption}</Text>
       )}
+      {note}
       <Card
         pad="none"
         radius={onSheet ? "list" : "grouped"}

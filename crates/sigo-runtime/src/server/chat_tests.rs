@@ -6,6 +6,7 @@ mod lark;
 mod lark_cards;
 mod lark_decisions;
 mod lark_direct;
+mod lark_groups;
 mod lark_recovery;
 mod notices;
 

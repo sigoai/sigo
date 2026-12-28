@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0226 Lark as a chat app: four steps in one dialog that never locks, and cards that say little
 
-> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds (SIGO-1414), with the working card and its group form (SIGO-1416), and its decisions and Questions (SIGO-1417). The phone has the choice, the four steps and the rows of the account as well (SIGO-1419). When each state of the account is reached is in ADR-0119 (SIGO-1418).
+> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds (SIGO-1414), with the working card and its group form (SIGO-1416), its decisions and Questions (SIGO-1417), and groups with the missing permissions (SIGO-1420). The phone has the choice, the four steps and the rows of the account as well (SIGO-1419). When each state of the account is reached is in ADR-0119 (SIGO-1418).
 
 ## Background
 
@@ -51,7 +51,7 @@ Telegram needs one token. Lark needs an app made in its console, two values, set
 - **An App Secret that Lark refuses is asked for by the name of its app**: `Lark refused it. Copy the App Secret of Iris for Payments, not of another app.` Lark does not say whether it is old or of another app.
 - **Another app than the connected one is refused**: `Iris is connected to another app already. Remove Lark first to use this one.`
 - **Each account is a block**: its row, its groups, and `Remove Lark...` at its end. A line stands between two blocks. This replaces the single `Remove...` of 0220.
-- **A missing group permission is no error.** The account is `Connected`. Above its groups stand what is different, every message needs a mention, and `Allow in Lark`.
+- **A missing group permission is no error.** The account is `Connected`. Above its groups stand what is different, every message needs a mention, and `Allow in Lark`, which opens the page with that permission looked up. Without `im:message:readonly` the account says in the same way that Iris may answer late what was written during an interruption.
 - **Group access** is the same as in 0220.
 
 ### In Lark
@@ -63,7 +63,7 @@ The board sketches Lark's own chat in gray. Lark draws the frame, the buttons an
 - **It shrinks to one line**: `Done in 42 seconds`, `Stopped by zio-314` or `Not finished`. When Lark does not tell the name it is `Stopped by you`, in a group `Stopped by my owner` or `Stopped by the person who asked`, and `Stopped in Sigo` when it was stopped there. The answer, or why there is none, is a new message. After `Stop` none follows.
 - **A failure says what to do.** In a group it says only `I could not finish this. My owner can see why in Sigo.`
 - **A decision has a title, one line and `Open in Sigo`,** and says that it can be answered only there. A `Question` has a button for each choice and `Or type your answer.` Once answered the buttons are gone, wherever it was answered, and the last line is `You answered: The last 30 days`. The title names the Bot: `Iris has a question`, `Iris needs your approval` (also for a proposed Task), `Iris needs your review`, or `Iris needs you` when something failed. Without choices the last line is `Type your answer.` A Question that ended without an answer says `This question is no longer open.`
-- **Lines written by code are plain text**, without a card: `Paired. You can talk to me here.` as the answer to the code, `This Bot is private.`, the group that is not allowed, `I can only read text for now.`, and `Lark did not take this message. Read it in Sigo.` in the place of words that Lark refuses.
+- **Lines written by code are plain text**, without a card: `Paired. You can talk to me here.` as the answer to the code, `This Bot is private.`, the group that is not allowed, `I can only read text for now.`, and `Lark did not take this message. Read it in Sigo.` in the place of words that Lark refuses. In a group that is `Lark did not take this message. My owner can read it in Sigo.`
 - **No header color, no logo and no footer.** The app has its name and picture from Lark already.
 
 ## Rationale

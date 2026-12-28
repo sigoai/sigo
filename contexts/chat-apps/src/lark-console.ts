@@ -26,6 +26,12 @@ export const LARK_EVENTS = [
 
 export const LARK_CALLBACK = "card.action.trigger";
 
+/** Without it the Bot works, and every message in a group needs a mention. */
+export const LARK_WHOLE_GROUP = "im:message.group_msg";
+
+/** Without it Sigo cannot read what was sent while nobody listened. */
+export const LARK_READ = "im:message:readonly";
+
 /** In the form that Permissions & Scopes imports. */
 export const LARK_PERMISSIONS_IMPORT: string = JSON.stringify(
   { scopes: { tenant: LARK_PERMISSIONS, user: [] } },
@@ -62,4 +68,13 @@ export function larkPages({ region, appId }: Pick<LarkAccount, "region" | "appId
     callbacks: `${app}/event?tab=callback`,
     versions: `${app}/version`,
   };
+}
+
+/** The page of the permissions with one of them looked up, as Lark's own error messages link to it. */
+export function larkPermissionPage(
+  account: Pick<LarkAccount, "region" | "appId">,
+  permission: string,
+): string {
+  const query = new URLSearchParams({ q: permission, op_from: "openapi", token_type: "tenant" });
+  return `${larkPages(account).permissions}?${query}`;
 }

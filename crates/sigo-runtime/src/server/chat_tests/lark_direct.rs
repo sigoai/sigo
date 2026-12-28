@@ -42,16 +42,11 @@ impl Setup {
     }
 
     pub(super) fn start(&self) -> Runtime {
-        self.start_on("env-chat")
-    }
-
-    pub(super) fn start_on(&self, environment: &str) -> Runtime {
-        lark::start_on(
+        lark::start_with(
             self.dir.clone(),
             &self.lark,
             Arc::clone(&self.clock),
             Some(Arc::clone(&self.model)),
-            environment,
         )
     }
 

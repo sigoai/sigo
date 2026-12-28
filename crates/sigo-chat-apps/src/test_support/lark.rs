@@ -5,6 +5,11 @@
 //! when a client connects again: it comes with the next repeat, which here is
 //! [`FakeLark::repeat_unconfirmed`].
 
+mod cards;
+mod groups;
+
+pub use groups::InGroup;
+
 use std::{collections::VecDeque, net::SocketAddr, sync::Arc, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
@@ -20,10 +25,13 @@ use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use super::{Boundary, Checkpoints, PATIENCE};
 use crate::lark::Frame;
+use cards::card_problem;
+use groups::{group_message, membership};
 
 pub const APP_ID: &str = "cli_fixture";
 pub const APP_SECRET: &str = "fixture-lark-app-secret-0123456789";
 pub const NEW_APP_SECRET: &str = "fixture-lark-replacement-secret";
+const BOT: &str = "ou_bot";
 const ACCESS_TOKEN: &str = "t-fixture-lark-access-token";
 /// Part of every connection address, like the real one's ticket.
 const TICKET: &str = "fixture-lark-ticket";
@@ -55,8 +63,10 @@ pub struct Sent {
     /// `text` or `interactive`.
     pub kind: String,
     pub content: Value,
-    /// The message in whose thread it is.
+    /// The message that its thread is under.
     pub thread: Option<String>,
+    /// The message that it replies to, in a thread or not.
+    pub answers: Option<String>,
     uuid: String,
 }
 
@@ -154,6 +164,14 @@ struct State {
     messages: Vec<Sent>,
     /// What people wrote, as Lark lists it.
     history: Vec<Value>,
+    /// What people wrote in groups, each with the message that its thread is under.
+    in_groups: Vec<(Value, Option<String>)>,
+    /// What the groups are called.
+    groups: Vec<(String, String)>,
+    /// Groups that take no threads.
+    without_threads: Vec<String>,
+    /// Groups in which every send fails.
+    broken: Vec<String>,
     longest_page: usize,
     ping_seconds: f64,
     edits: Vec<Edit>,
@@ -201,6 +219,10 @@ impl FakeLark {
                 hanging: Vec::new(),
                 messages: Vec::new(),
                 history: Vec::new(),
+                in_groups: Vec::new(),
+                groups: Vec::new(),
+                without_threads: Vec::new(),
+                broken: Vec::new(),
                 longest_page: 50,
                 ping_seconds: 0.1,
                 edits: Vec::new(),
@@ -459,6 +481,56 @@ impl FakeLark {
         self.push("im.message.receive_v1", event).await
     }
 
+    /// Somebody writes in a group. As on Lark, the Bot hears of a message that does not mention it
+    /// only with the permission for all of them.
+    pub async fn say_in_group(&self, said: InGroup<'_>) {
+        let (event, listed) = group_message(said);
+        let hears = {
+            let mut state = self.api.state.lock().await;
+            let thread = said.thread.map(str::to_owned);
+            state.in_groups.push((listed, thread));
+            let all = |name: &String| name == "im:message.group_msg";
+            state.permissions.iter().any(all)
+        };
+        if hears || said.text.contains("@Ada") {
+            self.push("im.message.receive_v1", event).await;
+        }
+    }
+
+    /// The Bot is in this group from now on. Without a name the event has none either.
+    pub async fn join(&self, chat: &str, name: &str, by: &str) {
+        self.name_group(chat, name).await;
+        self.push("im.chat.member.bot.added_v1", membership(chat, name, by))
+            .await;
+    }
+
+    pub async fn leave(&self, chat: &str, by: &str) {
+        self.push("im.chat.member.bot.deleted_v1", membership(chat, "", by))
+            .await;
+    }
+
+    /// What Lark says when it is asked for the name of a group.
+    pub async fn name_group(&self, chat: &str, name: &str) {
+        let mut state = self.api.state.lock().await;
+        state.groups.retain(|(id, _)| id != chat);
+        state.groups.push((chat.to_owned(), name.to_owned()));
+    }
+
+    /// This group takes plain replies only.
+    pub async fn take_threads_from(&self, chat: &str) {
+        let mut state = self.api.state.lock().await;
+        state.without_threads.push(chat.to_owned());
+    }
+
+    /// From now on every send to this group fails, or none does.
+    pub async fn break_group(&self, chat: &str, broken: bool) {
+        let mut state = self.api.state.lock().await;
+        state.broken.retain(|id| id != chat);
+        if broken {
+            state.broken.push(chat.to_owned());
+        }
+    }
+
     /// Lark has this message, made with [`listed`], and tells nobody. It is what a message is that
     /// was written while no client was connected.
     pub async fn keep(&self, message: Value) {
@@ -586,89 +658,6 @@ pub fn direct_message(message: &str, person: &str, kind: &str, content: &Value) 
     })
 }
 
-/// The properties that Lark knows of the elements that Sigo uses. Any other one is an error.
-fn is_known_element(element: &Value) -> bool {
-    let known = |value: &Value, names: &[&str]| {
-        let object = value.as_object().unwrap();
-        object.keys().all(|key| names.contains(&key.as_str()))
-    };
-    let is_text =
-        |text: &Value| text["tag"] == "plain_text" && known(text, &["tag", "content", "lines"]);
-    match element["tag"].as_str().unwrap() {
-        "markdown" => known(element, &["tag", "content", "text_size"]),
-        "div" => {
-            known(element, &["tag", "icon", "text"])
-                && known(&element["icon"], &["tag", "token", "color"])
-                && is_text(&element["text"])
-        }
-        "button" => {
-            known(element, &["tag", "type", "size", "text", "behaviors"])
-                && is_text(&element["text"])
-                && element["behaviors"].as_array().unwrap().iter().all(|b| {
-                    match b["type"].as_str().unwrap() {
-                        "callback" => known(b, &["type", "value"]) && b["value"].is_object(),
-                        "open_url" => known(b, &["type", "default_url"]),
-                        _ => false,
-                    }
-                })
-        }
-        "column_set" => {
-            known(
-                element,
-                &["tag", "flex_mode", "horizontal_spacing", "columns"],
-            ) && element["columns"].as_array().unwrap().iter().all(|column| {
-                column["tag"] == "column"
-                    && known(
-                        column,
-                        &["tag", "width", "weight", "vertical_align", "elements"],
-                    )
-                    && column["elements"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .all(is_known_element)
-            })
-        }
-        _ => false,
-    }
-}
-
-/// Why Lark refuses a card: only what is known from the real one.
-fn card_problem(card: &Value) -> Option<String> {
-    let known = |value: &Value, names: &[&str]| {
-        let object = value.as_object().unwrap();
-        object.keys().all(|key| names.contains(&key.as_str()))
-    };
-    if card["schema"] != "2.0"
-        || !known(card, &["schema", "config", "header", "body"])
-        || !known(&card["config"], &["update_multi", "summary", "width_mode"])
-    {
-        return Some("ErrCode: 200621; ErrMsg: parse card json err".to_owned());
-    }
-    let header = &card["header"];
-    let known_header = header.is_null()
-        || known(header, &["title"]) && known(&header["title"], &["tag", "content"]);
-    if !known_header {
-        return Some("ErrCode: 200621; ErrMsg: unknown property".to_owned());
-    }
-    let elements = card["body"]["elements"].as_array().unwrap();
-    if !elements.iter().all(is_known_element) {
-        return Some("ErrCode: 200621; ErrMsg: unknown property".to_owned());
-    }
-    let mut tables = 0;
-    for element in card["body"]["elements"].as_array().unwrap() {
-        let mut code = false;
-        for line in element["content"].as_str().unwrap_or_default().lines() {
-            if line.starts_with("```") {
-                code = !code;
-            } else if !code {
-                tables += usize::from(line.starts_with("| ---") || line.starts_with("| :--"));
-            }
-        }
-    }
-    (tables > 3).then(|| "ErrCode: 11310; ErrMsg: card table number over limit".to_owned())
-}
-
 impl State {
     fn is_connected(&self) -> bool {
         self.socket
@@ -711,13 +700,32 @@ impl State {
         if path.ends_with("/reactions") {
             return done(json!({"reaction_id": "reaction"}));
         }
-        let thread = path
+        let answers = path
             .strip_prefix(SEND)
             .and_then(|path| path.strip_prefix('/')?.strip_suffix("/reply"))
             .map(str::to_owned);
-        let threaded = thread.is_some() && body["reply_in_thread"] == true;
-        if !threaded && query.is_none_or(|(_, query)| query != "receive_id_type=chat_id") {
+        if answers.is_none() && query.is_none_or(|(_, query)| query != "receive_id_type=chat_id") {
             return json!({"code": 99_992_402, "msg": "field validation failed"});
+        }
+        let (mut chat, mut thread) = (String::new(), None);
+        if let Some(answered) = &answers {
+            let mut said = self.in_groups.iter();
+            let known = said.find(|(message, _)| message["message_id"] == **answered);
+            let above = known.and_then(|(_, thread)| thread.clone());
+            if let Some((message, _)) = known {
+                message["chat_id"].as_str().unwrap().clone_into(&mut chat);
+            }
+            if body["reply_in_thread"] == true {
+                if self.without_threads.contains(&chat) {
+                    return json!({"code": 230_071, "msg": "The group does not support reply in thread."});
+                }
+                thread = above.or_else(|| Some(answered.clone()));
+            }
+        } else {
+            body["receive_id"].as_str().unwrap().clone_into(&mut chat);
+        }
+        if self.broken.contains(&chat) {
+            return json!({"code": 2_200, "msg": "Internal error"});
         }
         let uuid = body["uuid"].as_str().unwrap_or_default().to_owned();
         if !(1..=50).contains(&uuid.len()) {
@@ -739,10 +747,11 @@ impl State {
         }
         let sent = Sent {
             id: format!("om_sent_{}", self.messages.len() + 1),
-            chat: body["receive_id"].as_str().unwrap_or_default().to_owned(),
+            chat,
             kind,
             content,
             thread,
+            answers,
             uuid,
         };
         let data = json!({"message_id": sent.id, "chat_id": sent.chat});
@@ -853,7 +862,7 @@ impl State {
             _ if !authorized => json!({"code": 99_991_663, "msg": "Invalid access token"}),
             _ if self.presence != Presence::On => off,
             "/open-apis/bot/v3/info" => json!({"code": 0, "msg": "ok",
-                "bot": {"activate_status": self.activate_status, "app_name": self.name, "open_id": "ou_bot"}}),
+                "bot": {"activate_status": self.activate_status, "app_name": self.name, "open_id": BOT}}),
             "/open-apis/application/v6/scopes" => {
                 let scopes: Vec<_> = self
                     .permissions
@@ -875,6 +884,24 @@ impl State {
                     .map(|(id, name)| json!({"member_id": id, "name": name}))
                     .collect();
                 json!({"code": 0, "msg": "success", "data": {"items": items, "has_more": false}})
+            }
+            _ if path.starts_with("/open-apis/im/v1/chats/") => {
+                let mut groups = self.groups.iter();
+                match groups.find(|(id, _)| path.rsplit('/').next() == Some(id)) {
+                    Some((_, name)) => {
+                        json!({"code": 0, "msg": "success", "data": {"name": name, "chat_mode": "group"}})
+                    }
+                    None => json!({"code": 232_006, "msg": "Your request specifies a chat_id which is invalid."}),
+                }
+            }
+            _ if path.starts_with(SEND) => {
+                let mut said = self.in_groups.iter().map(|(message, _)| message);
+                match said.find(|message| path.rsplit('/').next() == message["message_id"].as_str()) {
+                    Some(message) => {
+                        json!({"code": 0, "msg": "success", "data": {"items": [message]}})
+                    }
+                    None => json!({"code": 230_110, "msg": "The message has been deleted."}),
+                }
             }
             _ => json!({"code": 99_991_402, "msg": "not in the fixture"}),
         }
@@ -1010,7 +1037,12 @@ impl Api {
                 }
                 // Lark answers credentials with 200 whatever it says, and calls with 400.
                 let fine = answer["code"] == 0 || path.contains("/auth/") || path.contains("/ws/");
-                (if fine { 200 } else { 400 }, String::new(), answer)
+                let status = match answer["code"].as_i64() {
+                    _ if fine => 200,
+                    Some(2_200) => 500,
+                    _ => 400,
+                };
+                (status, String::new(), answer)
             }
         };
         // Lark's gateway can answer with nothing.

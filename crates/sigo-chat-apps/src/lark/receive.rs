@@ -58,12 +58,17 @@ impl Session {
         payload: &[u8],
     ) -> Outcome {
         match inbound::read(payload) {
-            Some(inbound::Event::Message(message)) => {
-                match self.pass_on(context, connection, seen, *message).await {
-                    Ok(()) => Outcome::Done,
-                    Err(_) => Outcome::Failed,
-                }
+            Some(inbound::Event::Incoming(received)) => {
+                self.outcome(context, connection, seen, *received).await
             }
+            Some(inbound::Event::Group(message)) => match self.bot_id().await {
+                Ok(bot) => match message.received(bot) {
+                    Some(received) => self.outcome(context, connection, seen, received).await,
+                    None => Outcome::Done,
+                },
+                // Nobody can say whether it is for the Bot, so Lark has to send it again.
+                Err(_) => Outcome::Failed,
+            },
             Some(inbound::Event::Press(press)) => {
                 match press::answer(context, connection, &press).await {
                     Some(answer) => Outcome::Answered(answer),
@@ -74,18 +79,38 @@ impl Session {
         }
     }
 
-    /// Gives a message to the core, whichever way it came, and shows on it that the Bot has it.
+    async fn outcome(
+        &self,
+        context: &Context,
+        connection: &Connection,
+        seen: &Seen,
+        received: inbound::Received,
+    ) -> Outcome {
+        match self.pass_on(context, connection, seen, received).await {
+            Ok(()) => Outcome::Done,
+            Err(_) => Outcome::Failed,
+        }
+    }
+
+    /// Gives an event to the core, whichever way it came, and shows on its message that the Bot has
+    /// it.
     pub(super) async fn pass_on(
         &self,
         context: &Context,
         connection: &Connection,
         seen: &Seen,
-        message: inbound::Received,
+        received: inbound::Received,
     ) -> Result<()> {
-        let event = message.event();
-        if context.accept(connection, event, message.incoming).await? {
+        let inbound::Received {
+            event,
+            message,
+            incoming,
+        } = received;
+        if context.accept(connection, event, incoming).await?
+            && let Some(message) = message
+        {
             // Beside the work, so that a slow Lark holds up nothing.
-            let _ = seen.send(message.id);
+            let _ = seen.send(message);
         }
         Ok(())
     }

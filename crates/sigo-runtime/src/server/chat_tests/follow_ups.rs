@@ -9,14 +9,14 @@ const BOB: i64 = 8;
 const LEE: i64 = 6;
 
 /// A model that answers each request as the test says, and keeps them.
-struct Brain {
-    model: Arc<dyn ModelAccessPort>,
+pub(super) struct Brain {
+    pub(super) model: Arc<dyn ModelAccessPort>,
     requests: Arc<Mutex<Vec<Value>>>,
-    task: tokio::task::JoinHandle<()>,
+    pub(super) task: tokio::task::JoinHandle<()>,
 }
 
 impl Brain {
-    async fn start(mut script: impl FnMut(&Value) -> Value + Send + 'static) -> Self {
+    pub(super) async fn start(mut script: impl FnMut(&Value) -> Value + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -41,7 +41,7 @@ impl Brain {
     }
 
     /// Answers a mention at once. Any other turn ends as the newest message asks for.
-    async fn obedient() -> Self {
+    pub(super) async fn obedient() -> Self {
         Self::start(|request| {
             if !is_undecided(request) {
                 return says("Hello from Ada.");
@@ -58,11 +58,11 @@ impl Brain {
         .await
     }
 
-    fn requests(&self) -> Vec<Value> {
+    pub(super) fn requests(&self) -> Vec<Value> {
         self.requests.lock().unwrap().clone()
     }
 
-    fn last_prompt(&self) -> String {
+    pub(super) fn last_prompt(&self) -> String {
         self.requests().last().unwrap()["messages"].to_string()
     }
 }

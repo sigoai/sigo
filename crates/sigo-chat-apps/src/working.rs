@@ -38,8 +38,6 @@ const LONGEST_RETRY: Duration = Duration::from_secs(3600);
 const CHANGEABLE_MS: i64 = 14 * 86_400_000;
 /// Lark knows the key of a send for an hour. After that the same card would show a second time.
 const REPEATABLE_MS: i64 = 55 * 60_000;
-/// How long a name may take before the line goes without it.
-const NAME: Duration = Duration::from_secs(3);
 
 /// What a card says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,8 +334,7 @@ impl<'a> Follower<'a> {
             Outcome::Stopped => Face::Stopped(match self.stopped_by().await? {
                 None => StoppedBy::Sigo,
                 Some((person, owner)) => {
-                    let name = self.session.name_of(&self.turn.chat, &person);
-                    let name = tokio::time::timeout(NAME, name).await.ok().flatten();
+                    let name = self.session.name_of(&self.turn.chat, &person).await;
                     match (name, &self.turn.place, owner) {
                         (Some(name), _, _) => StoppedBy::Name(name),
                         (None, Place::Direct, _) => StoppedBy::You,

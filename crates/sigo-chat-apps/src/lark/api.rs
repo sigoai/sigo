@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sigo_types::secret::SecretString;
 
 use super::{Config, Session};
-use crate::{Error, account::Region, http};
+use crate::{Error, account::Region, http, ids::PersonId};
 
 const LARGEST_ANSWER: usize = 8 * 1024 * 1024;
 const QUOTA_PAUSE: Duration = Duration::from_secs(3600);
@@ -85,6 +85,8 @@ pub(super) struct Token {
 pub(super) struct Bot {
     #[serde(default)]
     pub app_name: String,
+    /// What a mention of the Bot names.
+    open_id: Option<PersonId>,
     #[serde(default)]
     activate_status: i64,
 }
@@ -363,7 +365,20 @@ impl Session {
             bot: Bot,
         }
         let bytes = self.get("/open-apis/bot/v3/info", &[]).await?;
-        Ok(parse::<Info>(&bytes)?.bot)
+        let bot = parse::<Info>(&bytes)?.bot;
+        if let Some(id) = &bot.open_id {
+            // It never changes for an app, so the first answer stays.
+            let _ = self.bot_id.set(id.clone());
+        }
+        Ok(bot)
+    }
+
+    /// Who the Bot is in a group. It is asked for when no connection has learned it yet.
+    pub(super) async fn bot_id(&self) -> crate::Result<&PersonId> {
+        if self.bot_id.get().is_none() {
+            self.bot().await?;
+        }
+        self.bot_id.get().ok_or(Error::Unavailable)
     }
 
     /// Needs no permission.

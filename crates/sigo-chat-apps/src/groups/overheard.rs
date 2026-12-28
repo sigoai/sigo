@@ -10,15 +10,22 @@ use std::{
 
 use sigo_types::sync::MutexExt;
 
-use crate::ids::{MessageId, ThreadId};
+use crate::ids::{MessageId, PersonId, ThreadId};
 
 const LINES: usize = 20;
 const LINE_CHARS: usize = 2_000;
 
 /// A line in a thread that was not for the Bot.
-#[derive(Clone)]
 pub struct Overheard {
     pub speaker: String,
+    pub text: String,
+}
+
+/// The same as it came from the chat app.
+pub(super) struct Line {
+    pub id: MessageId,
+    pub from: PersonId,
+    pub speaker: Option<String>,
     pub text: String,
 }
 
@@ -26,7 +33,7 @@ pub struct Overheard {
 #[derive(Default)]
 pub(crate) struct Buffer(Mutex<HashMap<(String, ThreadId), Lines>>);
 
-type Lines = VecDeque<(MessageId, Overheard)>;
+type Lines = VecDeque<Line>;
 
 /// Lines that a turn takes along. They go back when it does not start.
 pub(super) struct Taken {
@@ -35,8 +42,8 @@ pub(super) struct Taken {
 }
 
 impl Taken {
-    pub(super) fn lines(&self) -> Vec<Overheard> {
-        self.lines.iter().map(|(_, line)| line.clone()).collect()
+    pub(super) fn lines(&self) -> impl Iterator<Item = &Line> {
+        self.lines.iter()
     }
 }
 
@@ -46,15 +53,15 @@ fn keep_the_last(lines: &mut Lines) {
 }
 
 impl Buffer {
-    pub(super) fn hear(&self, group: String, thread: ThreadId, id: MessageId, line: Overheard) {
+    pub(super) fn hear(&self, group: String, thread: ThreadId, line: Line) {
         let mut threads = self.0.lock_unpoisoned();
         let lines = threads.entry((group, thread)).or_default();
         // The chat app can send a message again, and nothing on the disk would know it.
-        if lines.iter().any(|(known, _)| *known == id) {
+        if lines.iter().any(|known| known.id == line.id) {
             return;
         }
         let text = line.text.chars().take(LINE_CHARS).collect();
-        lines.push_back((id, Overheard { text, ..line }));
+        lines.push_back(Line { text, ..line });
         keep_the_last(lines);
     }
 
@@ -94,9 +101,10 @@ mod tests {
             buffer.hear(
                 "group".to_owned(),
                 ThreadId::new("5"),
-                MessageId::new(id.to_string()),
-                Overheard {
-                    speaker: "Bob".to_owned(),
+                Line {
+                    id: MessageId::new(id.to_string()),
+                    from: PersonId::new("8"),
+                    speaker: Some("Bob".to_owned()),
                     text: id.to_string(),
                 },
             );
@@ -104,7 +112,7 @@ mod tests {
     }
 
     fn texts(taken: &Taken) -> Vec<String> {
-        taken.lines().into_iter().map(|line| line.text).collect()
+        taken.lines().map(|line| line.text.clone()).collect()
     }
 
     #[test]

@@ -5,13 +5,14 @@ use serde_json::Value;
 
 use crate::{
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{DirectMessage, Incoming, Quote, Said, Words},
+    inbox::{Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, Words},
     platform::PairingCode,
     store::Owner,
 };
 
 pub(super) enum Event {
-    Message(Box<Received>),
+    Incoming(Box<Received>),
+    Group(Box<InGroup>),
     /// Somebody pressed a button on a card.
     Press(Box<Press>),
 }
@@ -27,16 +28,26 @@ pub(super) struct Press {
 }
 
 pub(super) struct Received {
-    pub id: MessageId,
+    pub event: EventId,
+    /// What a reaction can go on.
+    pub message: Option<MessageId>,
     pub incoming: Incoming,
 }
 
 impl Received {
-    /// Lark can send one message in several events, and a message that is read back has none.
-    pub(super) fn event(&self) -> EventId {
-        EventId::new(self.id.as_ref())
+    /// Lark can send one message in several events, and a message that is read back has none. So its
+    /// own id is the key.
+    fn message(id: MessageId, incoming: Incoming) -> Self {
+        Self {
+            event: EventId::new(id.as_ref()),
+            message: Some(id),
+            incoming,
+        }
     }
 }
+
+/// A message in a group. Whom it is for shows only next to the id of the Bot.
+pub(super) struct InGroup(MessageEvent);
 
 #[derive(Deserialize)]
 struct Envelope {
@@ -47,6 +58,7 @@ struct Envelope {
 #[derive(Deserialize)]
 struct Header {
     event_type: String,
+    event_id: Option<EventId>,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +82,11 @@ struct Ids {
 struct Message {
     #[serde(rename = "message_id")]
     id: MessageId,
+    /// The message at the top of what this one belongs to: of its thread, if it is in one.
+    root_id: Option<MessageId>,
     parent_id: Option<MessageId>,
+    /// Only in a thread.
+    thread_id: Option<ThreadId>,
     /// In milliseconds.
     create_time: String,
     chat_id: ChatId,
@@ -86,7 +102,28 @@ struct Message {
 #[derive(Deserialize)]
 struct Mention {
     key: String,
+    #[serde(default)]
     name: String,
+    /// An object in an event, and text in a list.
+    #[serde(default)]
+    id: Value,
+}
+
+impl Mention {
+    fn open_id(&self) -> Option<&str> {
+        self.id.get("open_id").unwrap_or(&self.id).as_str()
+    }
+
+    fn is_everyone(&self) -> bool {
+        matches!(self.key.as_str(), "@_all" | "@all") || self.open_id() == Some("all")
+    }
+}
+
+#[derive(Deserialize)]
+struct Membership {
+    chat_id: ChatId,
+    operator_id: Option<Ids>,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -119,8 +156,36 @@ pub(super) fn read(payload: &[u8]) -> Option<Event> {
     let Envelope { header, event } = serde_json::from_slice(payload).ok()?;
     match header.event_type.as_str() {
         "im.message.receive_v1" => {
-            let message = direct(serde_json::from_value(event).ok()?)?;
-            Some(Event::Message(Box::new(message)))
+            let event: MessageEvent = serde_json::from_value(event).ok()?;
+            if event.message.chat_type == "group" {
+                return Some(Event::Group(Box::new(InGroup(event))));
+            }
+            Some(Event::Incoming(Box::new(direct(event)?)))
+        }
+        kind @ ("im.chat.member.bot.added_v1" | "im.chat.member.bot.deleted_v1") => {
+            let Membership {
+                chat_id: chat,
+                operator_id,
+                name,
+            } = serde_json::from_value(event).ok()?;
+            let event = header.event_id?;
+            if !is_id(chat.as_ref()) {
+                return None;
+            }
+            let incoming = if kind == "im.chat.member.bot.added_v1" {
+                Incoming::Joined {
+                    chat,
+                    name,
+                    by: operator_id.map(|operator| operator.open_id),
+                }
+            } else {
+                Incoming::Left(chat)
+            };
+            Some(Event::Incoming(Box::new(Received {
+                event,
+                message: None,
+                incoming,
+            })))
         }
         "card.action.trigger" => {
             let press = pressed(serde_json::from_value(event).ok()?)?;
@@ -139,21 +204,79 @@ fn pressed(event: PressEvent) -> Option<Press> {
     })
 }
 
-/// Groups come with SIGO-1420. Until then the Bot is in none.
-fn direct(MessageEvent { sender, message }: MessageEvent) -> Option<Received> {
-    let ids = [
-        sender.sender_id.open_id.as_ref(),
-        message.id.as_ref(),
-        message.chat_id.as_ref(),
-    ];
-    if message.chat_type != "p2p" || sender.sender_type != "user" || !ids.into_iter().all(is_id) {
+impl MessageEvent {
+    /// Whether a person wrote it. Another bot is never answered.
+    fn is_by_a_person(&self) -> bool {
+        let ids = [
+            self.sender.sender_id.open_id.as_ref(),
+            self.message.id.as_ref(),
+            self.message.chat_id.as_ref(),
+        ];
+        self.sender.sender_type == "user" && ids.into_iter().all(is_id)
+    }
+}
+
+fn addressee(mentions: &[Mention], bot: &PersonId) -> Addressee {
+    let mut to = Addressee::Nobody;
+    for mention in mentions.iter().filter(|mention| !mention.is_everyone()) {
+        if mention.open_id() == Some(bot.as_ref()) {
+            return Addressee::Bot;
+        }
+        to = Addressee::SomebodyElse;
+    }
+    to
+}
+
+impl InGroup {
+    /// `None` when it is nothing that a person said in words.
+    pub(super) fn received(self, bot: &PersonId) -> Option<Received> {
+        if !self.0.is_by_a_person() {
+            return None;
+        }
+        let MessageEvent { sender, message } = self.0;
+        let text = text(&message.kind, &message.content, &message.mentions)?;
+        let to = addressee(&message.mentions, bot);
+        // A thread is known by the message that it is under. That is there before the thread is,
+        // which begins with the first answer. A message quoted outside of a thread is no such one.
+        let top = match (&message.thread_id, message.root_id) {
+            (Some(_), Some(root)) => Some(root),
+            (Some(_), None) => Some(message.id.clone()),
+            (None, _) => (to == Addressee::Bot).then(|| message.id.clone()),
+        };
+        let top = top.filter(|top| is_id(top.as_ref()));
+        let incoming = Incoming::Group {
+            from: sender.sender_id.open_id,
+            to,
+            message: GroupMessage {
+                chat: message.chat_id,
+                name: None,
+                thread: top.map(|top| ThreadId::new(top.as_ref())),
+                // Lark does not say who wrote the message that is replied to.
+                reply: None,
+                quotes: message.parent_id.filter(|parent| is_id(parent.as_ref())),
+                message: message.id.clone(),
+                speaker: None,
+                text,
+                // Nor that it was forwarded.
+                forwarded: false,
+                quoted: None,
+                sent_at_ms: message.create_time.parse().ok()?,
+            },
+        };
+        Some(Received::message(message.id, incoming))
+    }
+}
+
+fn direct(event: MessageEvent) -> Option<Received> {
+    if event.message.chat_type != "p2p" || !event.is_by_a_person() {
         return None;
     }
+    let MessageEvent { sender, message } = event;
     let sent_at_ms = message.create_time.parse().ok()?;
     let said = match message.kind.as_str() {
         // Lark wrote it, such as that somebody joined.
         "system" => return None,
-        kind => text(kind, &message),
+        kind => text(kind, &message.content, &message.mentions),
     };
     let said = match said {
         Some(text) => Said::Words(Words {
@@ -173,15 +296,23 @@ fn direct(MessageEvent { sender, message }: MessageEvent) -> Option<Received> {
         Said::Words(words) => typed_code(&words.text),
         Said::NotText { .. } => None,
     };
-    Some(Received {
-        id: message.id,
-        incoming: Incoming::Direct(DirectMessage {
-            sender: sender.sender_id.open_id,
-            chat: message.chat_id,
-            pairing_code,
-            said,
-        }),
-    })
+    let incoming = Incoming::Direct(DirectMessage {
+        sender: sender.sender_id.open_id,
+        chat: message.chat_id,
+        pairing_code,
+        said,
+    });
+    Some(Received::message(message.id, incoming))
+}
+
+/// The words of a message of this chat, as Lark gives it when it is asked for by its id.
+pub(super) fn read_words(item: Value, chat: &ChatId) -> Option<String> {
+    let in_chat = item.get("chat_id").and_then(Value::as_str) == Some(chat.as_ref());
+    let item: Listed = serde_json::from_value(item).ok()?;
+    if !in_chat || item.deleted {
+        return None;
+    }
+    text(&item.msg_type, &item.body?.content, &item.mentions)
 }
 
 /// A message as Lark lists it, which has other names for the same things than its event.
@@ -233,7 +364,9 @@ pub(super) fn read_listed(item: Value, owner: &Owner) -> Option<ReadBack> {
             },
             message: Message {
                 id: item.message_id,
+                root_id: None,
                 parent_id: item.parent_id,
+                thread_id: None,
                 create_time: item.create_time,
                 chat_id: owner.chat.clone(),
                 chat_type: "p2p".to_owned(),
@@ -255,14 +388,14 @@ fn typed_code(text: &str) -> Option<PairingCode> {
 }
 
 /// `None` when nothing in the message can be read.
-fn text(kind: &str, message: &Message) -> Option<String> {
-    let content: Value = serde_json::from_str(&message.content).ok()?;
+fn text(kind: &str, content: &str, mentions: &[Mention]) -> Option<String> {
+    let content: Value = serde_json::from_str(content).ok()?;
     let text = match kind {
         "text" => content.get("text")?.as_str()?.to_owned(),
         "post" => post(&content)?,
         _ => return None,
     };
-    let text = with_names(&text, &message.mentions);
+    let text = with_names(&text, mentions);
     (!text.trim().is_empty()).then_some(text)
 }
 
@@ -343,7 +476,8 @@ mod tests {
         let message = json!({"message_id": "om_1", "create_time": "1", "chat_id": "oc_1",
             "chat_type": "p2p", "message_type": kind, "content": content.to_string(),
             "mentions": mentions});
-        text(kind, &serde_json::from_value(message).unwrap())
+        let message: Message = serde_json::from_value(message).unwrap();
+        text(kind, &message.content, &message.mentions)
     }
 
     #[test]

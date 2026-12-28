@@ -157,17 +157,19 @@ function nextStep(row: AccountBlock["row"], busy: boolean) {
   );
 }
 
-/** Under the state of an account: why it is so, and the one press that leads on. */
+/** Under the state of an account, or above its groups: why it is so, and the one press that leads on. */
 function WhatToDo({
   row: { help, label, action, url },
   busy,
+  className = "px-4 pb-3",
 }: {
-  readonly row: AccountBlock["row"];
+  readonly row: Omit<AccountBlock["row"], "status">;
   readonly busy: boolean;
+  readonly className?: string;
 }) {
   if (!help) return null;
   return (
-    <View className="px-4 pb-3">
+    <View className={className}>
       <Text className="text-body text-fg-muted">{help}</Text>
       {label && (action ?? url) && (
         <Pressable
@@ -202,7 +204,7 @@ function Account({
   readonly botName: string;
   readonly onOpenModel: () => void;
 }) {
-  const { row, groups, editGroup, remove } = account;
+  const { row, groups, groupsHint, editGroup, remove } = account;
   const colors = useThemeColors();
   return (
     <View className="gap-5">
@@ -229,7 +231,19 @@ function Account({
         {account.notice && <NoticeLine>{account.notice}</NoticeLine>}
       </View>
       {groups.length > 0 && (
-        <SettingsGroup onSheet caption="Allowed groups">
+        <SettingsGroup
+          onSheet
+          caption="Allowed groups"
+          note={
+            groupsHint && (
+              <WhatToDo
+                row={{ help: groupsHint.text, label: groupsHint.label, url: groupsHint.url }}
+                busy={page.busy}
+                className="px-1 pb-4"
+              />
+            )
+          }
+        >
           {groups.map((group, index) => {
             const access = group.access === "read" ? "Can read" : "Answer only";
             return (

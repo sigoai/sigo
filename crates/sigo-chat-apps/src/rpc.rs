@@ -22,10 +22,7 @@ use crate::{
 impl crate::Context {
     async fn account(&self, account: Account) -> crate::Result<ChatAccount> {
         let groups = self.allowed_groups(&account).await?;
-        let setup = match (account.identity.app(), account.paired) {
-            (crate::App::Lark, false) => self.setup(&account.id),
-            _ => None,
-        };
+        let setup = self.setup(&account.id);
         let mut account = account;
         if account.identity.app() == crate::App::Lark && matches!(account.status, Status::NotPaired)
         {

@@ -7,7 +7,7 @@ use sigo_types::id::BotId;
 
 use crate::{ids::AppAccountId, lark, telegram};
 
-/// A **Chat app**. Lark and Feishu are one, told apart by [`Region`].
+/// A **Chat app**. Lark and Feishu are one, told apart by the region of the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
     Telegram,
