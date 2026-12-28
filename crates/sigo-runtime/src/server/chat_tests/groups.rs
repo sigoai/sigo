@@ -84,7 +84,7 @@ async fn membership_requires_a_trusted_choice_and_removal_closes_the_thread() {
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
     let (model, task) = brain(None).await;
-    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock.clone(), Some(model.clone()));
     let (bot, _, _) = pair(&runtime, &telegram).await;
     telegram.push(added(6)).await;
     telegram.push(addressed(702, "@ada_bot first")).await;
@@ -120,6 +120,12 @@ async fn membership_requires_a_trusted_choice_and_removal_closes_the_thread() {
         .unwrap();
     assert!(result.ok, "{}", result.reason);
     assert_eq!(runtime.account(&bot).await.groups.len(), 1);
+    runtime.stop().await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    telegram.push(addressed(702, "@ada_bot first")).await;
+    telegram.push(addressed(703, "@ada_bot again")).await;
+    telegram.wait_for_ack().await;
+    assert!(runtime.bot(&bot).await.outside_conversations.is_empty());
     telegram.push(addressed(704, "@ada_bot next")).await;
     telegram.wait_for_ack().await;
     assert_eq!(runtime.bot(&bot).await.outside_conversations.len(), 1);
@@ -379,6 +385,7 @@ async fn the_group_waits_for_an_isolated_model_and_recovers_without_rejoining() 
     telegram.push(addressed(703, "@ada_bot two")).await;
     telegram.wait_for_ack().await;
     assert!(runtime.account(&bot).await.groups[0].change_model);
+    assert!(runtime.bot(&bot).await.outside_conversations.is_empty());
     assert_eq!(telegram.sent().await.len(), 1);
     assert_eq!(
         telegram.sent().await[0]["text"],
@@ -388,6 +395,10 @@ async fn the_group_waits_for_an_isolated_model_and_recovers_without_rejoining() 
     let (model, task) = brain(None).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     assert!(!runtime.account(&bot).await.groups[0].change_model);
+    telegram.push(addressed(702, "@ada_bot one")).await;
+    telegram.push(addressed(703, "@ada_bot two")).await;
+    telegram.wait_for_ack().await;
+    assert!(runtime.bot(&bot).await.outside_conversations.is_empty());
     telegram.push(addressed(704, "@ada_bot new")).await;
     wait_for_replies(&telegram, 2).await;
     assert_eq!(telegram.sent().await[1]["text"], "Hello from Ada.");
@@ -508,6 +519,57 @@ async fn refused_groups_do_not_block_other_groups_or_private_replies() {
     assert_eq!(
         runtime.account(&bot).await.status(),
         ChatAccountStatus::Connected
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn pause_and_warning_refusal_do_not_create_threads_or_block_private_messages() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let update = |action: &str| {
+        let client = BotsServiceClient::new(runtime.rpc.clone());
+        let request = sigo_protocol::bots::v1::UpdateBotRequest {
+            bot_id: bot.clone(),
+            action: action.into(),
+            name: String::new(),
+        };
+        async move {
+            client
+                .update_bot(&request, RpcCallOptions::default())
+                .await
+                .unwrap();
+        }
+    };
+    telegram.push(added(9)).await;
+    telegram.wait_for_ack().await;
+    telegram.refuse_group(-100, 403).await;
+    update("pause").await;
+    telegram.push(addressed(702, "@ada_bot first")).await;
+    telegram.push(addressed(703, "@ada_bot second")).await;
+    telegram.wait_for_ack().await;
+    update("resume").await;
+    telegram.push(addressed(702, "@ada_bot first")).await;
+    telegram.push(addressed(703, "@ada_bot second")).await;
+    telegram.push(message(704, 9, "Private")).await;
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 1).await;
+    assert_eq!(telegram.sent().await[0]["chat_id"], 9);
+    assert!(runtime.bot(&bot).await.outside_conversations.is_empty());
+    assert_eq!(
+        telegram
+            .attempts()
+            .await
+            .iter()
+            .filter(|item| item["chat_id"] == -100)
+            .count(),
+        1
     );
     runtime.stop().await;
     task.abort();

@@ -112,20 +112,48 @@ impl Store {
         Ok(())
     }
 
-    pub(super) async fn warn(&self, group: &str, notice: &'static str, now: i64) -> Result<()> {
-        let group = group.to_owned();
-        let sql = match notice {
-            "This Bot is paused." => "UPDATE chatapp_groups SET paused_at=?2 WHERE id=?1",
-            "This group has reached its hourly limit. Try again later." => {
-                "UPDATE chatapp_groups SET limited_at=?2 WHERE id=?1"
-            }
-            "I cannot answer here with my current model." => {
-                "UPDATE chatapp_groups SET model_blocked=1 WHERE id=?1 AND ?2 IS NOT NULL"
-            }
-            _ => "UPDATE chatapp_groups SET warned=1 WHERE id=?1 AND ?2 IS NOT NULL",
-        };
+    pub(super) async fn finish_refusal(
+        &self,
+        account: &str,
+        id: i64,
+        group: &str,
+        notice: Option<super::Refusal>,
+        now: i64,
+    ) -> Result<()> {
+        let (account, group) = (account.to_owned(), group.to_owned());
         self.sqlite
-            .write_async(move |db| Ok(db.execute(sql, params![group, now])?))
+            .write_async(move |db| {
+                let tx = db.transaction()?;
+                tx.execute(
+                    "INSERT INTO chatapp_notice_replies(account_id,update_id) VALUES(?1,?2)",
+                    params![account, id],
+                )?;
+                tx.execute(
+                    "DELETE FROM chatapp_group_inflight WHERE account_id=?1 AND update_id=?2",
+                    params![account, id],
+                )?;
+                if let Some(notice) = notice {
+                    match notice {
+                        super::Refusal::Paused => tx.execute(
+                            "UPDATE chatapp_groups SET paused_at=?2 WHERE id=?1",
+                            params![group, now],
+                        )?,
+                        super::Refusal::HourlyLimit => tx.execute(
+                            "UPDATE chatapp_groups SET limited_at=?2 WHERE id=?1",
+                            params![group, now],
+                        )?,
+                        super::Refusal::Model => tx.execute(
+                            "UPDATE chatapp_groups SET model_blocked=1 WHERE id=?1",
+                            [group],
+                        )?,
+                        super::Refusal::OwnerRequired => {
+                            tx.execute("UPDATE chatapp_groups SET warned=1 WHERE id=?1", [group])?
+                        }
+                    };
+                }
+                tx.commit()?;
+                Ok(())
+            })
             .await?;
         Ok(())
     }

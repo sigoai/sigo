@@ -70,6 +70,7 @@ pub trait GroupHost {
         thread: &'a ConversationId,
         op: &'a OperationId,
     ) -> BoxFuture<'a, Result<Option<TurnId>>>;
+    fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;
     fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
     fn open_thread<'a>(
         &'a self,
@@ -111,6 +112,25 @@ pub trait GroupHost {
 
 const TURNS_PER_HOUR: u32 = 20;
 const HOUR: i64 = 3_600_000;
+
+#[derive(Clone, Copy)]
+enum Refusal {
+    OwnerRequired,
+    HourlyLimit,
+    Model,
+    Paused,
+}
+
+impl Refusal {
+    fn text(self) -> &'static str {
+        match self {
+            Self::OwnerRequired => "My owner needs to allow this group in Sigo.",
+            Self::HourlyLimit => "This group has reached its hourly limit. Try again later.",
+            Self::Model => "I cannot answer here with my current model.",
+            Self::Paused => "This Bot is paused.",
+        }
+    }
+}
 
 #[derive(PartialEq, Debug)]
 enum Action {
@@ -259,34 +279,41 @@ impl Context {
         self.refresh_admission(&connection.bot, &mut group).await?;
         let action = admit(&group, now);
         let notice = match action {
-            Action::Ignore => return Ok(true),
-            Action::Refuse => "My owner needs to allow this group in Sigo.",
-            Action::Limited => "This group has reached its hourly limit. Try again later.",
+            Action::Ignore => None,
+            Action::Refuse => Some(Refusal::OwnerRequired),
+            Action::Limited => Some(Refusal::HourlyLimit),
             Action::Answer => match self
                 .answer_group(connection, &group, &message, id, now)
                 .await
             {
                 Ok(()) => return Ok(true),
-                Err(Error::ModelNotIsolated) if group.model_blocked => return Ok(true),
-                Err(Error::ModelNotIsolated) => "I cannot answer here with my current model.",
+                Err(Error::ModelNotIsolated) if group.model_blocked => None,
+                Err(Error::ModelNotIsolated) => Some(Refusal::Model),
                 Err(Error::Paused)
                     if group
                         .paused_at
                         .is_some_and(|at| at > now.saturating_sub(HOUR)) =>
                 {
-                    return Ok(true);
+                    None
                 }
-                Err(Error::Paused) => "This Bot is paused.",
+                Err(Error::Paused) => Some(Refusal::Paused),
                 Err(error) => return Err(error),
             },
         };
+        self.store
+            .finish_refusal(&connection.id, id, &group.id, notice, now)
+            .await?;
+        let Some(notice) = notice else {
+            return Ok(true);
+        };
+        self.host.changed();
         let result = self
             .group_send(
                 connection,
                 message.chat.id,
                 message.topic,
                 Some(message.message),
-                notice,
+                notice.text(),
                 &[],
             )
             .await;
@@ -296,8 +323,6 @@ impl Context {
         ) {
             result?;
         }
-        self.store.warn(&group.id, notice, now).await?;
-        self.host.changed();
         Ok(true)
     }
 
@@ -331,6 +356,7 @@ impl Context {
         let thread = if let Some(thread) = self.store.thread(&group.id, message).await? {
             thread
         } else {
+            self.host.can_open(&connection.bot).await?;
             let thread = self
                 .host
                 .open_thread(&connection.bot, &group.name, group.access)
