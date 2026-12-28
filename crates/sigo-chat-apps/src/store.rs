@@ -11,11 +11,16 @@ use uuid::Uuid;
 use crate::{
     Connection, Error, Result,
     account::{Account, App, ConnectionState, Identity, Status},
-    ids::{ChatId, PersonId},
-    platform::Part,
+    ids::{ChatId, EventId, PersonId},
+    inbox::{Work, store::receive},
+    platform::{PairingCode, Part},
 };
 
 const PAIRING_MS: i64 = 600_000;
+/// Wrong codes before a person is ignored until there is a new code. The owner can mistype it.
+const GUESSES_PER_SENDER: i64 = 5;
+/// Wrong codes from everybody before the code itself is worth nothing: 50 of a million.
+const GUESSES_PER_CODE: i64 = 50;
 
 pub(crate) struct Store {
     pub sqlite: SqliteStore,
@@ -77,6 +82,29 @@ fn account_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         identity,
         paired,
     })
+}
+
+/// Whether this person may still try the code that the account offers now.
+fn may_guess(
+    db: &rusqlite::Connection,
+    account: &str,
+    sender: &PersonId,
+) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT COALESCE(SUM(guesses) FILTER (WHERE sender = ?2), 0) < ?3
+             AND COALESCE(SUM(guesses), 0) < ?4
+         FROM chatapp_pairing_guesses WHERE account_id = ?1",
+        params![account, sender, GUESSES_PER_SENDER, GUESSES_PER_CODE],
+        |row| row.get(0),
+    )
+}
+
+fn forget_guesses(db: &rusqlite::Connection, account: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM chatapp_pairing_guesses WHERE account_id = ?1",
+        [account],
+    )?;
+    Ok(())
 }
 
 impl Store {
@@ -329,12 +357,18 @@ impl Store {
         let offered = self
             .sqlite
             .write_async(move |db| {
-                Ok(db.execute(
+                let tx = db.transaction()?;
+                let offered = tx.execute(
                     "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2
                      WHERE id = ?3 AND credential_envelope = ?4 AND owner IS NULL
                        AND connection_state != 'rejected'",
                     params![code_hash, expires_at_ms, id, sealed],
-                )?)
+                )?;
+                if offered == 1 {
+                    forget_guesses(&tx, &id)?;
+                }
+                tx.commit()?;
+                Ok(offered)
             })
             .await?;
         if offered != 1 {
@@ -346,19 +380,39 @@ impl Store {
     pub(crate) async fn pair(
         &self,
         id: String,
-        code_hash: Vec<u8>,
+        event: EventId,
+        code: PairingCode,
         owner: Owner,
         now: i64,
     ) -> Result<bool> {
         Ok(self
             .sqlite
             .write_async(move |db| {
-                Ok(db.execute(
+                let tx = db.transaction()?;
+                let typed = code.typed().is_some();
+                if typed && !may_guess(&tx, &id, &owner.person)? {
+                    return Ok(false);
+                }
+                let paired = tx.execute(
                     "UPDATE chatapp_accounts SET owner = ?1, owner_chat = ?2, paired_at_ms = ?3,
                          pairing_hash = NULL, pairing_expires_ms = NULL
                      WHERE id = ?4 AND owner IS NULL AND pairing_hash = ?5 AND pairing_expires_ms > ?3",
-                    params![owner.person, owner.chat, now, id, code_hash],
-                )? == 1)
+                    params![owner.person, owner.chat, now, id, code.hash()],
+                )? == 1;
+                if paired && typed {
+                    // Without its receipt, a repeat of this message would be words for the Bot.
+                    receive(&tx, &id, &event, Some(&Work::Paired { chat: owner.chat }))?;
+                    forget_guesses(&tx, &id)?;
+                } else if typed {
+                    tx.execute(
+                        "INSERT INTO chatapp_pairing_guesses (account_id, sender, guesses)
+                         SELECT id, ?2, 1 FROM chatapp_accounts WHERE id = ?1 AND pairing_expires_ms > ?3
+                         ON CONFLICT (account_id, sender) DO UPDATE SET guesses = guesses + 1",
+                        params![id, owner.person, now],
+                    )?;
+                }
+                tx.commit()?;
+                Ok(paired)
             })
             .await?)
     }

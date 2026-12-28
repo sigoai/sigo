@@ -11,11 +11,13 @@ import {
 
 import {
   chatAccountSchema,
+  pairingCodeSchema,
   pairingLinkSchema,
   type AllowedGroup,
   type ChatAccount,
   type ChatCredential,
   type LarkAccount,
+  type PairingCode,
   type PairingLink,
 } from "./contract.ts";
 
@@ -148,6 +150,17 @@ export async function getPairingLink(
   const response = await rpc.unary(ChatAppsService.method.getPairingLink, { accountId });
   const result = pairingLinkSchema.safeParse(response);
   if (!result.success) throw new Error("Ask the computer for a new pairing link.");
+  return result.data;
+}
+
+/** The same for Lark. Every call makes a new code, and the one before it is worth nothing. */
+export async function getPairingCode(
+  rpc: DaemonRpcClient,
+  accountId: string,
+): Promise<PairingCode> {
+  const response = await rpc.unary(ChatAppsService.method.getPairingLink, { accountId });
+  const result = pairingCodeSchema.safeParse(response);
+  if (!result.success) throw new Error("Ask the computer for a new pairing code.");
   return result.data;
 }
 

@@ -1,8 +1,5 @@
 use crate::{
-    Connection, Context, Result,
-    ids::{EventId, MessageId},
-    inbox::Words,
-    store::Owner,
+    App, Connection, Context, Result, ids::EventId, inbox::Words, platform::SendKey, store::Owner,
 };
 use rusqlite::{OptionalExtension, params};
 use sigo_types::id::{BotId, DecisionCardId};
@@ -66,7 +63,8 @@ impl Context {
                     .optional()?)
             })
             .await?;
-        let verified = quote.by_bot;
+        // On Lark a message id is one of a kind, so one that is saved here is a notice of the Bot.
+        let verified = quote.by_bot || (connection.app == App::Lark && target.is_some());
         // A chat app can deliver a notice before its message ID is committed. An older copy
         // must never become a command, and its text alone cannot authorize an answer.
         if target.is_none() {
@@ -97,7 +95,12 @@ impl Context {
             };
             let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
             let part = connection.platform.plain(&text);
-            self.send_direct(connection, &owner.chat, &part).await?;
+            let key = SendKey::line(event);
+            let _sent = self
+                .send_direct(connection, &owner.chat, &part, &key)
+                .await?;
+            self.store.finish(&connection.id, event).await?;
+            return Ok(true);
         }
         self.store.finish(&connection.id, event).await?;
         Ok(true)
@@ -139,13 +142,17 @@ impl Context {
                 continue;
             }
             let part = connection.platform.plain(&text);
-            let message: MessageId = self.send_direct(connection, &owner.chat, &part).await?;
+            let key = SendKey::notice(notice.source.key(), &notice.card, notice.version);
+            let sent = self
+                .send_direct(connection, &owner.chat, &part, &key)
+                .await?;
             #[cfg(feature = "test-support")]
             connection
                 .pause(crate::test_support::Boundary::NoticeSent)
                 .await;
             let account = connection.id.clone();
             let person = owner.person.clone();
+            let message = sent.id.clone();
             self.store.sqlite.write_async(move |db| {
                 Ok(db.execute(
                     "UPDATE chatapp_decision_notices SET message = ?6

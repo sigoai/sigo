@@ -9,7 +9,7 @@ use crate::{
     App, Connection, Context, Error, Result,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation},
-    platform::Outbound,
+    platform::{Outbound, SendKey},
 };
 use sigo_types::{
     BoxFuture,
@@ -462,6 +462,7 @@ impl Context {
                     thread,
                     reply: Some(message),
                     part: &part,
+                    key: &SendKey::line(event),
                 },
             )
             .await;

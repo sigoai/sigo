@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0226 Lark as a chat app: four steps in one dialog that never locks, and cards that say little
 
-> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413).
+> Under [ADR-0119](../../adr/0119-lark-as-a-chat-app.md). Extends [0220](./0220-chat-apps.md), whose states, group access and removal stay. Boards: [Desktop](../DeskBotChatApps.dc.html), [Web](../WebBotChatApps.dc.html), [phone](../IOSBotChatApps.dc.html) (views that begin with `lark`), and [what a Bot sends in Lark](../BotLarkCards.dc.html). The choice, the first three steps and the rows of the account are built for Web and Desktop (SIGO-1413), and so are the pairing and what the direct chat holds without a working card (SIGO-1414).
 
 ## Background
 
@@ -61,7 +61,7 @@ The board sketches Lark's own chat in gray. Lark draws the frame, the buttons an
 - **It shrinks to one line**: `Done in 42 seconds`, `Stopped by zio-314` or `Not finished`. The answer, or why there is none, is a new message. After `Stop` none follows.
 - **A failure says what to do.** In a group it says only `I could not finish this. My owner can see why in Sigo.`
 - **A decision has a title, one line and `Open in Sigo`,** and says that it can be answered only there. A `Question` has a button for each choice and `Or type your answer.` Once answered the buttons are gone, wherever it was answered.
-- **Lines written by code are plain text**, without a card: `This Bot is private.`, the group that is not allowed, and `I can only read text for now.`
+- **Lines written by code are plain text**, without a card: `Paired. You can talk to me here.` as the answer to the code, `This Bot is private.`, the group that is not allowed, `I can only read text for now.`, and `Lark did not take this message. Read it in Sigo.` in the place of words that Lark refuses.
 - **No header color, no logo and no footer.** The app has its name and picture from Lark already.
 
 ## Rationale

@@ -2,13 +2,17 @@
 
 use std::time::Duration;
 
-use tokio::time::Instant;
+use tokio::{sync::mpsc, time::Instant};
 
-use super::{Config, Problem, Session, jitter};
+use super::{Config, Problem, Session, frame::Outcome, inbound, jitter, press};
 use crate::{
     Connection, Context, Error, Result,
     account::{self, ConnectionState},
+    ids::MessageId,
 };
+
+/// Messages that get a reaction, because the Bot has them.
+pub(super) type Seen = mpsc::UnboundedSender<MessageId>;
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
@@ -33,6 +37,52 @@ fn retry(attempt: u32, config: Config) -> Duration {
 impl Session {
     /// Receives until the account ends or Lark refuses its App Secret.
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
+        let (seen, mut to_mark) = mpsc::unbounded_channel();
+        let mark = async {
+            while let Some(message) = to_mark.recv().await {
+                self.react(&message).await;
+            }
+            std::future::pending().await
+        };
+        tokio::select! {
+            result = self.stay_connected(context, connection, &seen) => result,
+            result = mark => result,
+        }
+    }
+
+    /// Deals with one event. This is where everything arrives that Lark sends.
+    pub(super) async fn take(
+        &self,
+        context: &Context,
+        connection: &Connection,
+        seen: &Seen,
+        payload: &[u8],
+    ) -> Outcome {
+        match inbound::read(payload) {
+            Some(inbound::Event::Message(message)) => {
+                let event = message.event();
+                match context.accept(connection, event, message.incoming).await {
+                    Ok(begins) => {
+                        if begins {
+                            // Beside the work, so that a slow Lark holds up nothing.
+                            let _ = seen.send(message.id);
+                        }
+                        Outcome::Done
+                    }
+                    Err(_) => Outcome::Failed,
+                }
+            }
+            Some(inbound::Event::Press) => Outcome::Answered(press::answer()),
+            None => Outcome::Done,
+        }
+    }
+
+    async fn stay_connected(
+        &self,
+        context: &Context,
+        connection: &Connection,
+        seen: &Seen,
+    ) -> Result<()> {
         let mut config = Config::default();
         let mut attempt = 0;
         let mut opened = self.opened.lock().await.take();
@@ -57,9 +107,11 @@ impl Session {
                     context
                         .set_state(connection, ConnectionState::Connected)
                         .await?;
+                    // What could not be sent without a network can be sent now.
+                    connection.wake.notify_one();
                     let since = Instant::now();
                     config = tokio::select! {
-                        config = socket.run(connection) => config,
+                        config = socket.run(self, context, connection, seen) => config,
                         () = look_once(context, connection) => config,
                     };
                     if since.elapsed() >= STEADY {

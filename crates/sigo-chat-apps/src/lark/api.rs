@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use reqwest::{Response, header::HeaderMap};
+use reqwest::{Method, Response, header::HeaderMap};
 use rustls::ClientConfig;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use super::{Config, Session};
 use crate::{Error, account::Region, http};
 
 const LARGEST_ANSWER: usize = 8 * 1024 * 1024;
+const QUOTA_PAUSE: Duration = Duration::from_secs(3600);
 
 /// How to reach Lark and Feishu from this computer.
 #[derive(Clone)]
@@ -35,6 +36,8 @@ pub(super) enum Failure {
     StaleToken,
     /// The app does not have the permission for this call.
     NotPermitted,
+    /// Lark's gateway turned the words of a message away, without a reason.
+    WordsRefused,
     Refused(i64),
 }
 
@@ -48,7 +51,10 @@ impl From<Failure> for Error {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Core(error) => error,
-            Failure::StaleToken | Failure::NotPermitted | Failure::Refused(_) => Self::Unavailable,
+            Failure::StaleToken
+            | Failure::NotPermitted
+            | Failure::WordsRefused
+            | Failure::Refused(_) => Self::Unavailable,
         }
     }
 }
@@ -158,7 +164,10 @@ async fn read(response: Response) -> Result<Vec<u8>> {
     let bytes = http::body(response, LARGEST_ANSWER).await?;
     let status = serde_json::from_slice::<Status>(&bytes);
     match status.as_ref().map(|status| status.code) {
-        Ok(99_991_400 | 230_020) => Err(Error::RateLimited(wait).into()),
+        // Too often, or the same message is on its way already.
+        Ok(99_991_400 | 230_020 | 230_049) => Err(Error::RateLimited(wait).into()),
+        // The calls of a month are used up. Asking on uses the next ones as they come back.
+        Ok(99_991_403) => Err(Error::RateLimited(QUOTA_PAUSE).into()),
         _ if http.as_u16() == 429 => Err(Error::RateLimited(wait).into()),
         _ if http.is_server_error() => Err(Error::Http(http.as_u16()).into()),
         Ok(0) if http.is_success() => Ok(bytes),
@@ -166,12 +175,49 @@ async fn read(response: Response) -> Result<Vec<u8>> {
         Ok(99_991_661 | 99_991_663 | 99_991_664 | 99_991_677) => Err(Failure::StaleToken),
         Ok(99_991_672) => Err(Failure::NotPermitted),
         Ok(code) if code != 0 => Err(Failure::Refused(code)),
+        Err(_) if http.as_u16() == 403 && bytes.is_empty() => Err(Failure::WordsRefused),
         _ => Err(Error::Http(http.as_u16()).into()),
     }
 }
 
 fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     serde_json::from_slice(bytes).map_err(|_| Error::Unavailable.into())
+}
+
+/// The `data` of an answer.
+pub(super) fn data<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    Ok(parse::<Data<T>>(bytes)?.data)
+}
+
+/// One call with an access token. [`Session::call`] makes it.
+#[derive(Clone)]
+pub(super) struct Call<'a> {
+    method: Method,
+    path: &'a str,
+    query: &'a [(&'a str, &'a str)],
+    body: Option<&'a Value>,
+}
+
+impl<'a> Call<'a> {
+    pub(super) fn new(method: Method, path: &'a str) -> Self {
+        Self {
+            method,
+            path,
+            query: &[],
+            body: None,
+        }
+    }
+
+    pub(super) fn query(self, query: &'a [(&'a str, &'a str)]) -> Self {
+        Self { query, ..self }
+    }
+
+    pub(super) fn body(self, body: &'a Value) -> Self {
+        Self {
+            body: Some(body),
+            ..self
+        }
+    }
 }
 
 impl Lark {
@@ -271,22 +317,19 @@ impl Lark {
             .send()
             .await
             .map_err(|error| http::transport(&error))?;
-        Ok(parse::<Data<Endpoint>>(&read(response).await?)?.data)
+        data(&read(response).await?)
     }
 
-    /// One call with an access token. [`Session::get`] renews the token.
-    pub(super) async fn get(
-        &self,
-        region: Region,
-        token: &SecretString,
-        path: &str,
-        query: &[(&str, &str)],
-    ) -> Result<Vec<u8>> {
-        let response = self
+    async fn call(&self, region: Region, token: &SecretString, call: Call<'_>) -> Result<Vec<u8>> {
+        let mut request = self
             .http
-            .get(self.url(region, path))
-            .query(query)
-            .bearer_auth(token.expose_secret())
+            .request(call.method, self.url(region, call.path))
+            .query(call.query)
+            .bearer_auth(token.expose_secret());
+        if let Some(body) = call.body {
+            request = request.json(body);
+        }
+        let response = request
             .send()
             .await
             .map_err(|error| http::transport(&error))?;
@@ -295,6 +338,22 @@ impl Lark {
 }
 
 impl Session {
+    /// Calls the API, and once more with a new token if Lark no longer takes this one.
+    pub(super) async fn call(&self, call: Call<'_>) -> Result<Vec<u8>> {
+        let token = self.token(None).await?;
+        match self.api.call(self.region, &token, call.clone()).await {
+            Err(Failure::StaleToken) => {
+                let token = self.token(Some(&token)).await?;
+                self.api.call(self.region, &token, call).await
+            }
+            result => result,
+        }
+    }
+
+    async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>> {
+        self.call(Call::new(Method::GET, path).query(query)).await
+    }
+
     /// Needs no permission.
     pub(super) async fn bot(&self) -> Result<Bot> {
         #[derive(Deserialize)]
@@ -313,7 +372,7 @@ impl Session {
             scopes: Vec<Scope>,
         }
         let bytes = self.get("/open-apis/application/v6/scopes", &[]).await?;
-        Ok(parse::<Data<Scopes>>(&bytes)?.data.scopes)
+        Ok(data::<Scopes>(&bytes)?.scopes)
     }
 
     /// The latest versions, newest first. Needs a permission that Sigo does not ask for.
@@ -328,7 +387,7 @@ impl Session {
         );
         let query = [("lang", "en_us"), ("page_size", "20")];
         let bytes = self.get(&path, &query).await?;
-        let items = parse::<Data<Versions>>(&bytes)?.data.items;
+        let items = data::<Versions>(&bytes)?.items;
         Ok(items
             .unwrap_or_default()
             .into_iter()

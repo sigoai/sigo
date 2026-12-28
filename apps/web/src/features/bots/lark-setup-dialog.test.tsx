@@ -7,9 +7,9 @@ import {
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { ChatAppsPage } from "./chat-apps-section.tsx";
 
@@ -18,7 +18,12 @@ const EVENTS = [
   "im.chat.member.bot.added_v1",
   "im.chat.member.bot.deleted_v1",
 ];
+const CHAT = "https://applink.larksuite.com/client/bot/open?appId=cli_sample";
 const CONSOLE = "https://open.larksuite.com/app/cli_sample";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 interface Setup {
   permissions?: { missing: string[] };
@@ -47,6 +52,8 @@ function open(first?: ReturnType<typeof account>, afterCheck?: ReturnType<typeof
   let next = afterCheck;
   let refusal: DaemonRpcError | undefined;
   const credentials: unknown[] = [];
+  const codes = ["482719", "000123", "777777"];
+  let unreachable = false;
   const rpc = createFakeRpcClient(({ method, input }) => {
     switch (method) {
       case "ListChatAccounts":
@@ -59,6 +66,10 @@ function open(first?: ReturnType<typeof account>, afterCheck?: ReturnType<typeof
       case "CheckLarkSetup":
         current = next ?? current;
         return { account: current };
+      case "GetPairingLink": {
+        if (unreachable) throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "no");
+        return { url: CHAT, code: codes.shift(), expiresAtMs: Date.now() + 600_000 };
+      }
     }
     throw new Error(method);
   });
@@ -86,6 +97,9 @@ function open(first?: ReturnType<typeof account>, afterCheck?: ReturnType<typeof
     onTryAgain,
     refuse: (status?: StatusCode) => {
       refusal = status === undefined ? undefined : new DaemonRpcError(status, "", "no");
+    },
+    lose: (lost: boolean) => {
+      unreachable = lost;
     },
     setOffline: (offline: boolean) => view.rerender(show(offline)),
     become: async (later: ReturnType<typeof account>) => {
@@ -298,4 +312,62 @@ test("a rejected App Secret is replaced for the same app", async () => {
   expect(await screen.findByText("Not finished")).toBeVisible();
   expect(credentials).toHaveLength(2);
   expect(credentials[1]).toMatchObject({ value: { appId: "cli_sample", appSecret: "fixture" } });
+});
+
+test("the code is copied with the chat that opens, and the QR code opens the same chat", async () => {
+  const { user, become } = open(account(ChatAccountStatus.NOT_PAIRED));
+  await user.click(await button("Show code"));
+  expect(await screen.findByText("482 719")).toBeVisible();
+  expect(screen.getByText(/Whoever sends it first becomes its owner there/u)).toBeVisible();
+  expect(screen.getByText("Waiting for your code")).toBeVisible();
+  expect(screen.getByRole("img", { name: "QR code that opens the chat in Lark" })).toBeVisible();
+  await user.click(await button("Copy the code"));
+  await button("Copied the code");
+  expect(await navigator.clipboard.readText()).toBe("482719");
+
+  await navigator.clipboard.writeText("");
+  const chat = screen.getByRole("link", { name: "Open in Lark" });
+  expect(chat).toHaveAttribute("href", CHAT);
+  expect(chat).toHaveAttribute("target", "_blank");
+  const opened = vi.fn((event: Event) => event.preventDefault());
+  chat.addEventListener("click", opened);
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  expect(opened).toHaveBeenCalledOnce();
+  expect(await navigator.clipboard.readText()).toBe("482719");
+
+  await become(account(ChatAccountStatus.CONNECTED));
+  expect(await screen.findByText(/^Paired\. Send Iris a message in Lark/u)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a code that expires is replaced in its place, also after the computer was away", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { lose } = open(account(ChatAccountStatus.NOT_PAIRED));
+  await user.click(await button("Show code"));
+  expect(await screen.findByText("482 719")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(599_000));
+  expect(screen.getByText("482 719")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(await screen.findByText("000 123")).toBeVisible();
+  expect(screen.queryByText("482 719")).toBeNull();
+
+  lose(true);
+  await act(() => vi.advanceTimersByTimeAsync(600_000));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not get a code from MacBook Pro");
+  expect(screen.queryByText("000 123")).toBeNull();
+  expect(screen.getByRole("button", { name: "Open in Lark" })).toBeDisabled();
+  lose(false);
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(await screen.findByText("777 777")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("an account that can no longer be paired leaves the code for its next step", async () => {
+  const { user, become } = open(account(ChatAccountStatus.NOT_PAIRED));
+  await user.click(await button("Show code"));
+  await screen.findByText("482 719");
+  await become(account(ChatAccountStatus.CREDENTIAL_REJECTED));
+  expect(await button("Enter App Secret")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

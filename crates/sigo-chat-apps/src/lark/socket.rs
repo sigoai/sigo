@@ -17,10 +17,11 @@ use tokio_tungstenite::{
 use super::{
     Config, Failure, Session,
     frame::{Event, Fragments, Frame, LARGEST_EVENT},
+    receive::Seen,
 };
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
-use crate::{Connection, Error, Result};
+use crate::{Connection, Context, Error, Result};
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// Lark answers a ping at once. After this long without anything the connection is dead, or after
@@ -92,19 +93,24 @@ impl Socket {
     }
 
     /// Receives until the connection ends. Returns the timing the server asked for last.
-    pub(super) async fn run(self, connection: &Connection) -> Config {
+    pub(super) async fn run(
+        self,
+        session: &Session,
+        context: &Context,
+        connection: &Connection,
+        seen: &Seen,
+    ) -> Config {
         let (events, mut waiting) = mpsc::channel::<Event>(BACKLOG);
         let (confirm, confirmations) = mpsc::channel::<Frame>(BACKLOG);
         let work = async {
             while let Some(event) = waiting.recv().await {
                 let started = Instant::now();
-                // Nobody can pair yet, so nothing that comes in is for the Bot. With SIGO-1414 the
-                // core stores the payload here, and a failure to store it is confirmed as one.
-                let handled = true;
-                drop(event.payload);
+                let outcome = session
+                    .take(context, connection, seen, &event.payload)
+                    .await;
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::Confirming).await;
-                let frame = event.frame.confirm(handled, started.elapsed());
+                let frame = event.frame.confirm(&outcome, started.elapsed());
                 if confirm.send(frame).await.is_err() {
                     break;
                 }

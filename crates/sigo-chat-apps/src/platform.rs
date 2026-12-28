@@ -2,12 +2,16 @@
 //! compile until every one of these questions has its answer.
 
 use serde::{Deserialize, Serialize};
-use sigo_types::secret::SecretString;
+use sha2::{Digest, Sha256};
+use sigo_types::{
+    id::{DecisionCardId, TurnId},
+    secret::SecretString,
+};
 
 use crate::{
     Connection, Context, Error, Result,
     account::{Identity, Profile},
-    ids::{ChatId, MessageId, ThreadId},
+    ids::{ChatId, EventId, MessageId, ThreadId},
     lark::{self, AppCredential, Lark},
     store::Store,
     telegram::{self, Telegram},
@@ -81,11 +85,66 @@ pub(crate) struct Outbound<'a> {
     /// The message that this one answers.
     pub reply: Option<&'a MessageId>,
     pub part: &'a Part,
+    pub key: &'a SendKey,
 }
 
-/// A one-time secret and the address that hands it to the Bot.
+/// What one message is sent for, in terms that are saved. Sending again has the same key, so a chat
+/// app that takes keys shows the message once.
+#[derive(Clone, Debug)]
+pub(crate) struct SendKey(String);
+
+impl SendKey {
+    pub(crate) fn reply(turn: &TurnId, part: usize) -> Self {
+        Self(format!("reply/{turn}/{part}"))
+    }
+
+    /// A line that answers an event without a turn.
+    pub(crate) fn line(event: &EventId) -> Self {
+        Self(format!("line/{}", event.as_ref()))
+    }
+
+    pub(crate) fn notice(source: &str, card: &DecisionCardId, version: u32) -> Self {
+        Self(format!("notice/{source}/{card}/{version}"))
+    }
+
+    pub(crate) fn proposal(line: &str) -> Self {
+        Self(format!("proposal/{line}"))
+    }
+}
+
+impl AsRef<str> for SendKey {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A one-time secret that makes its first sender the owner.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PairingCode {
+    /// The link hands it over. It is long, and means nothing else in a chat.
+    Link(String),
+    /// A person types it. It is short enough to be guessed, and the owner may write such a number
+    /// to the Bot later.
+    Typed(String),
+}
+
+impl PairingCode {
+    pub(crate) fn hash(&self) -> Vec<u8> {
+        let (Self::Link(code) | Self::Typed(code)) = self;
+        Sha256::digest(code.as_bytes()).to_vec()
+    }
+
+    pub(crate) fn typed(&self) -> Option<&str> {
+        match self {
+            Self::Link(_) => None,
+            Self::Typed(code) => Some(code),
+        }
+    }
+}
+
+/// A code and the address of the direct chat where it counts.
 pub(crate) struct PairingOffer {
-    pub code: String,
+    pub code: PairingCode,
     pub url: String,
 }
 
@@ -129,7 +188,7 @@ impl Platform {
     pub(crate) fn render(&self, text: &str) -> Vec<Part> {
         match self {
             Self::Telegram(_) => telegram::render(text),
-            Self::Lark(_) => vec![lark::plain(text)],
+            Self::Lark(_) => lark::render(text),
         }
     }
 
@@ -150,8 +209,7 @@ impl Platform {
     ) -> Result<MessageId> {
         match self {
             Self::Telegram(session) => session.send(store, account, message).await,
-            // Nobody can pair yet, so there is nobody to write to (SIGO-1414).
-            Self::Lark(_) => Err(Error::Unavailable),
+            Self::Lark(session) => session.send(message).await,
         }
     }
 
@@ -166,8 +224,7 @@ impl Platform {
     pub(crate) fn pairing_offer(&self) -> Result<PairingOffer> {
         match self {
             Self::Telegram(session) => session.pairing_offer(),
-            // The code to send in the direct chat comes with SIGO-1414.
-            Self::Lark(_) => Err(Error::Missing),
+            Self::Lark(session) => session.pairing_offer(),
         }
     }
 

@@ -10,17 +10,25 @@ import {
 import {
   listChatAccounts,
   connectChatAccount,
+  getPairingCode,
   getPairingLink,
   removeChatAccount,
   activateHere,
   checkLarkSetup,
   updateAllowedGroup,
 } from "../client.ts";
-import type { AllowedGroup, ChatAccount, ChatCredential, PairingLink } from "../contract.ts";
+import type {
+  AllowedGroup,
+  ChatAccount,
+  ChatCredential,
+  PairingCode,
+  PairingLink,
+} from "../contract.ts";
 
 export { chatAppsSummary, CHAT_APP_GLYPHS } from "./apps.ts";
 export type {
   LarkMark,
+  LarkPairing,
   LarkSetupButton,
   LarkSetupStep,
   LarkSetupView,
@@ -34,6 +42,8 @@ export interface BotChatAccounts {
   accounts: UseQueryResult<ChatAccount[] | null>;
   connect(credential: ChatCredential): Promise<ChatAccount>;
   pairingLink(accountId: string): Promise<PairingLink>;
+  /** Makes a new code for a Lark account. */
+  pairingCode(accountId: string): Promise<PairingCode>;
   updateGroup(
     accountId: string,
     groupId: string,
@@ -44,6 +54,14 @@ export interface BotChatAccounts {
   /** Has the computer read the setup of a Lark account again, and shows what it found. */
   checkLarkSetup(accountId: string, signal: AbortSignal): Promise<void>;
 }
+
+/** States that change without the owner doing anything here. */
+const PASSING: ReadonlySet<ChatAccount["status"]> = new Set([
+  "not_paired",
+  "connecting",
+  "setup_unfinished",
+  "waiting_for_approval",
+]);
 
 export function useBotChatAccounts(
   key: string,
@@ -58,11 +76,8 @@ export function useBotChatAccounts(
     enabled,
     queryFn: ({ signal }) => listChatAccounts(rpc, botId, signal),
     refetchInterval: ({ state }) =>
-      state.data?.some(
-        (account) => account.status === "not_paired" || account.status === "connecting",
-      )
-        ? 2_000
-        : 10_000,
+      // Somebody can pair or connect at any moment, and the page goes on by itself.
+      state.data?.some(({ status }) => PASSING.has(status)) ? 2_000 : 10_000,
   });
   async function update(change: (saved: ChatAccount[]) => ChatAccount[]) {
     await cache.cancelQueries({ queryKey });
@@ -85,6 +100,7 @@ export function useBotChatAccounts(
       return account;
     },
     pairingLink: (accountId) => getPairingLink(rpc, accountId),
+    pairingCode: (accountId) => getPairingCode(rpc, accountId),
     activateHere: async (accountId) => {
       await activateHere(rpc, accountId);
       await cache.invalidateQueries({ queryKey });

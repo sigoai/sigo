@@ -15430,17 +15430,7 @@
         "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
       },
       "fixture": "manual:verify-web",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "view": "larkPair|larkPaired"
-          },
-          "what": "Step 4 shows its name and no code yet",
-          "reason": "Pairing is built after the connection and the steps in the console.",
-          "ticket": "SIGO-1414"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "WebBotChatApps",

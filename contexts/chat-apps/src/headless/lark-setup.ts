@@ -1,4 +1,4 @@
-import type { LarkAccount, LarkSetup } from "../contract.ts";
+import type { LarkAccount, LarkSetup, PairingCode } from "../contract.ts";
 import {
   LARK_CALLBACK,
   LARK_CONSOLE,
@@ -28,6 +28,21 @@ export interface LarkTask {
   readonly url: string;
 }
 
+export interface LarkPairing {
+  readonly kind: "pair";
+  readonly ask: string;
+  /** Absent until the computer has made one. */
+  readonly code?: {
+    /** As the owner reads it, in two groups. */
+    readonly shown: string;
+    readonly digits: string;
+    /** Opens the chat with the Bot. It is also what the QR code holds. */
+    readonly url: string;
+  };
+  readonly hint: string;
+  readonly scan: string;
+}
+
 export type LarkStepBody =
   | {
       readonly kind: "create";
@@ -51,7 +66,7 @@ export type LarkStepBody =
       readonly cannot?: string;
       readonly tasks: readonly LarkTask[];
     }
-  | { readonly kind: "pair" };
+  | LarkPairing;
 
 export interface LarkSetupStep {
   readonly name: string;
@@ -67,6 +82,10 @@ export interface LarkSetupButton {
   readonly label: string;
   readonly press: () => void;
   readonly disabled?: boolean;
+  /** Where the button leads, beside what a press does. */
+  readonly url?: string;
+  /** What a press puts on the clipboard. */
+  readonly copies?: string;
 }
 
 /** The whole dialog of one step. Web and the phone only draw it. */
@@ -86,6 +105,13 @@ export type LarkConnectProblem =
   | { readonly kind: "refused" }
   | { readonly kind: "other"; readonly text: string };
 
+/** The code that counts now. It is replaced before it expires. */
+export interface LarkPairingCode {
+  readonly code: PairingCode | undefined;
+  /** The last try to get one failed, and another follows. */
+  readonly failed: boolean;
+}
+
 export interface LarkSetupState {
   readonly botName: string;
   readonly computerName: string;
@@ -94,6 +120,7 @@ export interface LarkSetupState {
   readonly appId: string;
   readonly appSecret: string;
   readonly problem: LarkConnectProblem | undefined;
+  readonly pairing: LarkPairingCode;
 }
 
 export interface LarkSetupActions {
@@ -306,15 +333,37 @@ function finishView(
 
 function pairView(
   account: LarkAccount,
-  { botName }: LarkSetupState,
+  { botName, computerName, pairing }: LarkSetupState,
   actions: LarkSetupActions,
 ): LarkSetupView {
+  const { code, failed } = pairing;
+  const body: LarkPairing = {
+    kind: "pair",
+    ask: `Send this code to ${botName} in Lark. Whoever sends it first becomes its owner there.`,
+    ...(code && {
+      code: {
+        shown: `${code.code.slice(0, 3)} ${code.code.slice(3)}`,
+        digits: code.code,
+        url: code.url,
+      },
+    }),
+    hint: "Open in Lark copies it too. It changes after 10 minutes.",
+    scan: `Scan to open the chat with ${botName} on your phone.`,
+  };
   return {
     title: `Connect ${botName} to Lark`,
-    steps: steps(4, { 4: { kind: "pair" } }, account, () =>
-      actions.go({ name: "larkFinish", account }),
-    ),
+    steps: steps(4, { 4: body }, account, () => actions.go({ name: "larkFinish", account })),
+    ...(failed
+      ? {
+          failure: `Could not get a code from ${computerName}. Check its connection. Sigo tries again by itself.`,
+        }
+      : { progress: code ? "Waiting for your code" : "Getting a code" }),
     plain: { label: "Finish later", press: actions.close },
+    filled: {
+      label: "Open in Lark",
+      press: () => undefined,
+      ...(code ? { url: code.url, copies: code.code } : { disabled: true }),
+    },
   };
 }
 

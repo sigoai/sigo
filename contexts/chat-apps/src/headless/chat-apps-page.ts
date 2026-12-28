@@ -15,7 +15,12 @@ import { groupRows, type GroupRow } from "./group-rows.ts";
 import type { BotChatAccounts } from "./index.ts";
 import { larkSetupView, type LarkSetupView } from "./lark-setup.ts";
 import { retry, tokenProblem } from "./telegram-token.ts";
-import { isInLarkSetup, useLarkCredential, useLarkSetupCheck } from "./use-lark-setup.ts";
+import {
+  isInLarkSetup,
+  useLarkCredential,
+  useLarkPairing,
+  useLarkSetupCheck,
+} from "./use-lark-setup.ts";
 
 const SLOW_MS = 30_000;
 
@@ -103,6 +108,10 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
   const slow = useSlow(accounts);
   const lark = useLarkCredential(api, place);
   const inSetup = accounts.find(isInLarkSetup);
+  const pairing = useLarkPairing(
+    api,
+    !offline && step?.name === "larkPair" ? step.account.id : undefined,
+  );
   useLarkSetupCheck(api, offline ? undefined : inSetup?.id, step?.name === "larkFinish");
 
   function close() {
@@ -232,7 +241,9 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
         account: current.id,
         text: `Paired. Send ${botName} a message in Lark. To use it in a group, add it there.`,
       });
-    } else if (data && !current) close();
+      // The row of the account says what is wrong now, and what to do about it.
+    } else if (data && !(current && (isInLarkSetup(current) || current.status === "connecting")))
+      close();
   }
   if ((step?.name === "group" || step?.name === "removeGroup") && !busy && !offline && !isError) {
     const group = groupRows(current ? current.groups : []).find(({ id }) => id === step.group.id);
@@ -305,7 +316,7 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
       step.name !== "larkConnect" && current?.app === "lark" ? { ...step, account: current } : step;
     return larkSetupView(
       latest,
-      { ...lark, botName, computerName, offline, busy },
+      { ...lark, botName, computerName, offline, busy, pairing },
       {
         editAppId: lark.editAppId,
         editAppSecret: lark.editAppSecret,

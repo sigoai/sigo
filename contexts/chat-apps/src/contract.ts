@@ -151,3 +151,20 @@ export const pairingLinkSchema: z.ZodObject<{ url: z.ZodString; expiresAtMs: z.Z
   });
 
 export type PairingLink = z.infer<typeof pairingLinkSchema>;
+
+/** Lark's link only opens the chat with the Bot. The owner sends the code there. */
+export const pairingCodeSchema: z.ZodObject<{
+  url: z.ZodString;
+  code: z.ZodString;
+  expiresAtMs: z.ZodNumber;
+}> = z.object({
+  url: z
+    .string()
+    .regex(
+      /^https:\/\/applink\.(?:larksuite\.com|feishu\.cn)\/client\/bot\/open\?appId=[A-Za-z0-9_]+$/u,
+    ),
+  code: z.string().regex(/^\d{6}$/u),
+  expiresAtMs: z.number().int().positive(),
+});
+
+export type PairingCode = z.infer<typeof pairingCodeSchema>;

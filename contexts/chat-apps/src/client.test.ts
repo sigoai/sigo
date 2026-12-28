@@ -12,6 +12,7 @@ import { expect, it } from "vitest";
 
 import {
   checkLarkSetup,
+  getPairingCode,
   getPairingLink,
   listChatAccounts,
   removeChatAccount,
@@ -166,4 +167,25 @@ it("sends the App Secret once and reads back only what is left to do", async () 
       version: { state: "published", name: "1.0.0", missingEvents: ["im.message.receive_v1"] },
     },
   });
+});
+
+it("takes a pairing code only with the address of the chat in Lark", async () => {
+  const code = {
+    url: "https://applink.larksuite.com/client/bot/open?appId=cli_sample",
+    code: "000123",
+    expiresAtMs: 1_800_000_600_000,
+  };
+  let answer: object = code;
+  const rpc = createFakeRpcClient(() => answer);
+  expect(await getPairingCode(rpc, "account")).toEqual(code);
+  for (const wrong of [
+    { code: "123" },
+    { url: "https://applink.example.com/client/bot/open?appId=cli_sample" },
+    { url: "https://t.me/ada_bot?start=code" },
+  ]) {
+    answer = { ...code, ...wrong };
+    await expect(getPairingCode(rpc, "account")).rejects.toThrow("new pairing code");
+  }
+  answer = code;
+  await expect(getPairingLink(rpc, "account")).rejects.toThrow("new pairing link");
 });

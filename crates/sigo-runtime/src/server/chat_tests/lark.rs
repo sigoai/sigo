@@ -8,7 +8,7 @@ use sigo_protocol::chat_apps::v1::{
 };
 use sigo_rpc::StatusCode;
 
-const PERMISSIONS: [&str; 11] = [
+pub(super) const PERMISSIONS: [&str; 11] = [
     "im:message.p2p_msg:readonly",
     "im:message.group_at_msg:readonly",
     "im:message.group_msg",
@@ -35,9 +35,20 @@ struct Setup {
 }
 
 fn start(dir: PathBuf, lark: &FakeLark) -> Runtime {
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    start_with(dir, lark, clock, None)
+}
+
+pub(super) fn start_with(
+    dir: PathBuf,
+    lark: &FakeLark,
+    clock: Arc<FakeClock>,
+    model: Option<Arc<dyn ModelAccessPort>>,
+) -> Runtime {
     let mut lifecycle = RuntimeLifecycle::new();
     lifecycle.lark = Some(lark.client());
-    lifecycle.clock = Some(Arc::new(FakeClock::new(UnixMs(1_800_000_000_000))));
+    lifecycle.clock = Some(clock);
+    lifecycle.model = model;
     Runtime::start_with_lifecycle(dir, lifecycle)
 }
 
@@ -90,7 +101,7 @@ impl Setup {
     }
 }
 
-async fn connect(
+pub(super) async fn connect(
     runtime: &Runtime,
     bot: &str,
     app: &str,

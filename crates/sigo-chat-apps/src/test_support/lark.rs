@@ -14,6 +14,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::{Mutex, mpsc, oneshot},
+    time::Instant,
 };
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
@@ -40,6 +41,35 @@ struct Event {
     frames: Vec<Vec<u8>>,
 }
 
+/// What Lark refuses when it is larger, in the bytes of the whole request.
+const LARGEST_CARD: usize = 30 * 1024;
+const SEND: &str = "/open-apis/im/v1/messages";
+
+/// A message that people see in Lark.
+#[derive(Clone, Debug)]
+pub struct Sent {
+    pub id: String,
+    pub chat: String,
+    /// `text` or `interactive`.
+    pub kind: String,
+    pub content: Value,
+    /// The message in whose thread it is.
+    pub thread: Option<String>,
+    uuid: String,
+}
+
+impl Sent {
+    /// The words of a text message, or of the Markdown in a card.
+    pub fn words(&self) -> &str {
+        let words = if self.kind == "text" {
+            &self.content["text"]
+        } else {
+            &self.content["body"]["elements"][0]["content"]
+        };
+        words.as_str().unwrap()
+    }
+}
+
 struct State {
     secret: &'static str,
     name: String,
@@ -51,6 +81,10 @@ struct State {
     /// `None` without the permission to read them.
     versions: Option<Vec<Value>>,
     faults: VecDeque<Fault>,
+    /// Answers to this path that never arrive, though Lark did what was asked.
+    lost_answers: VecDeque<String>,
+    messages: Vec<Sent>,
+    send_attempts: Vec<Instant>,
     /// Every request to the HTTP API, with the credentials taken out.
     calls: Vec<Value>,
     connections: usize,
@@ -87,6 +121,9 @@ impl FakeLark {
                 permissions: Vec::new(),
                 versions: None,
                 faults: VecDeque::new(),
+                lost_answers: VecDeque::new(),
+                messages: Vec::new(),
+                send_attempts: Vec::new(),
                 calls: Vec::new(),
                 connections: 0,
                 socket: None,
@@ -264,19 +301,72 @@ impl FakeLark {
         });
     }
 
-    /// The next call to a path that begins so gets this answer.
+    /// What people see that the Bot sent, in order.
+    pub async fn sent(&self) -> Vec<Sent> {
+        self.api.state.lock().await.messages.clone()
+    }
+
+    pub async fn wait_until_sent(&self, count: usize) -> Vec<Sent> {
+        self.wait("Lark did not get all messages", |state| {
+            state.messages.len() >= count
+        })
+        .await;
+        self.sent().await
+    }
+
+    /// When the Bot tried to send, also where Lark refused.
+    pub async fn sends_attempted_at(&self) -> Vec<Instant> {
+        self.api.state.lock().await.send_attempts.clone()
+    }
+
+    /// The messages that the Bot reacted to, each with the reaction.
+    pub async fn reactions(&self) -> Vec<(String, String)> {
+        let calls = self.calls().await;
+        let reactions = calls.iter().filter_map(|call| {
+            let path = call["path"].as_str()?.strip_prefix(SEND)?;
+            let message = path.strip_prefix('/')?.strip_suffix("/reactions")?;
+            let kind = call["body"]["reaction_type"]["emoji_type"].as_str()?;
+            Some((message.to_owned(), kind.to_owned()))
+        });
+        reactions.collect()
+    }
+
+    /// Somebody writes in the direct chat with the Bot, which each person has their own of.
+    pub async fn say(&self, message: &str, person: &str, text: &str) -> String {
+        let event = direct_message(message, person, "text", &json!({"text": text}));
+        self.push("im.message.receive_v1", event).await
+    }
+
+    /// The next message arrives in its chat, and the answer that says so is lost.
+    pub async fn lose_next_send_answer(&self) {
+        let mut state = self.api.state.lock().await;
+        state.lost_answers.push_back(SEND.to_owned());
+    }
+
+    /// The next message is refused. An empty `body` is what Lark's gateway answers to words that it
+    /// does not like.
+    pub async fn refuse_next_send(&self, status: u16, body: Option<Value>) {
+        self.fault(SEND, status, String::new(), body.unwrap_or(Value::Null))
+            .await;
+    }
+
+    pub async fn limit_next_send(&self, seconds: u32) {
+        self.limit_next(SEND, seconds).await;
+    }
+
+    /// The next call to this path gets this answer.
     pub async fn fail_next(&self, path: &str, status: u16, body: Value) {
         self.fault(path, status, String::new(), body).await;
     }
 
-    /// The next call to a path that begins so has to wait.
+    /// The next call to this path has to wait.
     pub async fn limit_next(&self, path: &str, seconds: u32) {
         let headers = format!("x-ogw-ratelimit-reset: {seconds}\r\n");
         let body = json!({"code": 99_991_400, "msg": "request trigger frequency limit"});
         self.fault(path, 429, headers, body).await;
     }
 
-    /// The next call to a path that begins so needs a permission that the app does not have.
+    /// The next call to this path needs a permission that the app does not have.
     pub async fn deny_next(&self, path: &str, permission: &str) {
         let body = json!({"code": 99_991_672,
             "msg": format!("Access denied. One of the following scopes is required: [{permission}]")});
@@ -332,6 +422,43 @@ fn frame(method: i32, headers: &[(&str, String)], payload: Vec<u8>) -> Vec<u8> {
     frame.encode_to_vec()
 }
 
+/// An `im.message.receive_v1` event from the direct chat of a person.
+pub fn direct_message(message: &str, person: &str, kind: &str, content: &Value) -> Value {
+    json!({
+        "sender": {"sender_id": {"open_id": person, "union_id": "on_1"}, "sender_type": "user",
+            "tenant_key": "tenant"},
+        "message": {"message_id": message, "create_time": "1800000000000",
+            "update_time": "1800000000000", "chat_id": format!("oc_{person}"), "chat_type": "p2p",
+            "message_type": kind, "content": content.to_string()},
+    })
+}
+
+/// Why Lark refuses a card: only what is known from the real one.
+fn card_problem(card: &Value) -> Option<String> {
+    let known = |value: &Value, names: &[&str]| {
+        let object = value.as_object().unwrap();
+        object.keys().all(|key| names.contains(&key.as_str()))
+    };
+    if card["schema"] != "2.0"
+        || !known(card, &["schema", "config", "header", "body"])
+        || !known(&card["config"], &["update_multi", "summary", "width_mode"])
+    {
+        return Some("ErrCode: 200621; ErrMsg: parse card json err".to_owned());
+    }
+    let mut tables = 0;
+    for element in card["body"]["elements"].as_array().unwrap() {
+        let mut code = false;
+        for line in element["content"].as_str().unwrap_or_default().lines() {
+            if line.starts_with("```") {
+                code = !code;
+            } else if !code {
+                tables += usize::from(line.starts_with("| ---") || line.starts_with("| :--"));
+            }
+        }
+    }
+    (tables > 3).then(|| "ErrCode: 11310; ErrMsg: card table number over limit".to_owned())
+}
+
 impl State {
     fn is_connected(&self) -> bool {
         self.socket
@@ -360,6 +487,57 @@ impl State {
         } else if answer["code"] == 200 {
             self.unconfirmed.retain(|waiting| waiting.id != event);
         }
+    }
+
+    /// Sends a message, or reacts to one, with the checks that the real one makes.
+    fn message(
+        &mut self,
+        path: &str,
+        query: Option<(&str, &str)>,
+        body: &Value,
+        size: usize,
+    ) -> Value {
+        let done = |data: Value| json!({"code": 0, "msg": "success", "data": data});
+        if path.ends_with("/reactions") {
+            return done(json!({"reaction_id": "reaction"}));
+        }
+        let thread = path
+            .strip_prefix(SEND)
+            .and_then(|path| path.strip_prefix('/')?.strip_suffix("/reply"))
+            .map(str::to_owned);
+        let threaded = thread.is_some() && body["reply_in_thread"] == true;
+        if !threaded && query.is_none_or(|(_, query)| query != "receive_id_type=chat_id") {
+            return json!({"code": 99_992_402, "msg": "field validation failed"});
+        }
+        let uuid = body["uuid"].as_str().unwrap_or_default().to_owned();
+        if !(1..=50).contains(&uuid.len()) {
+            return json!({"code": 99_992_402, "msg": "field validation failed"});
+        }
+        // One key is one message, whatever it holds the second time.
+        if let Some(known) = self.messages.iter().find(|known| known.uuid == uuid) {
+            return done(json!({"message_id": known.id, "chat_id": known.chat}));
+        }
+        let kind = body["msg_type"].as_str().unwrap().to_owned();
+        let content: Value = serde_json::from_str(body["content"].as_str().unwrap()).unwrap();
+        if kind == "interactive" {
+            if size > LARGEST_CARD {
+                return json!({"code": 230_025, "msg": "The length of the message content reaches its limit."});
+            }
+            if let Some(problem) = card_problem(&content) {
+                return json!({"code": 230_099, "msg": format!("Failed to create card content, ext={problem}; ")});
+            }
+        }
+        let sent = Sent {
+            id: format!("om_sent_{}", self.messages.len() + 1),
+            chat: body["receive_id"].as_str().unwrap_or_default().to_owned(),
+            kind,
+            content,
+            thread,
+            uuid,
+        };
+        let data = json!({"message_id": sent.id, "chat_id": sent.chat});
+        self.messages.push(sent);
+        done(data)
     }
 
     /// The answer to a request that has no fault waiting for it.
@@ -509,20 +687,33 @@ impl Api {
             state
                 .calls
                 .push(json!({"method": method, "path": target, "body": shown}));
-            let fault = state
-                .faults
-                .iter()
-                .position(|fault| path.starts_with(&fault.path));
+            if path == SEND {
+                state.send_attempts.push(Instant::now());
+            }
+            let fault = state.faults.iter().position(|fault| fault.path == path);
             if let Some(fault) = fault.and_then(|index| state.faults.remove(index)) {
                 (fault.status, fault.headers, fault.body)
             } else {
-                let answer = state.answer(self.address, path, authorized, &body);
+                let answer = if method == "POST" && authorized && path.starts_with(SEND) {
+                    state.message(path, target.split_once('?'), &body, size)
+                } else {
+                    state.answer(self.address, path, authorized, &body)
+                };
+                if state.lost_answers.front().is_some_and(|lost| lost == path) {
+                    state.lost_answers.pop_front();
+                    return;
+                }
                 // Lark answers credentials with 200 whatever it says, and calls with 400.
                 let fine = answer["code"] == 0 || path.contains("/auth/") || path.contains("/ws/");
                 (if fine { 200 } else { 400 }, String::new(), answer)
             }
         };
-        let answer = answer.to_string();
+        // Lark's gateway can answer with nothing.
+        let answer = if answer.is_null() {
+            String::new()
+        } else {
+            answer.to_string()
+        };
         let response = format!(
             "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{answer}",
             answer.len()

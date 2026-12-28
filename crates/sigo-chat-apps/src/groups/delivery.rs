@@ -1,8 +1,8 @@
 use crate::{
-    Connection, Context, Error, Result,
+    Connection, Context, Delivered, Error, Result,
     groups::GroupReply,
     ids::{ChatId, EventId, MessageId, ThreadId},
-    platform::{Outbound, Part},
+    platform::{Outbound, Part, SendKey},
 };
 use rusqlite::params;
 use sigo_types::id::{ConversationId, TurnId};
@@ -26,23 +26,24 @@ struct Destination {
 }
 
 impl Destination {
-    fn message<'a>(&'a self, part: &'a Part) -> Outbound<'a> {
+    fn message<'a>(&'a self, part: &'a Part, key: &'a SendKey) -> Outbound<'a> {
         Outbound {
             chat: &self.chat,
             thread: self.chat_thread.as_ref(),
             reply: self.answers.as_ref(),
             part,
+            key,
         }
     }
 }
 
 impl Context {
     /// `None` when the group will never take this message, which must not hold up the others.
-    pub(super) async fn group_send(
+    pub(super) async fn group_send<'a>(
         &self,
-        connection: &Connection,
+        connection: &'a Connection,
         message: Outbound<'_>,
-    ) -> Result<Option<MessageId>> {
+    ) -> Result<Option<Delivered<'a>>> {
         // The group lock protects authorization. Never wait for a chat app's backoff while holding it.
         let mut send_after = connection
             .send_after
@@ -52,6 +53,7 @@ impl Context {
             return Err(Error::Unavailable);
         }
         self.store.current(connection).await?;
+        let sending = connection.sending.read().await;
         match connection
             .platform
             .send(&self.store, &connection.id, message)
@@ -62,7 +64,12 @@ impl Context {
                 *send_after = Instant::now() + delay;
                 Err(Error::RateLimited(delay))
             }
-            result => result.map(Some),
+            result => result.map(|id| {
+                Some(Delivered {
+                    id,
+                    _sending: sending,
+                })
+            }),
         }
     }
 
@@ -110,15 +117,18 @@ impl Context {
                         let sent = self
                             .group_send(
                                 connection,
-                                origin.message(&connection.platform.plain(&line.text)),
+                                origin.message(
+                                    &connection.platform.plain(&line.text),
+                                    &SendKey::proposal(&line.id),
+                                ),
                             )
                             .await?;
                         let key = target.thread.clone();
-                        if let Some(sent) = sent {
+                        if let Some(id) = sent.as_ref().map(|sent| sent.id.clone()) {
                             self.store.sqlite.write_async(move |db| Ok(db.execute(
                             "INSERT OR IGNORE INTO chatapp_group_replies(thread,chat,message)
                             SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
-                            params![key.as_str(),sent])?)).await?;
+                            params![key.as_str(),id])?)).await?;
                         }
                         self.host
                             .confirm_proposal(&connection.bot, &target.thread, &line.id)
@@ -161,15 +171,19 @@ impl Context {
             parts
         };
         for (index, part) in parts.iter().enumerate().skip(target.next as usize) {
-            let sent = self.group_send(connection, target.message(part)).await?;
+            let sending = SendKey::reply(&target.turn, index);
+            let sent = self
+                .group_send(connection, target.message(part, &sending))
+                .await?;
             let (key, event) = (thread.clone(), event.clone());
             let last = sent.is_none() || index + 1 == parts.len();
+            let id = sent.as_ref().map(|sent| sent.id.clone());
             self.store.sqlite.write_async(move|db|{
                 let tx=db.transaction()?;
-                if let Some(sent)=sent {
+                if let Some(id)=id {
                 tx.execute("INSERT INTO chatapp_group_replies(thread,chat,message)
                     SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
-                    params![key.as_str(),sent])?;
+                    params![key.as_str(),id])?;
                 }
                 tx.execute("UPDATE chatapp_group_turns SET next_part=?3,sent=?4 WHERE thread=?1 AND event=?2",
                     params![key.as_str(),event,i64::try_from(index+1).map_err(|_|rusqlite::Error::InvalidQuery)?,last])?;

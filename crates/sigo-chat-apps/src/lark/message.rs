@@ -1,0 +1,183 @@
+//! Sends messages and reactions. Every send has a key, and Lark shows one key once within an hour.
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+use super::{
+    Session,
+    api::{self, Call, Failure},
+    card::Message,
+};
+use crate::{
+    Error, Result,
+    ids::MessageId,
+    platform::{Outbound, SendKey},
+};
+
+const MESSAGES: &str = "/open-apis/im/v1/messages";
+const REFUSED: &str = "Lark did not take this message. Read it in Sigo.";
+const SEEN: &str = "OnIt";
+
+/// How much of a message is left once Lark refused more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Whole,
+    Words,
+    /// Only that there is something to read in Sigo.
+    Pointer,
+}
+
+impl Form {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Whole => "whole",
+            Self::Words => "words",
+            Self::Pointer => "pointer",
+        }
+    }
+}
+
+/// Whether Lark will not take any message where this one was sent, so that another form is no use.
+fn is_out_of_reach(code: i64) -> bool {
+    matches!(
+        code,
+        11_205
+            | 230_002
+            | 230_006
+            | 230_011
+            | 230_013
+            | 230_018
+            | 230_019
+            | 230_029
+            | 230_034
+            | 230_035
+            | 230_038
+            | 230_050
+            | 230_053
+            | 230_071
+            | 230_072
+            | 230_075
+            | 230_110
+            | 230_111
+            | 231_003
+            | 232_009
+    )
+}
+
+impl Session {
+    /// One send is one message, however often it is repeated within an hour.
+    fn uuid(&self, key: &SendKey, form: Form) -> String {
+        let name = format!("{}/{}/{}", self.app, form.key(), key.as_ref());
+        let digest = Sha256::digest(name.as_bytes());
+        // 43 characters, and Lark takes 50.
+        URL_SAFE_NO_PAD.encode(digest)
+    }
+
+    /// When Lark refuses a card, its words go as text, and when it refuses the words, a line says
+    /// where to read them. An answer that stays in a thread never leaves it for the chat.
+    pub(crate) async fn send(&self, message: Outbound<'_>) -> Result<MessageId> {
+        let mut content: Message = message.part.decode()?;
+        let mut form = Form::Whole;
+        loop {
+            let failure = match self.post(&message, &content, form).await {
+                Ok(id) => return Ok(id),
+                Err(failure) => failure,
+            };
+            let words = match failure {
+                Failure::Refused(code) if is_out_of_reach(code) => return Err(Error::Refused),
+                Failure::Refused(_) => content.words(),
+                Failure::WordsRefused => None,
+                failure => return Err(failure.into()),
+            };
+            (content, form) = match words {
+                Some(words) => (words, Form::Words),
+                None if form != Form::Pointer => (Message::Text(REFUSED.to_owned()), Form::Pointer),
+                None => return Err(Error::Refused),
+            };
+        }
+    }
+
+    async fn post(
+        &self,
+        message: &Outbound<'_>,
+        content: &Message,
+        form: Form,
+    ) -> std::result::Result<MessageId, Failure> {
+        #[derive(Deserialize)]
+        struct Sent {
+            message_id: String,
+        }
+        let (kind, content) = content.wire();
+        let uuid = self.uuid(message.key, form);
+        let answer = if let Some(reply) = message.reply {
+            let path = format!("{MESSAGES}/{}/reply", reply.as_ref());
+            let body = json!({"msg_type": kind, "content": content, "uuid": uuid,
+                "reply_in_thread": true});
+            self.call(Call::new(Method::POST, &path).body(&body))
+                .await?
+        } else {
+            let body = json!({"msg_type": kind, "content": content, "uuid": uuid,
+                "receive_id": message.chat});
+            let call = Call::new(Method::POST, MESSAGES)
+                .query(&[("receive_id_type", "chat_id")])
+                .body(&body);
+            self.call(call).await?
+        };
+        let sent: Sent = api::data(&answer)?;
+        Ok(MessageId::new(sent.message_id))
+    }
+
+    /// Shows on a message that the Bot has it. Without the reaction nothing is lost.
+    pub(super) async fn react(&self, message: &MessageId) {
+        let path = format!("{MESSAGES}/{}/reactions", message.as_ref());
+        let body = json!({"reaction_type": {"emoji_type": SEEN}});
+        let _ = self.call(Call::new(Method::POST, &path).body(&body)).await;
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use crate::{
+        account::Region,
+        ids::{AppAccountId, ChatId, EventId},
+        lark,
+        test_support::{APP_ID, APP_SECRET, FakeLark},
+    };
+    use sigo_types::secret::SecretString;
+
+    #[tokio::test]
+    async fn what_is_refused_in_a_thread_is_not_said_outside_of_it() {
+        let fake = FakeLark::start().await;
+        let secret = SecretString::new(APP_SECRET.to_owned());
+        let app = AppAccountId::new(APP_ID);
+        let session = Session::new(fake.client(), Region::Lark, &app, secret);
+        let (chat, root) = (ChatId::new("oc_1"), MessageId::new("om_root"));
+        let part = &lark::render("Hello")[0];
+        let send = async |event: &str| {
+            let key = &SendKey::line(&EventId::new(event));
+            let message = Outbound {
+                chat: &chat,
+                thread: None,
+                reply: Some(&root),
+                part,
+                key,
+            };
+            session.send(message).await
+        };
+        let path = "/open-apis/im/v1/messages/om_root/reply";
+        let gone = json!({"code": 230_019, "msg": "The topic does NOT exist."});
+        fake.fail_next(path, 400, gone).await;
+        assert!(matches!(send("one").await, Err(Error::Refused)));
+        let card = json!({"code": 230_099, "msg": "Failed to create card content"});
+        fake.fail_next(path, 400, card).await;
+        send("two").await.unwrap();
+        let sent = fake.sent().await;
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].thread.as_deref(), Some("om_root"));
+        assert_eq!(sent[0].words(), "Hello");
+    }
+}
