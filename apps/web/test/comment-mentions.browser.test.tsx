@@ -224,6 +224,20 @@ test("a key at the end is a link in what is posted, but not one in code or witho
   expect(onSubmit.mock.calls).toEqual([["PAY-99 `PAY-12` UTF-8 [PAY-1](sigo://task/task-1)"]]);
 });
 
+test("a link that Undo took back does not return when the text is posted", async () => {
+  render(<Page />);
+  await write("PAY-12,{Meta>}z{/Meta} but PAY-12, and PAY-1{Meta>}{Enter}{/Meta}");
+  expect(onSubmit.mock.calls).toEqual([
+    ["PAY-12, but [PAY-12](sigo://task/task-12), and [PAY-1](sigo://task/task-1)"],
+  ]);
+});
+
+test("a link that Redo makes again is posted", async () => {
+  render(<Page />);
+  await write("PAY-12,{Meta>}z{/Meta}{Meta>}{Shift>}z{/Shift}{/Meta}{Meta>}{Enter}{/Meta}");
+  expect(onSubmit.mock.calls).toEqual([["[PAY-12](sigo://task/task-12),"]]);
+});
+
 test("# and a space still make a heading", async () => {
   render(<Page />);
   await write("# Cause");

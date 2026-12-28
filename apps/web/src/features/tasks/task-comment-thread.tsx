@@ -99,7 +99,10 @@ export function TaskCommentThread({
   readonly onReply: (threadId: string, markdown: string) => void;
 }) {
   const { comments, resolution } = thread;
-  const { conclusion, folded, hidden } = taskThreadLayout(thread);
+  const { conclusion, folded, hidden } = taskThreadLayout(
+    thread,
+    (id) => reader.editing.stateOf(id) !== undefined,
+  );
   const sought = comments.find(({ id }) => id === pointed?.id);
   const { line, unfolded, toggle } = useThreadFold(
     thread,
