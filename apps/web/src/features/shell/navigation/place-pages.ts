@@ -56,6 +56,7 @@ export function placePageOf(
   search: Parameters<typeof lastLocationOf>[1] & Readonly<Record<string, unknown>>,
 ): PlacePage | undefined {
   const location = lastLocationOf(params, search);
+  if (location?.kind === "computers") return undefined;
   if (location?.kind !== "workspace") return location;
   const content = Object.fromEntries(
     CONTENT_KEYS.flatMap((key) => (search[key] === undefined ? [] : [[key, search[key]]])),

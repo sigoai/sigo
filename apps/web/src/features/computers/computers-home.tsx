@@ -8,6 +8,7 @@ import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import type { explainerSearchSchema } from "../explainers/explainer-links.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { BotsHomePage } from "../shell/bots-home-page.tsx";
 import {
   linkedWorkspaceResource,
   type workspaceBrowserSearchSchema,
@@ -15,19 +16,30 @@ import {
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
 
-// Page for the `/` and `/computers` routes: My computers, Workspaces or Explainers inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
+// Page for the `/` and `/computers` routes: Bots or My computers, or Workspaces or Explainers over them, inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
 
 type HomeSearch = z.infer<typeof workspaceBrowserSearchSchema> &
   z.infer<typeof explainerSearchSchema> & { readonly service?: string | undefined };
 
-export function ComputersHome({ search }: { search: HomeSearch }) {
+/** What the address shows when it names no Workspace and no Explainer. */
+type HomeList = "bots" | "computers";
+
+export function ComputersHome({ search, list }: { search: HomeSearch; list: HomeList }) {
   const desktopHost = useDesktopHost();
   const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
-  return <AccountHome service={service} search={search} />;
+  return <AccountHome service={service} search={search} list={list} />;
 }
 
-function AccountHome({ service, search }: { service: URL; search: HomeSearch }) {
+function AccountHome({
+  service,
+  search,
+  list,
+}: {
+  service: URL;
+  search: HomeSearch;
+  list: HomeList;
+}) {
   const desktopHost = useDesktopHost();
   const session = useSuspenseQuery(accountSessionQuery(service, desktopHost)).data;
   if (desktopHost) {
@@ -64,6 +76,7 @@ function AccountHome({ service, search }: { service: URL; search: HomeSearch }) 
       />
     );
   }
+  if (list === "bots") return <BotsHomePage name={session.user.name} />;
   return (
     <div className="workbench-cover overflow-y-auto">
       <MyComputersPage service={service} name={session.user.name} />

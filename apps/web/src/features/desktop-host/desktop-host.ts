@@ -182,7 +182,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     if (!tabPool.tabs.some((tab) => tab.tabId === tabId && tab.route !== route)) return;
     tabPool = {
       ...tabPool,
-      tabs: tabPool.tabs.map((tab) => (tab.tabId === tabId ? { ...tab, route } : tab)),
+      tabs: tabPool.tabs.map((tab) =>
+        tab.tabId === tabId ? { ...tab, route, restored: false } : tab,
+      ),
     };
     emitTabPool();
   }

@@ -1,4 +1,4 @@
-import type { SidebarBotsSliceVm, WebSurfaceSnapshot } from "sigo-native";
+import type { SidebarBotItemSliceVm, SidebarBotsSliceVm, WebSurfaceSnapshot } from "sigo-native";
 
 import { stageRoute } from "../web-surface/index.ts";
 import { selectionOf } from "./page-selection.ts";
@@ -91,8 +91,20 @@ function firstBotHere({ newBotRoute }: SidebarBotsSliceVm): PageToOpen {
   return firstBotPage({ route: `/?${params.toString()}`, name: "Bots" });
 }
 
-/** The page that Bots was left on, else its first Bot, else the page that makes one. */
-function pageOfBots(bots: SidebarBotsSliceVm, left: string | null | undefined): PageToOpen {
+/** The Bot that has waited longest for the person. */
+function longestWaiting({ bots }: SidebarBotsSliceVm): SidebarBotItemSliceVm | undefined {
+  return bots
+    .filter(({ activity }) => activity === "Needs you")
+    .toSorted((a, b) => (a.sinceMs ?? 0) - (b.sinceMs ?? 0))[0];
+}
+
+/**
+ * The Bot that waits longest, else the page that Bots was left on, else its first Bot, else the page
+ * that makes one.
+ */
+export function pageOfBots(bots: SidebarBotsSliceVm, left: string | null | undefined): PageToOpen {
+  const waiting = longestWaiting(bots);
+  if (waiting) return botPage(waiting);
   const selection = left ? selectionOf(left, []) : null;
   if (left && selection?.kind === "bot") {
     const { botId, environmentId } = selection;
@@ -110,7 +122,7 @@ function pageOfBots(bots: SidebarBotsSliceVm, left: string | null | undefined): 
   return bots.firstBot ? firstBotPage(bots.firstBot) : firstBotHere(bots);
 }
 
-function pageOfWorkspaces(left: string | null | undefined): PageToOpen {
+export function pageOfWorkspaces(left: string | null | undefined): PageToOpen {
   if (!left) return workspacePageAt("/?workspaces=open");
   return selectionOf(left, []).kind === "explainers"
     ? { ...explainersPage(), route: left }

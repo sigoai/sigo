@@ -1,7 +1,8 @@
-//! The page that Bots and Workspaces were each left on, so that their icons lead back there
-//! (decision 0227). Ids only, one entry for each Service and account; signed out has its own.
+//! The Place that was in front and the page that Bots and Workspaces were each left on, so that the
+//! app opens where it was left and the icons lead back (decision 0227). Ids only, one entry for each
+//! Service and account; signed out has its own.
 //!
-//! Terminals is not here: the terminals in front stay in front while a page covers them.
+//! Terminals has no page: the terminals in front stay in front while a page covers them.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 
 const PLACE_PAGES_FILE: &str = "desktop-place-pages.json";
-const PLACE_PAGES_VERSION: u32 = 1;
+/// Version 1 had no `last`, and its pages are read as they are.
+const PLACE_PAGES_VERSION: u32 = 2;
 const MAX_ID_LENGTH: usize = 256;
 
 /// Search params that say what was open in a Workspace, as `CONTENT_KEYS` in `place-pages.ts`.
@@ -24,6 +26,15 @@ const WORKSPACE_KEYS: &[&str] = &[
     "taskLabel",
     "taskStatus",
 ];
+
+/// Where work waits and is found again (decision 0227).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Place {
+    Bots,
+    Terminals,
+    Workspaces,
+}
 
 /// Routes to return to. `None` where nothing was open yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +84,17 @@ fn place_page(route: &str) -> Option<PlacePage> {
     (!matches!(workspace, "open" | "new")).then(|| PlacePage::Workspaces(route_of(WORKSPACE_KEYS)))
 }
 
+/// The Place of a page. `None` for a page that belongs to none, as the computers.
+fn place_of(route: &str) -> Option<Place> {
+    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
+    let has = |name: &str| url.query_pairs().any(|(key, _)| key == name);
+    if has("bot") {
+        Some(Place::Bots)
+    } else {
+        (has("workspaces") || has("explainers")).then_some(Place::Workspaces)
+    }
+}
+
 /// The Workspace that a route shows, and whether its settings are open. The page changes the list of
 /// Workspaces only where one of the two changes.
 #[must_use]
@@ -89,6 +111,9 @@ struct AccountPages {
     service: String,
     /// `None` while signed out.
     account: Option<AccountId>,
+    /// The Place in front when the app was closed. `None` before the first one, and in version 1.
+    #[serde(default)]
+    last: Option<Place>,
     #[serde(flatten)]
     pages: PlacePages,
 }
@@ -107,7 +132,7 @@ impl PlacePagesStore {
         let stored = std::fs::read_to_string(file(data_dir))
             .ok()
             .and_then(|raw| serde_json::from_str::<Stored>(&raw).ok())
-            .filter(|stored| stored.version == PLACE_PAGES_VERSION);
+            .filter(|stored| (1..=PLACE_PAGES_VERSION).contains(&stored.version));
         let mut accounts = stored.map(|stored| stored.accounts).unwrap_or_default();
         for AccountPages { pages, .. } in &mut accounts {
             pages.bots = pages
@@ -146,51 +171,88 @@ impl PlacePagesStore {
             .unwrap_or_default()
     }
 
-    /// Remembers the page in front. Returns whether anything changed.
+    /// The Place that the app was left in: Bots at the first use.
+    pub(crate) fn last(&self, service: &str, account: Option<&AccountId>) -> Place {
+        self.of(service, account)
+            .and_then(|it| it.last)
+            .unwrap_or(Place::Bots)
+    }
+
+    /// Remembers what is in front: the page at `route`, or the terminals without one. Returns
+    /// whether anything changed.
     pub(crate) fn visit(
+        &mut self,
+        service: &str,
+        account: Option<&AccountId>,
+        route: Option<&str>,
+    ) -> bool {
+        let Some(place) = route.map_or(Some(Place::Terminals), place_of) else {
+            return false;
+        };
+        self.change(service, account, |it| {
+            it.last = Some(place);
+            match route.and_then(place_page) {
+                Some(PlacePage::Bots(route)) => it.pages.bots = Some(route),
+                Some(PlacePage::Workspaces(route)) => it.pages.workspaces = Some(route),
+                None => {}
+            }
+        })
+    }
+
+    /// The page at `route` is gone, so nothing leads back to it, and home is Bots.
+    pub(crate) fn forget_page(
         &mut self,
         service: &str,
         account: Option<&AccountId>,
         route: &str,
     ) -> bool {
-        let Some(page) = place_page(route) else {
-            return false;
-        };
-        let before = self.pages(service, account);
-        let mut pages = before.clone();
-        match page {
-            PlacePage::Bots(route) => pages.bots = Some(route),
-            PlacePage::Workspaces(route) => pages.workspaces = Some(route),
-        }
-        if pages == before {
-            return false;
-        }
+        self.change(service, account, |it| {
+            it.last = Some(Place::Bots);
+            match place_of(route) {
+                Some(Place::Bots) => it.pages.bots = None,
+                Some(Place::Workspaces) => it.pages.workspaces = None,
+                Some(Place::Terminals) | None => {}
+            }
+        })
+    }
+
+    fn change(
+        &mut self,
+        service: &str,
+        account: Option<&AccountId>,
+        apply: impl FnOnce(&mut AccountPages),
+    ) -> bool {
         let known = self
             .0
             .iter_mut()
             .find(|it| it.service == service && it.account.as_ref() == account);
         if let Some(known) = known {
-            known.pages = pages;
-        } else {
-            self.0.push(AccountPages {
-                service: service.to_owned(),
-                account: account.cloned(),
-                pages,
-            });
+            let before = known.clone();
+            apply(known);
+            return *known != before;
         }
+        let mut entry = AccountPages {
+            service: service.to_owned(),
+            account: account.cloned(),
+            last: None,
+            pages: PlacePages::default(),
+        };
+        apply(&mut entry);
+        self.0.push(entry);
         true
     }
 
     /// The Bot that was open stays the one of Bots: signing in loses nothing.
     pub(crate) fn sign_in(&mut self, service: &str, account: &AccountId) -> bool {
-        let before = self.pages(service, None);
-        if before == PlacePages::default() || self.of(service, Some(account)).is_some() {
+        if self.of(service, Some(account)).is_some() {
             return false;
         }
+        let Some(before) = self.of(service, None).cloned() else {
+            return false;
+        };
         self.0.push(AccountPages {
-            service: service.to_owned(),
             account: Some(account.clone()),
-            pages: before,
+            ..before
         });
         true
     }
@@ -253,8 +315,8 @@ mod tests {
         let zoe = AccountId::from_static("zoe");
         let max = AccountId::from_static("max");
         let mut store = PlacePagesStore::default();
-        assert!(store.visit(SERVICE, None, "/?bot=iris&env=mac"));
-        assert!(!store.visit(SERVICE, None, "/?bot=iris&env=mac"));
+        assert!(store.visit(SERVICE, None, Some("/?bot=iris&env=mac")));
+        assert!(!store.visit(SERVICE, None, Some("/?bot=iris&env=mac")));
 
         // Signing in keeps the Bot that was open.
         assert!(store.sign_in(SERVICE, &zoe));
@@ -262,7 +324,7 @@ mod tests {
             store.pages(SERVICE, Some(&zoe)).bots.as_deref(),
             Some("/?bot=iris&env=mac")
         );
-        assert!(store.visit(SERVICE, Some(&zoe), "/?workspaces=pay"));
+        assert!(store.visit(SERVICE, Some(&zoe), Some("/?workspaces=pay")));
         assert_eq!(store.pages(SERVICE, None).workspaces, None);
         assert_eq!(store.pages(SERVICE, Some(&max)), PlacePages::default());
         assert_eq!(
@@ -280,7 +342,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sigo-place-pages-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut store = PlacePagesStore::default();
-        store.visit(SERVICE, None, "/?bot=iris&env=mac");
+        store.visit(SERVICE, None, Some("/?bot=iris&env=mac"));
         store.save(&dir).unwrap();
         assert_eq!(PlacePagesStore::load(&dir), store);
 
@@ -301,6 +363,53 @@ mod tests {
             PlacePages::default()
         );
         assert_eq!(read("not json"), PlacePages::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_place_in_front_is_remembered_and_the_first_one_is_bots() {
+        let mut store = PlacePagesStore::default();
+        assert_eq!(store.last(SERVICE, None), Place::Bots);
+        assert!(store.visit(SERVICE, None, None));
+        assert_eq!(store.last(SERVICE, None), Place::Terminals);
+        assert!(!store.visit(SERVICE, None, None));
+        // My computers belongs to no Place.
+        assert!(!store.visit(SERVICE, None, Some("/")));
+        assert_eq!(store.last(SERVICE, None), Place::Terminals);
+
+        // The Bot that the first message makes has no page to return to, and its Place has.
+        assert!(store.visit(SERVICE, None, Some("/?bot=first&env=mac")));
+        assert_eq!(store.last(SERVICE, None), Place::Bots);
+        assert_eq!(store.pages(SERVICE, None).bots, None);
+
+        assert!(store.visit(SERVICE, None, Some("/?explainers=e1")));
+        assert_eq!(store.last(SERVICE, None), Place::Workspaces);
+        assert!(store.forget_page(SERVICE, None, "/?explainers=e1"));
+        assert_eq!(store.last(SERVICE, None), Place::Bots);
+        assert_eq!(store.pages(SERVICE, None), PlacePages::default());
+    }
+
+    #[test]
+    fn a_file_of_version_1_keeps_its_pages_and_opens_on_bots() {
+        let dir = std::env::temp_dir().join(format!("sigo-place-pages-v1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = r#"{"version":1,"accounts":[{"service":"https://api.sigo.sh","account":null,"bots":"/?bot=iris&env=mac","workspaces":"/?workspaces=pay"}]}"#;
+        std::fs::write(file(&dir), before).unwrap();
+        let mut store = PlacePagesStore::load(&dir);
+        assert_eq!(store.last(SERVICE, None), Place::Bots);
+        assert_eq!(
+            store.pages(SERVICE, None),
+            PlacePages {
+                bots: Some("/?bot=iris&env=mac".into()),
+                workspaces: Some("/?workspaces=pay".into())
+            }
+        );
+        store.visit(SERVICE, None, None);
+        store.save(&dir).unwrap();
+        let written = std::fs::read_to_string(file(&dir)).unwrap();
+        assert!(written.contains(r#""version":2"#), "{written}");
+        assert!(written.contains(r#""last":"terminals""#), "{written}");
+        assert_eq!(PlacePagesStore::load(&dir), store);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

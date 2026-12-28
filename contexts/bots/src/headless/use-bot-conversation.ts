@@ -161,6 +161,7 @@ export function useBotConversationSubscription(
             environmentId: client.environmentId,
             revision: event.revision,
             bots: event.bots,
+            firstBot: event.firstBot,
             queuedCount: 0,
             quotaExhausted: false,
             source: "live",

@@ -3,7 +3,7 @@ import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useLocation,
-  useMatchRoute,
+  useMatches,
   useNavigate,
   useParams,
   useRouteContext,
@@ -38,21 +38,25 @@ import {
 } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
+import { useRefusedComputers } from "./computer-in-front.ts";
 import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { ListFoldedContext } from "./list-folded.ts";
 import { Navigation } from "./navigation/navigation.tsx";
-import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
-import { placePageOf, type PlacePage } from "./navigation/place-pages.ts";
-import { usePlacePages } from "./navigation/use-place-pages.ts";
+import { FIRST_BOT, pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
+import { placePageOf, type PlacePages } from "./navigation/place-pages.ts";
+import { placeLinks, usePlacePages } from "./navigation/use-place-pages.ts";
 import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
 import { SearchButton, ShellLists } from "./sidebar/shell-lists.tsx";
+import { BotsHomeContext, useBotsHome } from "./use-bots-home.ts";
 import { useBotsOfAccount } from "./use-bots-of-account.tsx";
 import { useNextWaiting } from "./use-next-waiting.ts";
 import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
+
+const FIRST_COMPUTER_MS = 5_000;
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
 // while the page changes. Desktop hosts the same pages without it.
@@ -67,13 +71,14 @@ function useShellAddress() {
 
 function usePageInFront(): PageInFront {
   const { search, params, environmentId } = useShellAddress();
-  const matchRoute = useMatchRoute();
   const focusedTerminal = useLocation({
     select: ({ state }) => readPeekedTerminal(state) ?? readFocusedPane(state)?.terminalId,
   });
+  // Of the same matches as the params: `useMatchRoute` follows a step later, and the first Bot would be its computer.
+  const route = useMatches({ select: (matches) => matches.at(-1)?.fullPath.replace(/\/$/, "") });
   let list: "bots" | "computers" | undefined;
-  if (matchRoute({ to: FIRST_BOT_ROUTE })) list = "bots";
-  else if (matchRoute({ to: "/computers" })) list = "computers";
+  if (route === FIRST_BOT_ROUTE) list = "bots";
+  else if (route === "/computers") list = "computers";
   return pageInFront({ params: { ...params, environmentId }, search, list, focusedTerminal });
 }
 
@@ -104,19 +109,29 @@ export function WebShell({
   );
 }
 
-/** Remembers the page for the next visit, once a computer that it names has answered or was known, and gives it. */
+/**
+ * Remembers the page for the next visit, once a computer that it names has answered or was known, and gives the pages
+ * that the Places were left on. Home is not a page to return to: it leads on to a Bot.
+ */
 function useRecordedLocation(
   service: URL,
   accountId: string,
   /** Whether the computer in front has answered this browser. */
   known: boolean,
-): PlacePage | undefined {
+  inFront: PageInFront,
+): PlacePages {
   const { params, search, environmentId } = useShellAddress();
   const queryClient = useQueryClient();
-  const location = lastLocationOf(environmentId ? params : {}, search);
+  const list = inFront.kind === "computers";
+  const first = inFront.kind === "computer" && inFront.bot === FIRST_BOT;
+  const location = list
+    ? ({ kind: "computers" } as const)
+    : first
+      ? undefined
+      : lastLocationOf(environmentId ? params : {}, search);
   const unknown =
     location === undefined
-      ? params.environmentId !== undefined
+      ? params.environmentId !== undefined && !(first && known)
       : "environmentId" in location && !known;
   const recorded = unknown ? "wait" : location;
   const record = useEffectEvent(() => {
@@ -128,7 +143,8 @@ function useRecordedLocation(
     markWorkbenchShown(queryClient);
     record();
   }, [identity, queryClient]);
-  return unknown ? undefined : placePageOf(environmentId ? params : {}, search);
+  const page = unknown || first ? undefined : placePageOf(environmentId ? params : {}, search);
+  return usePlacePages({ origin: service.origin, accountId }, page);
 }
 
 /** Computers opened since this page was loaded, the one in front included. */
@@ -159,7 +175,12 @@ function ShellFrame({
   const visited = useVisitedComputers(inFront);
   const opened =
     session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
-  const list = useQuery(accountEnvironmentsQuery(service));
+  const list = useQuery({
+    ...accountEnvironmentsQuery(service),
+    // The page says that the first computer shows up by itself.
+    refetchInterval: ({ state }) =>
+      state.data?.environments.length === 0 ? FIRST_COMPUTER_MS : false,
+  });
   const listFailed = useLastFailure(list) !== null;
   const listed = list.data?.environments;
   // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
@@ -171,16 +192,16 @@ function ShellFrame({
   const known =
     useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
   // One that this build does not offer may trust this browser from another build.
-  const trusted = useTrustedComputers(
+  const trust = useTrustedComputers(
     service,
     accountId,
     environmentId,
     known ? environmentId : undefined,
-  ).filter(
+  );
+  const trusted = trust.ids.filter(
     (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
   );
-  const placePage = useRecordedLocation(service, accountId, known);
-  const placeLinks = usePlacePages({ origin: service.origin, accountId }, placePage, trusted);
+  const pages = useRecordedLocation(service, accountId, known, inFront);
   const inbox = useCreateAccountInbox({
     service,
     computers,
@@ -217,10 +238,10 @@ function ShellFrame({
   );
   const approval = useApprovalCard();
   const navigate = useNavigate();
-  const { unanswered, view, devices, now } = inbox;
+  const { view, devices, now } = inbox;
   const waiting = waitingThings(
     {
-      agents: unanswered,
+      agents: view.waiting,
       approvals: view.approvals,
       devices,
       asks: bots.list.asks,
@@ -229,6 +250,17 @@ function ShellFrame({
     },
     now,
   );
+  const botsHome = useBotsHome({
+    computers,
+    computersFailed: listFailed,
+    trusted: { ids: trusted, known: trust.known },
+    refused: useRefusedComputers(),
+    inboxes: inbox.inboxes,
+    waiting,
+    pages,
+    bots: bots.list,
+  });
+  const links = placeLinks(pages, botsHome.home, trusted);
   useNextWaiting(waiting, {
     href,
     terminal:
@@ -241,7 +273,7 @@ function ShellFrame({
     requests: {
       shown: place === "workspaces" && sidebar !== "folded",
       inFront: place === "workspaces",
-      open: () => void navigate(placeLinks.workspaces),
+      open: () => void navigate(links.workspaces),
       unfold: drawer.show,
     },
   });
@@ -263,7 +295,7 @@ function ShellFrame({
                 service={service}
                 current={place}
                 counts={placeCounts(waiting)}
-                links={placeLinks}
+                links={links}
               />
               <SidebarToggle
                 ref={sidebarToggleRef}
@@ -316,7 +348,9 @@ function ShellFrame({
                 className="window-scene-slot outline-none"
                 inert={sidebar === "over"}
               >
-                <ListFoldedContext value={sidebar !== "inline"}>{children}</ListFoldedContext>
+                <ListFoldedContext value={sidebar !== "inline"}>
+                  <BotsHomeContext value={botsHome}>{children}</BotsHomeContext>
+                </ListFoldedContext>
               </div>
               {rail.available && (
                 <BrowserRightRailChrome

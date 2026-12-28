@@ -54,12 +54,13 @@ impl WebSurface {
             place_pages: place_pages.pages(&initial.service_origin, initial.account_id.as_ref()),
             ..initial
         };
-        let (tx, snapshot) = watch::channel(initial.clone());
-        let (to_save, saved_pages) = watch::channel(place_pages.clone());
+        let mut state = State::new(initial, place_pages.clone());
+        let (initial, _) = state.settle();
+        let (tx, snapshot) = watch::channel(initial);
+        let (to_save, saved_pages) = watch::channel(place_pages);
         let (queue, requests) = mpsc::sync_channel(64);
         let owner = OwnedWorker::new("sigo-web-surface", 1);
         let appearance = OwnedWorker::new("sigo-appearance", 1);
-        let mut state = State::new(initial, place_pages);
         let disk = appearance.clone();
         let pages_disk = OwnedWorker::new("sigo-place-pages", 1);
         // Synchronous NSH calls need their own worker even before the runtime starts.

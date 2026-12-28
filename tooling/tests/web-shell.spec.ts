@@ -13,10 +13,12 @@ import {
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { runSigoCapture } from "./host-daemon-fixture.ts";
+import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import {
-  openFirstPage,
+  myComputers,
+  noBotToOpen,
+  openHome,
   openPlace,
   placeIcon,
   sidebarOf,
@@ -88,7 +90,6 @@ const spaceRow = (page: Page, name: string) =>
   branch(page, home).locator(`[data-slot="space-row"][data-space-id="${name}"]`);
 const tab = (page: Page) => page.getByRole("tab", { name: "Shell" });
 const newBot = (page: Page) => sidebarOf(page).getByRole("button", { name: "New Bot" });
-const homeHeading = (page: Page) => page.getByRole("heading", { name: "My computers" });
 
 /** Opens Terminals as the owner, without a computer to return to. */
 async function signIn(page: Page) {
@@ -98,14 +99,22 @@ async function signIn(page: Page) {
   await openPlace(page, "Terminals");
 }
 
-function pendingRequests(): string[] {
+/** Bots of a computer without a Bot: the page of the one that the first message makes. */
+async function expectFirstBot(page: Page) {
+  await expect(page).toHaveURL(new RegExp(`${home.target.environmentId}/bots\\?`), {
+    timeout: 20_000,
+  });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+}
+
+function pendingDevices() {
   const listed = runSigoCapture(other.env, ["device", "list", "--json"]);
   expect(listed.code, listed.output).toBe(0);
   return z
-    .object({ pending: z.array(z.object({ code: z.string() })) })
-    .parse(JSON.parse(listed.stdout))
-    .pending.map(({ code }) => code);
+    .object({ pending: z.array(z.object({ code: z.string(), deviceId: z.string() })) })
+    .parse(JSON.parse(listed.stdout)).pending;
 }
+const pendingRequests = () => pendingDevices().map(({ code }) => code);
 
 function expireRequests() {
   using database = new DatabaseSync(join(other.env.SIGO_STATE_DIR ?? "", "access.sqlite"));
@@ -125,11 +134,10 @@ function wasmRequests(page: Page): string[] {
 test("the lists switch computers, Spaces and terminals without a new page", async ({ page }) => {
   const wasm = wasmRequests(page);
   await signIn(page);
-  await expect(homeHeading(page)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
+  await expect(myComputers(page)).toBeVisible();
   await page.evaluate(() => Reflect.set(window, "__samePage", true));
 
-  expect(wasm, "the first-use page does not load the terminal engine").toEqual([]);
+  expect(wasm, "My computers does not load the terminal engine").toEqual([]);
 
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
@@ -227,9 +235,9 @@ test("a request that expires is asked again only while its computer is in front"
   const first = asked();
 
   // A computer that did not answer is not where Terminals leads back to.
-  await openFirstPage(page);
+  await openHome(page);
   await openPlace(page, "Terminals");
-  await expect(homeHeading(page)).toBeVisible();
+  await expect(myComputers(page)).toBeVisible();
   expireRequests();
   // Longer than the polling interval and the reconnect after it.
   await page.waitForTimeout(12_000);
@@ -237,7 +245,7 @@ test("a request that expires is asked again only while its computer is in front"
 
   // The browser now holds a key for that computer, which is not yet trust.
   await page.reload();
-  await expect(homeHeading(page)).toBeVisible();
+  await expect(myComputers(page)).toBeVisible();
   await expect(branch(page, other)).toBeVisible();
   await page.waitForTimeout(3_000);
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
@@ -249,7 +257,32 @@ test("a request that expires is asked again only while its computer is in front"
     .toHaveLength(1);
 });
 
-test("a last place that is gone leads to the first-use page", async ({ page }) => {
+test("a return to a computer that took back its trust asks it for nothing", async ({ page }) => {
+  await signIn(page);
+  await computerRow(page, home).click();
+  await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  const before = pendingRequests();
+  // The second computer trusts this browser too, and it is the last place.
+  await computerRow(page, other).click();
+  await expect.poll(() => pendingRequests().length, { timeout: 20_000 }).toBe(before.length + 1);
+  const mine = pendingDevices().find(({ code }) => !before.includes(code));
+  expect((await runDevicesAsync(other.env, "approve", mine!.deviceId.slice(0, 12))).code).toBe(0);
+  await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  // The copy of what the computer said is written with a delay.
+  await page.waitForTimeout(2_000);
+  await page.goto("about:blank");
+  expect((await runDevicesAsync(other.env, "revoke", mine!.deviceId.slice(0, 12))).code).toBe(0);
+  const asked = pendingRequests();
+
+  await page.goto(site.entry);
+  await expectFirstBot(page);
+  await page.waitForTimeout(3_000);
+  expect(pendingRequests()).toEqual(asked);
+});
+
+test("a last place that is gone leads to Bots", async ({ page }) => {
   await signIn(page);
   await computerRow(page, home).click();
   await spaceRow(page, "beta").click({ timeout: 20_000 });
@@ -258,12 +291,11 @@ test("a last place that is gone leads to the first-use page", async ({ page }) =
   await page.goto("about:blank");
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   await page.goto(site.entry);
-  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
-  expect(new URL(page.url()).pathname).toBe("/");
+  await expectFirstBot(page);
   await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
 });
 
-test("a last place on a core that is gone leads home, and its own link says so", async ({
+test("a last place on a core that is gone leads to Bots, and its own link says so", async ({
   page,
 }) => {
   await signIn(page);
@@ -282,15 +314,16 @@ test("a last place on a core that is gone leads home, and its own link says so",
         localStorage.setItem(key, value.replace(id, "gone"));
   }, coreId);
   await page.goto(site.entry);
-  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  await expectFirstBot(page);
 
   gone.searchParams.set("core", "gone");
   await page.goto(gone.href);
   await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
 });
 
-test("a Space that closes after the return says so instead of leading home", async ({ page }) => {
+test("a Space that closes after the return says so instead of leading to Bots", async ({
+  page,
+}) => {
   await signIn(page);
   await computerRow(page, home).click();
   await spaceRow(page, "beta").click({ timeout: 20_000 });
@@ -357,7 +390,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
     session,
   ] as const);
   await page.goto(site.entry);
-  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await expect(noBotToOpen(page)).toBeVisible({ timeout: 20_000 });
   await openPlace(page, "Terminals");
   await computerRow(page, home).click();
   await page
@@ -388,9 +421,9 @@ test("a new page and a new sign-in return to the last place, and signing out for
     timeout: 20_000,
   });
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await expect(noBotToOpen(page)).toBeVisible({ timeout: 20_000 });
   await openPlace(page, "Terminals");
-  await expect(homeHeading(page)).toBeVisible();
+  await expect(myComputers(page)).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/computers");
 });
 

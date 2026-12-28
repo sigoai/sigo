@@ -24,13 +24,20 @@ import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.
 import { createPaneRunner } from "./agent-pane-fixture.ts";
 import { axeViolations } from "./axe-check.ts";
 import { seedPresentedTask } from "./bot-store-seed.ts";
-import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { compiledSigo, runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
-import { next, openPlace, placeIcon, sidebarOf, type PlaceName } from "./web-shell-page.ts";
+import {
+  myComputers,
+  next,
+  openPlace,
+  placeIcon,
+  sidebarOf,
+  type PlaceName,
+} from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
 // Relay. The third one asks before a new browser connects.
@@ -125,8 +132,6 @@ const group = (page: Page, label: string) =>
   inboxOf(page).getByRole("region", { name: label, exact: true });
 const row = (page: Page, agent: string) =>
   inboxOf(page).locator('[data-slot="inbox-row"]').filter({ hasText: agent });
-const card = (page: Page, agent: string) =>
-  page.getByRole("list", { name: "Needs you" }).getByRole("listitem", { name: agent });
 
 function access(computer: LinkedEnvironment) {
   const listed = runSigoCapture(computer.env, ["device", "list", "--json"]);
@@ -150,13 +155,13 @@ async function openComputer(page: Page, computer: LinkedEnvironment) {
     .click();
 }
 
-/** A new page with the cards of what waits and, beside it, the agents of the computers that trust this browser. */
-async function openHome(page: Page, ...agentNames: string[]) {
+/** A new page of My computers and, beside it, the agents of the computers that trust this browser. */
+async function openAgents(page: Page, ...agentNames: string[]) {
   await expect(async () => {
     await page.goto(
       `${site.webOrigin}/computers?service=${encodeURIComponent(site.service.origin.origin)}`,
     );
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await expect(myComputers(page)).toBeVisible();
     for (const agent of agentNames) await expect(row(page, agent)).toBeVisible({ timeout: 8_000 });
   }).toPass({ timeout: 40_000 });
 }
@@ -167,7 +172,7 @@ const expectWaiting = (page: Page, place: PlaceName, count: number) =>
     { timeout: 20_000 },
   );
 
-/** A signed-in browser on the first page that two computers trust, because the person opened both. */
+/** A signed-in browser on My computers that two computers trust, because the person opened both. */
 async function openBrowser(browser: Browser) {
   const page = await (await browser.newContext()).newPage();
   await signInAs(page, site.service, owner.sessionToken);
@@ -179,85 +184,37 @@ async function openBrowser(browser: Browser) {
       { timeout: 20_000 },
     );
   }
-  await openHome(page, "alpha", "delta");
+  await openAgents(page, "alpha", "delta");
   return page;
 }
 
-test("agents of every trusted computer appear live, and one is answered on the first page", async ({
+test("agents of every trusted computer appear live, and one is answered in its terminal", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
   await page.evaluate(() => Reflect.set(window, "__samePage", true));
   await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4);
-  await expect(page.locator('[data-slot="home-inbox"]')).toContainText("Nothing needs you");
 
   tell("alpha", "done");
   await expect(group(page, "Done").locator('[data-slot="inbox-row"]')).toContainText("alpha");
   tell("delta", "ask");
-  await expect(card(page, "delta")).toBeVisible({ timeout: 20_000 });
-  await expect(card(page, "delta")).toContainText("Run this command?");
-  await expect(card(page, "delta")).toContainText("touch probe.txt");
-  await expect(group(page, "Needs you").locator('[data-slot="inbox-row"]')).toContainText("delta");
+  await expect(group(page, "Needs you").locator('[data-slot="inbox-row"]')).toContainText("delta", {
+    timeout: 20_000,
+  });
   await expectWaiting(page, "Terminals", 1);
 
-  const yes = card(page, "delta").getByRole("button", { name: "Yes, run command" });
-  await yes.click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(card(page, "delta")).toBeVisible();
-  await page.waitForTimeout(6_000);
-  expect(typed("delta")).toBe("");
-
-  await yes.click();
-  // The answer is not lost when another page comes in front while it can still be taken back.
-  await openPlace(page, "Workspaces");
-  await expect(page.getByText('Answered "Yes, run command"')).toBeVisible();
+  await row(page, "delta").click();
+  await expect(page).toHaveURL(/layoutTab=delta-tab/);
+  await page.getByRole("tab", { name: "Chat" }).click();
+  const request = page.locator('[data-slot="request-card"]');
+  await expect(request).toContainText("touch probe.txt", { timeout: 20_000 });
+  await request.getByRole("button", { name: "Yes, run command" }).click();
   await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("\r");
   await expectWaiting(page, "Terminals", 0);
-  await openPlace(page, "Terminals");
   await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(3);
-  await expect(page.getByText('Answered "Yes, run command"')).toHaveCount(0);
-  expect(typed("delta")).toBe("\r");
   expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
   // Following Inboxes asked the third computer for nothing.
   expect(access(guarded).pending).toEqual([]);
-
-  // What the computer cannot read as a question is answered in the chat, on the agent's own screen.
-  await openHome(page);
-  tell("delta", "unclear");
-  await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
-  await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
-  await card(page, "delta").getByRole("button", { name: "Open" }).click();
-  await expect(page).toHaveURL(/layoutTab=delta-tab/);
-  tell("delta", "working");
-  await page.context().close();
-});
-
-test("a question answered at the keyboard gives way to the next one, which the late answer does not reach", async ({
-  browser,
-}) => {
-  const page = await openBrowser(browser);
-  tell("delta", "chain");
-  await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
-  // The page holds an answer before it sends it, so the keyboard is first although it comes second.
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
-    terminal: addresses.get("delta"),
-    keys: ["2"],
-  });
-  expect(pressed.error).toBeUndefined();
-  await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
-  const before = typed("delta");
-
-  await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
-  await expect(page.getByText(/^(Answered|Sending) "Yes, run command"/)).toHaveCount(0, {
-    timeout: 20_000,
-  });
-  expect(typed("delta")).toBe(before);
-
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}\r`);
   await page.context().close();
 });
 
@@ -346,16 +303,33 @@ test("a new browser is approved over any page after comparing its code", async (
   await expect(dialog).toHaveCount(0);
   expect(page.url()).toBe(url);
   await newcomer.context().close();
+
+  // Declined at the computer while the card is open here: the card says that nobody waits any more.
+  const stranger = await (await browser.newContext()).newPage();
+  await signInAs(stranger, site.service, owner.sessionToken);
+  await stranger.goto(guarded.remoteHref);
+  await expect(asks).toHaveCount(1, { timeout: 30_000 });
+  await asks.click();
+  await expect(dialog.getByRole("button", { name: "Approve" })).toBeVisible();
+  const [theirs] = access(guarded).pending;
+  expect((await runDevicesAsync(guarded.env, "deny", theirs!.deviceId.slice(0, 12))).code).toBe(0);
+  await expect(dialog).toContainText("No longer waiting for approval", { timeout: 20_000 });
+  await expect(dialog.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(asks).toHaveCount(0);
+  await stranger.context().close();
   await page.context().close();
 });
 
-test("Next opens what an agent may not do alone, and the answer holds", async ({ browser }) => {
+test("Next opens what an agent may not do alone, and the answer holds in every browser", async ({
+  browser,
+}) => {
   const page = await openBrowser(browser);
+  const other = await openBrowser(browser);
   await openComputer(page, attic);
   await expect(row(page, "delta")).toBeVisible({ timeout: 30_000 });
   const pane = join(root, "asking-pane");
   mkdirSync(join(pane, "core"), { recursive: true });
-  const env = { ...attic.env, HC_SOCKET: cores[1]!.socketPath };
+  const env: NodeJS.ProcessEnv = { ...attic.env, HC_SOCKET: cores[1]!.socketPath };
   const stateDirectory = env.SIGO_STATE_DIR;
   if (!stateDirectory) throw new Error("The computer has a state directory.");
   const inPane = createPaneRunner({
@@ -389,7 +363,16 @@ test("Next opens what an agent may not do alone, and the answer holds", async ({
     await next(page);
     await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
+  const elsewhere = other.getByRole("dialog", { name: "Approve an operation" });
+  await inboxOf(other).locator('[data-slot="inbox-request"]').click();
+  for (const card of [dialog, elsewhere]) {
+    await expect(card.getByText("Allow new devices automatically", { exact: true })).toBeVisible();
+    await expect(card.locator("dl")).toHaveText("Agentclaude-codeFromatticTargetattic");
+  }
   await dialog.getByRole("button", { name: "Decline" }).click();
+  await expect(elsewhere).toContainText("Declined", { timeout: 20_000 });
+  await expect(elsewhere.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await other.context().close();
   await expect(asks).toHaveCount(0, { timeout: 20_000 });
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
@@ -408,7 +391,7 @@ test("a browser with a key and a copy, but no trust any more, shows no agents an
   await page.goto("about:blank");
   expect((await runDevicesAsync(attic.env, "revoke", mine!.id.slice(0, 12))).code).toBe(0);
 
-  await openHome(page, "alpha");
+  await openAgents(page, "alpha");
   await expect(inboxOf(page).getByText("It no longer trusts this browser")).toBeVisible({
     timeout: 20_000,
   });
@@ -433,7 +416,7 @@ test("a computer that goes offline keeps its last agents and says why they do no
   await expect(away.getByRole("link")).toHaveCount(0);
   await expect(row(page, "alpha")).toBeVisible();
 
-  await openHome(page);
+  await openAgents(page);
   await expect(away.locator('[data-slot="inbox-away-row"]')).toContainText("delta", {
     timeout: 20_000,
   });
@@ -515,7 +498,6 @@ test("Next that needs you goes through Bots, terminals and Workspaces, and the c
   await seedReview("Fix the login page");
   tell("delta", "ask");
   const page = await openBrowser(browser);
-  await expect(card(page, "delta")).toBeVisible({ timeout: 20_000 });
   await mentionTwice(["Pay suppliers", "Refund flow"]);
   const other = await openBrowser(browser);
   for (const each of [page, other]) {

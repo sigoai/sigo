@@ -111,7 +111,7 @@ test("in-app links preserve the self-hosted service query param", async ({ page 
   await page.getByRole("link", { name: "View my computers" }).click();
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
   let url = new URL(page.url());
-  expect(url.pathname).toBe("/");
+  expect(url.pathname).toBe("/computers");
   expect(url.searchParams.get("service")).toBe(service);
 
   await signOutFromSidebar(page);

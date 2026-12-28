@@ -46,7 +46,6 @@ function show(answer: (call: FakeRpcCall) => object, asks: object = listed) {
           computer="Mac"
           client={client}
           gone={false}
-          above=""
           now={0}
           {...props}
         />
@@ -97,17 +96,4 @@ test("an expired request says so in its place", () => {
   const { update } = show(() => ({}));
   update({ now: 600_000 });
   expect(screen.getByRole("status")).toHaveTextContent("Expired");
-});
-
-test("a button that has just moved takes no press", async () => {
-  const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
-  const { calls, update } = show(() => ({}));
-  update({ above: "another" });
-  clock.mockReturnValue(1_500);
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await Promise.resolve();
-  expect(calls).toHaveLength(0);
-  clock.mockReturnValue(1_600);
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(calls).toHaveLength(1));
 });

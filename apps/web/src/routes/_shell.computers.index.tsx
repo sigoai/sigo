@@ -35,5 +35,5 @@ export const Route = createFileRoute("/_shell/computers/")({
 });
 
 function ComputersPage() {
-  return <ComputersHome search={Route.useSearch()} />;
+  return <ComputersHome search={Route.useSearch()} list="computers" />;
 }

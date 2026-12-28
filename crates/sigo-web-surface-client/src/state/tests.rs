@@ -280,3 +280,85 @@ fn the_right_panel_follows_the_page_in_front() {
     web.settle();
     assert_eq!(front(&mut web), BridgeRightPanel::None);
 }
+
+fn started(place_pages: PlacePagesStore) -> State {
+    let mut state = State::new(Snapshot::default(), place_pages);
+    state.settle();
+    state
+}
+
+fn route_sent(frames: &[Effect]) -> Option<String> {
+    frames.iter().rev().find_map(|effect| {
+        let Effect::Deliver(frame) = effect else {
+            return None;
+        };
+        let bytes = BASE64_STD.decode(frame).ok()?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let start = text.find("/?")?;
+        let route = text.get(start..)?;
+        let end = route.find(char::is_control).unwrap_or(route.len());
+        route.get(..end).map(str::to_owned)
+    })
+}
+
+#[test]
+fn the_app_opens_where_it_was_left_and_writes_nothing_before() {
+    // The first use.
+    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
+    let (snapshot, effects) = state.settle();
+    assert_eq!(snapshot.opening, Some(Place::Bots));
+    assert!(effects.is_empty(), "the terminals behind were not opened");
+
+    // Whatever the person or a link opens first ends it.
+    state.apply(Command::BeginNavigation);
+    let (snapshot, effects) = state.settle();
+    assert_eq!(snapshot.opening, None);
+    assert!(matches!(effects.as_slice(), [Effect::SavePlacePages(_)]));
+
+    // Left in the terminals, which are there already.
+    let mut state = started(state.place_pages.clone());
+    assert_eq!(state.settle().0.opening, None);
+
+    let workspaces = Some(TabId::from_static("workspaces"));
+    state.open_tab(workspaces, "/?workspaces=w-1", None);
+    state.settle();
+    let mut state = started(state.place_pages.clone());
+    assert_eq!(state.settle().0.opening, Some(Place::Workspaces));
+    // Another account was left elsewhere.
+    state.apply(Command::Account {
+        service_origin: "https://other.test".into(),
+        id: None,
+    });
+    assert_eq!(state.settle().0.opening, Some(Place::Bots));
+}
+
+#[test]
+fn a_page_that_the_app_returned_to_and_that_is_gone_leads_to_bots() {
+    let mut state = started(PlacePagesStore::default());
+    let tab = TabId::from_static("workspaces");
+    let id = Some(tab.clone());
+    state.open_tab(id.clone(), "/?workspaces=w-1&restored=1", None);
+    let generation = state.generation();
+    state.host.apply(WebHostEvent::Demanded);
+    let generation = generation.max(state.generation());
+    assert!(state.ready(generation, "/".into(), 1));
+    let (snapshot, effects) = state.settle();
+    assert_eq!(snapshot.active_route, "/?workspaces=w-1");
+    let returned = "/?workspaces=w-1&restored=1".to_owned();
+    assert_eq!(route_sent(&effects), Some(returned));
+
+    let request = state.tab_requests[&tab].clone();
+    let home = |state: &mut State, request: &OperationId| {
+        state.report_web_route(Some(request), &tab, "/".into(), String::new(), false);
+        state.settle().0
+    };
+    let snapshot = home(&mut state, &request);
+    assert_eq!(snapshot.presentation, Presentation::Workbench);
+    assert_eq!(snapshot.opening, Some(Place::Bots));
+    assert_eq!(snapshot.place_pages.workspaces, None);
+
+    // A page that the person opened leads back to what was open before it.
+    state.open_tab(id, "/?workspaces=w-2", None);
+    let request = state.tab_requests[&tab].clone();
+    assert_eq!(home(&mut state, &request).opening, None);
+}
