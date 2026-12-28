@@ -170,3 +170,67 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
     cache.clear();
   }
 });
+
+test("a group permission that Lark does not allow yet is named above the groups", async () => {
+  const { Linking } = await import("react-native");
+  const cache = createTestQueryClient();
+  const root = createRoot({ textComponentTypes: ["Text", "Button"] });
+  let missing = ["im:message.group_msg"];
+  const account = () => ({
+    id: "lark",
+    botId: "bot",
+    name: "Iris for Payments",
+    app: {
+      case: "lark",
+      value: { region: 1, appId: "cli_sample", setup: { permissions: { missing } } },
+    },
+    status: ChatAccountStatus.CONNECTED,
+    groups: [{ id: "group", name: "Payments team", access: 1, changeModel: false }],
+  });
+  relay.rpc = createFakeRpcClient(({ method }) => {
+    if (method === "ListChatAccounts") return { accounts: [account()] };
+    if (method === "CheckLarkSetup") return { account: account() };
+    throw new Error(method);
+  });
+  const text =
+    "Every message to Iris needs a mention, also in a thread it is in. To go on there without one, Lark has to allow im:message.group_msg.";
+  const shown = () => root.container.queryAll((n) => n.props.children === text).length > 0;
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={cache}>
+          <ChatAppsPage
+            place={{
+              service: new URL("https://relay.example"),
+              environmentId: "env",
+              computerName: "MacBook Pro",
+              online: true,
+            }}
+            bot={{ id: "bot", name: "Iris" }}
+            onTryAgain={vi.fn()}
+            onOpenModel={vi.fn()}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(shown()).toBe(true);
+    });
+    const link = root.container.queryAll((n) => n.props.accessibilityLabel === "Allow in Lark")[0];
+    expect(link?.props.accessibilityRole).toBe("link");
+    await act(async () => link?.props.onPress());
+    expect(Linking.openURL).toHaveBeenCalledWith(
+      "https://open.larksuite.com/app/cli_sample/auth?q=im%3Amessage.group_msg&op_from=openapi&token_type=tenant",
+    );
+    missing = [];
+    await act(async () => cache.refetchQueries());
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(shown()).toBe(false);
+    });
+  } finally {
+    await act(async () => root.unmount());
+    cache.clear();
+  }
+});

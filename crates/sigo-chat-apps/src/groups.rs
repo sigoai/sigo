@@ -2,13 +2,15 @@ mod delivery;
 mod overheard;
 mod store;
 
+pub(crate) use delivery::Held;
 pub(crate) use overheard::Buffer;
 pub use overheard::Overheard;
+use overheard::{Line, Taken};
 
 use crate::{
     App, Connection, Context, Error, Result,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation},
+    inbox::{Addressee, GroupMessage, Verdict, Work, group_is_fresh, operation, quote},
     platform::{Outbound, SendKey},
 };
 use sigo_types::{
@@ -35,6 +37,15 @@ pub enum Admission {
     Pending,
     Granted,
     Declined,
+}
+
+/// Why the owner no longer has to say whether the Bot may answer in a group.
+#[derive(Clone, Copy)]
+pub enum Withdrawn {
+    /// The Bot is not in the group any more, or not allowed to be.
+    Left,
+    /// The owner added the Bot to it.
+    AddedByOwner,
 }
 
 pub struct GroupRequest<'a> {
@@ -89,6 +100,7 @@ pub trait GroupHost {
         &'a self,
         bot: &'a BotId,
         card: &'a DecisionCardId,
+        because: Withdrawn,
         now: i64,
     ) -> BoxFuture<'a, Result<()>>;
     fn recover_turn<'a>(
@@ -154,7 +166,9 @@ enum Refusal {
 impl Refusal {
     fn text(self) -> &'static str {
         match self {
-            Self::OwnerRequired => "My owner needs to allow this group in Sigo.",
+            Self::OwnerRequired => {
+                "My owner has to allow this group in Sigo before I can answer here."
+            }
             Self::HourlyLimit => "This group has reached its hourly limit. Try again later.",
             Self::Model => "I cannot answer here with my current model.",
             Self::Paused => "This Bot is paused.",
@@ -164,6 +178,15 @@ impl Refusal {
 }
 
 impl Group {
+    /// Whether the owner still has to be asked, or was asked and no longer has to answer.
+    fn has_question_to_settle(&self) -> bool {
+        match self.state {
+            State::Pending => self.question.is_none(),
+            State::Allowed => self.question.is_some(),
+            State::Blocked => false,
+        }
+    }
+
     fn said_within_the_hour(at: Option<i64>, now: i64) -> bool {
         at.is_some_and(|at| at > now.saturating_sub(HOUR))
     }
@@ -190,10 +213,6 @@ fn label(value: &str) -> Option<String> {
         .take(80)
         .collect::<String>();
     (!label.trim().is_empty()).then_some(label)
-}
-
-fn speaker(connection: &Connection, message: &GroupMessage) -> String {
-    label(&message.speaker).unwrap_or_else(|| format!("{} member", connection.app.label()))
 }
 
 fn group_name(app: App, name: Option<&str>) -> String {
@@ -224,13 +243,11 @@ impl Context {
             .join(&connection.id, chat, name, state, now)
             .await?;
         self.host.changed();
-        Ok(
-            if group.state == State::Pending && group.question.is_none() {
-                Verdict::work(Work::AskOwner { group: group.id })
-            } else {
-                Verdict::Receipt
-            },
-        )
+        Ok(if group.has_question_to_settle() {
+            Verdict::work(Work::AskOwner { group: group.id })
+        } else {
+            Verdict::Receipt
+        })
     }
 
     /// The chat app gave a group another id. Its access, threads and queued replies stay.
@@ -244,7 +261,7 @@ impl Context {
     }
 
     /// Only what is for the Bot is kept, and only in an allowed group. Another group is told once whom
-    /// to ask.
+    /// to ask. Nobody may have said that the Bot is in it, so its first mention asks the owner too.
     pub(super) async fn admit_group(
         &self,
         connection: &Connection,
@@ -262,15 +279,11 @@ impl Context {
             } else {
                 let name = group_name(connection.app, message.name.as_deref());
                 self.store
-                    .join(&connection.id, &message.chat, name, State::Blocked, now)
+                    .join(&connection.id, &message.chat, name, State::Pending, now)
                     .await?
             };
         if let Some(name) = message.name.as_deref() {
-            let name = group_name(connection.app, Some(name));
-            if name != group.name {
-                self.store.rename(&group.id, &name).await?;
-                self.host.changed();
-            }
+            self.rename_group(connection, &mut group, name).await?;
         }
         self.refresh_admission(&connection.bot, &mut group).await?;
         Ok(if group.state == State::Allowed {
@@ -324,13 +337,94 @@ impl Context {
                 mentioned: false,
             }));
         }
-        let line = Overheard {
-            speaker: speaker(connection, &message),
+        let line = Line {
+            from: from.clone(),
             text: message.prompt(),
+            id: message.message,
+            speaker: message.speaker,
         };
-        self.overheard
-            .hear(joined.group, thread.clone(), message.message, line);
+        self.overheard.hear(joined.group, thread.clone(), line);
         Ok(Verdict::Nothing)
+    }
+
+    async fn rename_group(
+        &self,
+        connection: &Connection,
+        group: &mut Group,
+        name: &str,
+    ) -> Result<()> {
+        let name = group_name(connection.app, Some(name));
+        if name != group.name {
+            self.store.rename(&group.id, &name).await?;
+            group.name = name;
+            self.host.changed();
+        }
+        Ok(())
+    }
+}
+
+/// What the chat app has to be asked for, because its messages do not say it.
+impl Context {
+    async fn learn_name(&self, connection: &Connection, group: &mut Group) -> Result<()> {
+        match connection.platform.group_name(&group.chat).await {
+            Some(name) => self.rename_group(connection, group, &name).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn speaker(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        from: Option<&PersonId>,
+        said: Option<&str>,
+    ) -> String {
+        if let Some(name) = said.and_then(label) {
+            return name;
+        }
+        let known = match from {
+            Some(person) => connection.platform.person_name(chat, person).await,
+            None => None,
+        };
+        known
+            .as_deref()
+            .and_then(label)
+            .unwrap_or_else(|| format!("{} member", connection.app.label()))
+    }
+
+    async fn overheard(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        taken: &Taken,
+    ) -> Vec<Overheard> {
+        let mut heard = Vec::new();
+        for line in taken.lines() {
+            let said = line.speaker.as_deref();
+            heard.push(Overheard {
+                speaker: self.speaker(connection, chat, Some(&line.from), said).await,
+                text: line.text.clone(),
+            });
+        }
+        heard
+    }
+
+    /// The words of a message for the model. A conversation that begins has nothing of what was
+    /// said before, so the message that it answers goes along.
+    async fn prompt(
+        &self,
+        connection: &Connection,
+        message: &GroupMessage,
+        begins: bool,
+    ) -> String {
+        let mut prompt = message.prompt();
+        if begins
+            && let Some(quotes) = &message.quotes
+            && let Some(words) = connection.platform.words_of(&message.chat, quotes).await
+        {
+            quote(&mut prompt, &words);
+        }
+        prompt
     }
 }
 
@@ -344,27 +438,48 @@ impl Context {
         now: i64,
     ) -> Result<()> {
         let _guard = self.groups.lock().await;
-        if let Some(group) = self.store.group_by_id(group, now).await?
-            && group.state == State::Pending
-            && group.question.is_none()
-        {
-            let card = self
-                .host
-                .ask(GroupRequest {
-                    bot: &connection.bot,
-                    app: connection.app,
-                    group: &group.id,
-                    name: &group.name,
-                })
-                .await?;
-            if !self.store.question(&group.id, card.clone()).await? {
-                self.host
-                    .cancel_question(&connection.bot, &card, now)
-                    .await?;
-            }
+        if let Some(mut group) = self.store.group_by_id(group, now).await? {
+            self.settle_question(connection, &mut group, now).await?;
         }
         self.store.finish(&connection.id, event).await?;
         self.host.changed();
+        Ok(())
+    }
+
+    /// Asks the owner about a group that waits for them, or takes back what is no longer a question.
+    async fn settle_question(
+        &self,
+        connection: &Connection,
+        group: &mut Group,
+        now: i64,
+    ) -> Result<()> {
+        if !group.has_question_to_settle() {
+            return Ok(());
+        }
+        let bot = &connection.bot;
+        if let Some(card) = &group.question {
+            let because = Withdrawn::AddedByOwner;
+            self.host.cancel_question(bot, card, because, now).await?;
+            return self.store.forget_question(&group.id).await;
+        }
+        self.learn_name(connection, group).await?;
+        let card = self
+            .host
+            .ask(GroupRequest {
+                bot,
+                app: connection.app,
+                group: &group.id,
+                name: &group.name,
+            })
+            .await?;
+        if !self.store.question(&group.id, card.clone()).await? {
+            let now_allowed = self.store.group_by_id(&group.id, now).await?;
+            let because = match now_allowed.map(|group| group.state) {
+                Some(State::Allowed) => Withdrawn::AddedByOwner,
+                _ => Withdrawn::Left,
+            };
+            self.host.cancel_question(bot, &card, because, now).await?;
+        }
         Ok(())
     }
 
@@ -378,7 +493,11 @@ impl Context {
         now: i64,
     ) -> Result<()> {
         let _guard = self.groups.lock().await;
-        match self.store.group_by_id(group, now).await? {
+        let mut group = self.store.group_by_id(group, now).await?;
+        if let Some(group) = &mut group {
+            self.settle_question(connection, group, now).await?;
+        }
+        match group {
             Some(group) if fresh && group.state != State::Allowed && !group.warned => {
                 let refusal = Refusal::OwnerRequired;
                 self.refuse(connection, event, &group, place, refusal, now)
@@ -420,7 +539,7 @@ impl Context {
             opened = Some(pending.thread);
         }
         // The owner may have removed the group since the message was stored.
-        let group = match self.store.group_by_id(group, now).await? {
+        let mut group = match self.store.group_by_id(group, now).await? {
             Some(group)
                 if group.state == State::Allowed && group_is_fresh(message.sent_at_ms, now) =>
             {
@@ -428,6 +547,7 @@ impl Context {
             }
             _ => return self.store.finish(&connection.id, event).await,
         };
+        self.learn_name(connection, &mut group).await?;
         let refusal = if group.turns >= TURNS_PER_HOUR {
             (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
         } else {
@@ -522,10 +642,13 @@ impl Context {
         if group.model_blocked && !self.host.isolated(&connection.bot).await {
             return Err(Error::ModelNotIsolated);
         }
+        // A turn that never began may have been the first one.
+        let resumed = opened.is_some();
         let known = match opened {
             Some(thread) => Some(thread),
             None => self.store.thread(&group.id, message).await?,
         };
+        let begins = resumed || known.is_none();
         let thread = if let Some(thread) = known {
             thread
         } else {
@@ -554,17 +677,22 @@ impl Context {
         connection
             .pause(crate::test_support::Boundary::BeforeTurn)
             .await;
+        let chat = &message.chat;
+        let said = message.speaker.as_deref();
+        let speaker = self.speaker(connection, chat, from, said).await;
+        let text = self.prompt(connection, message, begins).await;
         let heard = self.overheard.take(&group.id, message.thread.as_ref());
+        let overheard = self.overheard(connection, chat, &heard).await;
         let sent = self
             .host
             .send_group(GroupTurn {
                 bot: &connection.bot,
                 conversation: &thread,
                 operation,
-                speaker: &speaker(connection, message),
-                text: &message.prompt(),
+                speaker: &speaker,
+                text: &text,
                 mentioned,
-                overheard: &heard.lines(),
+                overheard: &overheard,
             })
             .await;
         let turn = match sent {
@@ -607,7 +735,8 @@ impl Context {
         now: i64,
     ) -> Result<()> {
         if let Some(card) = question {
-            self.host.cancel_question(bot, card, now).await?;
+            let because = Withdrawn::Left;
+            self.host.cancel_question(bot, card, because, now).await?;
         }
         for thread in threads {
             match self.host.end_thread(bot, thread).await {

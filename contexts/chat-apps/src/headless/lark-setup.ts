@@ -5,6 +5,7 @@ import {
   LARK_EVENTS,
   LARK_PERMISSIONS,
   LARK_PERMISSIONS_IMPORT,
+  LARK_WHOLE_GROUP,
   larkPages,
 } from "../lark-console.ts";
 
@@ -140,8 +141,6 @@ const STEPS = ["Create the app", "Connect", "Finish in Lark", "Pair"] as const;
 const EASIER_ON_COMPUTER = "Lark's console is easier on a computer. You can do this in Sigo there.";
 const PUBLISH_AGAIN = "Then publish a new version.";
 const TICKS_LATER = "Sigo ticks this when the version is published.";
-/** The Bot works without it, but only with a mention in every message of a group. */
-const WHOLE_GROUP = "im:message.group_msg";
 
 function permissionsTask(missing: readonly string[] | undefined, url: string): LarkTask {
   const task = { name: "Import the permissions", url };
@@ -150,7 +149,7 @@ function permissionsTask(missing: readonly string[] | undefined, url: string): L
     return { ...task, mark: "checked", detail: `All ${LARK_PERMISSIONS.length} are granted.` };
   if (missing.length === LARK_PERMISSIONS.length)
     return { ...task, mark: "open", detail: TICKS_LATER };
-  const optional = missing.length === 1 && missing[0] === WHOLE_GROUP;
+  const optional = missing.length === 1 && missing[0] === LARK_WHOLE_GROUP;
   return {
     name: missing.length === 1 ? "Add the missing permission" : "Add the missing permissions",
     url,

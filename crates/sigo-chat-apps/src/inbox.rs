@@ -104,8 +104,11 @@ pub(crate) struct GroupMessage {
     pub thread: Option<ThreadId>,
     /// The message of the Bot that this one replies to.
     pub reply: Option<MessageId>,
+    /// The message that this one quotes, where the chat app has to be asked for its words.
+    pub quotes: Option<MessageId>,
     pub message: MessageId,
-    pub speaker: String,
+    /// Absent where the message does not say it, and the chat app has to be asked.
+    pub speaker: Option<String>,
     pub text: String,
     pub forwarded: bool,
     pub quoted: Option<String>,
@@ -147,7 +150,7 @@ pub(crate) enum Work {
         message: MessageId,
         sent_at_ms: i64,
     },
-    /// The owner has to say whether the Bot may answer in this group.
+    /// The owner has to say whether the Bot may answer in this group, or no longer has to.
     #[serde(rename_all = "camelCase")]
     AskOwner { group: String },
     /// The Bot left the group, and nothing of it goes on.
@@ -191,11 +194,15 @@ impl GroupMessage {
             self.text.clone()
         };
         if let Some(quoted) = &self.quoted {
-            prompt.push_str("\n\nQuoted message:\n");
-            prompt.push_str(quoted);
+            quote(&mut prompt, quoted);
         }
         prompt
     }
+}
+
+pub(crate) fn quote(prompt: &mut String, words: &str) {
+    prompt.push_str("\n\nQuoted message:\n");
+    prompt.push_str(words);
 }
 
 fn is_fresh(sent_at_ms: i64, age_ms: i64, now: i64) -> bool {

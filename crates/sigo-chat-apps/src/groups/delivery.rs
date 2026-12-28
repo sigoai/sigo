@@ -6,7 +6,45 @@ use crate::{
 };
 use rusqlite::params;
 use sigo_types::id::{ConversationId, TurnId};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 use tokio::time::Instant;
+
+const FIRST_RETRY: Duration = Duration::from_millis(500);
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+
+/// The groups that the chat app failed to deliver to, each with its own next try, so that none of
+/// them holds up another group or the direct chat.
+#[derive(Default)]
+pub(crate) struct Held(HashMap<ChatId, Retry>);
+
+struct Retry {
+    at: Instant,
+    wait: Duration,
+}
+
+impl Held {
+    /// Something is new, such as a connection, so everything is worth a try.
+    pub(crate) fn try_now(&mut self) {
+        self.0.clear();
+    }
+
+    fn holds(&self, chat: &ChatId) -> bool {
+        self.0
+            .get(chat)
+            .is_some_and(|retry| retry.at > Instant::now())
+    }
+
+    fn failed(&mut self, chat: &ChatId) {
+        let wait = self.0.get(chat).map_or(FIRST_RETRY, |retry| {
+            retry.wait.saturating_mul(2).min(LONGEST_RETRY)
+        });
+        let at = Instant::now() + wait;
+        self.0.insert(chat.clone(), Retry { at, wait });
+    }
+}
 
 /// The details stay in Sigo, because they can name files or tools.
 const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
@@ -48,9 +86,10 @@ impl Context {
         let mut send_after = connection
             .send_after
             .try_lock()
-            .map_err(|_| Error::Unavailable)?;
-        if *send_after > Instant::now() {
-            return Err(Error::Unavailable);
+            .map_err(|_| Error::RateLimited(FIRST_RETRY))?;
+        let now = Instant::now();
+        if *send_after > now {
+            return Err(Error::RateLimited(*send_after - now));
         }
         self.store.current(connection).await?;
         let sending = connection.sending.read().await;
@@ -73,7 +112,12 @@ impl Context {
         }
     }
 
-    pub(crate) async fn flush_groups(&self, connection: &Connection) -> Result<bool> {
+    /// `true` while something is still to come. An error is one of the whole account.
+    pub(crate) async fn flush_groups(
+        &self,
+        connection: &Connection,
+        held: &mut Held,
+    ) -> Result<bool> {
         let _guard = self.groups.lock().await;
         let account = connection.id.clone();
         let targets = self
@@ -106,41 +150,75 @@ impl Context {
             })
             .await?;
         let mut waiting = false;
-        let mut threads = std::collections::HashSet::new();
+        let mut threads = HashSet::new();
         for target in &targets {
-            if threads.insert(&target.thread) {
-                for line in self.host.proposals(&connection.bot, &target.thread).await? {
-                    if let Some(origin) = targets
-                        .iter()
-                        .find(|t| t.turn == line.turn && t.thread == target.thread)
-                    {
-                        let sent = self
-                            .group_send(
-                                connection,
-                                origin.message(
-                                    &connection.platform.plain(&line.text),
-                                    &SendKey::proposal(&line.id),
-                                ),
-                            )
-                            .await?;
-                        let key = target.thread.clone();
-                        if let Some(id) = sent.as_ref().map(|sent| sent.id.clone()) {
-                            self.store.sqlite.write_async(move |db| Ok(db.execute(
-                            "INSERT OR IGNORE INTO chatapp_group_replies(thread,chat,message)
-                            SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
-                            params![key.as_str(),id])?)).await?;
-                        }
-                        self.host
-                            .confirm_proposal(&connection.bot, &target.thread, &line.id)
-                            .await?;
+            if held.holds(&target.chat) {
+                waiting = true;
+                continue;
+            }
+            let first = threads.insert(&target.thread);
+            match self.flush_target(connection, &targets, target, first).await {
+                Ok(done) => {
+                    waiting |= !done;
+                    if done && !target.sent {
+                        held.0.remove(&target.chat);
                     }
                 }
-            }
-            if !target.sent && !self.deliver_group(connection, target).await? {
-                waiting = true;
+                // The chat app answered, and the next group can fare better.
+                Err(Error::Unavailable | Error::Http(_)) => {
+                    held.failed(&target.chat);
+                    waiting = true;
+                }
+                Err(error) => return Err(error),
             }
         }
         Ok(waiting)
+    }
+
+    /// Sends what is ready of one turn, and before the first of its thread the lines about proposed
+    /// Tasks.
+    async fn flush_target(
+        &self,
+        connection: &Connection,
+        targets: &[Destination],
+        target: &Destination,
+        first: bool,
+    ) -> Result<bool> {
+        if first {
+            self.flush_proposals(connection, targets, &target.thread)
+                .await?;
+        }
+        Ok(target.sent || self.deliver_group(connection, target).await?)
+    }
+
+    async fn flush_proposals(
+        &self,
+        connection: &Connection,
+        targets: &[Destination],
+        thread: &ConversationId,
+    ) -> Result<()> {
+        for line in self.host.proposals(&connection.bot, thread).await? {
+            let mut asked = targets.iter();
+            let asked = asked.find(|t| t.turn == line.turn && t.thread == *thread);
+            let Some(origin) = asked else {
+                continue;
+            };
+            let part = connection.platform.plain(&line.text);
+            let key = SendKey::proposal(&line.id);
+            let message = origin.message(&part, &key);
+            let sent = self.group_send(connection, message).await?;
+            if let Some(id) = sent.as_ref().map(|sent| sent.id.clone()) {
+                let key = thread.clone();
+                self.store.sqlite.write_async(move |db| Ok(db.execute(
+                    "INSERT OR IGNORE INTO chatapp_group_replies(thread,chat,message)
+                    SELECT s.id,g.chat,?2 FROM chatapp_threads s JOIN chatapp_groups g ON g.id=s.group_id WHERE s.id=?1",
+                    params![key.as_str(),id])?)).await?;
+            }
+            self.host
+                .confirm_proposal(&connection.bot, thread, &line.id)
+                .await?;
+        }
+        Ok(())
     }
 
     async fn deliver_group(&self, connection: &Connection, target: &Destination) -> Result<bool> {

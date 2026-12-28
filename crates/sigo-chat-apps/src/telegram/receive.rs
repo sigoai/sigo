@@ -86,7 +86,7 @@ impl Session {
                 context.readdress_group(connection, &from, &to).await
             }
             Some(inbound::Update::Incoming(incoming)) => {
-                context.accept(connection, event, incoming).await?;
+                context.accept(connection, event, *incoming).await?;
                 Ok(())
             }
             None => Ok(()),

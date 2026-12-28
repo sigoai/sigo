@@ -59,7 +59,7 @@ Until step 4 the chat account answers nobody. For group mentions, setup asks the
 | --------------------- | ------------- | -------------------------------------------------------------------------------------- |
 | The paired owner      | Direct chat   | A turn in the **Bot conversation**                                                     |
 | Anyone, the owner too | Allowed group | A turn in that thread's Outside conversation, when the message is addressed to the Bot |
-| Anyone                | Another group | Nothing. Once, the Bot says there that its owner has to allow it                       |
+| Anyone                | Another group | Nothing. Once, the Bot says there that its owner has to allow it, and asks the owner   |
 | Anyone else           | Direct chat   | At most once an hour: `This Bot is private.`                                           |
 | Another bot           | Anywhere      | Nothing, ever                                                                          |
 

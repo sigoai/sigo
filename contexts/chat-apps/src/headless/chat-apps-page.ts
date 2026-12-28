@@ -8,7 +8,14 @@ import type {
   PairingLink,
   TelegramAccount,
 } from "../contract.ts";
-import { larkRow, telegramRow, withoutHelp, type AccountRow } from "./account-row.ts";
+import {
+  larkRow,
+  mentionHint,
+  telegramRow,
+  withoutHelp,
+  type AccountRow,
+  type PermissionHint,
+} from "./account-row.ts";
 import { accountHandle, CHAT_APPS } from "./apps.ts";
 import { dialogFor, type AnyStep, type Dialog } from "./dialogs.ts";
 import { groupRows, type GroupRow } from "./group-rows.ts";
@@ -17,6 +24,7 @@ import { larkSetupView, type LarkSetupView } from "./lark-setup.ts";
 import { retry, tokenProblem } from "./telegram-token.ts";
 import {
   isInLarkSetup,
+  lacksLarkPermission,
   useLarkCredential,
   useLarkPairing,
   useLarkSetupCheck,
@@ -39,6 +47,8 @@ export interface AccountBlock {
   readonly handle: string;
   readonly row: AccountRow;
   readonly notice: string | undefined;
+  /** What is different in all of its groups. */
+  readonly groupsHint: PermissionHint | undefined;
   readonly groups: readonly GroupRow[];
   readonly editGroup: ((group: GroupRow) => void) | undefined;
   readonly remove: { readonly label: string; readonly start: (() => void) | undefined };
@@ -113,7 +123,8 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
     step?.name === "larkPair" ? step.account.id : undefined,
     offline,
   );
-  useLarkSetupCheck(api, offline ? undefined : inSetup?.id, step?.name === "larkFinish");
+  const toCheck = inSetup ?? accounts.find(lacksLarkPermission);
+  useLarkSetupCheck(api, offline ? undefined : toCheck?.id, step?.name === "larkFinish");
 
   function close() {
     setStep(undefined);
@@ -337,6 +348,10 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
       handle: accountHandle(account),
       row: trouble ? (index === 0 ? trouble : withoutHelp(trouble)) : rowOf(account),
       notice: notice?.account === account.id ? notice.text : undefined,
+      groupsHint:
+        !trouble && account.app === "lark" && account.status === "connected"
+          ? mentionHint(account, botName)
+          : undefined,
       groups: groupRows(account.groups),
       editGroup:
         settled && !busy

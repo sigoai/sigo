@@ -9,7 +9,7 @@ use sigo_bots::{
 use sigo_chat_apps::{
     Admission, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess, GroupHost,
     GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
-    QuestionState, Telegram, TurnFailure,
+    QuestionState, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -139,13 +139,18 @@ impl GroupHost for Ports {
         &'a self,
         bot: &'a BotId,
         card: &'a DecisionCardId,
+        because: Withdrawn,
         now: i64,
     ) -> BoxFuture<'a, Result<(), Error>> {
         Box::pin(async move {
             let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            let because = match because {
+                Withdrawn::Left => "The Bot left this group.",
+                Withdrawn::AddedByOwner => "You added the Bot to this group.",
+            };
             bots.turns
                 .turn_store()
-                .mark_decision_card_stale(bot, card, 1, "The Bot left this group.", now)
+                .mark_decision_card_stale(bot, card, 1, because, now)
                 .await
                 .map_err(|_| Error::Storage)?;
             bots.turns.emit_bots_updated().await;

@@ -9,6 +9,7 @@ use crate::test_support::Boundary;
 use crate::{
     Connection, Context, DecisionNotice, Delivered, DirectReply, Error, NoticeKind, NoticeSource,
     Result,
+    groups::Held,
     ids::{ChatId, EventId, MessageId},
     platform::{Outbound, Part, Platform, SendKey},
     store::Owner,
@@ -117,6 +118,7 @@ impl Context {
         // Changing a card is tried again beside the rest, since nothing that is sent waits for it.
         let mut settle_retry = RETRY;
         let mut settle_at = None;
+        let mut held = Held::default();
         loop {
             if !self.host.bot_exists(&connection.bot).await {
                 return Ok(());
@@ -149,7 +151,7 @@ impl Context {
                     continue;
                 }
             }
-            match self.flush(connection, &mut next_typing).await {
+            match self.flush(connection, &mut next_typing, &mut held).await {
                 Ok(false) => {
                     retry = RETRY;
                     next_typing = Instant::now();
@@ -178,7 +180,13 @@ impl Context {
                 Err(Error::Rejected) => return Err(Error::Rejected),
                 Ok(true) => {
                     retry = RETRY;
-                    tokio::time::sleep(RETRY).await;
+                    tokio::select! {
+                        () = connection.wake.notified() => {
+                            check_notices = true;
+                            held.try_now();
+                        }
+                        () = tokio::time::sleep(RETRY) => {}
+                    }
                 }
                 Err(_) => self.pause_delivery(connection, &mut retry).await,
             }
@@ -195,9 +203,14 @@ impl Context {
         }
     }
 
-    async fn flush(&self, connection: &Connection, next_typing: &mut Instant) -> Result<bool> {
+    async fn flush(
+        &self,
+        connection: &Connection,
+        next_typing: &mut Instant,
+        held: &mut Held,
+    ) -> Result<bool> {
         let mut waiting = false;
-        let group_work = self.flush_groups(connection).await;
+        let group_work = self.flush_groups(connection, held).await;
         for pending in self.store.pending(connection.id.clone()).await? {
             let turn = pending.turn;
             let parts = if let Some(parts) = pending.parts {

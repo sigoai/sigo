@@ -108,7 +108,13 @@ function NoticeLine({ children }: { readonly children: string }) {
   );
 }
 
-function NextStep({ row, busy }: { readonly row: AccountBlock["row"]; readonly busy: boolean }) {
+function NextStep({
+  row,
+  busy,
+}: {
+  readonly row: Omit<AccountBlock["row"], "status">;
+  readonly busy: boolean;
+}) {
   if (!row.help) return null;
   return (
     <div className="flex flex-col items-start gap-2 px-2 pb-2 text-label text-fg-muted">
@@ -149,7 +155,7 @@ function Account({
   readonly botName: string;
   readonly onOpenModel: () => void;
 }) {
-  const { row, groups, editGroup, remove } = account;
+  const { row, groups, groupsHint, editGroup, remove } = account;
   return (
     <section
       aria-label={account.label}
@@ -177,6 +183,12 @@ function Account({
       </div>
       {groups.length > 0 && (
         <BotSettingsSection label="Allowed groups" lined>
+          {groupsHint && (
+            <NextStep
+              row={{ help: groupsHint.text, label: groupsHint.label, url: groupsHint.url }}
+              busy={page.busy}
+            />
+          )}
           {groups.map((group) => {
             const access = group.access === "read" ? "Can read" : "Answer only";
             return (

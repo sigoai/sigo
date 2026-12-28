@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub(super) enum Update {
-    Incoming(Incoming),
+    Incoming(Box<Incoming>),
     /// The group became a supergroup and has another id from now on.
     Upgrade {
         from: ChatId,
@@ -120,7 +120,7 @@ struct TextMessage {
 
 pub(super) fn read(update: api::Update, bot: i64, username: &str) -> Option<Update> {
     if let Some(raw) = update.my_chat_member {
-        return membership(raw, bot).map(Update::Incoming);
+        return membership(raw, bot).map(Box::new).map(Update::Incoming);
     }
     let raw = update.message?;
     if let Some(upgrade) = upgrade(&raw) {
@@ -141,9 +141,13 @@ pub(super) fn read(update: api::Update, bot: i64, username: &str) -> Option<Upda
         return None;
     }
     if m.chat.is_group() {
-        group(m, forwarded, bot, username).map(Update::Incoming)
+        group(m, forwarded, bot, username)
+            .map(Box::new)
+            .map(Update::Incoming)
     } else {
-        direct(m, forwarded, bot).map(Update::Incoming)
+        direct(m, forwarded, bot)
+            .map(Box::new)
+            .map(Update::Incoming)
     }
 }
 
@@ -280,12 +284,14 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
             .is_forum
             .then(|| ThreadId::new(m.message_thread_id.unwrap_or(1).to_string())),
         reply,
+        // The words of what it replies to come with it.
+        quotes: None,
         message: message(m.message_id),
-        speaker: format!(
+        speaker: Some(format!(
             "{} {}",
             m.from.first_name.unwrap_or_default(),
             m.from.last_name.unwrap_or_default()
-        ),
+        )),
         text: m.text,
         forwarded,
         quoted: quoted.and_then(|q| q.text),
@@ -325,13 +331,16 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            let for_bot = matches!(
-                read(update, 9, "ada_bot"),
-                Some(Update::Incoming(Incoming::Group {
-                    to: Addressee::Bot,
-                    ..
-                }))
-            );
+            let for_bot = match read(update, 9, "ada_bot") {
+                Some(Update::Incoming(incoming)) => matches!(
+                    *incoming,
+                    Incoming::Group {
+                        to: Addressee::Bot,
+                        ..
+                    }
+                ),
+                _ => false,
+            };
             assert_eq!(for_bot, expected, "{text} {kind} {entity}");
         }
     }
@@ -359,7 +368,10 @@ mod tests {
                 my_chat_member: None,
             };
             match read(update, 9, "ada_bot") {
-                Some(Update::Incoming(Incoming::Group { to, .. })) => Some(to),
+                Some(Update::Incoming(incoming)) => match *incoming {
+                    Incoming::Group { to, .. } => Some(to),
+                    _ => None,
+                },
                 _ => None,
             }
         };

@@ -15448,8 +15448,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "The row of a missing group permission is not shown",
-          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -15558,8 +15558,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "The row of a missing group permission is not shown",
-          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -15668,8 +15668,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "The row of a missing group permission is not shown",
-          "reason": "It belongs to group chats on Lark, which are not built yet.",
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]

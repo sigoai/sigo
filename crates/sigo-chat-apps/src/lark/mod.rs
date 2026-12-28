@@ -13,6 +13,7 @@ mod message;
 mod names;
 mod notice;
 mod press;
+mod quoted;
 mod read_back;
 mod receive;
 mod setup;
@@ -27,7 +28,10 @@ pub(crate) use socket::Socket;
 pub(crate) use frame::{Frame, Header};
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -42,7 +46,7 @@ use api::Failure;
 use crate::{
     Error, FailureCause, Result,
     account::{Identity, Profile, Region},
-    ids::AppAccountId,
+    ids::{AppAccountId, PersonId},
     notices::{DecisionNotice, Question},
     platform::{PairingCode, PairingOffer, Part},
     working::Face,
@@ -265,6 +269,9 @@ pub(crate) struct Session {
     /// The connection that proved the credential, until it is taken into use.
     opened: Mutex<Option<Socket>>,
     named: AtomicBool,
+    /// The Bot as groups know it.
+    bot_id: OnceLock<PersonId>,
+    names: Mutex<names::Names>,
     checked: Mutex<Option<Checked>>,
 }
 
@@ -278,6 +285,8 @@ impl Session {
             token: Mutex::new(None),
             opened: Mutex::new(None),
             named: AtomicBool::new(false),
+            bot_id: OnceLock::new(),
+            names: Mutex::default(),
             checked: Mutex::new(None),
         }
     }
