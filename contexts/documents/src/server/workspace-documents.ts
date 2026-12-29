@@ -1,3 +1,4 @@
+import { announceSubjectTitle } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   readActiveProject,
@@ -348,6 +349,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
             document.id,
           );
           emitDocument(ctx, document);
+          if (nextTitle !== current.title)
+            announceSubjectTitle(ctx, { kind: "document", id: document.id });
         },
       },
     ],

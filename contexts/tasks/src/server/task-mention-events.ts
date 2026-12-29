@@ -9,9 +9,10 @@ const mentionedInRowSchema = z.object({
   author_id: z.string(),
   author_name: z.string().nullable(),
   via: z.string().nullable(),
-  task_id: z.string(),
-  number: z.number(),
-  title: z.string(),
+  subject_id: z.string(),
+  subject_kind: z.enum(["task", "document"]),
+  number: z.number().nullable(),
+  title: z.string().nullable(),
 });
 
 /** Where a Task is mentioned now, oldest first, as events of its Activity. */
@@ -19,14 +20,15 @@ export function readTaskMentionEvents(
   tx: SqliteExecutor,
   taskId: string,
   workspaceKey: string,
+  documents?: import("@sigo/comments/server").DocumentComments,
 ): TaskEvent[] {
   const rows = tx.all(
     `SELECT m.comment_id, c.thread_id, m.first_at, c.author_id, c.author_name, c.via,
-            source.id AS task_id, source.number, source.title
+            t.subject_kind, t.subject_id, source.number, source.title
      FROM comment_mentions m
      JOIN comments c ON c.id = m.comment_id
      JOIN comment_threads t ON t.id = c.thread_id
-     JOIN tasks source ON t.subject_kind = 'task' AND source.id = t.subject_id
+     LEFT JOIN tasks source ON t.subject_kind = 'task' AND source.id = t.subject_id
      WHERE m.kind = 'task' AND m.target_id = ? AND m.is_current = 1
        AND c.deleted_at IS NULL AND source.deleted_at IS NULL
      ORDER BY m.first_at, m.comment_id`,
@@ -35,6 +37,17 @@ export function readTaskMentionEvents(
   const events: TaskEvent[] = [];
   for (const raw of rows) {
     const row = mentionedInRowSchema.parse(raw);
+    const source =
+      row.subject_kind === "document"
+        ? documents?.describe(tx, row.subject_id)
+        : row.number !== null && row.title !== null
+          ? {
+              taskId: row.subject_id,
+              identifier: formatTaskIdentifier(workspaceKey, row.number),
+              title: row.title,
+            }
+          : null;
+    if (!source) continue;
     events.push({
       id: `mention:${row.comment_id}`,
       taskId,
@@ -46,9 +59,7 @@ export function readTaskMentionEvents(
       toValue: null,
       payload: {
         mentionedIn: {
-          taskId: row.task_id,
-          identifier: formatTaskIdentifier(workspaceKey, row.number),
-          title: row.title,
+          ...("taskId" in source ? source : { documentId: source.id, title: source.title }),
           threadId: row.thread_id,
           commentId: row.comment_id,
         },

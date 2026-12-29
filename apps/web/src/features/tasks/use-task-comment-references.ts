@@ -37,11 +37,15 @@ export function useTaskCommentReferences(
   task: TaskRow | undefined,
   threads: readonly DiscussionThread[],
   statuses: readonly TaskStatusRow[],
+  followers?: ReadonlySet<string>,
 ): CommentReferences {
   const { session, workspace, members, currentAccountId } = useWorkspaceTasksSession();
   const byId = new Map(statuses.map((status) => [status.id, status]));
+  const people = orderPeopleOfTask(members, task, threads);
   return {
-    people: orderPeopleOfTask(members, task, threads),
+    people: followers
+      ? people.toSorted((a, b) => Number(followers.has(b.id)) - Number(followers.has(a.id)))
+      : people,
     currentAccountId,
     tasks: {
       linkTo: (taskKey, commentAddress) => taskLink(workspace.id, taskKey, commentAddress),

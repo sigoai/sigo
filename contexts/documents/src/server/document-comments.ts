@@ -10,6 +10,12 @@ import { WorkspaceStoreError } from "@sigo/workspaces/server";
 import { readDocumentMeta } from "./workspace-document-rows.ts";
 
 export const documentComments: DocumentComments = {
+  describe(tx, id) {
+    const doc = readDocumentMeta(tx, id);
+    return doc?.deletedAt === null
+      ? { kind: "document", id, title: doc.title || "Untitled" }
+      : null;
+  },
   requireLive(ctx, id) {
     const document = readDocumentMeta(ctx.tx, id);
     if (!document) throw new WorkspaceStoreError("NOT_FOUND", "Document not found.");

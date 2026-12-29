@@ -198,3 +198,33 @@ test("a deleted Workspace waits for nobody, until it is restored", async () => {
   expect(deleted.status).toBe(200);
   await expect.poll(() => s.stored()).not.toContain(ada.accountId);
 });
+
+test("the account Inbox publishes a Document link through D1 and clears it on reply", async () => {
+  const s = await setup();
+  const { ada, bea, payments } = s;
+  const subject = { kind: "document", id: "01989fac-12ab-7abc-8def-1234567890ab" };
+  await s.send(bea, payments.id, "documents.create", { id: subject.id, title: "Runbook" });
+  await s.mention(ada, payments.id, "first", {
+    subject,
+    anchor: {
+      start: "AAEA",
+      end: "AAEB",
+      blockId: "p",
+      generation: 1,
+      quote: "Hello",
+      state: "anchored",
+    },
+  });
+  await expect
+    .poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions)
+    .toMatchObject([
+      {
+        workspace: { name: "Payments" },
+        subject: { ...subject, title: "Runbook" },
+        actorName: "Bea",
+        commentId: "first",
+      },
+    ]);
+  await s.send(ada, payments.id, "comments.post", { id: "reply", threadId: "first", body: "Done" });
+  await expect.poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
+});

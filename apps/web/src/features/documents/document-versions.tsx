@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useIsNarrowDetail } from "../tasks/use-task-detail-layout.ts";
 import { useEarlierVersions } from "../workspaces/versions/use-earlier-versions.tsx";
 import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
+import { useOpenLinkedComment } from "./document-comment-navigation.ts";
 import {
   DocumentCommentsContext,
   useDocumentComments,
@@ -29,6 +30,7 @@ export function DocumentVersions({
 }: Props) {
   const { document, now } = header;
   const comments = useDocumentComments(commentScope, document.id, now);
+  useOpenLinkedComment(comments);
   const enabled = !deleted && !!commentScope.accountId;
   const container = useRef<HTMLDivElement>(null);
   const narrow = useIsNarrowDetail(container, undefined);

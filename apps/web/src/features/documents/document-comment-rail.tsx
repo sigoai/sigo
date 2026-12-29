@@ -1,9 +1,10 @@
 import type { ResolvedDocumentComment } from "@sigo/collab/schema";
+import { createFollowers } from "@sigo/comments/client";
 import { useStore } from "@sigo/state/react";
 import { taskStatusesCollectionDescriptor } from "@sigo/tasks/client";
 import type { Editor } from "@tiptap/core";
 import { Check } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useMemo } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { CommentReferencesContext } from "../comments/comment-references.ts";
@@ -14,6 +15,7 @@ import { useCommentReader } from "../tasks/use-comment-reader.ts";
 import { useTaskCommentReferences } from "../tasks/use-task-comment-references.ts";
 import { useTaskThreadResolution } from "../tasks/use-task-thread-resolution.ts";
 import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
+import { useDocumentCommentNavigation } from "./document-comment-navigation.ts";
 import type { DocumentComments, DocumentCard } from "./document-comments.ts";
 
 interface RailProps {
@@ -26,11 +28,13 @@ function DocumentThread({
   card,
   comments,
   reader,
+  lit,
   range,
 }: {
   card: DocumentCard;
   comments: DocumentComments;
   reader: TaskCommentReader;
+  lit: string | undefined;
   range: ResolvedDocumentComment | undefined;
 }) {
   const { id, thread, target } = card;
@@ -82,7 +86,7 @@ function DocumentThread({
           comment={comment}
           thread={thread}
           reader={reader}
-          pointed={undefined}
+          pointed={lit === comment.id ? { id: lit, lit: true, whole: true } : undefined}
           settledBy={
             thread.resolution?.conclusionId === comment.id
               ? (thread.resolution.resolvedByName ?? "Member")
@@ -120,7 +124,13 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
     session.getCollection(taskStatusesCollectionDescriptor),
     (state) => state,
   );
-  const references = useTaskCommentReferences(undefined, comments.threads, statuses);
+  const { documentId } = comments;
+  const followers = useMemo(
+    () => createFollowers(session, { kind: "document", id: documentId }),
+    [session, documentId],
+  );
+  const accountIds = useStore(followers, (state) => state.accountIds);
+  const references = useTaskCommentReferences(undefined, comments.threads, statuses, accountIds);
   const rail = useRef<HTMLElement>(null);
   const { selected } = comments;
   useLayoutEffect(() => {
@@ -169,6 +179,7 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
       ?.querySelector<HTMLElement>('[aria-current="true"]')
       ?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  const lit = useDocumentCommentNavigation(rail, comments, session);
   return (
     <CommentReferencesContext value={references}>
       <aside ref={rail} aria-label="Comments" className="relative w-58 shrink-0">
@@ -195,6 +206,7 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
         )}
         {comments.cards.map((card) => (
           <DocumentThread
+            lit={lit}
             reader={reader}
             key={card.id}
             card={card}

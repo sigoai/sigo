@@ -3,6 +3,10 @@ import type { WorkspaceMutationContext } from "@sigo/workspaces/server";
 import type { DocumentCommentAnchor, CommentSubject } from "../contract.ts";
 
 export interface DocumentComments {
+  describe(
+    tx: import("@sigo/sqlite-store").SqliteExecutor,
+    id: string,
+  ): { kind: "document"; id: string; title: string } | null;
   requireLive(ctx: WorkspaceMutationContext, id: string): { title: string; identifier: string };
   started(
     ctx: WorkspaceMutationContext,
