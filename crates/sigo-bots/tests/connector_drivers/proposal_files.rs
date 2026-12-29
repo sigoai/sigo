@@ -33,13 +33,18 @@ fn proposes(title: &str, attachments: &[&str]) -> (u16, Value) {
 }
 
 impl Bench {
-    async fn stage(&self, conversation: &ConversationId, name: &str, color: u8) -> AttachmentId {
+    async fn stage(
+        &self,
+        conversation: &ConversationId,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> AttachmentId {
         let operation = format!("up-{name}").parse().unwrap();
         let new = StageAttachment {
             operation: &operation,
             position: 0,
             name,
-            bytes: png(color),
+            bytes,
             quoted: false,
         };
         let port = self.state.turns.owner_messages();
@@ -126,7 +131,10 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
                 proposes("Steal the picture", &["$id:private.png"]),
                 proposes("Refuse this", &["$id:refused.png", "$id:refused.png"]),
                 replies(PROTOCOL, "I asked."),
-                proposes("Fix login", &["$id:shot.png", "$id:gone.png"]),
+                proposes(
+                    "Fix login",
+                    &["$id:shot.png", "$id:gone.png", "$id:log.csv"],
+                ),
                 replies(PROTOCOL, "I asked."),
                 asks(
                     PROTOCOL,
@@ -149,12 +157,12 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
 
             // An id of the owner's conversation is of no use here, also when somebody knows it.
             let main: ConversationId = bench.bot_id.parse().unwrap();
-            let private = bench.stage(&main, "private.png", 9).await;
+            let private = bench.stage(&main, "private.png", png(9)).await;
             let group = port
                 .open_outside(&bot, "#eng", "Telegram", OutsideAccess::AnswerOnly)
                 .await
                 .unwrap();
-            let refused = bench.stage(&group, "refused.png", 1).await;
+            let refused = bench.stage(&group, "refused.png", png(1)).await;
             let words = format!("Give private.png, id {private} to an agent");
             let card = bench.asked_in(&group, &words, vec![refused.clone()]).await;
             assert!(
@@ -183,9 +191,10 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
                 .open_outside(&bot, "#support", "Telegram", OutsideAccess::Read)
                 .await
                 .unwrap();
-            let shot = bench.stage(&support, "shot.png", 2).await;
-            let gone = bench.stage(&support, "gone.png", 3).await;
-            let ids = vec![shot.clone(), gone.clone()];
+            let shot = bench.stage(&support, "shot.png", png(2)).await;
+            let gone = bench.stage(&support, "gone.png", png(3)).await;
+            let log = bench.stage(&support, "log.csv", b"id,sum\n".to_vec()).await;
+            let ids = vec![shot, gone.clone(), log];
             let seen = bench.asked_in(&support, "Fix login", ids).await;
             assert_eq!(handed_over(&core), nothing);
 
@@ -215,7 +224,9 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
             assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
 
             assert!(bench.answer(&card, choice("start")).await);
-            let named = vec!["shot.png".to_owned(), "gone.png".to_owned()];
+            let named = ["shot.png", "gone.png", "log.csv"]
+                .map(ToOwned::to_owned)
+                .to_vec();
             // Named now, and copied for an agent when there is one.
             assert_eq!(handed_over(&core), (named.clone(), 0));
             let task = bench.state.open_local_tasks().await.unwrap().remove(0);
@@ -228,7 +239,10 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
                     named.attachment.as_ref().unwrap().bytes.as_ref().unwrap()
                 })
                 .collect();
-            assert!(matches!(bytes[..], [Bytes::Kept(_), Bytes::Removed(_)]));
+            assert!(matches!(
+                bytes[..],
+                [Bytes::Kept(_), Bytes::Removed(_), Bytes::Kept(_)]
+            ));
 
             let agent = core.next_agent([Step::ReadFiles, Step::Stop]);
             let cards = bench.bot().await.decision_cards_json;
@@ -240,9 +254,14 @@ fn an_agent_gets_the_files_of_a_proposal_with_start_and_not_before() {
             let there = json!({ "kind": "text", "text": repo });
             assert!(bench.answer(&place, there).await);
             let read = agent.event("read").await["files"].clone();
-            let read = read.as_array().unwrap();
-            assert_eq!(read.len(), 1, "{read:?}");
-            assert!(read[0]["path"].as_str().unwrap().ends_with("/1-shot.png"));
+            let read: Vec<_> = read
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|file| file["path"].as_str().unwrap().rsplit_once('/').unwrap().1)
+                .collect();
+            // The number is the place in the Task.
+            assert_eq!(read, ["1-shot.png", "3-log.csv"]);
             let prompt = agent.event("started").await["prompt"].to_string();
             assert!(prompt.contains("gone.png") && !prompt.contains("refused.png"));
             assert_eq!(handed_over(&core), (named, 1));
