@@ -45,6 +45,15 @@ async function open(create: boolean): Promise<SQLiteDatabase | undefined> {
         "CREATE TABLE IF NOT EXISTS task_reply (origin TEXT NOT NULL, session TEXT NOT NULL, workspace TEXT NOT NULL, task TEXT NOT NULL, thread TEXT NOT NULL, encoded TEXT NOT NULL, PRIMARY KEY (origin, session, workspace, task, thread)); " +
         "CREATE TABLE IF NOT EXISTS task_snapshot (origin TEXT NOT NULL, session TEXT NOT NULL, workspace TEXT NOT NULL, task TEXT NOT NULL, encoded TEXT NOT NULL, saved INTEGER NOT NULL, PRIMARY KEY (origin, session, workspace, task));",
     );
+    const version = await next.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+    if (version?.user_version === 0) {
+      // Existing rows are all Tasks. Prefix their IDs before adding Document threads.
+      await next.execAsync(`BEGIN;
+        UPDATE task_reply SET task = 'task:' || task;
+        UPDATE task_snapshot SET task = 'task:' || task;
+        PRAGMA user_version = 1;
+        COMMIT;`);
+    }
     database = next;
     return next;
   } catch (error) {

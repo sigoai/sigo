@@ -73,19 +73,22 @@ export function WorkspaceMentionRows({
         ({ workspace, subject, commentId, reason, actorName, via, excerpt, since }) => {
           const name = actorName ?? "Former member";
           const author = via ? `${name} via ${via}` : name;
-          const title = `${author} in ${subject.key}`;
+          const place = subject.kind === "task" ? subject.key : subject.title;
+          const title = `${author} in ${place}`;
           const time = elapsed(since, now);
           return (
             <Pressable
-              key={JSON.stringify([workspace.id, subject.id])}
+              key={JSON.stringify([workspace.id, subject.kind, subject.id])}
               accessibilityRole="button"
-              accessibilityLabel={`${author} mentioned you in ${subject.key}, ${subject.title}, ${excerpt}, ${time} ago`}
+              accessibilityLabel={`${author} mentioned you in ${place}${subject.kind === "task" ? ", " + subject.title : ""}, ${excerpt}, ${time} ago`}
               className="flex-row gap-3.5 px-5 py-2.5"
               onPress={() =>
                 onOpen({
                   service: service.origin,
                   workspaceId: workspace.id,
-                  taskId: subject.id,
+                  ...(subject.kind === "task"
+                    ? { taskId: subject.id }
+                    : { taskId: null, documentId: subject.id }),
                   commentId,
                   reason,
                   title,
@@ -109,9 +112,11 @@ export function WorkspaceMentionRows({
                   </Text>
                   <Text className="shrink-0 text-label text-fg-muted">{time}</Text>
                 </View>
-                <Text numberOfLines={1} className="text-callout text-fg-muted">
-                  {subject.title}
-                </Text>
+                {subject.kind === "task" && (
+                  <Text numberOfLines={1} className="text-callout text-fg-muted">
+                    {subject.title}
+                  </Text>
+                )}
                 <Text numberOfLines={2} className="mt-0.5 text-callout text-fg">
                   {excerpt}
                 </Text>

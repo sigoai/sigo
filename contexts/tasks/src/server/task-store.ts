@@ -1,6 +1,7 @@
-import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
+import { COMMENT_UPDATES_COLLECTION, GET_DOCUMENT_THREAD_QUERY } from "@sigo/comments/contract";
 import {
   COMMENT_MIGRATIONS,
+  getDocumentThread,
   waitingAlertMigrations,
   sendDueMentions,
   stopWorkspaceMentions,
@@ -269,6 +270,8 @@ export function createTasksWorkspaceModule({
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
+      [GET_DOCUMENT_THREAD_QUERY]: (ctx, payload) =>
+        getDocumentThread(ctx, payload, documentComments),
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
       [SEARCH_TASKS_QUERY]: handleSearchTasksQuery,
       [SEARCH_TASK_LABELS_QUERY]: handleSearchTaskLabelsQuery,
@@ -398,8 +401,10 @@ export function createTasksWorkspaceModule({
         const task = readStoredTask(tx, subject.id);
         return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
       });
-      await sendDueMentions(ctx, sendMention, (taskId) => {
-        const task = readStoredTask(ctx.store, taskId);
+      await sendDueMentions(ctx, sendMention, (subject) => {
+        if (subject.kind === "document")
+          return documentComments?.describe(ctx.store, subject.id)?.title ?? null;
+        const task = readStoredTask(ctx.store, subject.id);
         return task && task.deleted_at === null ? ctx.workspaceKey + "-" + task.number : null;
       });
       await purgeExpiredTaskLabels(ctx);

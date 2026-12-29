@@ -1,3 +1,4 @@
+import type { CommentSubject } from "@sigo/comments/contract";
 import { pushEnvelopeSchema, type WorkspacePushTarget } from "@sigo/notifications/contract";
 import type { WorkspaceInboxOutput } from "@sigo/workspaces/contract";
 import { dismissNotificationAsync, getPresentedNotificationsAsync } from "expo-notifications";
@@ -26,14 +27,16 @@ async function dismissWorkspacePresented(
 export function dismissReadTask(
   service: URL,
   workspaceId: string,
-  taskId: string,
+  subject: CommentSubject,
   through: number,
+  commentIds?: readonly string[],
 ): Promise<void> {
   return dismissWorkspacePresented(
     service,
     (target) =>
       target.workspaceId === workspaceId &&
-      target.taskId === taskId &&
+      (subject.kind === "task" ? target.taskId : target.documentId) === subject.id &&
+      (!commentIds || (target.commentId !== null && commentIds.includes(target.commentId))) &&
       target.through !== undefined &&
       target.through <= through,
   );
@@ -46,12 +49,14 @@ export async function clearStaleWorkspacePresented(
 ): Promise<void> {
   if (!inbox?.waiting) return;
   const groups = new Map(inbox.waiting.map((group) => [group.workspace.id, group]));
-  await dismissWorkspacePresented(service, ({ workspaceId, taskId }) => {
+  await dismissWorkspacePresented(service, ({ workspaceId, taskId, documentId }) => {
     const group = groups.get(workspaceId);
     if (!group) return true;
     return (
       group.total === group.items.length &&
-      !group.items.some(({ subject }) => subject.kind === "task" && subject.id === taskId)
+      !group.items.some(
+        ({ subject }) => subject.id === (subject.kind === "task" ? taskId : documentId),
+      )
     );
   });
 }

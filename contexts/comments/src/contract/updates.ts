@@ -129,15 +129,33 @@ export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
   );
 }
 
+const unreadCommentSchema: z.ZodObject<{
+  id: z.ZodString;
+  through: z.ZodNumber;
+}> = z.object({ id: z.string(), through: z.number().int().positive() });
+
+export const subjectUnreadSchema: z.ZodObject<{
+  comments: z.ZodArray<typeof unreadCommentSchema>;
+  firstCommentId: z.ZodNullable<z.ZodString>;
+  through: z.ZodNumber;
+}> = z.object({
+  comments: z.array(unreadCommentSchema),
+  firstCommentId: z.string().nullable(),
+  through: z.number().int().positive(),
+});
+
 export const markUpdatesReadInputSchema: z.ZodObject<
   {
     subjects: z.ZodArray<typeof commentSubjectInputSchema>;
     through: z.ZodNumber;
+    commentIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     deviceId: z.ZodOptional<z.ZodUUID>;
   },
   z.core.$strict
 > = z.strictObject({
   subjects: z.array(commentSubjectInputSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  /** When only a selection was shown, leave other comments unread. */
+  commentIds: z.array(commentIdSchema).min(1).optional(),
   /** The phone that dismissed its own notification. */
   deviceId: z.uuid().optional(),
   /** The highest `through` that the person was shown. */

@@ -17,4 +17,6 @@ If the phone has never read the Task, the sentence stays and the person can try 
 
 When the phone needs an update, the sentence stays. The page says `Update Sigo to open this Task` and the button opens the store. A reply stays in its field for the person to send after updating.
 
+A Document mention opens the same reply field at its comment. The phone shows the title, the quoted words and that one thread. It says `Open the full Document on your computer.` When the words are gone or the location is unavailable, the saved quote stays. Only the thread shown counts as read. A deleted Document or lost access leaves the unsent words available to copy.
+
 The page answers one question at a time (P1). A notification answers nothing itself. One HTTP read supplies the page (P3). The Tasks tab still awaits a list.

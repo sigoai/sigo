@@ -1,4 +1,8 @@
-import { POST_COMMENT_MUTATION, postCommentResultSchema } from "@sigo/comments/contract";
+import {
+  subjectKey,
+  POST_COMMENT_MUTATION,
+  postCommentResultSchema,
+} from "@sigo/comments/contract";
 import { createStore } from "@sigo/state";
 import {
   classifyWorkspaceMutationRejection,
@@ -42,8 +46,8 @@ export function needsUpdate(error: unknown) {
   );
 }
 
-export function threadKey({ workspaceId, taskId, threadId }: Thread) {
-  return JSON.stringify([workspaceId, taskId, threadId]);
+export function threadKey({ workspaceId, subject, threadId }: Thread) {
+  return JSON.stringify([workspaceId, subjectKey(subject), threadId]);
 }
 
 function body({ text, mentions }: Draft) {
@@ -248,7 +252,7 @@ export class TaskOutbox {
     const reply = reason ? restore(current.reply, reason) : { draft: current.reply.draft };
     void this.persist(scope, { thread, reply, sending: false });
     void this.cache.invalidateQueries({
-      queryKey: ["task-detail", scope.origin, thread.workspaceId, thread.taskId],
+      queryKey: ["task-detail", scope.origin, thread.workspaceId, subjectKey(thread.subject)],
     });
   }
 }

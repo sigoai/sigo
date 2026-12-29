@@ -3,6 +3,9 @@ import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
 import type { WorkspaceHookContext, WorkspaceMutationContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
+import type { CommentSubject } from "../contract/comments.ts";
+import { subjectFromKey } from "../contract/followers.ts";
+
 const ALARM = "comments:waiting";
 const DELAY = 10_000;
 const RETRY = 30_000;
@@ -33,7 +36,8 @@ export const waitingAlertMigrations: NamespaceMigrationSet = {
 export interface MentionAlert {
   readonly workspaceId: string;
   readonly accountId: string;
-  readonly taskId: string;
+  readonly taskId: string | null;
+  readonly documentId?: string;
   readonly through: number;
   readonly state: "blocked" | "handled";
   readonly deviceId?: string;
@@ -152,7 +156,7 @@ function currentMention(tx: SqliteExecutor, pending: z.infer<typeof pendingSchem
 export async function sendDueMentions(
   ctx: WorkspaceHookContext,
   send: SendMention,
-  taskKey: (taskId: string) => string | null,
+  describe: (subject: CommentSubject) => string | null,
 ): Promise<void> {
   const pending = ctx.store.all("SELECT * FROM waiting_alerts WHERE due<=?", ctx.now);
   if (!pending.length) return;
@@ -160,11 +164,13 @@ export async function sendDueMentions(
   await ctx.scheduleAlarm(ALARM, ctx.now + RETRY);
   for (const raw of pending) {
     const row = pendingSchema.parse(raw);
-    const taskId = row.subject_key.slice("task:".length);
+    const subject = subjectFromKey(row.subject_key);
     const target = {
       workspaceId: ctx.workspaceId,
       accountId: row.account_id,
-      taskId,
+      ...(subject.kind === "task"
+        ? { taskId: subject.id }
+        : { taskId: null, documentId: subject.id }),
       through: row.through,
     };
     if (row.withdrawal_device !== null) {
@@ -187,7 +193,7 @@ export async function sendDueMentions(
       });
       continue;
     }
-    const key = taskKey(taskId);
+    const key = describe(subject);
     const mention = currentMention(ctx.store, row);
     let retry = false;
     let sent = row.sent_through;

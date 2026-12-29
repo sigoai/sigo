@@ -1,3 +1,10 @@
+import {
+  documentThreadSchema,
+  subjectFromKey,
+  subjectKey,
+  type CommentSubject,
+  type DocumentThread,
+} from "@sigo/comments/contract";
 import { offlineSnapshotTtl } from "@sigo/state";
 import { taskContextSchema, type TaskContext } from "@sigo/tasks/task-context";
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
@@ -6,8 +13,10 @@ import { z } from "zod";
 import { withTaskStorage } from "../storage/offline-snapshot-db.ts";
 
 export type Scope = { origin: string; session: string };
-export type Task = { workspaceId: string; taskId: string };
-export type Thread = Task & { threadId: string };
+export type Subject = { workspaceId: string; subject: CommentSubject };
+export type Thread = Subject & { threadId: string };
+export type Discussion = TaskContext | DocumentThread;
+type Snapshot = Subject & { commentId: string | null };
 
 const draftSchema = z.object({
   text: z.string(),
@@ -54,15 +63,20 @@ export function restore(reply: Reply, reason: string): Reply {
 
 export function loadReplies(scope: Scope) {
   return withTaskStorage(false, async (db) => {
-    const rows = await db.getAllAsync<Thread & { encoded: string }>(
-      "SELECT workspace AS workspaceId, task AS taskId, thread AS threadId, encoded FROM task_reply WHERE origin = ? AND session = ?",
+    const rows = await db.getAllAsync<{
+      workspaceId: string;
+      subject: string;
+      threadId: string;
+      encoded: string;
+    }>(
+      "SELECT workspace AS workspaceId, task AS subject, thread AS threadId, encoded FROM task_reply WHERE origin = ? AND session = ?",
       scope.origin,
       scope.session,
     );
     return rows.map(({ encoded, ...thread }) => {
       const reply = replySchema.parse(JSON.parse(encoded));
       return {
-        thread,
+        thread: { ...thread, subject: subjectFromKey(thread.subject) },
         reply:
           reply.pending && reply.pending.version !== WORKSPACE_SYNC_CONTRACT_VERSION
             ? restore(reply, "Review this reply before sending it again.")
@@ -74,7 +88,13 @@ export function loadReplies(scope: Scope) {
 
 export function saveReply(scope: Scope, thread: Thread, reply: Reply) {
   return withTaskStorage(true, async (db) => {
-    const key = [scope.origin, scope.session, thread.workspaceId, thread.taskId, thread.threadId];
+    const key = [
+      scope.origin,
+      scope.session,
+      thread.workspaceId,
+      subjectKey(thread.subject),
+      thread.threadId,
+    ];
     if (!reply.pending && !reply.draft.text) {
       await db.runAsync(
         "DELETE FROM task_reply WHERE origin = ? AND session = ? AND workspace = ? AND task = ? AND thread = ?",
@@ -89,24 +109,33 @@ export function saveReply(scope: Scope, thread: Thread, reply: Reply) {
   });
 }
 
-export function readTask(scope: Scope, task: Task) {
+function snapshotKey({ subject, commentId }: Snapshot) {
+  const key = subjectKey(subject);
+  return subject.kind === "document" ? key + ":" + commentId : key;
+}
+
+export function readTask(scope: Scope, task: Snapshot) {
   return withTaskStorage(false, async (db) => {
     const row = await db.getFirstAsync<{ encoded: string; saved: number }>(
       "SELECT encoded, saved FROM task_snapshot WHERE origin = ? AND session = ? AND workspace = ? AND task = ?",
       scope.origin,
       scope.session,
       task.workspaceId,
-      task.taskId,
+      snapshotKey(task),
     );
     if (!row || Date.now() - row.saved >= offlineSnapshotTtl) return;
-    const context = taskContextSchema.parse(JSON.parse(row.encoded));
-    if (context.task.id === task.taskId) return { context, saved: row.saved };
+    const context =
+      task.subject.kind === "document"
+        ? documentThreadSchema.parse(JSON.parse(row.encoded))
+        : taskContextSchema.parse(JSON.parse(row.encoded));
+    if (("document" in context ? context.document.id : context.task.id) === task.subject.id)
+      return { context, saved: row.saved };
   });
 }
 
-export function saveTask(scope: Scope, task: Task, context: TaskContext | null) {
+export function saveTask(scope: Scope, task: Snapshot, context: Discussion | null) {
   return withTaskStorage(!!context, async (db) => {
-    const key = [scope.origin, scope.session, task.workspaceId, task.taskId];
+    const key = [scope.origin, scope.session, task.workspaceId, snapshotKey(task)];
     if (!context) {
       await db.runAsync(
         "DELETE FROM task_snapshot WHERE origin = ? AND session = ? AND workspace = ? AND task = ?",

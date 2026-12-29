@@ -22,6 +22,19 @@ export const documentComments: DocumentComments = {
       ? { kind: "document", id, title: doc.title || "Untitled" }
       : null;
   },
+  anchor(tx, documentId, threadId) {
+    const row = tx.get(
+      "SELECT anchor_json FROM document_comment_anchors WHERE document_id=? AND id=?",
+      documentId,
+      threadId,
+    );
+    if (!row) return null;
+    return documentCommentAnchorRowSchema.parse({
+      documentId,
+      id: threadId,
+      anchor: JSON.parse(String(row["anchor_json"])),
+    }).anchor;
+  },
   requireLive(ctx, id) {
     const document = readDocumentMeta(ctx.tx, id);
     if (!document) throw new WorkspaceStoreError("NOT_FOUND", "Document not found.");

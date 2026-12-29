@@ -51,6 +51,7 @@ import { handleSetCommentThreadResolution } from "./server/comment-thread-resolu
 import type { CommentSubjects, CommentContext } from "./server/subject.ts";
 export { recordCommentMentions } from "./server/comment-mentions.ts";
 export type { CommentSubjects, DocumentComments } from "./server/subject.ts";
+export { getDocumentThread } from "./server/document-thread.ts";
 export { purgeDiscussion, readDiscussion } from "./server/comment-store.ts";
 export { forgetDeletedComments } from "./server/comment-changes.ts";
 export { COMMENT_MIGRATIONS } from "./server/migrations.ts";

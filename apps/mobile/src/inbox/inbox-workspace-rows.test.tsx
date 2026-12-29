@@ -104,8 +104,14 @@ it("opens each waiting Task at its own comment, oldest first across Workspaces",
     }),
     workspaceInboxWaitingSchema.parse({
       workspace: design,
-      total: 1,
-      items: [mention(design, "DES-1", 2)],
+      total: 2,
+      items: [
+        mention(design, "DES-1", 2),
+        {
+          ...mention(design, "notes", 4),
+          subject: { kind: "document", id: "notes", title: "Payment terms" },
+        },
+      ],
     }),
   ];
   const onOpen = vi.fn();
@@ -132,7 +138,17 @@ it("opens each waiting Task at its own comment, oldest first across Workspaces",
     "comment-PAY-1",
     "comment-DES-1",
     "comment-PAY-2",
+    "comment-notes",
   ]);
+  expect(onOpen).toHaveBeenCalledWith(
+    expect.objectContaining({
+      workspaceId: "design",
+      taskId: null,
+      documentId: "notes",
+      commentId: "comment-notes",
+      title: "Bea in Payment terms",
+    }),
+  );
   expect(onOpen).toHaveBeenCalledWith({
     service: "https://sigo.example",
     workspaceId: "design",

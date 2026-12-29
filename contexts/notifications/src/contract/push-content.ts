@@ -144,18 +144,24 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
 const workspaceTargetSchema: z.ZodObject<{
   service: z.ZodString;
   workspaceId: z.ZodString;
-  taskId: z.ZodString;
+  taskId: z.ZodNullable<z.ZodString>;
+  documentId: z.ZodOptional<z.ZodString>;
   commentId: z.ZodString;
   reason: z.ZodString;
   through: z.ZodOptional<z.ZodNumber>;
-}> = z.object({
-  service: z.string().min(1),
-  workspaceId: z.string().min(1),
-  taskId: z.string().min(1),
-  commentId: z.string().min(1),
-  reason: z.string().min(1),
-  through: z.number().int().positive().optional(),
-});
+}> = z
+  .object({
+    service: z.string().min(1),
+    workspaceId: z.string().min(1),
+    taskId: z.string().min(1).nullable(),
+    documentId: z.string().min(1).optional(),
+    commentId: z.string().min(1),
+    reason: z.string().min(1),
+    through: z.number().int().positive().optional(),
+  })
+  .refine(
+    ({ taskId, documentId, commentId }) => !documentId || (taskId === null && commentId !== null),
+  );
 
 export type WorkspacePushTarget = z.infer<typeof workspaceTargetSchema>;
 

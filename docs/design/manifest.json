@@ -3732,7 +3732,7 @@
       "board": "IOSTaskDetail",
       "state": {
         "platform": "ios",
-        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update"
+        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
       },
       "platform": "ios",
       "target": {
@@ -3745,7 +3745,7 @@
       "board": "IOSTaskDetail",
       "state": {
         "platform": "android",
-        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update"
+        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
       },
       "platform": "android",
       "target": {

@@ -1,5 +1,6 @@
 import { createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 
+import { documentThreadSchema } from "@sigo/comments/contract";
 import {
   accountPushDevicePath,
   pushCredentialIssuedSchema,
@@ -17,6 +18,7 @@ import {
   workspaceSyncRpcBasePath,
 } from "@sigo/workspaces/contract";
 import { expect, onTestFinished, test } from "vitest";
+import { z } from "zod";
 
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
 import { startService } from "./service.ts";
@@ -343,6 +345,75 @@ test("the account Inbox publishes a Document link through D1 and clears it on re
   await s.send(ada, payments.id, "comments.post", { id: "reply", threadId: "first", body: "Done" });
   await expect.poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
 });
+
+test("delivers a sealed Document mention and clears it when the phone reads the thread", async () => {
+  const messages: unknown[] = [];
+  const s = await setup(async (request) => {
+    messages.push(await request.json());
+    return Response.json({ data: { status: "ok", id: randomUUID() } });
+  });
+  const device = randomUUID();
+  const key = randomBytes(32);
+  const registered = await s.request(s.ada, "PUT", accountPushDevicePath(device), {
+    token: "ExpoPushToken[" + device + "]",
+    platform: "ios",
+    encryptionKey: key.toString("base64"),
+  });
+  expect(registered.status).toBe(200);
+  const subject = { kind: "document", id: "01989fac-12ab-7abc-8def-1234567890ab" };
+  await s.send(s.bea, s.payments.id, "documents.create", { id: subject.id, title: "Runbook" });
+  await s.mention(s.ada, s.payments.id, "first", {
+    subject,
+    anchor: {
+      start: "AAEA",
+      end: "AAEB",
+      blockId: "p",
+      generation: 1,
+      quote: "Hello",
+      state: "anchored",
+    },
+  });
+  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
+  expect(JSON.stringify(messages[0])).not.toMatch(/Bea|Runbook|launch code/);
+  expect(openNotification(messages[0], key)).toMatchObject({
+    title: "Bea in Runbook",
+    message: "@You " + SECRET,
+    workspace: {
+      workspaceId: s.payments.id,
+      taskId: null,
+      documentId: subject.id,
+      commentId: "first",
+      reason: "mention",
+    },
+  });
+  const response = await s.request(
+    s.ada,
+    "POST",
+    workspaceSyncRpcBasePath(s.payments.id) + "/query",
+    {
+      json: {
+        type: "comments.getDocumentThread",
+        payload: { documentId: subject.id, commentId: "first" },
+      },
+    },
+  );
+  expect(response.status).toBe(200);
+  const {
+    json: { result: page },
+  } = z.object({ json: z.object({ result: documentThreadSchema }) }).parse(await response.json());
+  expect(page.anchor?.quote).toBe("Hello");
+  expect(page.unread?.through).toBeGreaterThan(0);
+  await s.send(s.ada, s.payments.id, "comments.markUpdatesRead", {
+    subjects: [subject],
+    commentIds: ["first"],
+    through: page.unread?.through,
+    deviceId: device,
+  });
+  await expect
+    .poll(async () => (await s.inbox(s.ada.sessionToken)).waitingMentions)
+    .toBeUndefined();
+  expect(messages).toHaveLength(1);
+}, 30_000);
 
 async function encryptedMention(platform: "ios" | "android") {
   const messages: unknown[] = [];

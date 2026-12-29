@@ -1,4 +1,4 @@
-import { MARK_UPDATES_READ_MUTATION } from "@sigo/comments/contract";
+import { MARK_UPDATES_READ_MUTATION, type CommentSubject } from "@sigo/comments/contract";
 import type { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import { randomUUID } from "expo-crypto";
 
@@ -9,7 +9,8 @@ export async function markTaskRead(
   http: ReturnType<typeof createWorkspaceHttpClient>,
   service: URL,
   workspaceId: string,
-  taskId: string,
+  subject: CommentSubject,
+  commentIds: string[] | undefined,
   through: number,
   signal: AbortSignal,
 ): Promise<void> {
@@ -18,7 +19,12 @@ export async function markTaskRead(
   await http.mutate({
     type: MARK_UPDATES_READ_MUTATION,
     mutationId: randomUUID(),
-    payload: { subjects: [{ kind: "task", id: taskId }], through, ...(deviceId && { deviceId }) },
+    payload: {
+      subjects: [subject],
+      ...(commentIds && { commentIds }),
+      through,
+      ...(deviceId && { deviceId }),
+    },
   });
-  void dismissReadTask(service, workspaceId, taskId, through).catch(() => undefined);
+  void dismissReadTask(service, workspaceId, subject, through, commentIds).catch(() => undefined);
 }

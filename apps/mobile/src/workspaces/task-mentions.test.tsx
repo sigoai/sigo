@@ -48,7 +48,9 @@ it("refreshes the waiting rows on foreground after another device reads a Task",
       onOpenJoin: undefined,
       onRemoved: undefined,
     });
-    return mentions.rows.map(({ subject }) => subject.key).join(" ");
+    return mentions.rows
+      .map(({ subject }) => (subject.kind === "task" ? subject.key : subject.title))
+      .join(" ");
   }
   const root = createRoot();
   const client = createTestQueryClient();

@@ -281,7 +281,7 @@ async function seal(device: string, key: string, content: PushContent) {
   }
 }
 
-/** Only keyed Account registrations can receive a Task mention. */
+/** Only keyed Account registrations can receive a Workspace mention. */
 export async function sendTaskMention(
   options: AccountPushOptions,
   input: {
@@ -296,7 +296,12 @@ export async function sendTaskMention(
 ): Promise<void> {
   const { db } = options;
   const { workspace, accountId, state } = input;
-  const subject = JSON.stringify([workspace.service, workspace.workspaceId, workspace.taskId]);
+  const subject = JSON.stringify([
+    workspace.service,
+    workspace.workspaceId,
+    workspace.taskId,
+    ...(workspace.documentId ? [workspace.documentId] : []),
+  ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(subject));
   const collapse = btoa(String.fromCharCode(...new Uint8Array(digest)));
   const alertId = JSON.stringify([collapse, input.through, state]);

@@ -163,9 +163,9 @@ it("clears only absent Tasks from a fresh complete Inbox and leaves everything o
 });
 
 it("leaves a newer alert in place until the phone has shown its comment", async () => {
-  await dismissReadTask(service, "pay", "live", 7);
+  await dismissReadTask(service, "pay", { kind: "task", id: "live" }, 7);
   expect(os.dismiss).not.toHaveBeenCalled();
-  await dismissReadTask(service, "pay", "live", 8);
+  await dismissReadTask(service, "pay", { kind: "task", id: "live" }, 8);
   expect(os.dismiss.mock.calls).toEqual([["live"]]);
 });
 

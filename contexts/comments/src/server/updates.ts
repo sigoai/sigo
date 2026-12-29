@@ -127,15 +127,19 @@ export function readSubjectUnread(
   tx: SqliteExecutor,
   accountId: string,
   subject: CommentSubject,
+  threadId?: string,
 ): {
   firstCommentId: string | null;
   through: number;
   comments: { id: string; through: number }[];
 } | null {
   const items = tx.all(
-    unreadItemsSql("i.account_id = ? AND i.subject_key = ?"),
+    unreadItemsSql(
+      "i.account_id = ? AND i.subject_key = ?" + (threadId ? " AND c.thread_id = ?" : ""),
+    ),
     accountId,
     subjectKey(subject),
+    ...(threadId ? [threadId] : []),
   );
   const update = rowsOf(items)[0]?.update;
   if (!update) return null;
@@ -242,7 +246,7 @@ function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | nul
     item.knownStatusId ?? null,
     ctx.now,
   );
-  if (item.isMention && key.startsWith("task:")) scheduleMention(ctx, accountId, key);
+  if (item.isMention) scheduleMention(ctx, accountId, key);
 }
 
 function dropItem(

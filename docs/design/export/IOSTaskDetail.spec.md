@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:53be5fd289cf591b`
+- Source hash: `sha256:8685bec36d97dfee`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | "mention" |
+| `state` | enum | mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | "mention" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | ios | partial | 0 |
-| platform=android, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | android | partial | 0 |
+| platform=ios, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | ios | partial | 0 |
+| platform=android, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/export/IOSTaskDetail/`, 2×, not committed):
 
@@ -50,6 +50,18 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | platform=ios, state=memberRemoved | light | `IOSTaskDetail/platform-ios__state-memberRemoved.light.png` |
 | platform=ios, state=update | dark | `IOSTaskDetail/platform-ios__state-update.dark.png` |
 | platform=ios, state=update | light | `IOSTaskDetail/platform-ios__state-update.light.png` |
+| platform=ios, state=document | dark | `IOSTaskDetail/platform-ios__state-document.dark.png` |
+| platform=ios, state=document | light | `IOSTaskDetail/platform-ios__state-document.light.png` |
+| platform=ios, state=textRemoved | dark | `IOSTaskDetail/platform-ios__state-textRemoved.dark.png` |
+| platform=ios, state=textRemoved | light | `IOSTaskDetail/platform-ios__state-textRemoved.light.png` |
+| platform=ios, state=detached | dark | `IOSTaskDetail/platform-ios__state-detached.dark.png` |
+| platform=ios, state=detached | light | `IOSTaskDetail/platform-ios__state-detached.light.png` |
+| platform=ios, state=documentOffline | dark | `IOSTaskDetail/platform-ios__state-documentOffline.dark.png` |
+| platform=ios, state=documentOffline | light | `IOSTaskDetail/platform-ios__state-documentOffline.light.png` |
+| platform=ios, state=documentDeleted | dark | `IOSTaskDetail/platform-ios__state-documentDeleted.dark.png` |
+| platform=ios, state=documentDeleted | light | `IOSTaskDetail/platform-ios__state-documentDeleted.light.png` |
+| platform=ios, state=documentForbidden | dark | `IOSTaskDetail/platform-ios__state-documentForbidden.dark.png` |
+| platform=ios, state=documentForbidden | light | `IOSTaskDetail/platform-ios__state-documentForbidden.light.png` |
 | platform=android, state=mention | dark | `IOSTaskDetail/platform-android__state-mention.dark.png` |
 | platform=android, state=mention | light | `IOSTaskDetail/platform-android__state-mention.light.png` |
 | platform=android, state=loading | dark | `IOSTaskDetail/platform-android__state-loading.dark.png` |
@@ -70,6 +82,18 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | platform=android, state=memberRemoved | light | `IOSTaskDetail/platform-android__state-memberRemoved.light.png` |
 | platform=android, state=update | dark | `IOSTaskDetail/platform-android__state-update.dark.png` |
 | platform=android, state=update | light | `IOSTaskDetail/platform-android__state-update.light.png` |
+| platform=android, state=document | dark | `IOSTaskDetail/platform-android__state-document.dark.png` |
+| platform=android, state=document | light | `IOSTaskDetail/platform-android__state-document.light.png` |
+| platform=android, state=textRemoved | dark | `IOSTaskDetail/platform-android__state-textRemoved.dark.png` |
+| platform=android, state=textRemoved | light | `IOSTaskDetail/platform-android__state-textRemoved.light.png` |
+| platform=android, state=detached | dark | `IOSTaskDetail/platform-android__state-detached.dark.png` |
+| platform=android, state=detached | light | `IOSTaskDetail/platform-android__state-detached.light.png` |
+| platform=android, state=documentOffline | dark | `IOSTaskDetail/platform-android__state-documentOffline.dark.png` |
+| platform=android, state=documentOffline | light | `IOSTaskDetail/platform-android__state-documentOffline.light.png` |
+| platform=android, state=documentDeleted | dark | `IOSTaskDetail/platform-android__state-documentDeleted.dark.png` |
+| platform=android, state=documentDeleted | light | `IOSTaskDetail/platform-android__state-documentDeleted.light.png` |
+| platform=android, state=documentForbidden | dark | `IOSTaskDetail/platform-android__state-documentForbidden.dark.png` |
+| platform=android, state=documentForbidden | light | `IOSTaskDetail/platform-android__state-documentForbidden.light.png` |
 
 ## Shared components
 
@@ -90,16 +114,21 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{android}}`
     - button aria-label=“Back”
       - svg
-  - “PAY-41”
+  - “{{heading}}”
 - main
   - if `{{offline}}` “Offline · Last read Dec 30, 10:42”
   - if `{{ready}}`
-    - h1 “Fix Safari pay click”
-    - “In review · Iris”
-    - p “As support reported it”
+    - h1 “{{title}}”
+    - if `{{document}}`
+      - “Open the full Document on your computer.”
+      - if `{{anchorNotice}}` “{{anchorNotice}}”
+      - “Payment is due within 30 days.”
+    - if `{{task}}`
+      - “In review · Iris”
+      - p “As support reported it”
     - section
       - “Leen”
-      - “The button works again in Safari 17.”
+      - “{{opening}}”
   - section
     - “Mei”
     - “{{sentence}}”
@@ -107,11 +136,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section
       - “Leen”
       - “{{delivery}}”
-      - “It works there too.”
+      - “{{reply}}”
   - if `{{removed}}`
     - if `{{notice}}`
       - p “{{notice}}”
-    - p “It works there too.”
+    - p “{{reply}}”
     - button “Copy text”
   - if `{{loading}}`
     - p “Loading Task...”
@@ -133,15 +162,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Close”
 - “Back”
-- “PAY-41”
 - “Offline · Last read Dec 30, 10:42”
-- “Fix Safari pay click”
+- “Open the full Document on your computer.”
+- “Payment is due within 30 days.”
 - “In review · Iris”
 - “As support reported it”
 - “Leen”
-- “The button works again in Safari 17.”
 - “Mei”
-- “It works there too.”
 - “Copy text”
 - “Loading Task...”
 - “Update Sigo to open this Task”
@@ -153,11 +180,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “This Document was deleted.”
+- “You no longer have access to this Document.”
 - “This Task was deleted.”
 - “You are no longer a member of this Workspace.”
+- “Document”
+- “PAY-41”
+- “Payment terms”
+- “Fix Safari pay click”
+- “We agreed on 14 days.”
+- “The button works again in Safari 17.”
+- “Original location unavailable”
 - “Sends when you are online”
 - “Sending”
+- “@Leen can you confirm the due date?”
 - “This comment was deleted.”
 - “@Leen can you check this in Safari 17.2?”
+- “Yes, 14 days.”
 - “It works there too.”
 - “Leave a reply...”

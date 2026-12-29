@@ -1,9 +1,5 @@
-import { useStore } from "@sigo/state/react";
-import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "@sigo/tasks/task-context";
-import { workspaceErrorCode, workspacesQueryKeys } from "@sigo/workspaces/headless";
-import { useQuery, useQueryClient, onlineManager } from "@tanstack/react-query";
-import { addNotificationReceivedListener } from "expo-notifications";
-import { useEffect, useRef, useState } from "react";
+import type { CommentSubject } from "@sigo/comments/contract";
+import { useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -16,14 +12,13 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { PushInbox } from "../app-signals.ts";
-import { decodePush } from "../push-notifications.ts";
 import { Button, IconButton, useCopy } from "../ui/index.ts";
+import { DocumentHeader } from "./document-header.tsx";
 import { TaskOpenError } from "./task-open-error.tsx";
-import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
-import { markTaskRead } from "./task-read.ts";
+import type { TaskOutbox } from "./task-outbox.ts";
 import { Reply } from "./task-reply.tsx";
-import { readTask, restore, saveTask } from "./task-storage.ts";
-import { mobileWorkspacesApi } from "./workspaces-api.ts";
+import { restore } from "./task-storage.ts";
+import { useDiscussion } from "./use-discussion.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
 
@@ -31,140 +26,24 @@ function visibleText(markdown: string) {
   return markdown.replace(/\[([^\]\n]+)\]\(sigo:\/\/[^)]+\)/g, "$1");
 }
 
-function useTask(
-  service: URL,
-  target: Target,
-  active: boolean,
-  visible: ReadonlySet<string>,
-  outbox: TaskOutbox,
-) {
-  const cache = useQueryClient();
-  const [refused, setRefused] = useState(false);
-  const { workspaceId, taskId } = target;
-  const { scope, entries } = useStore(outbox.store, (value) => value);
-  const drafts = [...entries.values()].filter(
-    ({ thread }) => thread.taskId === taskId && thread.workspaceId === workspaceId,
-  );
-  const paused = drafts.some(({ reply }) => reply.pending?.paused);
-  const saved = useQuery({
-    queryKey: ["task-snapshot", scope?.session, service.origin, workspaceId, taskId],
-    enabled: !!scope,
-    networkMode: "always",
-    gcTime: 0,
-    retry: false,
-    queryFn: async () => (scope && (await readTask(scope, target))) ?? null,
-  });
-  const query = useQuery({
-    queryKey: [
-      "task-detail",
-      service.origin,
-      workspaceId,
-      taskId,
-      target.commentId,
-      scope?.session,
-    ],
-    enabled: active && !!scope && !refused && !paused,
-    gcTime: 0,
-    retry: false,
-    refetchInterval: ({ state }) => (needsUpdate(state.error) ? false : 15_000),
-    queryFn: async () => {
-      const { result } = await workspaceClient(service, workspaceId, scope?.session ?? "").query({
-        type: GET_TASK_CONTEXT_QUERY,
-        payload: { taskId },
-      });
-      const context = taskContextSchema.nullable().parse(result);
-      if (scope && outbox.store.getState().scope === scope)
-        void saveTask(scope, target, context).catch(() => undefined);
-      return context;
-    },
-  });
-  const members = useQuery({
-    queryKey: workspacesQueryKeys.members(service.origin, workspaceId),
-    queryFn: () => mobileWorkspacesApi(service).client.members.list({ id: workspaceId }),
-    enabled: active,
-    retry: false,
-  });
-  const updateRequired = paused || refused || needsUpdate(query.error);
-  useEffect(() => {
-    if (updateRequired) outbox.pause(workspaceId);
-  }, [updateRequired, workspaceId, outbox]);
-  const removed =
-    workspaceErrorCode(query.error) === "NOT_FOUND" ||
-    workspaceErrorCode(query.error) === "FORBIDDEN";
-  const offline = !onlineManager.isOnline() || (query.isError && !removed && !updateRequired);
-  useEffect(() => {
-    if (removed && scope) void saveTask(scope, target, null).catch(() => undefined);
-  }, [removed, scope, target]);
-  const context = removed ? null : query.data === undefined ? saved.data?.context : query.data;
-  const stale = offline && !!context;
-  const savedAt = query.data ? query.dataUpdatedAt : saved.data?.saved;
-  const { refetch } = query;
-  useEffect(() => {
-    if (!active || updateRequired) return;
-    let current = true;
-    const sub = addNotificationReceivedListener(({ request }) => {
-      void decodePush(request.content.data)
-        .then(({ task }) => {
-          if (
-            current &&
-            task?.service === service.origin &&
-            task.workspaceId === workspaceId &&
-            task.taskId === taskId
-          )
-            void refetch();
-        })
-        .catch(() => undefined);
-    });
-    return () => {
-      current = false;
-      sub.remove();
-    };
-  }, [active, service, workspaceId, taskId, refetch, updateRequired]);
-  const unread =
-    query.isFetchedAfterMount && !offline && query.isSuccess ? query.data?.unread : undefined;
-  const unseen = unread?.comments.findIndex(({ id }) => !visible.has(id));
-  const through =
-    unseen === undefined || unseen === -1 ? unread?.through : unread?.comments[unseen - 1]?.through;
-  useEffect(() => {
-    if (!scope || !active || updateRequired || !through || !visible.size) return;
-    const http = workspaceClient(service, workspaceId, scope.session);
-    const controller = new AbortController();
-    void markTaskRead(http, service, workspaceId, taskId, through, controller.signal)
-      .then(() => cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) }))
-      .catch((error: unknown) => {
-        if (needsUpdate(error)) setRefused(true);
-      });
-    return () => controller.abort();
-  }, [active, through, taskId, workspaceId, service, cache, visible.size, updateRequired, scope]);
-  return {
-    query,
-    context,
-    offline,
-    stale,
-    savedAt,
-    removed,
-    drafts,
-    members: members.data ?? [],
-    updateRequired,
-  };
-}
-
 export function TaskDetail({
   service,
   target,
+  subject,
   active,
   onClose,
   outbox,
 }: {
   service: URL;
   target: Target;
+  subject: CommentSubject;
   active: boolean;
   onClose: () => void;
   outbox: TaskOutbox;
 }) {
   const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
   const { query, context, offline, stale, savedAt, removed, drafts, members, updateRequired } =
-    useTask(service, target, active, visible, outbox);
+    useDiscussion(service, target, subject, active, visible, outbox);
   const positions = useRef(new Map<string, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   function updateVisible() {
@@ -180,7 +59,9 @@ export function TaskDetail({
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollViewInstance>(null);
   const positioned = useRef(false);
-  const task = context?.task;
+  const task = context && "task" in context ? context.task : undefined;
+  const document = context && "document" in context ? context : undefined;
+  const kind = subject.kind === "document" ? "Document" : "Task";
   const thread = context?.commentThreads.find(({ comments }) =>
     comments.some(({ id }) => id === target.commentId),
   );
@@ -224,8 +105,8 @@ export function TaskDetail({
               Close
             </Button>
           )}
-          <Text className="text-body font-semibold text-fg">
-            {task?.identifier ?? target.title}
+          <Text className="min-w-0 flex-1 text-body font-semibold text-fg">
+            {task?.identifier ?? (document ? "Document" : target.title)}
           </Text>
         </View>
         <ScrollView
@@ -248,7 +129,8 @@ export function TaskDetail({
               Offline · Last read {new Date(savedAt).toLocaleString()}
             </Text>
           )}
-          {task && (
+          {document && <DocumentHeader context={document} />}
+          {task && context && "task" in context && (
             <View className="gap-3 py-2">
               <Text accessibilityRole="header" className="text-headline font-bold text-fg">
                 {task.title}
@@ -261,7 +143,9 @@ export function TaskDetail({
           )}
           {!thread && (
             <View className="gap-2 border-l-2 border-accent pl-3">
-              {task && <Text className="text-body font-semibold text-fg">{target.title}</Text>}
+              {(task || document) && (
+                <Text className="text-body font-semibold text-fg">{target.title}</Text>
+              )}
               <Text className="text-body text-fg">{target.message}</Text>
             </View>
           )}
@@ -317,18 +201,24 @@ export function TaskDetail({
               ) : null,
             )}
           {query.isPending && !offline && !context && (
-            <Text className="mt-4 text-body text-fg-muted">Loading Task...</Text>
+            <Text className="mt-4 text-body text-fg-muted">Loading {kind}...</Text>
           )}
           {(updateRequired || (offline && !context && !removed)) && (
-            <TaskOpenError updateRequired={updateRequired} retry={() => void query.refetch()} />
+            <TaskOpenError
+              kind={kind}
+              updateRequired={updateRequired}
+              retry={() => void query.refetch()}
+            />
           )}
           {(removed || context === null || (deleted && !thread)) && !updateRequired && (
             <Text accessibilityRole="alert" className="text-body text-fg">
               {removed
-                ? "You are no longer a member of this Workspace."
+                ? subject.kind === "document"
+                  ? "You no longer have access to this Document."
+                  : "You are no longer a member of this Workspace."
                 : deleted
                   ? "This comment was deleted."
-                  : "This Task was deleted."}
+                  : "This " + kind + " was deleted."}
             </Text>
           )}
           {unavailable && !!unsent && (
@@ -349,7 +239,7 @@ export function TaskDetail({
         {thread && !unavailable && (
           <Reply
             outbox={outbox}
-            thread={{ workspaceId: target.workspaceId, taskId: target.taskId, threadId: thread.id }}
+            thread={{ workspaceId: target.workspaceId, subject, threadId: thread.id }}
             members={members}
             updateRequired={updateRequired}
           />

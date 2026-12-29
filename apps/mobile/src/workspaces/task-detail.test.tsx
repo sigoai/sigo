@@ -31,7 +31,9 @@ vi.mock("expo-crypto", () => ({
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: async () => ({
     getFirstAsync: async (sql: string, ...args: string[]) =>
-      sql.startsWith("PRAGMA") ? { cipher_version: "test" } : database.prepare(sql).get(...args),
+      sql.startsWith("PRAGMA cipher_version")
+        ? { cipher_version: "test" }
+        : database.prepare(sql).get(...args),
     execAsync: async (sql: string) => database.exec(sql),
     getAllAsync: async (sql: string, ...args: string[]) => database.prepare(sql).all(...args),
     runAsync: async (sql: string, ...args: (string | number | string[])[]) =>
@@ -259,7 +261,13 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
         },
       ]),
     );
-    expect(dismiss).toHaveBeenCalledWith(new URL(target.service), "payments", "task", 8);
+    expect(dismiss).toHaveBeenCalledWith(
+      new URL(target.service),
+      "payments",
+      subject,
+      8,
+      undefined,
+    );
     act(() => byId("reply-input")?.props.onChangeText("可以"));
     await act(async () => byId("reply-send")?.props.onPress());
     await vi.waitFor(() => expect(text()).toContain("Sends when you are online"));
@@ -426,7 +434,37 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   }
 });
 
-function taskPage(commentId = target.commentId) {
+const documentTarget = {
+  ...target,
+  taskId: null,
+  documentId: "01989fac-12ab-7abc-8def-1234567890ab",
+  commentId: "later",
+  title: "Bea in Payment terms",
+};
+const documentSubject = { kind: "document", id: documentTarget.documentId };
+const documentResult = {
+  document: { id: documentTarget.documentId, title: "Payment terms" },
+  anchor: { quote: "Within 30 days", state: "text_removed" },
+  commentThreads: result.commentThreads.map((thread) => ({
+    ...thread,
+    subject: documentSubject,
+    comments: thread.comments.map((comment) => ({
+      ...comment,
+      subject: documentSubject,
+      body: comment.id === "mention" ? "Can we shorten this?" : comment.body,
+    })),
+  })),
+  unread: {
+    firstCommentId: "mention",
+    through: 9,
+    comments: [
+      { id: "mention", through: 8 },
+      { id: "later", through: 9 },
+    ],
+  },
+};
+
+function taskPage(commentId = target.commentId, document = false) {
   const root = createRoot();
   const client = createTestQueryClient();
   const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
@@ -442,7 +480,16 @@ function taskPage(commentId = target.commentId) {
       await act(async () =>
         root.render(
           <QueryClientProvider client={client}>
-            <Page commentId={commentId} />
+            {document ? (
+              <TaskSession
+                service={new URL(target.service)}
+                target={documentTarget}
+                active
+                onClose={() => undefined}
+              />
+            ) : (
+              <Page commentId={commentId} />
+            )}
           </QueryClientProvider>,
         ),
       );
@@ -600,6 +647,100 @@ it("keeps separate drafts for two threads of the same Task", async () => {
       page.close();
     }
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens the quoted Document thread, reads what was shown and sends a queued reply after restart", async () => {
+  const calls: unknown[] = [];
+  const queries: unknown[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const { json } = await request.json();
+    if (request.url.endsWith("/query")) {
+      queries.push(json);
+      return Response.json({ json: { result: documentResult } });
+    }
+    calls.push(json);
+    if (json.type === "comments.post") {
+      const comment = { ...documentResult.commentThreads[0]?.comments[0], ...json.payload };
+      return Response.json({ json: { seq: 10, result: { comment } } });
+    }
+    return Response.json({ json: { seq: 9, result: null } });
+  });
+  const page = taskPage("later", true);
+  const reopened = taskPage("later", true);
+  try {
+    await page.open();
+    await vi.waitFor(() => expect(page.text()).toContain("Within 30 days"));
+    expect(queries).toMatchObject([
+      {
+        type: "comments.getDocumentThread",
+        payload: { documentId: documentTarget.documentId, commentId: "later" },
+      },
+    ]);
+    expect(page.text()).toContain("These words are gone:");
+    expect(page.text()).toContain("Open the full Document on your computer.");
+    expect(page.text()).toContain("Can we shorten this?");
+    expect(page.text()).toContain("Payment terms");
+    expect(calls).toEqual([]);
+    act(() => {
+      page.byId("task-scroll")?.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+      page
+        .byId("mentioned-comment")
+        ?.props.onLayout({ nativeEvent: { layout: { y: 80, height: 60 } } });
+    });
+    await vi.waitFor(() =>
+      expect(calls).toMatchObject([
+        {
+          type: "comments.markUpdatesRead",
+          payload: { subjects: [documentSubject], commentIds: ["later"], through: 9, deviceId },
+        },
+      ]),
+    );
+    await act(async () => onlineManager.setOnline(false));
+    await page.send("可以");
+    await vi.waitFor(() => expect(page.text()).toContain("Sends when you are online"));
+    page.close();
+    await reopened.open();
+    await vi.waitFor(() => expect(reopened.text()).toContain("Last read"));
+    expect(reopened.text()).toContain("Within 30 days");
+    expect(reopened.text()).toContain("可以");
+    expect(calls).toHaveLength(1);
+    await act(async () => onlineManager.setOnline(true));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({
+      type: "comments.post",
+      payload: { threadId: "thread", body: "可以" },
+    });
+  } finally {
+    reopened.close();
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  ["This Document was deleted.", Response.json({ json: { result: null } })],
+  ["You no longer have access to this Document.", refusal("FORBIDDEN", 403, "Access denied.")],
+])("keeps a Document draft when the page says %s", async (notice, response) => {
+  let fresh = true;
+  vi.stubGlobal("fetch", async () =>
+    fresh ? Response.json({ json: { result: documentResult } }) : response,
+  );
+  const page = taskPage("later", true);
+  const reopened = taskPage("later", true);
+  try {
+    await page.open();
+    await vi.waitFor(() => expect(page.byId("reply-input")?.props.editable).toBe(true));
+    act(() => page.byId("reply-input")?.props.onChangeText("Keep my words"));
+    page.close();
+    fresh = false;
+    await reopened.open();
+    await vi.waitFor(() => expect(reopened.text()).toContain(notice));
+    expect(reopened.text()).toContain("Keep my words");
+    expect(reopened.text()).not.toContain("Within 30 days");
+  } finally {
+    reopened.close();
     vi.unstubAllGlobals();
   }
 });
