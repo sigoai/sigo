@@ -4,6 +4,7 @@ import { actionEntries } from "./entries/actions.tsx";
 import { addProviderEntries } from "./entries/add-provider.tsx";
 import { agentRequestEntries } from "./entries/agent-request-card.tsx";
 import { botAnsweringEntries } from "./entries/bot-answering.tsx";
+import { botAttachmentsEntries } from "./entries/bot-attachments.tsx";
 import { botFreshStartEntries } from "./entries/bot-fresh-start.tsx";
 import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
@@ -40,6 +41,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...actionEntries,
   ...addProviderEntries,
   ...botAnsweringEntries,
+  ...botAttachmentsEntries,
   ...botFreshStartEntries,
   ...botMaterialsEntries,
   ...botModelSettingsEntries,

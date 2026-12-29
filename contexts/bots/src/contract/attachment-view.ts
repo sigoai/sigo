@@ -1,0 +1,130 @@
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_MESSAGE_ATTACHMENTS,
+  type BotAttachment,
+  type BotAttachmentKind,
+  type SkippedAttachment,
+} from "./attachments.ts";
+
+// What a message says about what came with it, in the same words on every device (design decision 0237).
+
+/** The only kind of Attachment that is ever drawn. */
+export type BotPicture = BotAttachment & {
+  readonly kind: Extract<BotAttachmentKind, { readonly type: "image" }>;
+};
+
+export interface PictureSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+const isPicture = (attachment: BotAttachment): attachment is BotPicture =>
+  attachment.kind.type === "image";
+
+/** Pictures come first, then files, each in the order of the message. */
+export function attachmentParts(attachments: readonly BotAttachment[] | undefined): {
+  readonly pictures: readonly BotPicture[];
+  readonly files: readonly BotAttachment[];
+} {
+  const all = attachments ?? [];
+  return {
+    pictures: all.filter(isPicture),
+    files: all.filter((attachment) => !isPicture(attachment)),
+  };
+}
+
+/** `84 KB`, `1.2 MB`. */
+export function attachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  const kilobytes = Math.round(bytes / 1024);
+  if (kilobytes < 1024) return `${String(kilobytes)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+}
+
+/** What stands beside the name of a picture that is open: `1440 x 900`, and its size. */
+export function pictureFact({ kind, size }: BotPicture): string {
+  return `${String(kind.width)} \u00d7 ${String(kind.height)} \u00b7 ${attachmentSize(size)}`;
+}
+
+/** Cuts a long name in the middle, so that its end still says what kind of file it is. */
+export function cutAttachmentName(name: string, most: number): string {
+  const characters = Array.from(name);
+  if (characters.length <= most) return name;
+  const end = 12;
+  return `${characters.slice(0, most - end - 1).join("")}\u2026${characters.slice(-end).join("")}`;
+}
+
+/** The least that a finger or a pointer can press. */
+const LEAST_SIDE = 44;
+
+/**
+ * The place of a picture that is alone in its message, known before the picture is. It keeps the shape and is never
+ * enlarged. Only a very thin picture gets a wider place, which is then filled from the top.
+ */
+export function pictureSize(picture: PictureSize, most: PictureSize): PictureSize {
+  const scale = Math.min(1, most.width / picture.width, most.height / picture.height);
+  const side = (length: number) => Math.max(LEAST_SIDE, Math.round(length * scale));
+  return { width: side(picture.width), height: side(picture.height) };
+}
+
+/** One quiet line. The name is from outside: isolate its direction, or it can turn the words after it around. */
+export interface SkippedAttachmentLine {
+  readonly name: string;
+  readonly text: string;
+}
+
+const VIDEO = /\.(?:3gp|avi|m4v|mkv|mov|mp4|mpe?g|webm|wmv)$/i;
+const SOUND = /\.(?:aac|amr|flac|m4a|mp3|oga|ogg|opus|wav)$/i;
+
+function skippedReason(
+  { name, reason }: SkippedAttachment,
+  botName: string,
+  chatApp: string,
+): string {
+  switch (reason) {
+    case "not_accepted": {
+      const type = VIDEO.test(name) ? "videos" : SOUND.test(name) ? "voice messages" : "this type";
+      return `${botName} does not take ${type}.`;
+    }
+    case "too_large":
+      return `It is over ${String(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB.`;
+    case "too_many":
+      return `A message takes up to ${String(MAX_MESSAGE_ATTACHMENTS)} attachments.`;
+    case "not_downloaded":
+      return `${chatApp} did not send it.`;
+    case "not_permitted":
+      return `${chatApp} does not let ${botName} read it.`;
+    case "not_readable":
+      return "It could not be opened. Send it again.";
+    case "not_saved":
+      return "The computer could not save it.";
+  }
+}
+
+/** Says what was not added and why. Those after the tenth share one line, the last. */
+export function skippedAttachmentLines(
+  skipped: readonly SkippedAttachment[] | undefined,
+  {
+    botName,
+    chatApp = "The chat app",
+  }: { readonly botName: string; readonly chatApp?: string | undefined },
+): readonly SkippedAttachmentLine[] {
+  const all = skipped ?? [];
+  const lines = all
+    .filter(({ reason }) => reason !== "too_many")
+    .map((one) => ({
+      name: one.name || "One attachment",
+      text: `was not added. ${skippedReason(one, botName, chatApp)}`,
+    }));
+  const over = all.filter(({ reason }) => reason === "too_many");
+  const [first] = over;
+  if (!first) return lines;
+  const were = over.length === 1 ? "was" : "were";
+  return [
+    ...lines,
+    {
+      name: `${String(over.length)} more`,
+      text: `${were} not added. ${skippedReason(first, botName, chatApp)}`,
+    },
+  ];
+}

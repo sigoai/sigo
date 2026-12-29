@@ -1,7 +1,7 @@
 import { useState } from "react";
 
+import { useBlobSource } from "../../ui/lib/use-blob-source.ts";
 import { FileStop } from "./file-stop.tsx";
-import { useBlobSource } from "./use-blob-source.ts";
 
 /**
  * An image from the computer, only ever as the source of an `img`. There, an SVG runs no script and

@@ -105,3 +105,10 @@ export {
   type OutsideWindow,
 } from "./use-outside-conversation.ts";
 export { useRoutineConversation } from "./use-routine-conversation.ts";
+export {
+  botAttachmentQueryOptions,
+  readBotAttachmentOnce,
+  useBotPicture,
+  type AttachmentPlace,
+  type ShownPicture,
+} from "./bot-attachments.ts";

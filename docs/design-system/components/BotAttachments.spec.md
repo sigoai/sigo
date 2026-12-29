@@ -2,14 +2,16 @@
 board: BotAttachments
 ---
 
-# BotAttachments (Pending Implementation)
+# BotAttachments
 
 The images and files of one message with a Bot: in the text of a Bot conversation or an Outside conversation, and above the message field while the message is written. Board [BotAttachments](../../design/BotAttachments.dc.html), mounted by [DeskBotChat](../../design/DeskBotChat.dc.html), [IOSBotChat](../../design/IOSBotChat.dc.html) and [OutsideConversation](../../design/OutsideConversation.dc.html), [decision 0237](../../design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0123](../../adr/0123-a-bot-conversation-takes-images-and-files.md).
+
+In code, Web and Desktop have what is in the text and has its bytes: `apps/web/src/ui/bot-attachments.tsx`, read by `apps/web/src/features/bots/bot-message-attachments.tsx`. The words, sizes and kept reads for every device are in `@sigo/bots` (`attachment-view.ts`, `bot-attachments.ts`).
 
 ## Structure
 
 - In the text, from top to bottom: pictures, files, the words in their bubble, then quiet lines: where it came from, what was not added, what the model cannot do. 6px between them.
-- One picture keeps its shape, at most 320 wide (phone 272). Several are squares of 132 (phone 94), three in a row, cut from the top. The space is taken from the width and height of the record.
+- One picture keeps its shape, at most 320 wide (phone 272) and 400 high (phone 340), so that a long screenshot does not fill the text. Several are squares of 132 (phone 94), three in a row, cut from the top. The space is taken from the width and height of the record.
 - A picture without its bytes has the same place, with its name and the reason. A file is a row of at least 48px (phone 60pt): name, size or reason, and the sign for saving. A long name is cut in the middle.
 - Above the field: tiles of 56px (phone 72pt), each with a cross. A file, and one in trouble, is 268 wide (phone 250) with its text beside it. Under them is at most one line each for all of them and for the model.
 
@@ -24,14 +26,16 @@ The images and files of one message with a Bot: in the text of a Bot conversatio
 
 `picture` to `outsideFile` are in the text, `attached` to `attachedCannotSee` above the field. The opened picture, `Remove…`, the menu of `+` and the drop belong to the conversation boards.
 
+Not on the board: a picture that was not read yet has its name in its place, and one that did not load says `Did not load. Try again` there. A file says `Saving…`, or `Not saved. Try again`, in the place of its size.
+
 ## Props mapping
 
-| Board      | Code    | Notes                                                             |
-| ---------- | ------- | ----------------------------------------------------------------- |
-| `platform` | -       | Separate Web and Mobile components                                |
-| `state`    | Pending | From the records of the message, or from the uploads of the draft |
-| `computer` | Pending | The computer that is named in a reason                            |
-| `bare`     | -       | Board only: the conversation has the ground and the margins       |
+| Board      | Code                   | Notes                                                       |
+| ---------- | ---------------------- | ----------------------------------------------------------- |
+| `platform` | -                      | Separate Web and Mobile components                          |
+| `state`    | `attachments`, `lines` | From the records of the message; above the field pending    |
+| `computer` | Pending                | The computer that is named in a reason                      |
+| `bare`     | -                      | Board only: the conversation has the ground and the margins |
 
 ## Tokens
 
