@@ -9,7 +9,6 @@ import { accounts } from "./schema.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";
 import { fingerprint, WorkspaceGrantLog } from "./workspace-grant-log.ts";
 import {
-  captureRegistry,
   installSchema,
   type GrantInstall,
   eligible,
@@ -22,12 +21,11 @@ import {
 import { digest, readGrants, validChange } from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
-  captureRoute,
   initializeRecovery,
   type RecoveryBindings,
   type RecoveryCommand,
 } from "./workspace-recovery.ts";
-import { boundedCapture, pinRooms } from "./workspace-store-capture.ts";
+import { boundedCapture, captureUnderBarrier } from "./workspace-store-capture.ts";
 
 /** A separate namespace survives D1 repair and WorkspaceStore or room point-in-time restore.
  * No public fetch handler. Only the Worker may record an intent or confirm its own result.
@@ -45,59 +43,39 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   capture(id: string) {
     if (this.ctx.id.name !== id) throw new Error("Wrong capture journal");
     return this.ctx.blockConcurrencyWhile(() =>
-      boundedCapture((deadline) => this.captureUnderBarrier(id, deadline)),
+      boundedCapture((deadline) =>
+        captureUnderBarrier(this.ctx.storage, this.env, this.log, id, deadline),
+      ),
     );
   }
 
-  private async captureUnderBarrier(id: string, deadline: number) {
-    const route = await captureRoute(this.ctx.storage, this.env, id);
-    if (!route) return null;
-    const last = await this.log.latest(id);
-    if (last?.event !== "commit") return null;
-    const grants = await readGrants(this.env.DB, id);
-    if (!grants || JSON.stringify(grants) !== last.state) return null;
-    const registry = await captureRegistry(this.env.DB, id);
-    const pointId = crypto.randomUUID();
-    const capturedAt = Date.now();
-    const store = await this.env.WORKSPACE_STORE.getByName(route.bindingId).pinRecoverySlice(
-      { pointId, deadline },
-      id,
-      grants.rosterVersion,
+  // Keep admissions and grant changes closed until the conditional R2 write returns.
+  withFileFence(
+    id: string,
+    apply: (cut: NonNullable<Awaited<ReturnType<typeof captureUnderBarrier>>>) => Promise<void>,
+  ) {
+    if (this.ctx.id.name !== id) throw new Error("Wrong file journal");
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const cut = await captureUnderBarrier(
+        this.ctx.storage,
+        this.env,
+        this.log,
+        id,
+        Date.now() + 25000,
+      );
+      if (!cut || cut.grants.deletedAt !== null) throw new Error("Workspace unavailable");
+      await apply(cut);
+    });
+  }
+
+  preserve(id: string, operationId: string) {
+    if (this.ctx.id.name !== id) throw new Error("Wrong recovery journal");
+    return this.ctx.blockConcurrencyWhile(() =>
+      captureUnderBarrier(this.ctx.storage, this.env, this.log, id, Date.now() + 25000, {
+        phase: "frozen",
+        operationId,
+      }),
     );
-    const routed = new Set(
-      this.ctx.storage.sql
-        .exec<{ room: string }>("SELECT room FROM routed_rooms WHERE binding=?", route.bindingId)
-        .toArray()
-        .map((row) => row.room),
-    );
-    if (Date.now() >= deadline) return null;
-    const rooms = await pinRooms(
-      this.env,
-      route.bindingId,
-      { pointId, deadline },
-      store.rooms,
-      routed,
-    );
-    if (
-      JSON.stringify(await readGrants(this.env.DB, id)) !== last.state ||
-      JSON.stringify(await captureRoute(this.ctx.storage, this.env, id)) !==
-        JSON.stringify(route) ||
-      Date.now() >= deadline
-    )
-      return null;
-    return {
-      ...route,
-      format: 1 as const,
-      tables: store.tables,
-      rooms,
-      pointId,
-      capturedAt,
-      grantHash: last.hash,
-      rosterVersion: grants.rosterVersion,
-      version: grants.version,
-      grants,
-      registry,
-    };
   }
 
   repair(id: string, raw: GrantRepair) {
@@ -111,7 +89,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         storage,
         this.env,
         id,
-        { type: "status" },
+        { type: "inspect", operationId },
         async () => null,
       );
       if (
@@ -133,10 +111,12 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
           throw new Error("Workspace repair superseded");
         return { grantHash: last.hash, rosterVersion: current.rosterVersion };
       }
-      if (
-        !retry &&
-        (last.event !== "commit" || last.hash !== input.grantHash || route.phase !== "open")
-      )
+      const reselect = input.supersedes !== undefined;
+      const allowed = reselect
+        ? route.operationId === input.supersedes &&
+          (route.phase === "frozen" || route.phase === "smoke")
+        : route.phase === "open";
+      if (!retry && (last.event !== "commit" || last.hash !== input.grantHash || !allowed))
         throw new Error("Workspace proof changed");
       const target = repairTarget(storage.sql, id, last.state, input);
       if (!(await eligible(this.env.DB, target))) throw new Error("Workspace accounts unavailable");
@@ -159,7 +139,13 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         storage,
         this.env,
         id,
-        { type: "freeze", operationId, bindingId, recoveryGeneration },
+        {
+          type: "freeze",
+          operationId,
+          bindingId,
+          recoveryGeneration,
+          supersedes: input.supersedes,
+        },
         async () => ({
           hash: grantHash,
           version: target.version,
@@ -216,7 +202,10 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
           })),
         },
       );
-      await this.ctx.storage.put("installed-grants", last.hash);
+      await this.ctx.storage.put(
+        "installed-grants",
+        JSON.stringify([input.operationId, last.hash]),
+      );
       return { grantHash: last.hash, rosterVersion: current.rosterVersion };
     });
   }
@@ -247,11 +236,25 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         if (!grants || JSON.stringify(grants) !== last.state) return null;
         if (!(await eligible(this.env.DB, grants))) return null;
         if (
-          last.operation === "repair" &&
           (command.type === "switch" || command.type === "open") &&
-          (await this.ctx.storage.get("installed-grants")) !== last.hash
+          (last.operation !== "repair" ||
+            grants.deletedAt !== null ||
+            (await this.ctx.storage.get("installed-grants")) !==
+              JSON.stringify([command.operationId, last.hash]))
         )
           return null;
+        if (command.type === "open") {
+          const smoke = await captureUnderBarrier(
+            this.ctx.storage,
+            this.env,
+            this.log,
+            id,
+            Date.now() + 25000,
+            { phase: "smoke", operationId: command.operationId },
+          );
+          if (!smoke || smoke.bindingId !== command.bindingId || smoke.grantHash !== last.hash)
+            return null;
+        }
         return { hash: last.hash, version: grants.version, rosterVersion: grants.rosterVersion };
       }),
     );

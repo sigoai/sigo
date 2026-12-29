@@ -76,7 +76,9 @@ test("switch requires a verified imported candidate with the repaired roster", a
   await expect(rpc("install", { ...op, ...result, digest: repair.digest })).rejects.toThrow(
     "Unverified candidate",
   );
-  expect(await rpc("recovery", { ...op, type: "switch" })).toBeNull();
+  expect(
+    await rpc("recovery", { ...op, type: "switch", expiresAt: Date.now() + 60000 }),
+  ).toBeNull();
 });
 
 test("a missing registry row is reconstructed with the current authority and original route", async () => {

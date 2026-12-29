@@ -44,6 +44,7 @@ export async function captureRegistry(db: D1Database, id: string) {
 }
 
 export const repairSchema = installSchema.extend({
+  supersedes: z.uuid().optional(),
   registry: registrySchema.optional(),
   pointGrantHash: hash,
   pointGrants: grantsSchema,
@@ -80,7 +81,10 @@ export function repairTarget(sql: SqlStorage, id: string, state: string, input: 
     new Set(grants.members.map((m) => m.accountId)).size !== grants.members.length
   )
     throw new Error("Unverified Workspace ownership");
-  return { ...grants, rosterVersion: z.int().parse(grants.rosterVersion + 1) };
+  // Reselection keeps the already repaired authority under isolation.
+  return input.supersedes
+    ? grants
+    : { ...grants, rosterVersion: z.int().parse(grants.rosterVersion + 1) };
 }
 
 // The production entitlement allows unlimited joins. Check both operational limits

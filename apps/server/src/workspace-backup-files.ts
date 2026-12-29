@@ -49,19 +49,11 @@ export class FileInventory {
       }
     }
   }
-  async protect(env: FileSources, id: string) {
+  references(id: string) {
+    const result: { key: string; legacyVersion?: number }[] = [];
     if ([...this.required].some((key) => !this.attachments.has(key)))
       throw new Error("Missing attachment");
-    const archive = {
-      environment: env.ENVIRONMENT,
-      fetch: (request: Request) => append(request, env),
-    };
-    const files: WorkspaceFile[] = [];
-    async function protect(bucket: R2Bucket, key: string, legacyVersion?: number) {
-      const ref = await archivedFile(env, canonicalFileKey(key, legacyVersion));
-      files.push(ref ?? (await protectWorkspaceFile(bucket, key, archive, legacyVersion)));
-    }
-    for (const key of this.blobs) await protect(env.CLOUD_STORAGE, key);
+    for (const key of this.blobs) result.push({ key });
     for (const item of this.copies) {
       const version = this.versions.get(item.entry_id);
       if (!version || (item.legacy_version !== null && item.legacy_version !== version))
@@ -79,10 +71,28 @@ export class FileInventory {
         ...(item.desktop ? ["desktop.png"] : []),
         ...(item.phone ? ["phone.png"] : []),
       ]) {
-        await protect(env.EXPLAINER_CONTENT, prefix + variant, item.legacy_version ?? undefined);
+        result.push({
+          key: prefix + variant,
+          ...(item.legacy_version !== null && { legacyVersion: item.legacy_version }),
+        });
       }
     }
     if (this.versions.size) throw new Error("Missing Explainer copy");
+    return result;
+  }
+  async protect(env: FileSources, id: string) {
+    const archive = {
+      environment: env.ENVIRONMENT,
+      fetch: (request: Request) => append(request, env),
+    };
+    const files: WorkspaceFile[] = [];
+    for (const { key, legacyVersion } of this.references(id)) {
+      const bucket = key.startsWith("workspace-copies/")
+        ? env.EXPLAINER_CONTENT
+        : env.CLOUD_STORAGE;
+      const ref = await archivedFile(env, canonicalFileKey(key, legacyVersion));
+      files.push(ref ?? (await protectWorkspaceFile(bucket, key, archive, legacyVersion)));
+    }
     return files;
   }
 }

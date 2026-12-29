@@ -2,13 +2,21 @@ import { z } from "zod";
 
 import worker from "../../src/workspace-backup-worker.ts";
 import { verifiedWorkspacePoint } from "../../src/workspace-backup.ts";
+import operator, { type OperatorBindings } from "../../src/workspace-operator.ts";
 import { rebuildWorkspaceCandidate } from "../../src/workspace-rebuild.ts";
 
 // Private integration fixture only. Deliberately read an older signed point
 // after the next scheduled capture invalidates all local page tokens.
 export default {
-  ...worker,
-  async fetch(request: Request, env: Parameters<typeof worker.fetch>[1]) {
+  async scheduled(
+    controller: ScheduledController,
+    env: Parameters<typeof worker.fetch>[1] & OperatorBindings,
+  ) {
+    if (controller.cron === "operator") return operator.scheduled(controller, env);
+    return worker.scheduled(controller, env);
+  },
+  async fetch(request: Request, env: Parameters<typeof worker.fetch>[1] & OperatorBindings) {
+    if (new URL(request.url).pathname === "/operate") return operator.fetch(request, env);
     if (new URL(request.url).pathname !== "/rebuild") return worker.fetch(request, env);
     const { id, pointId } = z
       .object({ id: z.string(), pointId: z.uuid() })

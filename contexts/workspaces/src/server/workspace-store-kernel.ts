@@ -407,6 +407,11 @@ export class WorkspaceStoreKernel {
   /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
   async purgeWorkspace(workspaceId: string): Promise<void> {
     await purgeKernelWorkspace(this.runtime, workspaceId);
+    this.resetAfterErasure();
+  }
+
+  /** A retired binding can receive permanent cleanup before the warm instance exits. */
+  resetAfterErasure(): void {
     this.sync.resetMigrationState();
   }
 

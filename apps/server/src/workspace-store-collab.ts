@@ -55,6 +55,7 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
 
+  protected migratedInInstance = false;
   protected rebuilding = false;
   async scrubAccounts(id: string) {
     const binding = this.ctx.id.name;
@@ -66,6 +67,8 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   async disposeRetired() {
     if (this.rebuilding) throw new Error("Import pending");
     await eraseRetired(this.ctx, this.env.WORKSPACE_GRANTS);
+    this.kernel.resetAfterErasure();
+    this.migratedInInstance = false;
   }
   async rebuildCandidate(frozen: WorkspaceRoute, point: RebuildPoint, read: ReadPage) {
     if (this.rebuilding) throw new Error("Candidate import busy");

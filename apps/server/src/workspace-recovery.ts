@@ -29,11 +29,12 @@ const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("admit"), bindingId: z.string(), roomId: z.string().optional() }),
   z.object({ type: z.literal("release"), ticket: z.uuid() }),
   z.object({ type: z.literal("status") }),
+  z.object({ type: z.literal("inspect"), operationId: z.uuid() }),
   z.object({ type: z.literal("reserve"), bindingId: z.string(), minimum: z.int().nonnegative() }),
   stamp.extend({ type: z.literal("candidate"), roomId: z.string().min(1).optional() }),
-  stamp.extend({ type: z.literal("freeze") }),
-  stamp.extend({ type: z.literal("switch") }),
-  stamp.extend({ type: z.literal("open") }),
+  stamp.extend({ type: z.literal("freeze"), supersedes: z.uuid().optional() }),
+  stamp.extend({ type: z.literal("switch"), expiresAt: z.int().positive() }),
+  stamp.extend({ type: z.literal("open"), expiresAt: z.int().positive() }),
 ]);
 export type RecoveryCommand = z.input<typeof commandSchema>;
 interface Ledger {
@@ -41,6 +42,7 @@ interface Ledger {
   pending?: WorkspaceRoute;
   grantHash?: string;
   candidate?: string;
+  candidateGeneration?: number;
   taskNumberLimit: number;
   taskNumberReservation?: { bindingId: string; floor: number };
 }
@@ -50,11 +52,23 @@ export async function captureRoute(
   storage: DurableObjectStorage,
   env: RecoveryBindings,
   id: string,
+  fence?: { phase: "smoke" | "frozen"; operationId: string },
 ) {
   if (storage.sql.exec("SELECT 1 FROM active_work LIMIT 1").toArray().length) return null;
   const ledger = await storage.get<Ledger>(KEY);
   const route = await readRoute(env.DB, id);
-  if (!ledger || ledger.pending || route?.phase !== "open" || !equal(ledger.route, route))
+  if (
+    !ledger ||
+    (ledger.pending &&
+      !(
+        fence?.phase === "smoke" &&
+        ledger.pending.phase === "open" &&
+        ledger.pending.operationId === fence.operationId
+      )) ||
+    route?.phase !== (fence?.phase ?? "open") ||
+    (fence && route.operationId !== fence.operationId) ||
+    !equal(ledger.route, route)
+  )
     return null;
   return { ...route, taskNumberLimit: ledger.taskNumberLimit };
 }
@@ -119,6 +133,16 @@ export async function recoverWorkspace(
     await storage.put(KEY, ledger);
   }
   if (!equal(ledger.route, current)) return null;
+  // Only the exact private attempt can retry a pending CAS. Never expose
+  // the pre-transition binding to public readers or admissions.
+  if (command.type === "inspect")
+    return ledger.pending && ledger.pending.operationId !== command.operationId
+      ? null
+      : {
+          ...current,
+          candidateGeneration: ledger.candidateGeneration ?? current.recoveryGeneration,
+          candidateBinding: ledger.candidate,
+        };
   if (command.type === "status") return ledger.pending ? null : current;
   if (command.type === "admit") {
     if (ledger.pending || current.phase !== "open" || command.bindingId !== current.bindingId)
@@ -160,11 +184,14 @@ export async function recoverWorkspace(
   const transition = async (next: WorkspaceRoute) => {
     if (ledger.pending && !equal(next, ledger.pending))
       throw new Error("Conflicting Workspace transition");
+    const deadline = "expiresAt" in command ? command.expiresAt : Number.MAX_SAFE_INTEGER;
+    if (Date.now() >= deadline) throw new Error("Recovery approval expired");
     ledger.pending = next;
     await storage.put(KEY, ledger);
     const result =
       await env.DB.prepare(`UPDATE workspace_routes SET phase=?,operation_id=?,binding_id=?,recovery_generation=?
    WHERE workspace_id=? AND phase=? AND operation_id IS ? AND binding_id=? AND recovery_generation=?
+   AND (julianday('now') - 2440587.5)*86400000 < ?
    AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND version=? AND roster_version=?)
    AND NOT EXISTS(SELECT 1 FROM workspace_memberships m LEFT JOIN accounts a ON a.id=m.account_id
      WHERE m.workspace_id=workspace_routes.workspace_id AND (a.id IS NULL OR a.deleting<>0))
@@ -179,6 +206,7 @@ export async function recoverWorkspace(
           current.operationId,
           current.bindingId,
           current.recoveryGeneration,
+          deadline,
           id,
           grants.version,
           grants.rosterVersion,
@@ -195,7 +223,8 @@ export async function recoverWorkspace(
     command.type === "switch" &&
     current.phase === "smoke" &&
     current.operationId === command.operationId &&
-    current.recoveryGeneration === command.recoveryGeneration + 1 &&
+    current.recoveryGeneration === ledger.candidateGeneration &&
+    current.recoveryGeneration > command.recoveryGeneration &&
     current.bindingId === ledger.candidate
   )
     return current;
@@ -204,9 +233,18 @@ export async function recoverWorkspace(
     command.recoveryGeneration !== current.recoveryGeneration
   )
     return null;
-  if (command.type === "freeze" && current.phase === "open") {
+  if (
+    command.type === "freeze" &&
+    (current.phase === "open" ||
+      (command.supersedes === current.operationId &&
+        (current.phase === "frozen" || current.phase === "smoke")))
+  ) {
     if (!ledger.pending) {
       sql.exec("INSERT INTO recovery_operations VALUES(?)", command.operationId);
+      ledger.candidateGeneration = z
+        .int()
+        .positive()
+        .parse(Math.max(current.recoveryGeneration, ledger.candidateGeneration ?? 0) + 1);
       ledger.candidate = id + "~" + crypto.randomUUID();
       sql.exec("INSERT INTO issued_bindings VALUES(?)", ledger.candidate);
       ledger.grantHash = grants.hash;
@@ -238,7 +276,7 @@ export async function recoverWorkspace(
     return {
       ...current,
       bindingId: ledger.candidate,
-      recoveryGeneration: current.recoveryGeneration + 1,
+      recoveryGeneration: z.int().positive().parse(ledger.candidateGeneration),
       taskNumberLimit: ledger.taskNumberLimit,
     };
   }
@@ -247,7 +285,7 @@ export async function recoverWorkspace(
       ...current,
       phase: "smoke",
       bindingId: ledger.candidate,
-      recoveryGeneration: z.int().parse(current.recoveryGeneration + 1),
+      recoveryGeneration: z.int().positive().parse(ledger.candidateGeneration),
     });
   }
   if (command.type === "open" && current.phase === "smoke")

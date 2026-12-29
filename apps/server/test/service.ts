@@ -389,6 +389,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
                   ...r2Buckets,
                   FILES: archiveBucket,
                   POINTS: randomUUID(),
+                  AUDIT: randomUUID(),
+                  OPERATORS: randomUUID(),
                   READINESS: randomUUID(),
                 },
                 durableObjects: {

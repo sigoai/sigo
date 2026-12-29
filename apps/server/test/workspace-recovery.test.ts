@@ -28,7 +28,7 @@ afterEach(async () => {
   service = undefined;
 });
 
-test("freezing drains a pinned writer, isolates one Workspace and reconciles a lost switch response", async () => {
+test("freezing drains a pinned writer, isolates one Workspace and refuses an empty candidate", async () => {
   service = await startService();
   const d1 = await service.d1();
   const owner = await createTestAccount(d1);
@@ -53,15 +53,9 @@ test("freezing drains a pinned writer, isolates one Workspace and reconciles a l
   });
   await run({ type: "release", ticket: (writer as { ticket: string }).ticket });
   expect(await run(freeze)).toMatchObject({ phase: "frozen" });
-  const swap = { type: "switch", ...op };
-  await run(swap);
-  const actual = await run({ type: "status" });
-  expect(actual).toMatchObject({
-    phase: "smoke",
-    recoveryGeneration: 2,
-    operationId: op.operationId,
-  });
-  expect(await run(swap)).toEqual(actual);
+  const swap = { type: "switch", expiresAt: Date.now() + 60000, ...op };
+  expect(await run(swap)).toBeNull();
+  expect(await run({ type: "status" })).toMatchObject({ phase: "frozen" });
   expect(await run(admit)).toBeNull();
   await d1
     .prepare(
@@ -156,6 +150,11 @@ test("the replacement branch skips every Task number reserved before the switch"
       body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: generation } }),
     });
   for (const version of [4, 5]) expect((await pull(version)).status).toBe(200);
+  const rpc = async (operation: string, data?: unknown) =>
+    JSON.parse(await grantRpc(d1, id, operation, { subject: JSON.stringify(data) })) as unknown;
+  const point = z
+    .looseObject({ grantHash: z.string(), grants: z.unknown() })
+    .parse(await rpc("capture"));
   const roomPath = collabRoomPath(id, formatTaskDescriptionRoomId("task"));
   const connect = (query = "") =>
     svc.dispatchApi(roomPath + query, {
@@ -168,15 +167,33 @@ test("the replacement branch skips every Task number reserved before the switch"
     webSocket.addEventListener("close", (event) => resolve(event.code)),
   );
   const op = { operationId: crypto.randomUUID(), bindingId: id, recoveryGeneration: 1 };
-  await run({ ...op, type: "freeze" });
-  await run({ ...op, type: "freeze" });
+  const digest = "a".repeat(64);
+  const { grantHash } = z.object({ grantHash: z.string() }).parse(
+    await rpc("repair", {
+      ...op,
+      grantHash: point.grantHash,
+      pointGrantHash: point.grantHash,
+      pointGrants: point.grants,
+      digest,
+    }),
+  );
+  const frozen = await run({ ...op, type: "freeze" });
+  await rpc("rebuild", { point, frozen });
+  await rpc("install", { ...op, grantHash, digest });
   await expect(roomClosed).resolves.toBe(1013);
   const candidate = z
     .object({ bindingId: z.string(), taskNumberLimit: z.int().positive() })
     .parse(await run({ ...op, type: "candidate" }));
-  await run({ ...op, type: "switch" });
+  await run({ ...op, type: "switch", expiresAt: Date.now() + 60000 });
+  const actual = await run({ type: "status" });
+  expect(actual).toMatchObject({
+    phase: "smoke",
+    recoveryGeneration: 2,
+    operationId: op.operationId,
+  });
+  expect(await run({ ...op, type: "switch", expiresAt: Date.now() + 60000 })).toEqual(actual);
   const switched = { ...op, bindingId: candidate.bindingId, recoveryGeneration: 2 };
-  await run({ ...switched, type: "open" });
+  await run({ ...switched, type: "open", expiresAt: Date.now() + 60000 });
   expect((await connect()).status).toBe(426);
   expect((await connect("?collabContract=2&recoveryGeneration=1")).status).toBe(409);
   expect((await connect("?collabContract=1&recoveryGeneration=2")).status).toBe(426);
@@ -200,6 +217,10 @@ test("the replacement branch skips every Task number reserved before the switch"
   });
   expect(await run({ type: "reserve", bindingId: id, minimum: 0 })).toBeNull();
   expect(await run({ ...op, type: "freeze" })).toBeNull();
+  const nextAttempt = { ...switched, operationId: crypto.randomUUID() };
+  await run({ ...nextAttempt, type: "freeze" });
+  await run({ ...nextAttempt, type: "freeze" });
+  expect(await run({ ...nextAttempt, type: "switch", expiresAt: Date.now() + 60000 })).toBeNull();
 });
 
 test("a frozen Workspace rejects grant changes while a control Workspace can change", async () => {
@@ -259,7 +280,13 @@ test("an unresolved admission survives restart without automatic release", async
       ).toMatchObject({ phase: "freezing" });
       expect(await call({ type: "admit", bindingId: id })).toBeNull();
       expect(
-        await call({ type: "switch", bindingId: id, recoveryGeneration: 1, operationId }),
+        await call({
+          type: "switch",
+          expiresAt: Date.now() + 60000,
+          bindingId: id,
+          recoveryGeneration: 1,
+          operationId,
+        }),
       ).toBeNull();
       await expect(grantRpc(d1, id, "rooms")).rejects.toThrow("isolated");
     } finally {

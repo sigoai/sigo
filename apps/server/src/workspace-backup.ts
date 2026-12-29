@@ -38,7 +38,7 @@ const captureSchema = z.strictObject({
   redactedThrough: count.optional(),
   workspaceId: segment,
   bindingId: z.string().min(1),
-  phase: z.literal("open"),
+  phase: z.enum(["open", "frozen"]),
   operationId: z.uuid().nullable(),
   recoveryGeneration: z.int().positive(),
   taskNumberLimit: count,

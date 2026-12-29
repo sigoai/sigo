@@ -113,7 +113,9 @@ it("seals confirmed purges, verifies both archives and retries late writes witho
     expect(await points.head(prefix + "status")).toBeTruthy();
     const command = { operationId: crypto.randomUUID(), bindingId: id, recoveryGeneration: 1 };
     const call = (type: string) =>
-      grantRpc(db, id, "recovery", { subject: JSON.stringify({ ...command, type }) });
+      grantRpc(db, id, "recovery", {
+        subject: JSON.stringify({ ...command, type, expiresAt: Date.now() + 60000 }),
+      });
     await call("freeze");
     await call("freeze");
     expect(await call("candidate")).toContain("~");

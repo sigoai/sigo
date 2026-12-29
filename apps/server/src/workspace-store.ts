@@ -114,7 +114,6 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   private readonly wsRpcHandler: WebSocketRPCHandler<WorkspaceSyncRpcContext>;
   private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
   private permanentlyDeleted = false;
-  private migratedInInstance = false;
 
   protected contentModules(env: WorkspaceStoreBindings): readonly WorkspaceContentModule[] {
     return defaultWorkspaceContentModules(env, this.ctx.id.name);

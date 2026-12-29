@@ -2,7 +2,10 @@ import { parseCollabRoomId } from "@sigo/collab/schema";
 import type { WorkspaceRoomRecord } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import type { RecoveryBindings } from "./workspace-recovery.ts";
+import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
+import { captureRegistry } from "./workspace-grant-repair.ts";
+import { readGrants } from "./workspace-grant-state.ts";
+import { captureRoute, type RecoveryBindings } from "./workspace-recovery.ts";
 
 const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const table = z.object({ name: identifier, rows: z.int().nonnegative() });
@@ -203,4 +206,55 @@ export async function pinRooms(
       return { ...room, ...pinned };
     }),
   );
+}
+
+export async function captureUnderBarrier(
+  storage: DurableObjectStorage,
+  env: RecoveryBindings,
+  log: WorkspaceGrantLog,
+  id: string,
+  deadline: number,
+  fence?: { phase: "frozen" | "smoke"; operationId: string },
+) {
+  const route = await captureRoute(storage, env, id, fence);
+  if (!route) return null;
+  const last = await log.latest(id);
+  if (last?.event !== "commit") return null;
+  const grants = await readGrants(env.DB, id);
+  if (!grants || JSON.stringify(grants) !== last.state) return null;
+  const registry = await captureRegistry(env.DB, id);
+  const pointId = crypto.randomUUID();
+  const capturedAt = Date.now();
+  const store = await env.WORKSPACE_STORE.getByName(route.bindingId).pinRecoverySlice(
+    { pointId, deadline },
+    id,
+    grants.rosterVersion - Number(route.phase === "frozen"),
+  );
+  const routed = new Set(
+    storage.sql
+      .exec<{ room: string }>("SELECT room FROM routed_rooms WHERE binding=?", route.bindingId)
+      .toArray()
+      .map((row) => row.room),
+  );
+  if (Date.now() >= deadline) return null;
+  const rooms = await pinRooms(env, route.bindingId, { pointId, deadline }, store.rooms, routed);
+  if (
+    JSON.stringify(await readGrants(env.DB, id)) !== last.state ||
+    JSON.stringify(await captureRoute(storage, env, id, fence)) !== JSON.stringify(route) ||
+    Date.now() >= deadline
+  )
+    return null;
+  return {
+    ...route,
+    format: 1 as const,
+    tables: store.tables,
+    rooms,
+    pointId,
+    capturedAt,
+    grantHash: last.hash,
+    rosterVersion: grants.rosterVersion,
+    version: grants.version,
+    grants,
+    registry,
+  };
 }

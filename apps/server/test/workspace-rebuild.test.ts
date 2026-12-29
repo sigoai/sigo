@@ -194,12 +194,20 @@ test("installs current grants, clears a demoted assignee and keeps original link
   expect(await rpc("install", { ...command, grantHash, digest: "a".repeat(64) })).toMatchObject({
     grantHash,
   });
-  expect(await rpc("recovery", { ...command, type: "switch" })).toMatchObject({
+  expect(
+    await rpc("recovery", { ...command, type: "switch", expiresAt: Date.now() + 60000 }),
+  ).toMatchObject({
     phase: "smoke",
     bindingId,
   });
   expect(
-    await rpc("recovery", { ...command, type: "open", bindingId, recoveryGeneration: 2 }),
+    await rpc("recovery", {
+      ...command,
+      type: "open",
+      expiresAt: Date.now() + 60000,
+      bindingId,
+      recoveryGeneration: 2,
+    }),
   ).toMatchObject({ phase: "open" });
   const auth = { ...headers(owner.sessionToken), "x-sigo-recovery-generation": "2" };
   const snapshot = async () => {
