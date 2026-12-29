@@ -172,6 +172,8 @@ test("a picture that the owner removes leaves its place with the reason on every
     await page.getByRole("dialog").getByRole("button", { name: "Remove\u2026" }).click();
     const question = page.getByRole("alertdialog", { name: "Remove this picture?" });
     await expect(question).toContainText("Your message stays.");
+    // This browser can be on another computer.
+    await expect(question).not.toContainText("this computer");
     await recordDesignShot(page, { board: "DeskBotChat", state: "pictureRemove", theme: "light" });
     await question.getByRole("button", { name: "Cancel" }).click();
     await expect(question).toBeHidden();
