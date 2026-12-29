@@ -516,7 +516,8 @@ impl RunningDaemon {
 fn resolve_next_executable(next_executable: Option<String>) -> Result<PathBuf, RestartError> {
     match next_executable {
         Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
-        _ => std::env::current_exe().map_err(|err| RestartError::CurrentExecutable(Arc::new(err))),
+        _ => sigo_platform::process::current_executable()
+            .map_err(|err| RestartError::CurrentExecutable(Arc::new(err))),
     }
 }
 

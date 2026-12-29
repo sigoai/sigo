@@ -102,6 +102,17 @@ pub struct HostObservation {
     pub permission: ServicePermission,
 }
 
+/// Why `sigo` does not run in a terminal, for Settings to explain. The installation of the runtime
+/// installs the command too (ADR-0125).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CommandIssue {
+    #[default]
+    None,
+    /// Another program has the name, and Sigo keeps it.
+    Occupied,
+    Missing,
+}
+
 /// Why the last start failed, from the daemon's own health file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StartFailure {
@@ -136,8 +147,10 @@ pub trait HostServicePort: Send + Sync {
     fn restart(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     fn turn_off(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
-    /// Writes the `sigo` command that runs the installed runtime.
-    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
+    /// Installs the `sigo` command alone. Unlike [`Self::update`] it never restarts the service, so
+    /// it does not end a Bot turn.
+    fn install_command(&self) -> BoxFuture<'_, ()>;
+    fn command_issue(&self) -> BoxFuture<'_, CommandIssue>;
     fn start_failure(&self) -> BoxFuture<'_, StartFailure>;
 }
 
@@ -167,6 +180,7 @@ pub struct HostServiceStore {
     commands: mpsc::Sender<Command>,
     state: watch::Receiver<HostService>,
     restarts: watch::Receiver<bool>,
+    command_issue: watch::Receiver<CommandIssue>,
     port: Arc<dyn HostServicePort>,
 }
 
@@ -179,6 +193,7 @@ pub struct HostServiceTask {
     lost_at_ms: Option<i64>,
     state: watch::Sender<HostService>,
     restarts: watch::Sender<bool>,
+    command_issue: watch::Sender<CommandIssue>,
 }
 
 impl HostServiceStore {
@@ -186,6 +201,7 @@ impl HostServiceStore {
         let (commands, inbox) = mpsc::channel(8);
         let (state, snapshot) = watch::channel(HostService::default());
         let (restarts, restart_state) = watch::channel(false);
+        let (command_issue, issue) = watch::channel(CommandIssue::default());
         let task = HostServiceTask {
             commands: inbox,
             port: Arc::clone(&port),
@@ -194,12 +210,14 @@ impl HostServiceStore {
             lost_at_ms: None,
             state,
             restarts,
+            command_issue,
         };
         (
             Self {
                 commands,
                 state: snapshot,
                 restarts: restart_state,
+                command_issue: issue,
                 port,
             },
             task,
@@ -224,6 +242,16 @@ impl HostServiceStore {
     #[must_use]
     pub fn subscribe_restarts(&self) -> watch::Receiver<bool> {
         self.restarts.clone()
+    }
+
+    #[must_use]
+    pub fn command_issue(&self) -> CommandIssue {
+        *self.command_issue.borrow()
+    }
+
+    #[must_use]
+    pub fn subscribe_command_issue(&self) -> watch::Receiver<CommandIssue> {
+        self.command_issue.clone()
     }
 
     async fn request(&self, request: Request) -> Result<(), UpdateFailure> {
@@ -267,8 +295,9 @@ impl HostServiceStore {
         self.request(Request::Remove).await
     }
 
-    pub async fn install_command(&self) -> Result<(), UpdateFailure> {
-        self.request(Request::InstallCommand).await
+    /// `Try again` of the command. What still stands in the way is in [`Self::command_issue`].
+    pub async fn install_command(&self) {
+        let _ = self.request(Request::InstallCommand).await;
     }
 
     pub async fn look_again(&self) {
@@ -306,9 +335,13 @@ impl HostServiceTask {
                 command = self.commands.recv() => {
                     let Some(command) = command else { return; };
                     let result = self.apply(command.request).await;
+                    self.look_at_command().await;
                     let _ = command.reply.send(result);
                 }
-                () = port.idle(), if self.waiting_for_idle => self.update_when_idle().await,
+                () = port.idle(), if self.waiting_for_idle => {
+                    self.update_when_idle().await;
+                    self.look_at_command().await;
+                }
             }
         }
     }
@@ -321,7 +354,7 @@ impl HostServiceTask {
             Request::TurnOn => return self.turn_on().await,
             Request::TurnOff => return self.turn_off().await,
             Request::Remove => return self.remove().await,
-            Request::InstallCommand => return self.port.install_command().await,
+            Request::InstallCommand => self.port.install_command().await,
             Request::Look => self.look(self.known_failure()).await,
             Request::LostSince(at) => self.set_lost_since(at),
             #[cfg(test)]
@@ -335,6 +368,12 @@ impl HostServiceTask {
 
     fn current(&self) -> HostService {
         self.state.borrow().clone()
+    }
+
+    async fn look_at_command(&self) {
+        let next = self.port.command_issue().await;
+        self.command_issue
+            .send_if_modified(|issue| std::mem::replace(issue, next) != next);
     }
 
     /// Announces a planned restart until the guard drops.

@@ -1,16 +1,14 @@
-//! Native menu and alert probe for `automation` builds (`SIGO-1103`).
+//! Native menu probe for `automation` builds (`SIGO-1103`).
 //!
 //! Records the most recently opened popup menu model from TSX (`Menu.ts`) and lets the
 //! `sigo.automation.v1` JSON-RPC seam inspect it (`test.menu.snapshot`) and trigger an item
-//! callback by id (`test.menu.select`). It also lists the native alerts (`test.alert.list`), which
-//! AppKit draws outside the app's own tree.
+//! callback by id (`test.menu.select`).
 
 pub use crate::bindings::menu_probe::snapshot::{
     MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
-use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::binding_id::JsId;
@@ -51,17 +49,9 @@ pub fn shared() -> &'static MenuProbeController {
     SHARED_MENU_PROBE.get_or_init(MenuProbeController::new)
 }
 
-/// Text of a native alert that Sigo showed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AlertRecord {
-    pub title: String,
-    pub description: String,
-}
-
 struct MenuProbeInner {
     snapshot: MenuProbeSnapshot,
     selection_revision: u64,
-    alerts: Vec<AlertRecord>,
 }
 
 /// Thread-safe menu probe shared between `SigoMenuProbe` JS bindings and `sigo.automation.v1`.
@@ -85,7 +75,6 @@ impl MenuProbeController {
             inner: Arc::new(Mutex::new(MenuProbeInner {
                 snapshot: MenuProbeSnapshot::default(),
                 selection_revision: 0,
-                alerts: Vec::new(),
             })),
             selection_tx,
         }
@@ -126,19 +115,6 @@ impl MenuProbeController {
         let mut guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
         guard.snapshot.open = false;
         Ok(guard.snapshot.clone())
-    }
-
-    /// Records a native alert as it is shown.
-    pub fn record_alert(&self, title: String, description: String) -> Result<(), ShellError> {
-        let mut guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
-        guard.alerts.push(AlertRecord { title, description });
-        Ok(())
-    }
-
-    /// Returns every recorded alert, oldest first.
-    pub fn alerts(&self) -> Result<Vec<AlertRecord>, ShellError> {
-        let guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(guard.alerts.clone())
     }
 
     /// Selects an enabled item by `item_id` from the last recorded popup menu model.

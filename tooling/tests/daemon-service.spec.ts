@@ -3,6 +3,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -40,8 +41,8 @@ function legacyServiceDir(home: string): { dir: string; ext: string } {
     : { dir: join(home, ".config", "systemd", "user"), ext: ".service" };
 }
 
-test("the installed shim follows current and preserves arguments and exit status", () => {
-  const home = mkdtempSync(join(tmpdir(), "sigo-shim-"));
+test("the installed command follows current and preserves arguments and exit status", () => {
+  const home = mkdtempSync(join(tmpdir(), "sigo-command-"));
   const binDir = join(home, "bin");
   try {
     const bootstrap = runSigoCapture(
@@ -51,11 +52,11 @@ test("the installed shim follows current and preserves arguments and exit status
         SIGO_STATE_DIR: join(home, "state"),
         SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
       },
-      ["update", "--bootstrap", "--install-command", "--bin-dir", binDir],
+      ["update", "--bootstrap", "--bin-dir", binDir],
     );
     expect(bootstrap.code, bootstrap.output).toBe(0);
-    const shim = join(binDir, "sigo");
-    expect(existsSync(shim)).toBe(true);
+    const command = join(binDir, "sigo");
+    expect(lstatSync(command).isSymbolicLink()).toBe(true);
 
     const root = join(home, ".sigo-host", "runtime");
     rmSync(root, { recursive: true, force: true });
@@ -71,9 +72,8 @@ test("the installed shim follows current and preserves arguments and exit status
     }
     const current = join(root, "current");
     const invoke = (...args: string[]) =>
-      spawnSync(shim, args, { env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" });
+      spawnSync(command, args, { env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" });
 
-    expect(invoke().status).toBe(1);
     symlinkSync("versions/1.0.0", current);
     expect(invoke("arg with spaces", "--json")).toMatchObject({
       status: 0,
@@ -82,13 +82,6 @@ test("the installed shim follows current and preserves arguments and exit status
     rmSync(current);
     symlinkSync("versions/2.0.0", current);
     expect(invoke()).toMatchObject({ status: 7, stdout: "2.0.0\n" });
-    rmSync(current);
-    symlinkSync("../outside", current);
-    mkdirSync(join(home, ".sigo-host", "outside"), { recursive: true });
-    expect(invoke()).toMatchObject({
-      status: 1,
-      stderr: expect.stringContaining("sigo update"),
-    });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -168,13 +161,7 @@ test("Rust cutover install idempotently unregisters legacy sh.sigo.daemon.* serv
     }
 
     // First cutover bootstrap removes the legacy service and prints re-link / re-approve guidance.
-    const first = runSigoCapture(env, [
-      "update",
-      "--bootstrap",
-      "--install-command",
-      "--bin-dir",
-      binDir,
-    ]);
+    const first = runSigoCapture(env, ["update", "--bootstrap", "--bin-dir", binDir]);
     expect(first.code, first.output).toBe(0);
     expect(existsSync(legacyFile)).toBe(false);
     if (legacyWantsLink) expect(existsSync(legacyWantsLink)).toBe(false);
@@ -246,6 +233,7 @@ test("bootstrap owns the launchd service, replaces other holders, and respects a
   const env = {
     PATH: process.env.PATH,
     HOME: home,
+    SHELL: "/bin/bash",
     SIGO_STATE_DIR: state,
     SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
     SIGO_BOOTSTRAP_SERVICE: "1",
@@ -288,6 +276,13 @@ test("bootstrap owns the launchd service, replaces other holders, and respects a
     expect(first.code, first.output).toBe(0);
     expect(first.stages).toContain("starting");
     expect(first.last).toMatchObject({ type: "runtime_update", active: true, service: "running" });
+    // A new terminal has the command without a step for the person (ADR-0125).
+    const terminal = spawnSync("/bin/bash", ["-l", "-c", "command -v sigo && sigo version"], {
+      env: { HOME: home, PATH: "/usr/bin:/bin" },
+      encoding: "utf8",
+    });
+    expect(terminal.stdout.split("\n")[0]).toBe(join(home, ".local", "bin", "sigo"));
+    expect(terminal.status, terminal.stderr).toBe(0);
     const running = service("status");
     expect(running).toMatchObject({ installed: true, state: "running" });
     expect(running.pid).toBeGreaterThan(0);

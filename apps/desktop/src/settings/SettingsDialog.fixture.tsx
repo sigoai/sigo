@@ -2,6 +2,7 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
   AccountSnapshot,
+  CommandIssue,
   ComputerSnapshot,
   ComputersSnapshot,
   LayoutShellSnapshot,
@@ -38,7 +39,14 @@ export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { platform: "desktop", view: "default" },
   { platform: "desktop", view: "degraded" },
+  { platform: "desktop", view: "commandTaken" },
+  { platform: "desktop", view: "commandMissing" },
 ] as const;
+
+const COMMAND_ISSUES: Readonly<Record<string, CommandIssue>> = {
+  commandTaken: "occupied",
+  commandMissing: "missing",
+};
 
 async function readBoot() {
   try {
@@ -51,6 +59,7 @@ async function readBoot() {
         signedIn: true,
         degraded: false,
         loginItemIssue: "none" as const,
+        commandIssue: "none" as const,
         theme,
       };
     }
@@ -62,6 +71,7 @@ async function readBoot() {
       signedIn,
       degraded: parsed["view"] === "degraded",
       loginItemIssue: (parsed["loginItemIssue"] ?? "none") as LoginItemIssue,
+      commandIssue: COMMAND_ISSUES[String(parsed["view"])] ?? ("none" as const),
       theme,
     };
   } catch {
@@ -70,6 +80,7 @@ async function readBoot() {
       signedIn: true,
       degraded: false,
       loginItemIssue: "none" as const,
+      commandIssue: "none" as const,
       theme: "dark" as const,
     };
   }
@@ -86,6 +97,7 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
+  commandIssue: boot.commandIssue,
   login: { ...makeFixtureComputerSnapshot().login, loginItemIssue: boot.loginItemIssue },
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",

@@ -701,7 +701,7 @@ pub async fn run_start(
         )
     })?;
     let command = ReportCommand {
-        program: std::env::current_exe()
+        program: sigo_platform::process::current_executable()
             .map_err(|_| {
                 CliError::new(
                     ErrorCode::Failed,

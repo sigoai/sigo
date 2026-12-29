@@ -1230,14 +1230,7 @@ async fn service_failures() {
             fixture.run("unreachable / update", &["update", "--json"], ""),
             fixture.run(
                 "relative bin dir / update",
-                &[
-                    "update",
-                    "--bootstrap",
-                    "--install-command",
-                    "--bin-dir",
-                    "relative",
-                    "--json",
-                ],
+                &["update", "--bootstrap", "--bin-dir", "relative", "--json"],
                 "",
             ),
         ]

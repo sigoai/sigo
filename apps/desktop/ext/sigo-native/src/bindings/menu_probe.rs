@@ -31,15 +31,6 @@ impl SigoMenuProbe {
         }
     }
 
-    /// Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it.
-    pub fn record_alert(title: String, description: String) -> Result<(), ShellError> {
-        #[cfg(feature = "automation")]
-        menu_probe::shared().record_alert(title, description)?;
-        #[cfg(not(feature = "automation"))]
-        drop((title, description));
-        Ok(())
-    }
-
     /// Marks the active popup menu closed while preserving its recorded model.
     pub fn mark_closed() -> Result<(), ShellError> {
         #[cfg(feature = "automation")]

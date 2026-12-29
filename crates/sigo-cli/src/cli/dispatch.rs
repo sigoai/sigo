@@ -122,11 +122,10 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
         },
         Command::Update {
             bootstrap,
-            install_command,
             bin_dir,
             computer,
         } => {
-            return update::run_update(bootstrap, install_command, bin_dir, computer, output).await;
+            return update::run_update(bootstrap, bin_dir, computer, output).await;
         }
         Command::Terminal { command } => {
             return match command {

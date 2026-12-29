@@ -442,7 +442,7 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&state_dir).unwrap();
 
-    // 1. `--bin-dir` without `--install-command` -> usage exit code 2.
+    // 1. `--bin-dir` without `--bootstrap` -> usage exit code 2.
     let usage = Command::new(sigo_exe())
         .args(["update", "--bin-dir", bin_dir.to_str().unwrap()])
         .env("HOME", &home)
@@ -450,9 +450,7 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
         .output()
         .unwrap();
     assert_eq!(usage.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&usage.stderr).contains("--bin-dir requires --install-command")
-    );
+    assert!(String::from_utf8_lossy(&usage.stderr).contains("--bin-dir requires --bootstrap"));
 
     // 2. Unsigned dev build without loopback feed config -> clean failure.
     let no_key = Command::new(sigo_exe())
@@ -466,12 +464,11 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
     assert_eq!(no_key.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&no_key.stdout).contains("no release signing key"));
 
-    // 3. `--bootstrap --install-command --bin-dir` seeds runtime store at 1.0.0 and installs shim.
+    // 3. `--bootstrap --bin-dir` seeds the runtime store at 1.0.0 and installs the command.
     let boot = Command::new(sigo_exe())
         .args([
             "update",
             "--bootstrap",
-            "--install-command",
             "--bin-dir",
             bin_dir.to_str().unwrap(),
             "--json",
@@ -505,17 +502,38 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
     assert_eq!(boot_json["type"], "runtime_update");
     assert_eq!(boot_json["version"], "1.0.0");
     assert_eq!(boot_json["changed"], true);
-    let shim_path = bin_dir.join("sigo");
-    assert_eq!(boot_json["commandPath"], shim_path.to_str().unwrap());
+    let command_path = bin_dir.join("sigo");
+    assert_eq!(
+        boot_json["command"],
+        serde_json::json!({ "outcome": "installed", "path": command_path })
+    );
+    // An unsigned build touches no other directory.
+    assert!(!home.join(".local").exists());
 
-    // Execute installed shim and verify it runs the staged binary!
-    let shim_ver = Command::new(&shim_path)
+    // Execute the installed command and verify that it runs the staged binary!
+    let command_version = Command::new(&command_path)
         .args(["version", "--json"])
         .env("HOME", &home)
         .env("SIGO_STATE_DIR", &state_dir)
         .output()
         .unwrap();
-    assert_eq!(shim_ver.status.code(), Some(0));
+    assert_eq!(command_version.status.code(), Some(0));
+
+    // The updater finds its own file also when the symlink started it.
+    let again = Command::new(&command_path)
+        .args(["update", "--bootstrap", "--bin-dir"])
+        .arg(&bin_dir)
+        .env("HOME", &home)
+        .env("SIGO_STATE_DIR", &state_dir)
+        .env("SIGO_RUNTIME_RELEASE_VERSION", "1.0.0")
+        .output()
+        .unwrap();
+    assert_eq!(
+        again.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
 
     // Refuses to clobber a different command at another bin dir.
     let busy_bin = root.path().join("busy-bin");
@@ -525,7 +543,6 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
         .args([
             "update",
             "--bootstrap",
-            "--install-command",
             "--bin-dir",
             busy_bin.to_str().unwrap(),
         ])
@@ -534,8 +551,13 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
         .env("SIGO_RUNTIME_RELEASE_VERSION", "1.0.0")
         .output()
         .unwrap();
-    assert_eq!(clobber.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&clobber.stderr).contains("different command already exists"));
+    // The runtime is installed, and the output says what is in the way.
+    assert_eq!(clobber.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&clobber.stdout).contains("another program is at"));
+    assert_eq!(
+        fs::read_to_string(busy_bin.join("sigo")).unwrap(),
+        "#!/bin/sh\necho other\n"
+    );
 
     // Start local loopback signed release feed.
     let feed = MockFeedServer::start().await;
@@ -708,16 +730,17 @@ async fn signed_update_enforces_signature_expiry_digest_downgrade_extraction_and
     );
     assert!(store.join("versions/1.2.0/web/index.html").is_file());
 
-    // Running shim now resolves 1.2.0!
-    let shim_v120 = Command::new(&shim_path)
+    // The command now runs 1.2.0!
+    let command_v120 = Command::new(&command_path)
         .args(["version", "--json"])
         .env("HOME", &home)
         .env("SIGO_STATE_DIR", &state_dir)
         .output()
         .unwrap();
-    assert_eq!(shim_v120.status.code(), Some(0));
-    let shim_v120_json: serde_json::Value = serde_json::from_slice(&shim_v120.stdout).unwrap();
-    assert_eq!(shim_v120_json["version"], "1.2.0");
+    assert_eq!(command_v120.status.code(), Some(0));
+    let command_v120_json: serde_json::Value =
+        serde_json::from_slice(&command_v120.stdout).unwrap();
+    assert_eq!(command_v120_json["version"], "1.2.0");
 
     // 10. Reject downgrade (validly signed 1.1.0 when 1.2.0 is installed)!
     let v110_exe = root.path().join("wrapper-1.1.0.sh");

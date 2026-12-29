@@ -148,6 +148,13 @@ body{margin:0}
           <sc-if value="{{updateUnsynced}}" hint-placeholder-val="{{ true }}">
             <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Waits until 3 changes are synced</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn">Install anyway</button></div>
           </sc-if>
+          <!-- Sigo installs its command by itself. Only a command that is not there has a row: what is in the way, and one step (ADR-0125) -->
+          <sc-if value="{{commandTaken}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">The sigo command is not installed<span class="set-sub">Another program named sigo is in ~/.local/bin. Move it, then try again.</span></span><button type="button" class="set-btn fix">Try again</button></div>
+          </sc-if>
+          <sc-if value="{{commandMissing}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">The sigo command is not installed<span class="set-sub">Check that Sigo can write to ~/.local/bin, then try again.</span></span><button type="button" class="set-btn fix">Try again</button></div>
+          </sc-if>
           <button type="button" class="set-row go" aria-expanded="{{advancedOpen}}"><span class="set-text">Advanced</span><span class="set-chev" style="transform: rotate({{advancedTurn}}deg)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></button>
           <sc-if value="{{advanced}}" hint-placeholder-val="{{ true }}">
             <div class="set-row"><span class="set-text"><label for="auto-update">Download updates automatically</label></span><button type="button" id="auto-update" class="set-sw" role="switch" aria-checked="true"></button></div>
@@ -173,7 +180,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","updateUnsynced","updateCurrent","updateChecking","updateDownloading","updateFailed","notificationsOff","attention","degraded","removeConfirm","neverAsks"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","updateUnsynced","updateCurrent","updateChecking","updateDownloading","updateFailed","notificationsOff","attention","degraded","removeConfirm","neverAsks","commandTaken","commandMissing"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -185,6 +192,7 @@ class Component extends DCLogic {
       asks: String(view !== 'neverAsks'), canNotify: view !== 'notificationsOff', noNotify: view === 'notificationsOff',
       upToDate: !view.startsWith('update'), updateReady: view === 'updateReady', updateUnsynced: view === 'updateUnsynced', updateCurrent: view === 'updateCurrent',
       updateChecking: view === 'updateChecking', updateDownloading: view === 'updateDownloading', updateFailed: view === 'updateFailed',
+      commandTaken: view === 'commandTaken', commandMissing: view === 'commandMissing',
       advanced, advancedOpen: String(advanced), advancedTurn: advanced ? 90 : 0,
       coreOk: view !== 'attention', coreDown: view === 'attention', removing: view === 'removeConfirm'
     };

@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { readlinkSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect, test as base } from "@playwright/test";
 
@@ -88,6 +90,10 @@ async function expectUpgraded(computer: OlderComputer, runtimes: GateRuntimes, r
   await waitForProcessesExit([replaced], "replaced Host daemon");
   expect(await servingPid(computer, true)).not.toBe(replaced);
   expect(computer.selectedRuntime()).toBe(runtimes.candidate.version);
+  // The command comes with the runtime, without a step for the person (ADR-0125).
+  expect(readlinkSync(join(computer.home, ".local", "bin", "sigo"))).toBe(
+    join(computer.home, ".sigo-host", "runtime", "current", "sigo"),
+  );
 }
 
 async function expectTerminalsUntouched(computer: OlderComputer) {

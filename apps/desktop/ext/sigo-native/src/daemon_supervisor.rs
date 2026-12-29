@@ -13,7 +13,6 @@ use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
 use crate::workbench::WorkbenchManager;
-use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
 use sigo_desktop_supervisor::host_service_port::SystemHostService;
 use sigo_desktop_supervisor::supervisor::{Action, Snapshot, Supervisor, SupervisorError};
@@ -30,14 +29,6 @@ mod login;
 mod port;
 
 const UNREACHABLE_DELAY: Duration = Duration::from_secs(30);
-
-/// Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to
-/// the log only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum InstallCommandOutcome {
-    Installed,
-    Failed,
-}
 
 /// Process inventory exposed via `daemon.processInfo` for `DF-08` clean teardown checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,20 +317,8 @@ impl ComputerController {
         self.supervisor.action(Action::TryAgain).await.into()
     }
 
-    /// Whether this app ships a runtime to install. Development builds may have none.
-    pub fn can_install_sigo_command(&self) -> bool {
-        self.workbench.bundled_runtime().is_present()
-    }
-
-    /// Installs `~/.local/bin/sigo`, which runs the installed runtime.
-    pub async fn install_sigo_command(&self) -> InstallCommandOutcome {
-        match self.service.install_command().await {
-            Ok(()) => InstallCommandOutcome::Installed,
-            Err(error) => {
-                tracing::warn!(?error, "could not install the sigo command");
-                InstallCommandOutcome::Failed
-            }
-        }
+    pub async fn install_command(&self) -> ComputerSnapshot {
+        self.supervisor.action(Action::InstallCommand).await.into()
     }
 
     /// Handles a tray item click by its label or id.

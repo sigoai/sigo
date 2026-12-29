@@ -14,8 +14,8 @@ use sigo_environment_client::{
 use sigo_host_state::{StartupHealth, installed_state_dir, read_startup_health};
 pub use sigo_os_service::ServiceError;
 use sigo_os_service::{
-    ServiceController, ServiceState, ServiceStatus, daemon_registration, install_command_shim,
-    installed_runtime_version,
+    CommandState, ServiceController, ServiceState, ServiceStatus, SigoCommand, daemon_registration,
+    install_command, installed_runtime_version, remove_command,
 };
 use sigo_types::BoxFuture;
 use sigo_types::update_lines::{UpdateErrorCode, UpdateLine};
@@ -25,7 +25,7 @@ use tokio::time::Instant;
 
 use crate::bundled_runtime::{BUILD, Build, BundledRuntime, VerifiedRuntime};
 use crate::host_service::{
-    HostObservation, HostServicePort, ServicePermission, StartFailure, UpdateFailure,
+    CommandIssue, HostObservation, HostServicePort, ServicePermission, StartFailure, UpdateFailure,
 };
 use sigo_platform::worker::OwnedWorker as Worker;
 use tokio::sync::watch;
@@ -299,17 +299,25 @@ fn read_status(status: &ServiceStatus, serving_pid: Option<u64>) -> (ServicePerm
     (permission_of(status.state), owned)
 }
 
-/// Writes `~/.local/bin/sigo`. The command runs whatever runtime is installed, so this touches
-/// neither the runtime store nor the service, and any build may do it.
-fn install_command(home: &Path) -> Result<(), UpdateFailure> {
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+}
+
+fn look_at_command(home: &Path) -> CommandIssue {
     if installed_runtime_version(home).is_none() {
-        return Err(UpdateFailure::Failed {
-            details: String::from("No Sigo runtime is installed."),
-        });
+        return CommandIssue::None;
     }
-    install_command_shim(&home.join(".local").join("bin"))
-        .map(drop)
-        .map_err(|error| failure(&error))
+    match SigoCommand::of_home(home).state() {
+        Ok(CommandState::Installed) => CommandIssue::None,
+        Ok(CommandState::Occupied) => CommandIssue::Occupied,
+        Ok(CommandState::Outdated | CommandState::Missing) => CommandIssue::Missing,
+        Err(error) => {
+            tracing::warn!(%error, "could not look at the sigo command");
+            CommandIssue::Missing
+        }
+    }
 }
 
 #[expect(
@@ -421,23 +429,55 @@ impl HostServicePort for SystemHostService {
 
     fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
-            if self.manages() && self.service(|service| service.status()).await?.installed {
+            if !self.manages() {
+                return Ok(());
+            }
+            // First, so that a failure leaves a service that still runs and can be removed again.
+            self.os
+                .run(|| home_dir().map_or(Ok(()), |home| remove_command(&home)))
+                .await
+                .map_err(|error| failure(&error))?
+                .map_err(|error| UpdateFailure::Failed {
+                    details: format!(
+                        "Could not remove the sigo command: {error}. Delete ~/.local/bin/sigo, then try again."
+                    ),
+                })?;
+            if self.service(|service| service.status()).await?.installed {
                 self.service(|service| service.uninstall()).await?;
             }
             Ok(())
         })
     }
 
-    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
+    fn install_command(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
-            self.os
-                .run(|| {
-                    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-                    let home = home.ok_or_else(|| failure(&"HOME is not set."))?;
-                    install_command(Path::new(&home))
-                })
+            if !self.manages() {
+                return;
+            }
+            let installed = self
+                .os
+                .run(|| install_command(&home_dir()?))
                 .await
-                .map_err(|error| failure(&error))?
+                .map_err(|error| error.to_string());
+            tracing::info!(?installed, "installed the sigo command");
+        })
+    }
+
+    fn command_issue(&self) -> BoxFuture<'_, CommandIssue> {
+        Box::pin(async {
+            if !self.manages() {
+                return CommandIssue::None;
+            }
+            let look = || home_dir().map_or(CommandIssue::None, |home| look_at_command(&home));
+            let issue = self.os.run(look).await.unwrap_or_default();
+            if issue == CommandIssue::None {
+                return issue;
+            }
+            // `Remove Sigo` takes the command away on purpose.
+            match self.service(|service| service.status()).await {
+                Ok(status) if !status.installed => CommandIssue::None,
+                _ => issue,
+            }
         })
     }
 
