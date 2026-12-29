@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::records::{BotDocument, BotSummary};
+use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
@@ -16,7 +16,9 @@ use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
 use crate::turns::store::TurnStore;
-use crate::turns::{StreamEventEnvelope, bot_document_to_json, bot_summary_to_json};
+use crate::turns::{
+    StreamEventEnvelope, bot_document_to_json, bot_item_to_json, bot_summary_to_json,
+};
 
 pub(crate) struct BotCore {
     pub environment_id: EnvironmentId,
@@ -121,6 +123,22 @@ impl BotCore {
                 event_json,
             });
         }
+    }
+
+    /// A new item, or one that changed: a client replaces the one with its id.
+    pub(crate) fn emit_conversation_item(&self, item: &BotConversationItem) {
+        let rev = self.next_revision();
+        self.emit_event(
+            "conversation_item",
+            rev,
+            Some(&item.bot_id),
+            &serde_json::json!({
+                "kind": "conversation_item",
+                "revision": rev,
+                "botId": item.bot_id,
+                "item": bot_item_to_json(item),
+            }),
+        );
     }
 
     pub(crate) async fn emit_bots_updated(&self) {

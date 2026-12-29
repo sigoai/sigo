@@ -1,8 +1,9 @@
 use sigo_protocol::bots::v1 as wire;
 use sigo_protocol::bots::v1::put_bot_attachment_request::Target;
+use sigo_protocol::bots::v1::remove_bot_attachment_request;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, ConversationId, IdError};
+use sigo_types::id::{AttachmentId, BotId, ConversationId, IdError};
 
 use super::{
     Attachment, AttachmentBytes, AttachmentError, AttachmentKind, RemovedReason, SkippedAttachment,
@@ -16,8 +17,14 @@ fn invalid(message: &'static str) -> Trailer {
 }
 
 fn trailer(error: AttachmentError) -> Trailer {
-    if let AttachmentError::NotSaved(source) = &error {
-        tracing::warn!(error = %source, "An attachment could not be saved");
+    match &error {
+        AttachmentError::NotSaved(source) => {
+            tracing::warn!(error = %source, "An attachment could not be saved");
+        }
+        AttachmentError::NotDeleted(source) => {
+            tracing::warn!(error = %source, "A removed attachment could not be deleted");
+        }
+        _ => {}
     }
     error.into_domain_error().into()
 }
@@ -90,12 +97,29 @@ impl BotsServiceState {
         Ok(wire::ReadBotAttachmentResponse { data, media_type })
     }
 
-    /// SIGO-1503 removes one, SIGO-1512 ends a move.
-    pub fn remove_attachment(
+    /// SIGO-1512 ends a move.
+    pub async fn remove_attachment(
         &self,
-        _request: &wire::RemoveBotAttachmentRequest,
+        request: wire::RemoveBotAttachmentRequest,
     ) -> Result<wire::RemoveBotAttachmentResponse, Trailer> {
-        Err(not_yet("Sigo cannot remove attachments yet."))
+        let one = match request.target {
+            Some(remove_bot_attachment_request::Target::One(one)) => one,
+            Some(remove_bot_attachment_request::Target::RestOfMove(_)) => {
+                return Err(not_yet("Sigo cannot carry over attachments yet."));
+            }
+            None => return Err(invalid("Say which attachment to remove.")),
+        };
+        let (bot, id): (BotId, AttachmentId) = (id(&request.bot_id)?, id(&one.attachment_id)?);
+        let conversation = self::id(&one.conversation_id)?;
+        let removed = self.core.attachments.remove(&bot, &conversation, &id).await;
+        let Some(item) = removed.map_err(trailer)? else {
+            return Ok(wire::RemoveBotAttachmentResponse::default());
+        };
+        self.core.emit_conversation_item(&item);
+        let record = item.attachments.into_iter().find(|one| one.id == id);
+        Ok(wire::RemoveBotAttachmentResponse {
+            attachments: record.into_iter().map(Into::into).collect(),
+        })
     }
 }
 

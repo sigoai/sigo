@@ -278,6 +278,7 @@ export {
   type BotAttachmentData,
   type PutBotAttachmentRequest,
   type ReadBotAttachmentRequest,
+  type RemoveBotAttachmentRequest,
   type StopBotTurnRequest,
   type StopBotTurnResponse,
   truncatePreview,
