@@ -299,9 +299,10 @@ fn direct(event: MessageEvent) -> Option<Received> {
         message: message.id.clone(),
     });
     // Every message of a thread has a parent, so inside of one Lark does not tell a quote from a
-    // message that only goes on (Orca, `src/main/lark/lark-quoted-message.ts`).
-    let quoted = match topic {
-        Some(_) => None,
+    // message that only goes on (Orca, `src/main/lark/lark-quoted-message.ts`). What a thread is
+    // under is what its owner answered, so each message in it quotes the message at the top.
+    let quoted = match &topic {
+        Some(topic) => Some(MessageId::new(topic.thread.as_ref())).filter(|top| *top != message.id),
         None => message.parent_id,
     };
     let said = match said {

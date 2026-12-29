@@ -160,6 +160,26 @@ async fn a_reply_in_a_thread_is_read_back_into_the_conversation_of_its_topic() {
 }
 
 #[tokio::test]
+async fn a_reply_in_a_thread_under_a_message_of_the_bot_is_read_back_into_its_conversation() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say("om_1", OWNER, "Is it up?").await;
+    let answer = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+    paired.away().await;
+    let reply = listed("om_2", OWNER, "Since when?", PAIRED + 1);
+    app.keep(in_thread(reply, &answer)).await;
+    app.set_reachable(true).await;
+    // It goes where the message at the top came from, as its event would have.
+    paired.has_heard(&["Is it up?", "Since when?"]).await;
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!(sent[2].thread.as_deref(), Some(answer.as_str()));
+    assert_eq!(sent[2].answers.as_deref(), Some("om_2"));
+    assert_eq!(paired.topics().await.len(), 0);
+    paired.end().await;
+}
+
+#[tokio::test]
 async fn an_app_that_may_not_read_messages_goes_on_with_what_lark_sends() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();

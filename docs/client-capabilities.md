@@ -74,7 +74,7 @@ Open a Routine in Bot settings to see what starts it, its instructions and what 
 
 On a phone, open the Bot's Settings and choose Routines. A report notification opens the conversation for that start. A phone has no Routine editor. While the computer is offline, switching, starting and replying are unavailable. Nothing is queued.
 
-In a paired Telegram or Lark direct chat, quote the report to reply in its Routine conversation. A message that quotes no message of the Bot goes to Main, or on Lark, when it is in a topic, to the Side conversation of that topic. A quiet hit stays in the history and sends no notification.
+In a paired Telegram or Lark direct chat, quote the report to reply in its Routine conversation. On Lark a thread under the report does the same, and the answer is in that thread. A message that quotes no message of the Bot goes to Main, or on Lark, when it is in a topic under a message of the owner, to the Side conversation of that topic. A quiet hit stays in the history and sends no notification.
 
 Opening the conversation marks its report as read. A report link in Main stays out of the Bot's model context. A reply keeps the original permissions, so a Webhook without a verified signature can still only propose a Task. Conversations with an owner reply stay available beyond the latest 100 starts until the Routine is deleted.
 

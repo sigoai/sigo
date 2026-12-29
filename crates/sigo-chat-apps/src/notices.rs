@@ -269,7 +269,8 @@ impl Context {
                         .await?
             };
             if lost {
-                self.point_to_sigo(connection, event, owner, None).await?;
+                self.point_to_sigo(connection, (event, words), owner, None)
+                    .await?;
             }
             return Ok(lost);
         };
@@ -290,7 +291,8 @@ impl Context {
             }
             Answer::Declined if verified => {
                 let link = self.host.decision_link(&connection.bot, &sent.card).await;
-                self.point_to_sigo(connection, event, owner, link).await?;
+                self.point_to_sigo(connection, (event, words), owner, link)
+                    .await?;
             }
             Answer::Taken { turn: None } | Answer::Declined => {
                 self.store.finish(&connection.id, event).await?;
@@ -299,18 +301,20 @@ impl Context {
         Ok(true)
     }
 
+    /// Says where the decision is taken, in the place where the owner wrote.
     async fn point_to_sigo(
         &self,
         connection: &Connection,
-        event: &EventId,
+        (event, words): (&EventId, &Words),
         owner: &Owner,
         link: Option<String>,
     ) -> Result<()> {
         let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
         let part = connection.platform.plain(&text);
         let key = SendKey::line(event);
+        let topic = words.topic.as_ref();
         let _sent = self
-            .send_direct(connection, &owner.chat, None, &part, &key)
+            .send_direct(connection, &owner.chat, topic, &part, &key)
             .await?;
         self.store.finish(&connection.id, event).await
     }

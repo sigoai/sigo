@@ -173,6 +173,8 @@ struct State {
     messages: Vec<Sent>,
     /// What people wrote, as Lark lists it.
     history: Vec<Value>,
+    /// The thread under each message that has one, by the id of that message.
+    threads: std::collections::HashMap<String, Value>,
     /// What people wrote in groups, each with the message that its thread is under.
     in_groups: Vec<(Value, Option<String>)>,
     /// What the groups are called.
@@ -232,6 +234,7 @@ impl FakeLark {
                 hanging: Vec::new(),
                 messages: Vec::new(),
                 history: Vec::new(),
+                threads: std::collections::HashMap::new(),
                 in_groups: Vec::new(),
                 groups: Vec::new(),
                 without_threads: Vec::new(),
@@ -500,14 +503,6 @@ impl FakeLark {
     pub async fn say_in_topic(&self, message: &str, person: &str, text: &str, top: &str) -> String {
         let listed = in_thread(listed(message, person, text, 1_800_000_000_000), top);
         self.keep(listed).await;
-        {
-            // From its first reply on, Lark lists the message at the top with the thread.
-            let mut state = self.api.state.lock().await;
-            let mut kept = state.history.iter_mut();
-            if let Some(above) = kept.find(|kept| kept["message_id"] == top) {
-                above["thread_id"] = json!(thread_of(top));
-            }
-        }
         let event = direct_message(message, person, "text", &json!({"text": text}));
         self.push("im.message.receive_v1", in_thread(event, top))
             .await
@@ -566,7 +561,13 @@ impl FakeLark {
     /// Lark has this message, made with [`listed`], and tells nobody. It is what a message is that
     /// was written while no client was connected.
     pub async fn keep(&self, message: Value) {
-        self.api.state.lock().await.history.push(message);
+        let mut state = self.api.state.lock().await;
+        // From its first reply on, Lark lists the message at the top with the thread, whoever
+        // wrote that message.
+        if let (Some(top), Some(thread)) = (message["root_id"].as_str(), message.get("thread_id")) {
+            state.threads.insert(top.to_owned(), thread.clone());
+        }
+        state.history.push(message);
     }
 
     /// Lists no more messages than this at once.
@@ -868,11 +869,21 @@ impl State {
                         && item.get("root_id").is_none()
                         && time(item).div_euclid(1_000) >= since
                 };
+                let with_thread = |mut item: Value| {
+                    let thread = item["message_id"]
+                        .as_str()
+                        .and_then(|id| self.threads.get(id));
+                    if let Some(thread) = thread {
+                        item["thread_id"] = thread.clone();
+                    }
+                    item
+                };
                 self.history
                     .iter()
                     .cloned()
                     .chain(bots)
                     .filter(chat)
+                    .map(with_thread)
                     .collect()
             }
             // Lark takes no times for a thread.

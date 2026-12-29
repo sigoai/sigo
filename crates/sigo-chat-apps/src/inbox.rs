@@ -95,7 +95,8 @@ pub(crate) struct Words {
 }
 
 /// A topic of the direct chat: what the chat app itself keeps as a thread there (ADR-0116). A
-/// quoted reply outside of one is no topic.
+/// quoted reply outside of one is no topic. Words in a topic that is under a message quote that
+/// message, so a topic under a message of the Bot goes where that message came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Topic {

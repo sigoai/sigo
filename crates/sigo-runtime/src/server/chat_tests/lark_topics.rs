@@ -2,7 +2,7 @@
 
 use super::lark_direct::{MESSAGE, OWNER, Paired, Setup};
 use super::*;
-use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, direct_message, in_thread};
+use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, Sent, direct_message, in_thread, listed};
 use sigo_protocol::bots::v1::{
     BotConversationItem, BotConversationSummary, BotSnapshotsServiceClient, ImportMigrationRequest,
     ListBotConversationsRequest,
@@ -69,7 +69,7 @@ impl Paired {
 impl Paired {
     /// Until the Bot knows which messages its answers are in Lark, which it learns after each is
     /// shown there.
-    async fn knows_its_messages(&self, count: i64) {
+    pub(super) async fn knows_its_messages(&self, count: i64) {
         let db = rusqlite::Connection::open(self.setup.dir.join("bots.sqlite")).unwrap();
         tokio::time::timeout(PATIENCE, async {
             let known = "SELECT COUNT(*) FROM chatapp_sent_parts";
@@ -95,6 +95,24 @@ impl Paired {
             .send_bot_message(&request, RpcCallOptions::default())
             .await
             .unwrap();
+    }
+
+    /// The owner writes in the topic under `top`, in reply to another message than the top one.
+    async fn say_under(&self, message: &str, text: &str, top: &str, parent: &str) {
+        let mut kept = in_thread(listed(message, OWNER, text, 1_800_000_000_000), top);
+        kept["parent_id"] = json!(parent);
+        self.lark().keep(kept).await;
+        let event = direct_message(message, OWNER, "text", &json!({"text": text}));
+        let mut event = in_thread(event, top);
+        event["message"]["parent_id"] = json!(parent);
+        self.lark().push(MESSAGE, event).await;
+    }
+
+    /// What the owner said in a conversation, in its order.
+    async fn by_owner(&self, conversation: &str) -> Vec<String> {
+        let talk = self.talk(conversation).await.into_iter();
+        let by_owner = talk.filter(|(by, _)| by == "owner");
+        by_owner.map(|(_, text)| text).collect()
     }
 
     /// The owner quotes a message of the direct chat, outside of every topic.
@@ -678,5 +696,167 @@ async fn a_message_that_the_bot_does_not_take_is_turned_away_in_its_topic_and_op
     let place = (sent[1].thread.as_deref(), sent[1].answers.as_deref());
     assert_eq!(place, (Some("om_pair"), Some("om_1")));
     assert_eq!(paired.topics().await.len(), 0);
+    paired.end().await;
+}
+
+/// The thread that a message was sent into, and the message there that it answers.
+fn place(sent: &Sent) -> (Option<&str>, Option<&str>) {
+    (sent.thread.as_deref(), sent.answers.as_deref())
+}
+
+#[tokio::test]
+async fn a_topic_under_an_answer_of_main_stays_in_main_and_is_answered_in_the_topic() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say("om_1", OWNER, "Is it up?").await;
+    let answer = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+
+    app.say_in_topic("om_2", OWNER, "Since when?", &answer)
+        .await;
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!(place(&sent[2]), (Some(answer.as_str()), Some("om_2")));
+    // The next one answers what the Bot said in the topic, and the top message still decides.
+    paired
+        .say_under("om_3", "And before?", &answer, &sent[2].id)
+        .await;
+    let sent = app.wait_until_sent(4).await;
+    paired.settled().await;
+    assert_eq!(place(&sent[3]), (Some(answer.as_str()), Some("om_3")));
+    assert_eq!(
+        paired.said_by_the_owner().await,
+        ["Is it up?", "Since when?", "And before?"]
+    );
+    assert_eq!(paired.topics().await.len(), 0);
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_topic_under_an_answer_of_a_side_conversation_stays_in_that_conversation() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say_in_topic("om_1", OWNER, "Plan the release", "om_pair")
+        .await;
+    let in_topic = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+    // An answer of that conversation that is a message of the chat, which a topic can be under.
+    paired.quote("om_2", "Ship on Friday", &in_topic).await;
+    let answer = app.wait_until_sent(3).await.remove(2).id;
+    paired.knows_its_messages(2).await;
+
+    app.say_in_topic("om_3", OWNER, "Who signs off?", &answer)
+        .await;
+    let sent = app.wait_until_sent(4).await;
+    paired.settled().await;
+    assert_eq!(place(&sent[3]), (Some(answer.as_str()), Some("om_3")));
+    let topics = paired.topics().await;
+    assert_eq!(topics.len(), 1);
+    assert_eq!(
+        paired.by_owner(&topics[0].id).await,
+        ["Plan the release", "Ship on Friday", "Who signs off?"]
+    );
+    assert_eq!(paired.said_by_the_owner().await, [""; 0]);
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_topic_under_the_notice_of_a_question_answers_the_question() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    let question =
+        json!({"title": "Color", "prompt": "Which color?", "allowFreeText": true, "options": []});
+    let question = notices::open(&paired.runtime, &paired.bot, "question", question).await;
+    let notice = app.wait_until_sent(2).await.remove(1).id;
+    // The Bot learns the id of its message after Lark shows it.
+    tokio::time::timeout(PATIENCE, async {
+        let db = rusqlite::Connection::open(paired.setup.dir.join("bots.sqlite")).unwrap();
+        let known = "SELECT COUNT(*) FROM chatapp_decision_notices WHERE message IS NOT NULL";
+        while db.query_row(known, [], |row| row.get::<_, i64>(0)).unwrap() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    app.say_in_topic("om_1", OWNER, "Blue", &notice).await;
+    paired.settled().await;
+    let card = notices::card(&paired.runtime, &paired.bot, &question["id"]).await;
+    assert_eq!(card["answer"]["text"], "Blue");
+    assert_eq!(paired.said_by_the_owner().await, [""; 0]);
+    assert_eq!(paired.topics().await.len(), 0);
+    // Once it is answered, more words there are turned away as a quote of the notice is, and
+    // in the topic.
+    app.say_in_topic("om_2", OWNER, "Or green", &notice).await;
+    let sent = app.wait_until_sent(3).await;
+    paired.settled().await;
+    assert_eq!(place(&sent[2]), (Some(notice.as_str()), Some("om_2")));
+    assert_eq!(sent[2].words(), "Open Sigo to review this decision.");
+    assert_eq!(paired.said_by_the_owner().await, [""; 0]);
+    assert_eq!(paired.topics().await.len(), 0);
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_topic_under_a_message_of_the_owner_is_a_side_conversation_whatever_is_answered_in_it() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say("om_1", OWNER, "Is it up?").await;
+    let in_main = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+    app.say_in_topic("om_2", OWNER, "Plan the release", "om_1")
+        .await;
+    app.wait_until_sent(3).await;
+    // Only the message at the top decides, also when a later one names a message of the Bot
+    // that came from another conversation.
+    paired
+        .say_under("om_3", "And the notes?", "om_1", &in_main)
+        .await;
+    let sent = app.wait_until_sent(4).await;
+    paired.settled().await;
+    assert_eq!(place(&sent[3]), (Some("om_1"), Some("om_3")));
+    let topics = paired.topics().await;
+    assert_eq!(topics.len(), 1);
+    assert_eq!(
+        paired.by_owner(&topics[0].id).await,
+        ["Plan the release", "And the notes?"]
+    );
+    assert_eq!(paired.said_by_the_owner().await, ["Is it up?"]);
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_topic_under_a_message_whose_conversation_is_gone_opens_a_side_conversation() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say_in_topic("om_1", OWNER, "Plan the release", "om_pair")
+        .await;
+    let in_topic = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+    paired.quote("om_2", "Ship on Friday", &in_topic).await;
+    let answer = app.wait_until_sent(3).await.remove(2).id;
+    paired.knows_its_messages(2).await;
+    paired.settled().await;
+    let deleted = paired.topics().await.remove(0).id;
+    paired.answered(&deleted, 2).await;
+    let delete = "DELETE FROM bot_conversations WHERE id = ?1";
+    let paired = with_stored(paired, delete, &deleted).await;
+
+    let app = paired.lark();
+    app.say_in_topic("om_3", OWNER, "Who signs off?", &answer)
+        .await;
+    app.wait_until_sent(4).await;
+    app.say_in_topic("om_4", OWNER, "And when?", &answer).await;
+    let sent = app.wait_until_sent(5).await;
+    paired.settled().await;
+    assert_eq!(place(&sent[3]), (Some(answer.as_str()), Some("om_3")));
+    assert_eq!(place(&sent[4]), (Some(answer.as_str()), Some("om_4")));
+    let topics = paired.topics().await;
+    assert_eq!(topics.len(), 1);
+    assert_ne!(topics[0].id, deleted);
+    assert_eq!(
+        paired.by_owner(&topics[0].id).await,
+        ["Who signs off?", "And when?"]
+    );
+    assert_eq!(paired.said_by_the_owner().await, [""; 0]);
     paired.end().await;
 }
