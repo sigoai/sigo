@@ -7,7 +7,7 @@ use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId, TaskId, Tu
 
 use super::Bot;
 
-const PUSH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+pub(super) const PUSH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AlertSource {

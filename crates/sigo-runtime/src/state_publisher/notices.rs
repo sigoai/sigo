@@ -2,18 +2,18 @@ use super::{
     RuntimeStatePublisher, Snapshot,
     alerts::{Alert, AlertSource},
 };
-use sigo_chat_apps::{DecisionNotice, NoticeKind, NoticeSource};
+use sigo_chat_apps::{DecisionNotice, NoticeKind, NoticeSource, Notices};
 use tokio::sync::watch;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 impl RuntimeStatePublisher {
-    pub(crate) fn decision_notices(
+    pub(crate) fn chat_notices(
         &self,
         tracker: &TaskTracker,
         stop: CancellationToken,
-    ) -> watch::Receiver<Vec<DecisionNotice>> {
+    ) -> watch::Receiver<Notices> {
         let mut snapshots = self.subscribe();
-        let (sender, receiver) = watch::channel(Vec::new());
+        let (sender, receiver) = watch::channel(Notices::default());
         tracker.spawn(async move {
             loop {
                 let notices = snapshots
@@ -39,11 +39,15 @@ impl RuntimeStatePublisher {
 }
 
 impl Snapshot {
-    fn notices(&self) -> Vec<DecisionNotice> {
-        self.push_alerts
-            .iter()
-            .filter_map(Alert::decision_notice)
-            .collect()
+    fn notices(&self) -> Notices {
+        Notices {
+            reports: self.reports.clone(),
+            decisions: self
+                .push_alerts
+                .iter()
+                .filter_map(Alert::decision_notice)
+                .collect(),
+        }
     }
 }
 

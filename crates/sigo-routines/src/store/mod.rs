@@ -107,6 +107,7 @@ pub fn fail_turn_tx(
 /// Non-suppressed Routine report retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushableRoutineReport {
+    pub conversation_id: sigo_types::id::ConversationId,
     pub routine_id: RoutineId,
     pub bot_id: BotId,
     pub turn_id: TurnId,

@@ -714,7 +714,7 @@ impl RoutineStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT routine_id, bot_id, turn_id, name, coalesce(report, failure_reason || ' ' || next_step), finished_at, status = 'failed'
+                    "SELECT routine_id, bot_id, turn_id, name, coalesce(report, failure_reason || ' ' || next_step), finished_at, status = 'failed', conversation_id
                  FROM routine_hits
                  WHERE status IN ('reported', 'failed') AND push_suppressed_reason IS NULL
                  ORDER BY finished_at DESC, id DESC
@@ -729,6 +729,7 @@ impl RoutineStore {
                         report: row.get(4)?,
                         created_at: row.get(5)?,
                         is_failure: row.get(6)?,
+                        conversation_id: sigo_store::row_id(row, 7)?,
                     })
                 })?;
                 let mut out = Vec::new();

@@ -147,7 +147,7 @@ impl OwnerMessages {
                          FROM bot_turns t LEFT JOIN bot_decision_cards c
                            ON c.conversation_id = t.conversation_id AND c.kind = 'error'
                           AND json_extract(c.payload_json, '$.turnId') = t.id
-                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id IN (SELECT id FROM bot_conversations WHERE scope = 'main')
+                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope IN ('main', 'routine'))
                          LIMIT 1",
                         params![
                             turn.as_str(),

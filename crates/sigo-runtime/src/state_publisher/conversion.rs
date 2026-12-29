@@ -333,6 +333,7 @@ mod tests {
                 next_run_at_ms: Some(42),
             }],
             push_alerts: Vec::new(),
+            reports: Vec::new(),
             live_activity: build_live_activity(&HashMap::new(), &[], &[]),
             degraded_connectors: Vec::new(),
             bot_turn_running: false,
@@ -379,6 +380,7 @@ mod tests {
         };
         let bots = HashMap::from([(&bot.id, &bot)]);
         let report = sigo_routines::PushableRoutineReport {
+            conversation_id: "conv_1".parse().unwrap(),
             routine_id: "rtn_1".parse().unwrap(),
             bot_id: bot.id.clone(),
             turn_id: "turn_1".parse().unwrap(),
@@ -404,6 +406,7 @@ mod tests {
         };
         let bots = HashMap::from([(&bot.id, &bot)]);
         let failure = sigo_routines::PushableRoutineReport {
+            conversation_id: "conv_1".parse().unwrap(),
             routine_id: "rtn_1".parse().unwrap(),
             bot_id: bot.id.clone(),
             turn_id: "turn_2".parse().unwrap(),

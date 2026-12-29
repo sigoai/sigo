@@ -385,6 +385,31 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
+    /// The owner quoted a report sent to their direct chat. This is an owner
+    /// message with chat provenance, never another Routine turn.
+    pub async fn reply_to_report(
+        &self,
+        bot: BotId,
+        conversation: &ConversationId,
+        operation: OperationId,
+        label: &str,
+        text: &str,
+    ) -> Result<TurnId, DomainError> {
+        let text = text.trim();
+        let source = chat_source(label.trim(), text, None, 32_000)?;
+        self.0
+            .submit_message(
+                bot,
+                operation,
+                text,
+                source,
+                MessageTarget::Owner(conversation.as_str()),
+            )
+            .await
+            .map(|sent| sent.turn_id)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub async fn send(
         &self,
         bot_id: BotId,

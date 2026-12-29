@@ -72,7 +72,7 @@ impl TurnEngine {
                     .turn_store
                     .conversation_kind(&bot_id, &id)
                     .await?
-                    .is_some_and(|kind| kind.is_routine())
+                    .is_some_and(crate::ConversationKind::is_routine)
                 {
                     return Err(TurnCommandError::WrongConversation);
                 }

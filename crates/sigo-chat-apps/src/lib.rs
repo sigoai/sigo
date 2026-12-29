@@ -18,6 +18,8 @@ mod inbox;
 mod lark;
 pub mod migration;
 mod notices;
+mod reports;
+pub use reports::{Notices, RoutineNotice};
 mod outbox;
 mod platform;
 mod rpc;
@@ -30,8 +32,8 @@ pub use account::App;
 pub use error::Error;
 pub use groups::Overheard;
 pub use host::{
-    Admission, Answer, DirectReply, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest,
-    GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
+    Admission, Answer, DirectReply, DirectSource, FailureCause, GroupAccess, GroupHost, GroupReply,
+    GroupRequest, GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
 };
 pub use lark::Lark;
 pub use notices::{
@@ -67,7 +69,7 @@ struct PairingLink {
 }
 
 pub struct Lifecycle {
-    pub notices: watch::Receiver<Vec<DecisionNotice>>,
+    pub notices: watch::Receiver<Notices>,
     pub accounts_changed: watch::Receiver<()>,
     pub tracker: TaskTracker,
     pub stop: CancellationToken,
@@ -97,6 +99,8 @@ struct Connection {
     began: Notify,
     /// Somebody pressed a button of a working card, or the chat app can be reached again.
     news: Notify,
+    /// A reply can arrive before the report message ID has been recorded.
+    reporting: Mutex<()>,
     send_after: Mutex<Instant>,
     /// Held from a send until it is recorded. A worker that stops lets those that began end, since
     /// one without its record is sent again.
@@ -125,7 +129,7 @@ struct Context {
     clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
-    notices: watch::Receiver<Vec<DecisionNotice>>,
+    notices: watch::Receiver<Notices>,
     accounts_changed: watch::Receiver<()>,
     /// Another account may have to take the notices now.
     moved: watch::Sender<()>,
@@ -330,6 +334,7 @@ impl Context {
             began: Notify::new(),
             news: Notify::new(),
             send_after: Mutex::new(Instant::now()),
+            reporting: Mutex::new(()),
             sending: RwLock::new(()),
         })
     }

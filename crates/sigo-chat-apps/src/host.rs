@@ -8,6 +8,12 @@ use sigo_types::{
 
 use crate::{App, Overheard, Question, Result};
 
+pub enum DirectSource<'a> {
+    Owner,
+    Forwarded,
+    Report(&'a ConversationId),
+}
+
 pub trait Host: GroupHost + Send + Sync {
     /// An error says nothing about the Bot. Only `false` means that it is gone.
     fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool>>;
@@ -32,13 +38,18 @@ pub trait Host: GroupHost + Send + Sync {
         bot: &'a BotId,
         card: &'a DecisionCardId,
     ) -> BoxFuture<'a, Option<String>>;
+    fn routine_report(
+        &self,
+        db: &rusqlite::Connection,
+        notice: &crate::RoutineNotice,
+    ) -> std::result::Result<String, sigo_store::StoreError>;
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
         operation: OperationId,
         text: &'a str,
-        forwarded: bool,
+        source: DirectSource<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.
     fn direct_reply<'a>(
