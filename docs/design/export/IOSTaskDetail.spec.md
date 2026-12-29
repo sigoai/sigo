@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:019ba6abd09b7dda`
+- Source hash: `sha256:b42efc2064ae3888`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
