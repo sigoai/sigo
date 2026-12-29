@@ -17123,8 +17123,11 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -17144,8 +17147,11 @@
         "width": "small"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "EarlierVersions",
@@ -17238,8 +17244,11 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions",
       "exceptions": [
         {
           "state": {
@@ -17259,8 +17268,11 @@
         "width": "small"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions"
     }
   ]
 }

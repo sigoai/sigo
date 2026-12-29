@@ -3,7 +3,7 @@ import {
   projectLinkReference,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
-import { GitBranch, Link2, MoreHorizontal, Trash2 } from "lucide-react";
+import { GitBranch, History, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
@@ -119,7 +119,9 @@ export function ProjectTextField({
 export function ProjectDetailActions({
   project,
   taskCount,
+  openVersions,
 }: {
+  openVersions: () => void;
   project: WorkspaceProject;
   taskCount: number;
 }) {
@@ -158,6 +160,9 @@ export function ProjectDetailActions({
         <DropdownMenuContent align="end" aria-label="Project actions">
           <DropdownMenuItem onSelect={() => void copyLink()}>
             <Link2 aria-hidden="true" /> Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={openVersions}>
+            <History aria-hidden="true" /> Earlier versions
           </DropdownMenuItem>
           {canMutate && (
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>

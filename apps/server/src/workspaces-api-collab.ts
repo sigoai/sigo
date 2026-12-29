@@ -246,11 +246,10 @@ export async function handleCollabRoomApi(
   }
 
   if (
-    (parsedRoom.entityType !== "task" && parsedRoom.entityType !== "document") ||
-    (route.mode !== "list_revisions" &&
-      route.mode !== "get_revision" &&
-      route.mode !== "name_revision" &&
-      route.mode !== "restore_revision")
+    route.mode !== "list_revisions" &&
+    route.mode !== "get_revision" &&
+    route.mode !== "name_revision" &&
+    route.mode !== "restore_revision"
   ) {
     return cors.apply(request, new Response(null, { status: 405 }));
   }

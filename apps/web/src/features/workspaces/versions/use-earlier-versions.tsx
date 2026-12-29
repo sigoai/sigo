@@ -261,7 +261,7 @@ export function useEarlierVersions(
           <button
             type="button"
             aria-label="Hide versions list"
-            className="absolute inset-0 z-10 border-0 bg-fill-scrim"
+            className="absolute inset-0 z-10 border-0 bg-surface-pane/62"
             onClick={() => (selected ? setOverlay(false) : close())}
           />
         )}
