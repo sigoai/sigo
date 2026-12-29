@@ -129,6 +129,13 @@ Two more are used only where a Task mentions an Explainer: `PAY-80 Answer an age
 
 Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 
+## Earlier versions
+
+- `Checkout runbook`: `Before the Safari 17 release` (Leen, 1d). Its title was last edited by Noor, on Dec 4. Created by zio-314 on Dec 2.
+- Description of `PAY-41`: `As support reported it` (Mei, Dec 20).
+- Brief of `Payments v2`: `Before the ledger moved` (Leen, Dec 9).
+- Names being typed: `Before the new checkout`, `Before the Safari 17.2 release`, `Checked with support`.
+
 ## Codes, dates and versions
 
 - Changes in `sigo` that are not committed: 5 files, `+46 −12`: `workbench-layout.tsx` +18 −4, `pane-drop.ts` new +11, `pane-frame.tsx` +12 −3, `pane-legacy.tsx` deleted −5, `package.json` +5.

@@ -16891,6 +16891,180 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "EarlierVersions",
+      "state": {
+        "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-loading|history-failed|history-offline|history-update|history-guest|history-unsynced|history-restored",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-restored",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "small"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "menu|history-open|history",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "small"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "EarlierVersions",
+      "state": {
+        "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-loading|history-failed|history-offline|history-update|history-guest|history-unsynced|history-restored",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-restored",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "small"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "menu|history-open|history",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "small"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }
