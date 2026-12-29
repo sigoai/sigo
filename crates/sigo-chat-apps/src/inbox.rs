@@ -67,7 +67,7 @@ pub(crate) struct DirectMessage {
 
 pub(crate) enum Said {
     Words(Words),
-    /// A file, a voice message or anything else that the Bot cannot take.
+    /// A voice message, a video or anything else that the Bot cannot take, and no words.
     NotText {
         sent_at_ms: i64,
     },

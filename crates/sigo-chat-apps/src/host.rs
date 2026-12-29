@@ -44,7 +44,13 @@ pub struct Skipped {
 pub enum SkipReason {
     NotAccepted,
     TooLarge,
+    /// The message had more than one message may bring.
+    TooMany,
     NotDownloaded,
+    /// The chat app wants the owner to allow this first.
+    NotPermitted {
+        permission: &'static str,
+    },
     NotReadable,
     NotSaved,
 }
