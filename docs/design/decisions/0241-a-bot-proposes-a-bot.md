@@ -7,7 +7,7 @@ date: 2026-12-30
 
 # 0241 A Bot proposes another Bot, and one card creates it ready to work
 
-> The owner decided on 2026-12-30: ask only what is missing, any Bot can do it, the new Bot gets what its job needs but no memory, and `Model` can be chosen on the card while `Computer` is only shown. Everything else was decided by the agent on delegation from the owner, under the brief "the best possible user experience, no regard for history, no technical debt, no over-design, large changes are fine, best practice". Adds a way in to [0052](./0052-bot-create.md) and leaves New Bot as it is. Amends [ADR-0110](../../adr/0110-connectors.md) (the first grants of a Bot). Not implemented yet.
+> The owner decided on 2026-12-30: ask only what is missing, any Bot can do it, the new Bot gets what its job needs but no memory, and `Model` can be chosen on the card while `Computer` is only shown. Everything else was decided by the agent on delegation from the owner, under the brief "the best possible user experience, no regard for history, no technical debt, no over-design, large changes are fine, best practice". Adds a way in to [0052](./0052-bot-create.md) and leaves New Bot as it is. Amends [ADR-0110](../../adr/0110-connectors.md) (the first grants of a Bot).
 
 ## Background
 
@@ -69,7 +69,7 @@ A new Bot starts from a name and learns its job afterwards. Somebody who already
 ## Contract
 
 - **A decision kind of its own, `new_bot`, with a typed payload and answer.** In the product it is a Settings card, as `connector` is. The payload is not put in the untyped `details` of `setting`, and not in `question` (P2).
-- **The Environment protocol version goes up** ([ADR-0108](../../adr/0108-one-answer-to-compatibility.md)), so an older app shows `Update needed` instead of failing on the conversation. Desktop is released first.
+- **The Environment protocol version goes up** ([ADR-0108](../../adr/0108-one-answer-to-compatibility.md)), so an older app shows `Update needed` instead of failing on the conversation. Release Desktop first, then Web and Mobile.
 - **Two tools**: one asks the owner a question with options, which no tool does today, and one proposes a Bot.
 
 ## Rationale
@@ -94,4 +94,4 @@ Reviewing or changing an existing Bot, creating on another computer, several Bot
 
 ## Corresponding check rules
 
-Pending check: none yet. Boards: [`BotProposalCard`](../BotProposalCard.dc.html), and the states `newBot`, `newBotMade` and `newBotOpened` of [`DeskBotChat`](../DeskBotChat.dc.html) and [`IOSBotChat`](../IOSBotChat.dc.html).
+Rule [A8](../rules/answering.md) applies to the full text. The [component specification](../../design-system/components/BotProposalCard.spec.md) links the implementations. Boards: [`BotProposalCard`](../BotProposalCard.dc.html), and the states `newBot`, `newBotMade` and `newBotOpened` of [`DeskBotChat`](../DeskBotChat.dc.html) and [`IOSBotChat`](../IOSBotChat.dc.html).

@@ -1,5 +1,6 @@
 // BotProposalCard and the three proposal states of IOSBotChat (decision 0241).
-import type { NewBotCard, NewBotDecisionPayload } from "@sigo/bots/contract";
+import type { NewBotCard } from "@sigo/bots/contract";
+import { createdProposal, proposalLines, proposalStates } from "@sigo/bots/proposal-fixtures";
 import { Text, View } from "react-native";
 
 import { BotProposalCard, BotProposalLine } from "../../../bots/bot-proposal-card.tsx";
@@ -17,84 +18,11 @@ const plans = [
   }),
   codingPlan("codex", "Codex", { state: "ready", codingPlan: "codex", fix: null }),
 ];
-const base: NewBotDecisionPayload = {
-  title: "Create Nova?",
-  botId: "bot_2",
-  name: "Nova",
-  avatar: { seed: 5, tone: 5 },
-  summary: "Tells you which pull requests wait for you.",
-  responsibility:
-    "Look at the pull requests in acme-app that wait for my review. Leave out drafts. Start with the one that has waited longest, and say in one line what each changes. Change nothing on GitHub.",
-  start: {
-    kind: "routine",
-    trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
-    label: "Weekdays at 9:00",
-  },
-  uses: [{ connectorId: "github", service: "GitHub", level: "read", signIn: false }],
-  skills: [],
-  modelId: null,
-  computer: "MacBook Pro",
-  outsideText: false,
-};
-const newBotCard: NewBotCard = {
-  id: "card_1",
-  botId: "bot_1",
-  conversationId: "main_1",
-  kind: "new_bot",
-  version: 1,
-  status: "pending",
-  createdAt: 1000,
-  updatedAt: 1000,
-  payload: base,
-};
-const states = {
-  open: base,
-  onMessage: {
-    ...base,
-    start: { kind: "on_message" },
-    summary: "Answers questions about the pull requests of acme-app.",
-    responsibility:
-      "Answer questions about the pull requests of acme-app: what changed, who waits for whom, and which checks failed. Change nothing.",
-  },
-  now: {
-    ...base,
-    start: { kind: "now" },
-    summary: "Watches the release of acme-app and tells you how it goes.",
-    responsibility:
-      "Watch the release of acme-app today. Tell me when a check of the release pull request fails, and when all have passed. Change nothing.",
-  },
-  full: {
-    ...base,
-    skills: [{ id: "pr", name: "PR acceptance" }],
-    uses: [{ connectorId: "github", service: "GitHub", level: "write", signIn: false }],
-    responsibility:
-      "Look at the pull requests in acme-app that wait for my review. Leave out drafts. Start with the one that has waited longest, and put labels on those that need a second reviewer. Never approve or merge.",
-  },
-  signIn: {
-    ...base,
-    uses: [{ connectorId: "github", service: "GitHub", level: "read", signIn: true }],
-  },
-  longText: {
-    ...base,
-    responsibility:
-      base.responsibility +
-      " When a pull request touches the payment code, say so first, and name the files. When its checks failed, say which one and since when. When two pull requests change the same file, put them next to each other.".repeat(
-        3,
-      ),
-  },
-  outsideText: { ...base, outsideText: true },
-  models: base,
-  noModel: base,
-  creating: base,
-  failed: base,
-  offline: base,
-} satisfies Record<string, NewBotDecisionPayload>;
-
-function proposal(state: keyof typeof states, bare: boolean) {
+function proposal(state: keyof typeof proposalStates, bare: boolean) {
   return (
     <BotProposalCard
       bare={bare}
-      proposal={states[state]}
+      proposal={proposalStates[state]}
       botName="Iris"
       computer="MacBook Pro"
       plans={state === "noModel" ? [] : plans}
@@ -110,35 +38,19 @@ function proposal(state: keyof typeof states, bare: boolean) {
   );
 }
 
-const created: NewBotCard = {
-  ...newBotCard,
-  status: "answered",
-  answer: { decision: "created", botId: "bot_2", modelId: "claude-code" },
-};
-const lines: Record<string, NewBotCard> = {
-  created,
-  createdElsewhere: { ...created, answeredBy: "iPhone" },
-  needsSignIn: {
-    ...created,
-    answer: { decision: "created", botId: "bot_2", modelId: "claude-code", needsSignIn: "GitHub" },
-  },
-  declined: { ...newBotCard, status: "answered", answer: { decision: "not_now" } },
-  replaced: { ...newBotCard, status: "superseded" },
-};
-
 function line(card: NewBotCard) {
   return <BotProposalLine card={card} device="This phone" onOpenBot={noop} />;
 }
 
-const cardStates: GalleryState[] = Object.keys(states).map((key) => {
-  const state = key as keyof typeof states;
+const cardStates: GalleryState[] = Object.keys(proposalStates).map((key) => {
+  const state = key as keyof typeof proposalStates;
   return { label: `state=${state}, bare=false`, render: () => proposal(state, false) };
 });
 const bareStates = (["open", "longText", "models", "failed"] as const).map((state) => ({
   label: `state=${state}, bare=true`,
   render: () => <View className="rounded-[26px] bg-surface-card">{proposal(state, true)}</View>,
 }));
-const lineStates = Object.entries(lines).map(([state, card]) => ({
+const lineStates = Object.entries(proposalLines).map(([state, card]) => ({
   label: `state=${state}, bare=false`,
   render: () => line(card),
 }));
@@ -164,7 +76,7 @@ function conversation(state: "newBot" | "newBotMade" | "newBotOpened") {
             ? "I tell you which pull requests wait for you, every weekday at 9:00. The first list comes tomorrow."
             : "Nova can do that. It reads GitHub and changes nothing."}
         </Text>
-        {state === "newBotMade" && line(created)}
+        {state === "newBotMade" && line(createdProposal)}
       </View>
       <ChatBottomCard upper={offered && proposal("open", true)}>
         <ChatField

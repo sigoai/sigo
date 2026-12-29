@@ -21,9 +21,17 @@ interface Props {
 }
 
 export function BotProposalInChat(props: Props) {
-  const { card, environmentId, device } = props;
+  if (props.card.status === "pending") return <OpenProposal {...props} />;
+  return <BotProposalLine {...props} />;
+}
+
+export function BotProposalLine({
+  card,
+  environmentId,
+  device,
+}: Pick<Props, "card" | "environmentId" | "device">) {
   const line = newBotLine(card, device, formatRoutineTrigger);
-  if (!line) return <OpenProposal {...props} />;
+  if (!line) return null;
   if (card.answer?.decision !== "created")
     return (
       <p className="m-0 text-body text-fg-subtle">

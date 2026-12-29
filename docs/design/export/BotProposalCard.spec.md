@@ -25,12 +25,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | desktop | not-started | 0 |
-| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | web | not-started | 0 |
+| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | desktop | partial | 4 |
+| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | web | partial | 4 |
 | platform=ios, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | ios | partial | 2 |
 | platform=android, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | android | partial | 2 |
-| platform=desk, bare=true, state=open / longText / models / failed | desktop | not-started | 0 |
-| platform=desk, bare=true, state=open / longText / models / failed | web | not-started | 0 |
+| platform=desk, bare=true, state=open / longText / models / failed | desktop | partial | 1 |
+| platform=desk, bare=true, state=open / longText / models / failed | web | partial | 1 |
 | platform=ios, bare=true, state=open / longText / models / failed | ios | partial | 1 |
 | platform=android, bare=true, state=open / longText / models / failed | android | partial | 1 |
 

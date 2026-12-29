@@ -16642,7 +16642,10 @@
       "fixture": "gallery:connector-card",
       "exceptions": [
         {
-          "state": { "kind": "connect", "state": "open" },
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
           "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
           "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
           "ticket": "SIGO-1551"
@@ -16711,7 +16714,10 @@
       "fixture": "mobile-gallery:ConnectorCard",
       "exceptions": [
         {
-          "state": { "kind": "connect", "state": "open" },
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
           "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
           "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
           "ticket": "SIGO-1551"
@@ -16780,7 +16786,10 @@
       "fixture": "mobile-gallery:ConnectorCard",
       "exceptions": [
         {
-          "state": { "kind": "connect", "state": "open" },
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
           "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
           "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
           "ticket": "SIGO-1551"
@@ -17713,8 +17722,41 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        },
+        {
+          "state": {
+            "state": "declined"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        },
+        {
+          "state": {
+            "state": "replaced"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -17724,8 +17766,41 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        },
+        {
+          "state": {
+            "state": "declined"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        },
+        {
+          "state": {
+            "state": "replaced"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -17752,7 +17827,7 @@
           "state": {
             "state": "created"
           },
-          "what": "The result repeats the proposed start, Weekdays at 9:00.",
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
           "reason": "The shared conversation result uses the schedule agreed to on the card."
         }
       ]
@@ -17782,7 +17857,7 @@
           "state": {
             "state": "created"
           },
-          "what": "The result repeats the proposed start, Weekdays at 9:00.",
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
           "reason": "The shared conversation result uses the schedule agreed to on the card."
         }
       ]
@@ -17797,8 +17872,11 @@
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-proposal-in-chat.tsx#BotProposalInChat"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -17810,8 +17888,11 @@
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-proposal-in-chat.tsx#BotProposalInChat"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "IOSBotChat",
@@ -17847,8 +17928,20 @@
         "state": "open|longText|models|failed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -17858,8 +17951,20 @@
         "state": "open|longText|models|failed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",

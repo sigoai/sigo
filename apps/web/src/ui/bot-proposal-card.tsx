@@ -24,7 +24,6 @@ import {
   CardFooter,
   CardProblem,
   CardSmallButton,
-  CardTitle,
   DecisionCardSurface,
 } from "./decision-card-parts.tsx";
 import {
@@ -36,6 +35,7 @@ import {
 } from "./dropdown-menu.tsx";
 
 export interface BotProposalCardProps {
+  readonly place?: "bottom" | "chat";
   readonly proposal: NewBotDecisionPayload;
   readonly botName: string;
   readonly computer: string;
@@ -58,6 +58,7 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 
 /** One approval for the full job and everything it may use (decision 0241). */
 export function BotProposalCard({
+  place = "bottom",
   proposal,
   botName,
   computer,
@@ -96,7 +97,7 @@ export function BotProposalCard({
   }
   return (
     <DecisionCardSurface
-      place="bottom"
+      place={place}
       tabIndex={0}
       aria-label={title}
       data-slot="bot-decision-card"
@@ -112,7 +113,9 @@ export function BotProposalCard({
       <div className="flex items-center gap-3">
         <BotAvatar {...avatar} className="size-9 flex-none" />
         <div className="min-w-0 flex-1">
-          <CardTitle>{title}</CardTitle>
+          <h3 className="m-0 text-body-xl leading-5.5 font-semibold text-pretty wrap-anywhere">
+            {title}
+          </h3>
           <p className="m-0 text-pretty wrap-anywhere text-fg-muted">{summary}</p>
         </div>
       </div>
@@ -177,7 +180,7 @@ export function BotProposalCard({
         <Row label="Computer">{computer}</Row>
       </dl>
       <h4 className="m-0 mt-3 mb-0.5 text-body font-normal text-fg-muted">Its job</h4>
-      <p className="m-0 max-w-[68ch] text-body-lg leading-5.25 text-pretty wrap-anywhere whitespace-pre-wrap">
+      <p className="m-0 max-w-[68ch] text-body-lg leading-5.25 text-pretty wrap-anywhere whitespace-pre-wrap text-fg">
         {job?.text}
         {job && job.hidden > 0 && (
           <strong className="mt-1 block font-semibold">{formatApprovalCut(job.hidden)}</strong>
