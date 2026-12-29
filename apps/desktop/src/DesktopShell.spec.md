@@ -68,8 +68,8 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `computers`        | `SidebarSpacesHead`, `sidebar-filter.ts`                                  | `shownEnvironmentId` of the Spaces slice, which `SidebarChromeController` keeps |
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it while it is open      |
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`              |
-| `workspaces`       | `SidebarAccountRow`                                                       | Workspaces button beside the account                                            |
-| `workspacesActive` | `SidebarAccountRow`                                                       | Selected while the Web surface shows Workspaces                                 |
+| `workspaces`       | `SidebarFooter`                                                           | Tasks at the left of the foot (decision 0239)                                   |
+| `workspacesActive` | `SidebarFooter`                                                           | Tasks is selected while the Web surface shows a Workspace                       |
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
 | `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                       |
@@ -87,10 +87,10 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0183)                                             |
 | `diffStats`        | `StripFiles.changes`                                                      | In the title menu                                                               |
 | `inbox`            | `DeskSidebar`                                                             | What needs you is the first group of the agents                                 |
-| `explainerEntry`   | `accountMenu`                                                             | Explainers in the account menu                                                  |
+| `explainerEntry`   | `DeskSidebar`                                                             | No row is selected while the Web surface shows Explainers                       |
 | `paneProps`        | Board-only helper                                                         | Demo helper on board only                                                       |
 | `toast`            | `overlays.toasts`                                                         | `UndoCloseToast` and `ToastViewport`                                            |
-| `computerNotice`   | `SidebarAccountRow`                                                       | Red dot, from `computerSnapshot().degradedCount`                                |
+| `computerNotice`   | `SidebarFooter`                                                           | Red dot, from `computerSnapshot().degradedCount`                                |
 | `tucked`           | `PaneTitleRow` (`tucked`)                                                 | Names of the panes that `Only this one` or a narrow window put away             |
 | `tabs`             | `DesktopShellProps.tabBar` / `TabStrip`                                   | From `SigoProjection.tabBar()`; the list of the others is a native macOS menu   |
 | `agentSort`        | `DeskSidebar`                                                             | By need or by Space, from the button of the list                                |

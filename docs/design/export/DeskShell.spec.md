@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6c9f7faef4053867`
+- Source hash: `sha256:fd141a3ceb5ab997`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -79,7 +79,7 @@ Manifest records (`docs/design/manifest.json`):
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 12 |
+| platform=web | web | partial | 13 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
@@ -316,23 +316,19 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{r.retry}}`
                 - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
                   - svg
-    - button type=“button”
-      - if `{{hasAccount}}` “Z”
-      - if `{{noAccount}}`
-        - svg
-      - “{{accountName}}”
-      - if `{{accountDot}}`
-        - span role=“img” aria-label=“This computer needs attention”
     - if `{{noAccount}}`
-      - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
+      - button type=“button”
         - svg
-        - if `{{computerNotice}}`
-          - span role=“img” aria-label=“This computer needs attention”
-    - each `{{footLinks}}` as `f`
-      - a aria-label=“{{f.name}}” aria-current=“{{f.current}}” title=“{{f.name}}”
+        - “Sign in”
+    - if `{{tasksEntry}}`
+      - a aria-label=“Tasks” aria-current=“{{tasksCurrent}}” title=“Tasks” → DeskTaskList
         - svg
-        - if `{{f.waits}}`
-          - span role=“img” aria-label=“{{f.waits}}”
+        - if `{{tasksWait}}`
+          - span role=“img” aria-label=“{{tasksWait}}”
+    - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
+      - svg
+      - if `{{computerNotice}}`
+        - span role=“img” aria-label=“This computer needs attention”
 - if `{{sidebarOver}}`
 - main
   - if `{{hasTabs}}`
@@ -451,10 +447,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “·”
 - “Reminder set”
 - “Unread”
-- “Z”
-- “This computer needs attention”
+- “Sign in”
+- “Tasks”
 - “Settings”
 - “Settings ⌘,”
+- “This computer needs attention”
 - “Tabs of {{tabSpace}}”
 - “Close {{t.name}}”
 - “Close ⌘W”
@@ -473,7 +470,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Run sigo doctor on MacBook Pro to fix it.”
 - “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
-- “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 7v7M12 7v4M16 7v9”
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
 - “M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z”
 - “M4 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16”
@@ -632,7 +629,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mute (push only)”
 - “thing needs you”
 - “things need you”
-- “Sign in”
 - “Left”
 - “Top”
 - “, smallest size”

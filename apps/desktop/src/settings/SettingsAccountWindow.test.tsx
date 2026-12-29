@@ -32,7 +32,7 @@ test("Appearance changes both windows and remembers preferences when Settings re
   await app.waitFor("id:desk-settings-page-models");
 
   // The sidebar opens a section in the same window.
-  await app.press("id:sidebar-account-button");
+  await app.press("id:sidebar-sign-in");
   await app.waitFor("id:desktop-account-sign-in");
   expect(app.windowIds()).toEqual(["main", "settings"]);
   // The native side keeps the window open for the next test.
