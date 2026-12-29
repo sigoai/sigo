@@ -38,12 +38,14 @@ No text of a prompt makes a CLI read a file (SIGO-1513). The prompt holds the wo
 
 Each CLI was asked with the arguments of Sigo, a disposable home and a local fake model API on 2026-12-30. The prompt named an absolute path, a quoted one, a relative one, one in `~`, a folder and a range of lines, in a fresh session and in a resumed one:
 
-| CLI                 | A file or folder named with `@` in the request                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.358 | Sent without the variable, never with it. Tool results of the bridge are not expanded in either case                                              |
-| Claude Code 2.1.0   | The same for an absolute path in a fresh session. 2.0.14 and 1.0.88 do not start with the arguments of Sigo                                       |
-| Codex 0.180.0       | Never sent. But `$name` of a skill in the owner's skill folder puts the `SKILL.md` of that skill into the request, and no switch for it was found |
-| Antigravity 1.6.5   | Never sent. Its own file tools stay listed, as the table below says                                                                               |
+| CLI                 | A file or folder named with `@` in the request                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Claude Code 2.1.358 | Sent without the variable, never with it. Tool results of the bridge are not expanded in either case         |
+| Claude Code 2.1.0   | The same for an absolute path in a fresh session. 2.0.14 and 1.0.88 do not start with the arguments of Sigo  |
+| Codex 0.180.0       | Never sent. The `SKILL.md` of a skill that the prompt names is sent without the setting below, never with it |
+| Antigravity 1.6.5   | Never sent. Its own file tools stay listed, as the table below says                                          |
+
+Codex puts the `SKILL.md` of a skill from the owner's folders into the request when a text names it, as `$name` or with its path in `[$x](path)` (SIGO-1496). It has no switch for all of them: `skills.include_instructions=false` removes only the list, and `skills.bundled.enabled=false` covers only the skills that come with Codex. A folder without skills would need another `CODEX_HOME`, which also holds the sign-in. So Sigo passes the documented setting `skills.config` with `enabled=false` for each name and each absolute path that the prompt has in one of these two forms. The model reads the same characters and no skill. The list of the owner's other skills, with their names and descriptions, is still in the request.
 
 The adapter declares its minimum verified version through `sigo_bots::minimum_isolated_cli_version`. A version requires a signed-in test with the real CLI, owner customization fixtures and Sigo's bridge, including a fresh turn and a resume. The following probes used a disposable home with an instruction file, settings, a plugin entry, a hook, an MCP server and an out-of-directory file. The test home had no active subscription login.
 

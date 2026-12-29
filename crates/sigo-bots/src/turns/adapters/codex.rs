@@ -1,6 +1,6 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
 //! `codex exec resume`.
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use serde_json::Value;
@@ -33,6 +33,42 @@ pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
         }
         _ => true,
     }
+}
+
+/// Codex puts the `SKILL.md` of a skill from the owner's folders into the request when any text of
+/// the prompt names it, as `$name` or with its path in `[$x](path)`, and other people write in the
+/// prompt too. This turns off for the turn whatever the prompt names in one of the two forms.
+fn named_skills_off(prompt: &str) -> Option<String> {
+    let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':');
+    let names = prompt
+        .split('$')
+        .skip(1)
+        .map(|rest| &rest[..rest.find(|c| !in_name(c)).unwrap_or(rest.len())])
+        .filter(|name| !name.is_empty())
+        .map(|name| ("name", name));
+    let paths = prompt.match_indices("[$").filter_map(|(at, link)| {
+        let (path, _) = prompt[at + link.len()..]
+            .trim_start_matches(in_name)
+            .strip_prefix(']')?
+            .trim_start_matches(|c: char| c.is_ascii_whitespace())
+            .strip_prefix('(')?
+            .split_once(')')?;
+        let path = path.trim();
+        let path = path.strip_prefix("skill://").unwrap_or(path);
+        // Codex would drop the whole setting for a relative path, and finds no skill by one.
+        let absolute = path.starts_with("~/") || Path::new(path).is_absolute();
+        absolute.then_some(("path", path))
+    });
+    let named: BTreeSet<_> = names.chain(paths).collect();
+    let rules: Vec<_> = named
+        .into_iter()
+        .map(|(selector, value)| {
+            // A JSON string is a TOML string but for this one character.
+            let value = Value::from(value).to_string().replace('\u{7f}', "\\u007F");
+            format!("{{{selector}={value},enabled=false}}")
+        })
+        .collect();
+    (!rules.is_empty()).then(|| format!("skills.config=[{}]", rules.join(",")))
 }
 
 /// Codex puts its pictures before the text and tells the model this name. The id in it is the one
@@ -129,6 +165,9 @@ pub(super) fn build_codex_args(
             args.push("-c".to_owned());
             args.push(format!("mcp_servers.{MCP_SERVER_NAME}.{setting}"));
         }
+    }
+    if let Some(setting) = named_skills_off(&prompt.text()) {
+        args.extend(["-c".to_owned(), setting]);
     }
     // As one argument each: `--image <name>` would also take what comes after it. Codex splits the
     // value at commas, so it is the name alone and no path.
@@ -304,6 +343,45 @@ mod tests {
                 "thr_1",
                 "-"
             ]
+        );
+    }
+
+    #[test]
+    fn a_skill_that_the_prompt_names_is_turned_off() {
+        let off = |prompt: &str| {
+            let args = build_codex_args(
+                &"default".parse().unwrap(),
+                None,
+                false,
+                None,
+                None,
+                &prompt.into(),
+            );
+            args.into_iter().find(|arg| arg.starts_with("skills."))
+        };
+        assert_eq!(off("Mail bob@example.com, 5 $ or [a](/b/SKILL.md)"), None);
+        assert_eq!(
+            off("cost$one, \"$a:two_3-x\" and $one").unwrap(),
+            r#"skills.config=[{name="a:two_3-x",enabled=false},{name="one",enabled=false}]"#
+        );
+        // The forms that Codex 0.180.0 was seen to follow. The name of a link says nothing.
+        for (link, path) in [
+            ("[$x](/s/SKILL.md)", "/s/SKILL.md"),
+            ("[$x] \n ( skill:///s/SKILL.md )", "/s/SKILL.md"),
+            ("[$x](~/s/SKILL.md)", "~/s/SKILL.md"),
+            (
+                "[$x](/s]\"(\u{1}\u{7f}/SKILL.md)",
+                r#"/s]\"(\u0001\u007F/SKILL.md"#,
+            ),
+        ] {
+            let rules = format!(
+                r#"skills.config=[{{name="x",enabled=false}},{{path="{path}",enabled=false}}]"#
+            );
+            assert_eq!(off(link).unwrap(), rules);
+        }
+        assert_eq!(
+            off("[$x](s/SKILL.md) [$x](~root/SKILL.md)").unwrap(),
+            r#"skills.config=[{name="x",enabled=false}]"#
         );
     }
 }
