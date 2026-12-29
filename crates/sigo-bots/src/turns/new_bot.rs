@@ -398,7 +398,9 @@ impl TurnEngine {
         }
         let detail = if matches!(
             saved,
-            Err(BotError::Store(StoreError::Io(error))) if error.get_ref().is_some_and(|cause| cause.is::<NameTaken>())
+            Err(BotError::Store(StoreError::Io(error))) if error
+                .get_ref()
+                .is_some_and(<dyn std::error::Error + Send + Sync>::is::<NameTaken>)
         ) {
             "That Bot name is taken. Ask for another name or free the name and try again."
         } else {
