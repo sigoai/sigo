@@ -193,6 +193,7 @@ impl sigo_bots::PicturePort for PicturesHere {
     fn read<'a>(
         &'a self,
         bytes: &'a [u8],
+        _: sigo_bots::PictureFrom,
     ) -> BoxFuture<'a, std::io::Result<sigo_bots::PictureRead>> {
         Box::pin(std::future::ready(Ok(sigo_bots::prepare_picture(bytes))))
     }

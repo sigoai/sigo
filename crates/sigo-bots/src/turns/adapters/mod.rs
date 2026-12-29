@@ -6,7 +6,7 @@ use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub(crate) mod codex;
-mod launch;
+pub(crate) mod launch;
 pub(crate) mod mcp_bridge;
 mod prompt;
 
@@ -629,7 +629,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             resets_at: None,
         })
     };
-    let directory = match TurnDirectory::create() {
+    let directory = match TurnDirectory::create(&req.state_dir) {
         Ok(directory) => directory,
         Err(err) => return start_failed(err),
     };
@@ -692,7 +692,7 @@ pub(crate) async fn invoke_coding_plan_cli(
 
     let input = match adapter {
         "claude-agent-sdk" => claude::user_message(&prompt),
-        "codex-app-server" => prompt.text() + "\n",
+        "codex-app-server" => codex::prompt_text(&prompt),
         _ => String::new(),
     };
     // Pictures do not fit into the pipe. Written beside the reading, they hold up neither a stop nor

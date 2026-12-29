@@ -388,6 +388,7 @@ impl TurnEngine {
                         mode_delta: false,
                         mcp_executor,
                         attachments: Arc::clone(&self.core.attachments),
+                        state_dir: self.core.state_dir.clone(),
                     },
                     epoch,
                     (&initial_turn, kind),

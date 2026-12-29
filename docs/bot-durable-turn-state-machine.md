@@ -340,7 +340,7 @@ Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` 
    - **Do NOT interrupt** the turn; keep `bot_turns.status = 'parked_decision'`, `bot_turns.tainted` intact, `bot_tool_idempotency.status = 'parked'`, and the card status and answer intact.
    - Recompute `bot_bots.needs_you_count`.
 
-Before that, the Runtime deletes staged Attachments older than 24 hours, then every file of an Attachment without a record whose bytes are `kept`, and what a cut-off write left under a temporary name.
+Before that, the Runtime deletes staged Attachments older than 24 hours, then every file of an Attachment without a record whose bytes are `kept`, and what a cut-off write left under a temporary name. It also deletes the working directories in the folder for temporary files that the turns of an earlier Runtime on the same state directory left: Codex gets its pictures in them.
 
 ---
 

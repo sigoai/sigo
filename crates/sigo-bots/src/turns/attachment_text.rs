@@ -141,30 +141,32 @@ fn read_lines(attachment: &Attachment, bytes: &[u8], from: usize) -> Result<Stri
     let Some(text) = as_text(bytes) else {
         return Err(ReadRefusal::NotText(name));
     };
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let total = lines.len();
+    // Never a list of them all: a file can hold 20 million empty ones.
+    let mut lines = text.split_inclusive('\n');
+    let total = lines.clone().count();
     if total == 0 {
         return Err(ReadRefusal::Empty(name));
     }
-    let Some(rest) = lines.get(from - 1..).filter(|rest| !rest.is_empty()) else {
+    let Some(first) = lines.nth(from - 1) else {
         return Err(ReadRefusal::PastTheEnd { name, total, from });
     };
 
-    let mut size = 0;
-    let fitting = rest.iter().take(MAX_TOOL_OUTPUT_LINES).take_while(|line| {
-        size += line.len();
-        size <= MAX_TOOL_OUTPUT_BYTES
-    });
-    let count = fitting.count();
-    let (part, last, cut) = if count == 0 {
-        let line = rest.first().copied().unwrap_or_default();
-        let end = line.floor_char_boundary(MAX_TOOL_OUTPUT_BYTES);
-        let part = line.get(..end).unwrap_or_default().to_owned();
+    let (part, last, cut) = if first.len() > MAX_TOOL_OUTPUT_BYTES {
+        let end = first.floor_char_boundary(MAX_TOOL_OUTPUT_BYTES);
+        let part = first.get(..end).unwrap_or_default().to_owned();
         let cut = " This line is longer than you can read, and only its beginning is here.";
         (part, from, cut)
     } else {
-        let part = rest.iter().take(count).copied().collect();
-        (part, from + count - 1, "")
+        let mut part = first.to_owned();
+        let mut last = from;
+        for line in lines.take(MAX_TOOL_OUTPUT_LINES - 1) {
+            if part.len() + line.len() > MAX_TOOL_OUTPUT_BYTES {
+                break;
+            }
+            part.push_str(line);
+            last += 1;
+        }
+        (part, last, "")
     };
     let next = if last < total {
         format!("Read on from line {}.", last + 1)
@@ -231,6 +233,20 @@ mod tests {
             "Lines 328 to 400 of 400 of \"app.log\". This is the end of the file."
         );
         assert_eq!(text.len(), 7_300);
+    }
+
+    #[test]
+    fn a_file_of_empty_lines_is_read_in_parts_of_500() {
+        let file = "\n".repeat(1_200);
+        let head = |from| parts(&read(file.as_bytes(), from).unwrap()).0.to_owned();
+        assert_eq!(
+            head(1),
+            "Lines 1 to 500 of 1200 of \"app.log\". Read on from line 501."
+        );
+        assert_eq!(
+            head(1_001),
+            "Lines 1001 to 1200 of 1200 of \"app.log\". This is the end of the file."
+        );
     }
 
     #[test]

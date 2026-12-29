@@ -72,6 +72,7 @@ impl sigo_bots::PicturePort for PicturesHere {
     fn read<'a>(
         &'a self,
         bytes: &'a [u8],
+        _: sigo_bots::PictureFrom,
     ) -> BoxFuture<'a, std::io::Result<sigo_bots::PictureRead>> {
         Box::pin(async move {
             if bytes.ends_with(NO_PROGRAM) {

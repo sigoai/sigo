@@ -1,7 +1,8 @@
 //! The only code that decodes an image, and the program that it runs in.
 //!
 //! Anybody in an allowed group can send one, and a release build aborts on a panic. So the Runtime
-//! never decodes: it starts `sigo` once for each picture, one at a time, and a decoder that panics,
+//! never decodes: it starts `sigo` once for each picture, one at a time for the owner and one for
+//! everybody else, and a decoder that panics,
 //! hangs or takes too much ends only that program (ADR-0124).
 
 use std::io::{Cursor, Read, Write};
@@ -74,7 +75,19 @@ pub enum PictureRefusal {
 /// Reads pictures away from the thread that serves the Runtime.
 pub trait PicturePort: Send + Sync {
     /// The outer error says nothing about the picture: nobody looked at it, and another try can.
-    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, std::io::Result<PictureRead>>;
+    fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        from: PictureFrom,
+    ) -> BoxFuture<'a, std::io::Result<PictureRead>>;
+}
+
+/// Whose conversation a picture came to. The owner's do not wait behind those of a group, where
+/// anybody can send one that takes long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFrom {
+    Owner,
+    Outside,
 }
 
 pub type PictureRead = Result<Picture, PictureRefusal>;
@@ -301,8 +314,10 @@ pub fn run_picture_worker() -> i32 {
 pub(crate) struct ProgramPictures {
     /// `None` for the running program.
     program: Option<PathBuf>,
-    /// One at a time, so that the memory of one is all that pictures take.
-    turn: Semaphore,
+    /// One at a time for the owner and one for everybody else, so that the memory of two is all that
+    /// pictures take.
+    for_owner: Semaphore,
+    for_outside: Semaphore,
     time_limit: Duration,
 }
 
@@ -310,7 +325,8 @@ impl ProgramPictures {
     pub(crate) fn new(program: Option<PathBuf>) -> Self {
         Self {
             program,
-            turn: Semaphore::new(1),
+            for_owner: Semaphore::new(1),
+            for_outside: Semaphore::new(1),
             time_limit: TIME_LIMIT,
         }
     }
@@ -375,7 +391,11 @@ fn read_answer(answer: &[u8]) -> Option<PictureRead> {
 }
 
 impl PicturePort for ProgramPictures {
-    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, std::io::Result<PictureRead>> {
+    fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        from: PictureFrom,
+    ) -> BoxFuture<'a, std::io::Result<PictureRead>> {
         Box::pin(async move {
             // What the header already refuses needs no program.
             let Some(header) = ImageHeader::read(bytes) else {
@@ -384,7 +404,11 @@ impl PicturePort for ProgramPictures {
             if header.pixels() > MAX_PIXELS {
                 return Ok(Err(PictureRefusal::TooManyPixels));
             }
-            let _turn = self.turn.acquire().await.map_err(std::io::Error::other)?;
+            let turn = match from {
+                PictureFrom::Owner => &self.for_owner,
+                PictureFrom::Outside => &self.for_outside,
+            };
+            let _turn = turn.acquire().await.map_err(std::io::Error::other)?;
             let answer = Self::ask(self.start()?, bytes);
             let answer = match tokio::time::timeout(self.time_limit, answer).await {
                 Ok(Ok(answer)) => read_answer(&answer),
@@ -559,14 +583,18 @@ mod tests {
             "exit 0",
         ] {
             let (path, pictures) = program(script);
-            let read = pictures.read(&png).await.unwrap();
+            let read = pictures.read(&png, PictureFrom::Owner).await.unwrap();
             assert_eq!(read, Err(PictureRefusal::CannotOpen), "{script}");
             std::fs::remove_file(path).unwrap();
         }
         let (path, pictures) = program(
             r#"/bin/cat > /dev/null; printf '{"picture":{"format":"png","width":64,"height":32,"preview_size":5}}\nsmallmodel'"#,
         );
-        let picture = pictures.read(&png).await.unwrap().unwrap();
+        let picture = pictures
+            .read(&png, PictureFrom::Owner)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((picture.width, picture.height), (64, 32));
         assert_eq!(picture.preview, Preview(b"small".to_vec()));
         assert_eq!(picture.for_model, ForModel(b"model".to_vec()));
@@ -578,7 +606,7 @@ mod tests {
         let png = encoded(RgbImage::new(64, 64), image::ImageFormat::Png);
         let (path, mut pictures) = program("exec /bin/sleep 600");
         pictures.time_limit = Duration::from_millis(200);
-        let read = pictures.read(&png).await.unwrap();
+        let read = pictures.read(&png, PictureFrom::Outside).await.unwrap();
         assert_eq!(read, Err(PictureRefusal::CannotOpen));
         std::fs::remove_file(path).unwrap();
     }
@@ -589,10 +617,28 @@ mod tests {
         let png = encoded(RgbImage::new(64, 64), image::ImageFormat::Png);
         let (path, pictures) = program("exit 0");
         std::fs::remove_file(&path).unwrap();
-        let read = pictures.read(&png).await;
+        let read = pictures.read(&png, PictureFrom::Owner).await;
         assert_eq!(read.unwrap_err().kind(), std::io::ErrorKind::NotFound);
         // What needs no program is known without it.
-        let read = pictures.read(b"%PDF-1.7").await.unwrap();
+        let read = pictures
+            .read(b"%PDF-1.7", PictureFrom::Owner)
+            .await
+            .unwrap();
         assert_eq!(read, Err(PictureRefusal::NotAnImage));
+    }
+
+    #[tokio::test]
+    async fn a_picture_of_the_owner_does_not_wait_behind_a_slow_one_of_a_group() {
+        let png = encoded(RgbImage::new(64, 64), image::ImageFormat::Png);
+        let slow = [png.as_slice(), b"slow"].concat();
+        let (path, pictures) = program("/usr/bin/grep -aq slow && exec /bin/sleep 600; echo no");
+        let mut group = pictures.read(&slow, PictureFrom::Outside);
+        let mut owner = pictures.read(&png, PictureFrom::Owner);
+        tokio::select! {
+            biased;
+            _ = &mut group => panic!("the slow one is through"),
+            read = &mut owner => assert_eq!(read.unwrap(), Err(PictureRefusal::CannotOpen)),
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }

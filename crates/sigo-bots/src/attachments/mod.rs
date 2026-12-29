@@ -19,8 +19,8 @@ pub(crate) use for_tasks::{
 pub(crate) use moved::{BytesHere, MovedAttachment};
 pub(crate) use picture::ProgramPictures;
 pub use picture::{
-    ForModel, PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRead, PictureRefusal, Preview,
-    prepare_picture, run_picture_worker,
+    ForModel, PICTURE_WORKER_ARGUMENT, Picture, PictureFrom, PicturePort, PictureRead,
+    PictureRefusal, Preview, prepare_picture, run_picture_worker,
 };
 pub use storage::StageAttachment;
 pub(crate) use storage::{

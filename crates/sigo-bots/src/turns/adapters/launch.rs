@@ -14,9 +14,32 @@ use super::mcp_bridge::{CliMcpBridge, MCP_TOKEN_ENV};
 /// login home intact and the bridge configuration outside the working directory.
 pub(super) struct TurnDirectory(pub(super) PathBuf);
 
+/// What the directories of the turns of one Runtime begin with. They are not in the state directory:
+/// a CLI also reads instructions from the folders above the one it works in.
+fn prefix(state_dir: &Path) -> String {
+    let mut whose = sigo_platform::digest::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
+    whose.truncate(16);
+    format!("sigo-brain-{whose}-")
+}
+
+/// Before the first turn: a Runtime that was killed left the directories of its turns, and in them
+/// the pictures of their prompts.
+pub(crate) fn delete_left_directories(state_dir: &Path) -> std::io::Result<()> {
+    let prefix = prefix(state_dir);
+    for entry in std::fs::read_dir(std::env::temp_dir())? {
+        let entry = entry?;
+        let is_ours = entry.file_name().to_string_lossy().starts_with(&prefix);
+        if is_ours && entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 impl TurnDirectory {
-    pub(super) fn create() -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("sigo-brain-{}", uuid::Uuid::new_v4()));
+    pub(super) fn create(state_dir: &Path) -> std::io::Result<Self> {
+        let name = format!("{}{}", prefix(state_dir), uuid::Uuid::new_v4());
+        let path = std::env::temp_dir().join(name);
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         builder.mode(0o700);
@@ -73,4 +96,20 @@ pub(super) fn provider_command(
     cmd.process_group(0);
 
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_killed_runtime_left_is_deleted_and_no_other_directory() {
+        let state = std::env::temp_dir().join(format!("sigo-launch-{}", uuid::Uuid::new_v4()));
+        let left = TurnDirectory::create(&state).unwrap();
+        std::fs::write(left.0.join("att_1.png"), "picture").unwrap();
+        let of_another = TurnDirectory::create(&state.join("other")).unwrap();
+        delete_left_directories(&state).unwrap();
+        assert!(!left.0.exists());
+        assert!(of_another.0.exists());
+    }
 }

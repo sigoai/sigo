@@ -6,6 +6,7 @@
 //!   and Anthropic Messages) with redirects disabled.
 use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -217,6 +218,7 @@ pub(crate) struct ProviderInvokeRequest {
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
     pub attachments: Arc<Attachments>,
+    pub state_dir: PathBuf,
 }
 
 impl ProviderInvokeRequest {

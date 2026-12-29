@@ -25,6 +25,7 @@ use crate::presets::{
 };
 use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use crate::store::InsertBotRecord;
+use crate::turns::adapters::launch::delete_left_directories;
 use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
 
 mod foreman_work;
@@ -99,6 +100,9 @@ impl BotsServiceState {
         if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
             // They only take room until the next start.
             tracing::warn!(%error, "Files of attachments without a record could not be deleted");
+        }
+        if let Err(error) = delete_left_directories(&core.state_dir) {
+            tracing::warn!(%error, "The directories of earlier turns could not be deleted");
         }
         drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(

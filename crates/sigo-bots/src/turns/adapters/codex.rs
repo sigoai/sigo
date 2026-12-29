@@ -1,5 +1,6 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
 //! `codex exec resume`.
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -14,6 +15,8 @@ use crate::attachments::ModelPicture;
 pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
 /// Older ones do not know every argument of [`build_codex_args`].
 pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = Some([0, 180, 0]);
+
+const MAX_SETTING_BYTES: usize = 64 * 1024;
 
 pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     if !matches!(
@@ -37,7 +40,27 @@ pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
 
 /// Codex puts the `SKILL.md` of a skill from the owner's folders into the request when any text of
 /// the prompt names it, as `$name` or with its path in `[$x](path)`, and other people write in the
-/// prompt too. This turns off for the turn whatever the prompt names in one of the two forms.
+/// prompt too. This turns off for the turn whatever the prompt names in one of the two forms, and
+/// returns the text of the prompt with the setting for it.
+///
+/// Linux takes at most 128 KiB in one argument. A prompt that names more than that gets a space after
+/// each of its `$`, and then Codex 0.180.0 finds no name in it.
+fn without_skills(prompt: &str) -> (Cow<'_, str>, Option<String>) {
+    let setting = named_skills_off(prompt);
+    if setting
+        .as_ref()
+        .is_none_or(|setting| setting.len() <= MAX_SETTING_BYTES)
+    {
+        return (prompt.into(), setting);
+    }
+    (prompt.replace('$', "$ ").into(), None)
+}
+
+/// What Codex reads from its standard input.
+pub(super) fn prompt_text(prompt: &Prompt) -> String {
+    without_skills(&prompt.text()).0.into_owned() + "\n"
+}
+
 fn named_skills_off(prompt: &str) -> Option<String> {
     let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':');
     let names = prompt
@@ -166,7 +189,7 @@ pub(super) fn build_codex_args(
             args.push(format!("mcp_servers.{MCP_SERVER_NAME}.{setting}"));
         }
     }
-    if let Some(setting) = named_skills_off(&prompt.text()) {
+    if let (_, Some(setting)) = without_skills(&prompt.text()) {
         args.extend(["-c".to_owned(), setting]);
     }
     // As one argument each: `--image <name>` would also take what comes after it. Codex splits the
@@ -383,5 +406,23 @@ mod tests {
             off("[$x](s/SKILL.md) [$x](~root/SKILL.md)").unwrap(),
             r#"skills.config=[{name="x",enabled=false}]"#
         );
+    }
+
+    #[test]
+    fn a_prompt_that_names_too_many_skills_names_none() {
+        let few = Prompt::from("Costs $five, [$x](/s/SKILL.md)");
+        assert_eq!(prompt_text(&few), "Costs $five, [$x](/s/SKILL.md)\n");
+
+        let many: String = (0..6_500).map(|n| format!("$a{n} ")).collect();
+        for named in [many, format!("[$x](/{})", "x".repeat(200_000))] {
+            let prompt = Prompt::from(named.as_str());
+            let model = "default".parse().unwrap();
+            let args = build_codex_args(&model, None, false, None, None, &prompt);
+            assert!(args.iter().all(|arg| arg.len() < 128 * 1024));
+            assert!(!args.iter().any(|arg| arg.starts_with("skills.")));
+            let text = prompt_text(&prompt);
+            assert_eq!(named_skills_off(&text), None);
+            assert_eq!(text.replace("$ ", "$").trim_end(), named.trim_end());
+        }
     }
 }

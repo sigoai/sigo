@@ -14,8 +14,8 @@ use tokio::sync::Mutex;
 
 use super::{
     Attachment, AttachmentBytes, AttachmentError, AttachmentKind, MAX_ATTACHMENT_BYTES,
-    MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, PicturePort, PictureRefusal, RemovedReason,
-    attachment_id, kept_name,
+    MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, PictureFrom, PicturePort, PictureRefusal,
+    RemovedReason, attachment_id, kept_name,
 };
 use crate::files::{AttachmentForm, BotFileStore};
 use crate::records::BotConversationItem;
@@ -304,6 +304,13 @@ enum Left {
     Message(Box<BotConversationItem>),
 }
 
+fn picture_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PictureFrom> {
+    Ok(match row.get::<_, String>(0)?.as_str() {
+        "owner" => PictureFrom::Owner,
+        _ => PictureFrom::Outside,
+    })
+}
+
 struct Known {
     attachment: Attachment,
     sha256: String,
@@ -359,11 +366,10 @@ impl Attachments {
         if let Some(known) = self.stored_before(conversation, &id, &sha256).await? {
             return Ok((known, Vec::new()));
         }
-        if !self.has_conversation(bot, conversation).await? {
-            return Err(AttachmentError::NotFound);
-        }
+        let from = self.conversation(bot, conversation).await?;
+        let from = from.ok_or(AttachmentError::NotFound)?;
         // What is no picture that Sigo can open is a file, whatever it was called.
-        let picture = self.pictures.read(&new.bytes).await;
+        let picture = self.pictures.read(&new.bytes, from).await;
         let picture = picture.map_err(AttachmentError::NotSaved)?.ok();
 
         let _storing = self.storing.lock().await;
@@ -454,19 +460,36 @@ impl Attachments {
             .await
     }
 
-    async fn has_conversation(
+    /// Whose it is, when the Bot has it.
+    async fn conversation(
         &self,
         bot: &BotId,
         conversation: &ConversationId,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<PictureFrom>, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         self.sqlite
             .read_async(move |conn| {
-                Ok(conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1 AND bot_id = ?2)",
-                    [conversation.as_str(), bot.as_str()],
-                    |row| row.get(0),
-                )?)
+                let kind = "SELECT kind FROM bot_conversations WHERE id = ?1 AND bot_id = ?2";
+                let key = [conversation.as_str(), bot.as_str()];
+                Ok(conn.query_row(kind, key, picture_from).optional()?)
+            })
+            .await
+    }
+
+    /// Whose conversation an Attachment came to.
+    async fn origin(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+    ) -> Result<Option<PictureFrom>, StoreError> {
+        let (bot, id) = (bot.clone(), id.clone());
+        self.sqlite
+            .read_async(move |conn| {
+                let kind = "SELECT c.kind FROM bot_attachments AS a
+                    JOIN bot_conversations AS c ON c.id = a.conversation_id
+                    WHERE a.id = ?1 AND a.bot_id = ?2";
+                let key = [id.as_str(), bot.as_str()];
+                Ok(conn.query_row(kind, key, picture_from).optional()?)
             })
             .await
     }
@@ -562,7 +585,7 @@ impl Attachments {
         id: &AttachmentId,
     ) -> Result<Attachment, AttachmentError> {
         // An id says nothing about the Bot, and the files are found by it.
-        if !self.has_conversation(bot, conversation).await? {
+        if self.conversation(bot, conversation).await?.is_none() {
             return Err(AttachmentError::NotFound);
         }
         let known = self.known(conversation, id).await?;
@@ -628,7 +651,10 @@ impl Attachments {
             let Some(original) = original.map_err(StoreError::Io)? else {
                 return Ok(None);
             };
-            let picture = self.pictures.read(&original).await;
+            let Some(from) = self.origin(bot, id).await? else {
+                return Ok(None);
+            };
+            let picture = self.pictures.read(&original, from).await;
             let bytes = picture.map_err(AttachmentError::NotSaved)??.for_model.0;
             files
                 .write_attachment(bot, id, AttachmentForm::Model, &bytes)
