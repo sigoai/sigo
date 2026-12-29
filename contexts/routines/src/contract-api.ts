@@ -45,10 +45,12 @@ export const getRoutineRequestSchema: z.ZodType<GetRoutineRequest> = z.object({
 });
 
 export interface GetRoutineResponse {
+  readonly replayableWebhookAt?: number | undefined;
   readonly routine: RoutineSummary;
   readonly hits: readonly RoutineHit[];
 }
 export const getRoutineResponseSchema: z.ZodType<GetRoutineResponse> = z.object({
+  replayableWebhookAt: z.number().int().optional(),
   routine: routineSummarySchema,
   hits: z.array(routineHitSchema),
 });

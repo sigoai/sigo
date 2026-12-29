@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -17,7 +18,9 @@ import { startCore } from "./core-fixture.ts";
 //   enabled state, editing a routine, muting routine notifications, and deleting a routine
 
 test.describe("Standing Routines: conversational SettingsCard and Triggers and automations (SIGO-377)", () => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
+  // Match the wide DeskBotChat and DeskBotRoutine renders at 2x.
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
   test("confirms Bot-proposed Webhook SettingsCard, scrubs chat token pastes, and manages Schedule/Condition/Webhook routines in Triggers and automations", async ({
     browser,
@@ -33,6 +36,9 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
         root,
         coreSocket: core.socketPath,
         scriptedCodingAgent: true,
+      });
+      await page.addInitScript({
+        path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
       });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
@@ -172,8 +178,41 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await scheduleRow.locator('[data-slot="routine-toggle-switch"]').click();
       await expect(scheduleRow).toHaveAttribute("data-enabled", "true");
 
-      // Edit the Schedule routine name: the row itself opens its form (decision 0137).
+      // The row opens history. A manual start stays on that page (decision 0233).
       await scheduleRow.locator('[data-slot="routine-open-button"]').click();
+      await expect(section.getByText("Summarize open issues and PR checks.")).toBeVisible();
+      const history = section.getByRole("region", { name: "What happened" });
+      await expect(history).toContainText("Nothing yet.");
+      await section.getByRole("button", { name: "Start now" }).click();
+      await expect(history.getByRole("button")).toContainText("Ready for the next step.", {
+        timeout: 30000,
+      });
+      const problems = await section.evaluate(async (panel) => {
+        const axe = Reflect.get(window, "axe") as typeof import("axe-core");
+        const { violations } = await axe.run(panel, {
+          runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+        });
+        return violations.map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map((node) => node.target),
+        }));
+      });
+      expect(problems).toEqual([]);
+      await page.screenshot({
+        path: test.info().outputPath("routine-report.png"),
+        clip: { x: 1092, y: 0, width: 348, height: 900 },
+      });
+      await history.getByRole("button").click();
+      await expect(page.getByText("Started by you", { exact: false })).toBeVisible();
+      await expect(composer).toHaveCount(0);
+      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
+      await expect(page.locator('[data-slot="bot-assistant-message"]')).toContainText(
+        "Ready for the next step.",
+      );
+      await page.screenshot({ path: test.info().outputPath("routine-conversation.png") });
+      await page.getByRole("button", { name: "Back to Orion" }).click();
+      await expect(composer).toBeVisible();
+      await section.getByRole("button", { name: "Edit\u2026" }).click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage updated");
       await section.locator('[data-slot="routine-save-button"]').click();
       await expect(scheduleRow).toContainText("Morning triage updated");
@@ -219,6 +258,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await serviceRow.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath("turned-off-routine.png") });
       await serviceRow.locator('[data-slot="routine-open-button"]').click();
+      await section.getByRole("button", { name: "Edit\u2026" }).click();
       await section.locator('[data-slot="routine-save-button"]').click();
       await expect(serviceRow).toContainText("Weekdays at 09:00");
       await serviceSwitch.click();

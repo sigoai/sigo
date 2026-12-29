@@ -212,6 +212,8 @@ message GetRoutineResponse {
   RoutineSummary routine = 1;
   reserved 2;
   repeated RoutineHit hits = 3;
+  // Present only when Start now can reuse the last verified or unsigned call.
+  optional int64 replayable_webhook_at = 4 [jstype = JS_NUMBER];
 }
 
 message CreateRoutineRequest {

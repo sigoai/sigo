@@ -59,3 +59,15 @@ Known limits, the same on all three:
 - A Bot looks after terminals on its own computer only, and not on a Remote machine.
 - Sigo has to be able to tell which conversation is open. It cannot for a Codex that was not started from Sigo, or for an agent version it does not know.
 - Whether an agent skips permission prompts is known from its last turn, for Claude Code and Codex. Otherwise the client says that the agent may act without asking.
+
+### Routines
+
+Open a Routine in Bot settings to see what starts it, its instructions and what happened, newest first. Each start has its own private conversation. The computer keeps the report, a quiet outcome, a failure with a next step, or the reason it is waiting or was superseded ([decision 0233](./design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md)).
+
+| Capability                           | Web                                 | Mobile  | Desktop       |
+| ------------------------------------ | ----------------------------------- | ------- | ------------- |
+| Read history and open a conversation | Yes, including replies and cards    | Not yet | Same Web page |
+| Start now and switch on or off       | Yes, when the computer is available | Not yet | Same Web page |
+| Create, edit or delete               | Yes                                 | No      | Same Web page |
+
+When the computer goes offline, a page already open keeps its last results. Start now is unavailable and nothing is queued on the device. A Webhook requires a call that the computer can reuse.
