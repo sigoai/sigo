@@ -12,6 +12,7 @@ import {
   type SubjectUpdate,
 } from "../contract/updates.ts";
 import { followSubject } from "./followers.ts";
+import { scheduleMention } from "./mention-alerts.ts";
 import { markMentionSummary } from "./mention-outbox.ts";
 import type { CommentContext } from "./subject.ts";
 
@@ -109,6 +110,30 @@ export function readUpdates(tx: SqliteExecutor, accountId: string): SubjectUpdat
   return rowsOf(tx.all(unreadItemsSql("i.account_id = ?"), accountId)).map(({ update }) => update);
 }
 
+export function readSubjectUnread(
+  tx: SqliteExecutor,
+  accountId: string,
+  subject: CommentSubject,
+): {
+  firstCommentId: string | null;
+  through: number;
+  comments: { id: string; through: number }[];
+} | null {
+  const items = tx.all(
+    unreadItemsSql("i.account_id = ? AND i.subject_key = ?"),
+    accountId,
+    subjectKey(subject),
+  );
+  const update = rowsOf(items)[0]?.update;
+  if (!update) return null;
+  const comments = items
+    .map((item) => itemSchema.parse(item))
+    .filter(({ kind }) => kind === "comment")
+    .map(({ comment_id: id, seq: through }) => ({ id, through }))
+    .sort((a, b) => a.through - b.through);
+  return { firstCommentId: update.firstCommentId, through: update.through, comments };
+}
+
 function readUpdatesOfSubject(tx: SqliteExecutor, key: string): ReadonlyMap<string, SubjectUpdate> {
   const rows = rowsOf(tx.all(unreadItemsSql("i.subject_key = ?"), key));
   return new Map(rows.map(({ accountId, update }) => [accountId, update]));
@@ -202,6 +227,7 @@ function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | nul
     item.knownStatusId ?? null,
     ctx.now,
   );
+  if (item.isMention && key.startsWith("task:")) scheduleMention(ctx, accountId, key);
 }
 
 function dropItem(

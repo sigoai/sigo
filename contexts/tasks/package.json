@@ -14,6 +14,11 @@
       "types": "./src/contract.ts",
       "import": "./dist/contract.js"
     },
+    "./task-context": {
+      "@sigo/source": "./src/contract/task-context.ts",
+      "types": "./src/contract/task-context.ts",
+      "import": "./dist/contract/task-context.js"
+    },
     "./identifier": {
       "@sigo/source": "./src/domain/identifier.ts",
       "types": "./src/domain/identifier.ts",

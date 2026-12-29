@@ -19,7 +19,12 @@ struct BotPushTarget: Decodable {
   let category: String
 }
 
+struct WorkspacePushTarget: Decodable {
+  let workspaceId: String
+}
+
 struct PushContent: Decodable {
+  let workspace: WorkspacePushTarget?
   let deliveryId: String
   let state: String
   let title: String
@@ -54,7 +59,7 @@ final class NotificationService: UNNotificationServiceExtension {
       content.threadIdentifier = push.thread
       // Lock-screen quick-reply actions are restricted to active terminal requests and Bot question cards (Decision 0053).
       let allowsQuickReply: Bool
-      if push.state == "handled" {
+      if push.workspace != nil || push.state == "handled" {
         allowsQuickReply = false
       } else if let bot = push.bot {
         allowsQuickReply = bot.category == "question"
@@ -65,6 +70,8 @@ final class NotificationService: UNNotificationServiceExtension {
       if #available(iOS 15.0, *) {
         if push.state == "handled" || push.state == "done" {
           content.interruptionLevel = .passive
+        } else if push.workspace != nil {
+          content.interruptionLevel = .active
         } else if let bot = push.bot {
           switch bot.category {
           case "guardrail", "question": content.interruptionLevel = .timeSensitive

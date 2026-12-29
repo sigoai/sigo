@@ -1,6 +1,9 @@
 import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
 import {
   COMMENT_MIGRATIONS,
+  waitingAlertMigrations,
+  sendDueMentions,
+  type SendMention,
   forgetDeletedComments,
   readUpdates,
   markAllMentionSummaries,
@@ -201,17 +204,19 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 export function createTasksWorkspaceModule({
   documentComments,
   resolveEnvironment,
+  sendMention = () => Promise.resolve(),
   publishMentions = () => Promise.resolve(),
 }: {
   readonly documentComments?: import("@sigo/comments/server").DocumentComments;
   readonly resolveEnvironment?: ResolveEnvironment;
   /** Copies who waits for whom to where the account Inbox reads it. */
+  readonly sendMention?: SendMention;
   readonly publishMentions?: PublishMentionSummaries | undefined;
 } = {}): WorkspaceContentModule {
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
-    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS],
+    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS, waitingAlertMigrations],
     prepareMutations: {
       [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
       [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
@@ -390,6 +395,10 @@ export function createTasksWorkspaceModule({
         if (subject.kind === "document") return documentComments?.describe(tx, subject.id) ?? null;
         const task = readStoredTask(tx, subject.id);
         return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
+      });
+      await sendDueMentions(ctx, sendMention, (taskId) => {
+        const task = readStoredTask(ctx.store, taskId);
+        return task && task.deleted_at === null ? ctx.workspaceKey + "-" + task.number : null;
       });
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);

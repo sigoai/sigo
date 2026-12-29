@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Workspace Task</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:390px;height:844px;display:flex;flex-direction:column;background:var(--surface-ground);color:var(--fg);font:17px/22px -apple-system,Inter,sans-serif">
+  <header style="display:flex;align-items:center;gap:12px;padding:54px 16px 8px">
+    <button aria-label="Close" style="width:44px;height:44px;border:0;border-radius:22px;background:var(--fill-strong);color:var(--fg)"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"></path></svg></button>
+    <strong>PAY-41</strong>
+  </header>
+  <main style="flex:1;overflow:auto;padding:8px 20px">
+    <sc-if value="{{ready}}" hint-placeholder-val="{{true}}">
+      <h1 style="font-size:28px;line-height:34px;margin:0 0 12px">Fix Safari pay click</h1>
+      <div style="font-size:15px;color:var(--fg-muted)">In review · Iris</div>
+      <p>As support reported it</p>
+      <section style="border-top:1px solid var(--line);padding:20px 0">
+        <strong>Leen</strong>
+        <div style="margin-top:4px">The button works again in Safari 17.</div>
+      </section>
+    </sc-if>
+    <section style="{{comment}}">
+      <strong>Mei</strong>
+      <div style="margin-top:4px">@Leen can you check this in Safari 17.2?</div>
+    </section>
+    <sc-if value="{{sending}}" hint-placeholder-val="{{false}}">
+      <section style="margin:20px 0 0 20px">
+        <strong>Leen</strong> <span style="font-size:15px;color:var(--fg-muted)">Sending</span>
+        <div style="margin-top:4px">It works there too.</div>
+      </section>
+    </sc-if>
+    <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><p style="color:var(--fg-muted)">Loading Task...</p></sc-if>
+    <sc-if value="{{unavailable}}" hint-placeholder-val="{{false}}">
+      <p>Could not open this Task. Check your connection and try again.</p>
+      <button style="{{button}}">Try again</button>
+    </sc-if>
+  </main>
+  <sc-if value="{{ready}}" hint-placeholder-val="{{true}}">
+    <footer style="border-top:1px solid var(--line);padding:12px 16px 34px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="flex:1;padding:11px 14px;border-radius:22px;background:var(--fill-strong);color:{{inputColor}}">{{draft}}</div>
+        <button style="{{button}}">Reply</button>
+      </div>
+      <sc-if value="{{refused}}" hint-placeholder-val="{{false}}"><div style="color:var(--fg-muted);margin-top:8px">Could not send. Check your connection and try again.</div></sc-if>
+    </footer>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["mention","loading","sending","refused","unavailable"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const state = this.props.state ?? 'mention';
+    const loading = state === 'loading', unavailable = state === 'unavailable', refused = state === 'refused';
+    const ready = !loading && !unavailable;
+    return {
+      themeClass: this.props.theme === 'light' ? 'si-light' : 'si-dark',
+      ready, loading, unavailable, refused, sending: state === 'sending',
+      draft: refused ? 'It works there too.' : 'Leave a reply...',
+      inputColor: refused ? 'var(--fg)' : 'var(--fg-muted)',
+      comment: 'margin: ' + (ready ? '0 0 0 20px' : '0') + ';padding-left:12px;border-left:2px solid var(--accent)',
+      button: 'min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--fill-strong);color:var(--fg);font:inherit;font-weight:600'
+    };
+  }
+}
+</script>
+</body>
+</html>

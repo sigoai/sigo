@@ -1,7 +1,15 @@
 import { environmentLinks } from "@sigo/relay/schema";
 import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 
-import { accountPushRegistrationSchema, type WorkspacePushPayload } from "../contract.ts";
+import {
+  accountPushRegistrationSchema,
+  MAX_SEALED_PUSH_LENGTH,
+  PUSH_PLACEHOLDER,
+  pushAssociatedData,
+  type PushContent,
+  type WorkspacePushPayload,
+  type WorkspacePushTarget,
+} from "../contract.ts";
 import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
 import { accountPushTokens, pushRegistrations } from "./schema.ts";
@@ -88,6 +96,7 @@ export async function handleAccountPushDevice(
             platform: sql`${registration.platform}`.as("platform"),
             registeredAt: sql`${now}`.as("registered_at"),
             development: sql`${Number(registration.development)}`.as("development"),
+            encryptionKey: sql`${registration.encryptionKey ?? null}`.as("encryption_key"),
           })
           .from(sql`(select 1)`)
           .where(account.canRegister),
@@ -229,4 +238,98 @@ export async function sendAccountPush(
   }
 
   return { sent, failed };
+}
+
+async function seal(device: string, key: string, content: PushContent) {
+  const encoder = new TextEncoder();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = await crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(atob(key), (char) => char.charCodeAt(0)),
+    "AES-GCM",
+    false,
+    ["encrypt"],
+  );
+  const additionalData = encoder.encode(pushAssociatedData(device));
+  const text = Array.from(content.message ?? "");
+  let length = text.length;
+  while (true) {
+    const bytes = encoder.encode(
+      JSON.stringify({
+        ...content,
+        message: length === text.length ? content.message : text.slice(0, length).join("") + "...",
+      }),
+    );
+    const size = bytes.length + iv.length + 16;
+    if (size <= (MAX_SEALED_PUSH_LENGTH * 3) / 4) {
+      const encrypted = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData },
+        secret,
+        bytes,
+      );
+      return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+    }
+    if (!length) throw new Error("Workspace notification is too long.");
+    length = Math.max(0, length - (size - (MAX_SEALED_PUSH_LENGTH * 3) / 4));
+  }
+}
+
+/** Only direct keyed registrations can receive a Task mention. */
+export async function sendTaskMention(
+  options: AccountPushOptions,
+  input: { accountId: string; workspace: WorkspacePushTarget; title: string; text: string },
+): Promise<void> {
+  const { db } = options;
+  const { workspace } = input;
+  const registrations = await db
+    .select()
+    .from(accountPushTokens)
+    .where(
+      and(eq(accountPushTokens.accountId, input.accountId), eq(accountPushTokens.platform, "ios")),
+    );
+  const subject = JSON.stringify([workspace.service, workspace.workspaceId, workspace.taskId]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(subject));
+  const collapse = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const content: PushContent = {
+    deliveryId: crypto.randomUUID(),
+    state: "blocked",
+    title: input.title,
+    message: input.text,
+    tail: [],
+    thread: collapse,
+    collapse,
+    request: null,
+    workspace,
+  };
+  for (const { device, encryptionKey, token } of registrations) {
+    if (!encryptionKey) continue;
+    const sealed = await seal(device, encryptionKey, content);
+    const { data } = sendResponseSchema.parse(
+      await expo(
+        "send",
+        {
+          to: token,
+          ...PUSH_PLACEHOLDER,
+          data: { registration: device, sealed },
+          ttl: ACCOUNT_PUSH_TTL_SECONDS,
+          priority: "high",
+          mutableContent: true,
+          interruptionLevel: "active",
+          collapseId: collapse,
+        },
+        options.expoAccessToken,
+      ),
+    );
+    if (data.details?.error === "DeviceNotRegistered") {
+      await db
+        .delete(accountPushTokens)
+        .where(
+          and(
+            eq(accountPushTokens.accountId, input.accountId),
+            eq(accountPushTokens.device, device),
+            eq(accountPushTokens.token, token),
+          ),
+        );
+    } else if (data.status !== "ok") throw new Error("Expo did not accept the Task mention.");
+  }
 }

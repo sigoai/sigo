@@ -4,6 +4,7 @@ import type { WaitingMention } from "@sigo/workspaces/contract";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
+import { taskContextSchema } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
 const PEOPLE = [
@@ -26,12 +27,20 @@ async function openWorkspace() {
   };
   const publishAsNow = publish;
   let writes = 0;
+  const alerts: unknown[] = [];
+  let unavailable = false;
+  let duringSend: (() => Promise<void>) | undefined;
   const kernel = new WorkspaceStoreKernel({
     verifyOutgoing: true,
     store,
     now: () => now,
     modules: [
       createTasksWorkspaceModule({
+        sendMention: (alert) => {
+          if (unavailable) return Promise.reject(new Error("Unavailable"));
+          alerts.push(alert);
+          return duringSend?.() ?? Promise.resolve();
+        },
         publishMentions: (...input) => {
           writes += 1;
           return publish(...input);
@@ -68,6 +77,13 @@ async function openWorkspace() {
   for (const id of ["task", "other"]) await send("ada", "tasks.create", { id, title: `Pay ${id}` });
   return {
     kernel,
+    alerts,
+    duringSend: (fn: () => Promise<void>) => {
+      duringSend = fn;
+    },
+    outage: (value: boolean) => {
+      unavailable = value;
+    },
     published,
     roster,
     send,
@@ -267,4 +283,101 @@ it("publishes nothing about a person who left, and everything again when a Works
   await w.roster(null, ["bea"]);
   await w.ring();
   expect(w.published.get("ada")).toBeNull();
+});
+
+it("waits ten seconds from the first mention, checks the latest, and retries only while unread", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.ring();
+  await w.send("bea", "comments.post", { id: "latest", subject, body: NAMES_ADA + " Check this" });
+  await w.ring(8_999);
+  expect(w.alerts).toEqual([]);
+  w.outage(true);
+  await w.ring(1);
+  w.outage(false);
+  await w.ring(29_999);
+  expect(w.alerts).toEqual([]);
+  await w.ring(1);
+  expect(w.alerts).toMatchObject([
+    { accountId: "ada", commentId: "latest", text: "@Ada Check this" },
+  ]);
+  await w.send("ada", "comments.post", { id: "agent", subject, via: "Codex", body: NAMES_ADA });
+  w.outage(true);
+  await w.ring(10_000);
+  await w.send("ada", "comments.markUpdatesRead", { subjects: [subject], through: 100 });
+  w.outage(false);
+  await w.ring(30_000);
+  expect(w.alerts).toHaveLength(1);
+});
+
+it("does not repeat the accepted mention when a newer one is removed during delivery", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  w.duringSend(async () => {
+    await w.send("bea", "comments.post", { id: "second", subject, body: NAMES_ADA });
+    await w.send("bea", "comments.edit", { id: "second", body: "Never mind" });
+  });
+  await w.ring(10_000);
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([{ commentId: "first" }]);
+});
+
+it("returns the caller's read boundary and leaves later comments unread", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  const read = (accountId: string) =>
+    w.kernel.query({
+      accountId,
+      type: "tasks.getContext",
+      payload: { taskId: "task" },
+    });
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  const shown = taskContextSchema.parse(await read("ada"));
+  expect(shown).toMatchObject({ unread: { firstCommentId: "first", through: expect.any(Number) } });
+  expect(await read("bea")).toMatchObject({ unread: null });
+  await w.send("bea", "comments.post", { id: "later", subject, body: NAMES_ADA });
+  await w.send("ada", "comments.markUpdatesRead", {
+    subjects: [subject],
+    through: shown.unread?.through,
+  });
+  expect(await read("ada")).toMatchObject({ unread: { firstCommentId: "later" } });
+});
+
+it("alerts only newly named people, even after unfollowing, including for their own agent", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("ada", "comments.setFollowing", { subject, following: false });
+  await w.send("ada", "comments.post", { id: "self", subject, body: NAMES_ADA });
+  await w.send("bea", "comments.post", { id: "plain", subject, body: "Hi" });
+  await w.send("bea", "tasks.update", { id: "task", statusId: "status_in_progress" });
+  await w.ring(10_000);
+  expect(w.alerts).toEqual([]);
+  await w.send("bea", "comments.edit", { id: "plain", body: NAMES_ADA });
+  await w.ring(10_000);
+  await w.send("bea", "comments.edit", { id: "plain", body: NAMES_ADA + "!" });
+  await w.ring(10_000);
+  await w.send("ada", "comments.post", { id: "agent", subject, body: NAMES_ADA, via: "Codex" });
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([
+    { commentId: "plain", accountId: "ada" },
+    { commentId: "agent", accountId: "ada", author: "Ada via Codex" },
+  ]);
+});
+
+it("skips a mention after the person leaves and ends delivery attempts after 24 hours", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.roster(null, ["bea"]);
+  await w.ring(10_000);
+  expect(w.alerts).toEqual([]);
+  await w.roster();
+  await w.send("bea", "comments.post", { id: "next", subject, body: NAMES_ADA });
+  w.outage(true);
+  await w.ring(10_000);
+  w.outage(false);
+  await w.ring(24 * 60 * 60 * 1000);
+  expect(w.alerts).toEqual([]);
 });

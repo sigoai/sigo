@@ -3729,6 +3729,50 @@
       "status": "not-started"
     },
     {
+      "board": "IOSTaskDetail",
+      "state": {
+        "state": "mention|loading|sending|refused|unavailable"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSTaskDetail",
+      "state": {
+        "state": "mention|loading|sending|refused|unavailable"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "state": "mention",
+        "platform": "ios"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/push-notifications.ts#decodePush"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "state": "mention",
+        "platform": "android"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",

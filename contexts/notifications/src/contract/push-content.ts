@@ -141,7 +141,24 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
  * `bot` is present for Bot alerts and chat account pairing notices;
  * `collapse` is an opaque replacement key for the same request/card: used as `collapseId` on iOS and notification tag on Android to replace the original notification once handled elsewhere.
  */
+const workspaceTargetSchema: z.ZodObject<{
+  service: z.ZodString;
+  workspaceId: z.ZodString;
+  taskId: z.ZodString;
+  commentId: z.ZodString;
+  reason: z.ZodString;
+}> = z.object({
+  service: z.string().min(1),
+  workspaceId: z.string().min(1),
+  taskId: z.string().min(1),
+  commentId: z.string().min(1),
+  reason: z.string().min(1),
+});
+
+export type WorkspacePushTarget = z.infer<typeof workspaceTargetSchema>;
+
 export interface PushContent {
+  workspace?: WorkspacePushTarget | undefined;
   deliveryId: string;
   state: PushContentState;
   title: string;
@@ -154,6 +171,7 @@ export interface PushContent {
 }
 
 export const pushContentSchema: z.ZodType<PushContent> = z.object({
+  workspace: workspaceTargetSchema.optional(),
   deliveryId: z.uuid(),
   state: z.enum(PUSH_CONTENT_STATES),
   title: z.string(),

@@ -83,6 +83,7 @@ export const accountPushTokens: Table<
     platform: NotNull<Text<"platform">>;
     registeredAt: NotNull<Timestamp<"registered_at">>;
     development: Flag<"development">;
+    encryptionKey: Text<"encryption_key">;
   }
 > = sqliteTable(
   "account_push_tokens",
@@ -93,6 +94,7 @@ export const accountPushTokens: Table<
     platform: text("platform").notNull(),
     registeredAt: timestamp("registered_at").notNull(),
     development: developmentBuild(),
+    encryptionKey: text("encryption_key"),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.device] }),

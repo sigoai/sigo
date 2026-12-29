@@ -2,6 +2,7 @@ import type {
   BotPushTarget,
   InboxTarget,
   WorkspacePushPayload,
+  WorkspacePushTarget,
 } from "@sigo/notifications/contract";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
@@ -148,6 +149,7 @@ export interface PushInbox {
   bot?: BotPushTarget;
   /** Account-level Workspace invitation or ownership transfer notification (ADR-0052, SIGO-593). */
   workspace?: WorkspacePushPayload;
+  task?: WorkspacePushTarget & { title: string; message: string };
 }
 
 /**

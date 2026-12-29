@@ -3,6 +3,7 @@ export {
   forgetAccountPushTokens,
   handleAccountPushDevice,
   sendAccountPush,
+  sendTaskMention,
   type AccountPushInput,
   type AccountPushOptions,
   type AccountPushRegistrationActor,

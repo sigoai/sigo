@@ -1,6 +1,7 @@
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 // Push notification routing: switch service, then open Workspace join, Inbox, Bot conversation, or terminal verification.
 import type { QueryClient } from "@tanstack/react-query";
+import { lazy, createElement, Suspense, useState } from "react";
 
 import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
@@ -59,4 +60,32 @@ export function openMobilePush(
   deps.setVerification(
     target && environmentId ? { environmentId, target, ...(reply && { reply }) } : undefined,
   );
+}
+
+const TaskDetail = lazy(async () => ({
+  default: (await import("./task-detail.tsx")).TaskDetail,
+}));
+
+export function useTaskPush() {
+  const [target, setTarget] = useState<PushInbox["task"]>();
+  function open(push: PushInbox, service: URL | undefined, choose: (service: URL) => boolean) {
+    if (!push.task) return false;
+    if (service?.origin === push.service.origin || choose(push.service)) setTarget(push.task);
+    return true;
+  }
+  function page(active: boolean) {
+    if (!target) return null;
+    return createElement(
+      Suspense,
+      { fallback: null },
+      createElement(TaskDetail, {
+        key: JSON.stringify([target.service, target.workspaceId, target.taskId, target.commentId]),
+        service: new URL(target.service),
+        target,
+        active,
+        onClose: () => setTarget(undefined),
+      }),
+    );
+  }
+  return { open, page };
 }

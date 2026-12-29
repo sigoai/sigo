@@ -1,3 +1,11 @@
+import { createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+
+import {
+  accountPushDevicePath,
+  pushContentSchema,
+  pushEnvelopeSchema,
+  pushAssociatedData,
+} from "@sigo/notifications/contract";
 import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
@@ -15,8 +23,8 @@ import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-task
 
 const SECRET = "the launch code is 4711";
 
-async function setup() {
-  const service = await startService({ email: "recording" });
+async function setup(outbound?: (request: Request) => Promise<Response>) {
+  const service = await startService({ email: "recording", ...(outbound && { outbound }) });
   onTestFinished(() => service.dispose());
   const d1 = await service.d1();
   const people = {
@@ -241,3 +249,55 @@ test("the account Inbox publishes a Document link through D1 and clears it on re
   await s.send(ada, payments.id, "comments.post", { id: "reply", threadId: "first", body: "Done" });
   await expect.poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
 });
+
+test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+  const messages: unknown[] = [];
+  const s = await setup(async (request) => {
+    messages.push(await request.json());
+    return Response.json({ data: { status: "ok", id: randomUUID() } });
+  });
+  const device = randomUUID();
+  const key = randomBytes(32);
+  for (const [id, encryptionKey] of [
+    [device, key.toString("base64")],
+    [randomUUID(), undefined],
+  ] as const) {
+    const response = await s.service.fetch(accountPushDevicePath(id), {
+      method: "PUT",
+      headers: {
+        Origin: "https://web.test",
+        Authorization: `Bearer ${s.ada.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform: "ios", encryptionKey }),
+    });
+    expect(response.status).toBe(200);
+  }
+  await s.mention(s.ada, s.payments.id, "first");
+  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
+  const message = messages[0];
+  expect(message).toMatchObject({
+    title: "Sigo",
+    mutableContent: true,
+    interruptionLevel: "active",
+    to: "ExpoPushToken[" + device + "]",
+    data: { registration: device },
+  });
+  expect(JSON.stringify(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
+  const envelope = pushEnvelopeSchema.parse(Reflect.get(Object(message), "data"));
+  const bytes = Buffer.from(envelope.sealed, "base64");
+  const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+  cipher.setAAD(Buffer.from(pushAssociatedData(device)));
+  cipher.setAuthTag(bytes.subarray(-16));
+  const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
+  expect(pushContentSchema.parse(JSON.parse(plaintext.toString()))).toMatchObject({
+    title: "Bea in PAY-1",
+    message: "@You " + SECRET,
+    workspace: {
+      workspaceId: s.payments.id,
+      taskId: "task",
+      commentId: "first",
+      reason: "mention",
+    },
+  });
+}, 30_000);

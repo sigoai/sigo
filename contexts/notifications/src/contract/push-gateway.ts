@@ -56,7 +56,11 @@ export const accountPushRegistrationSchema: z.ZodObject<{
   token: z.ZodString;
   platform: z.ZodEnum<{ ios: "ios"; android: "android" }>;
   development: z.ZodDefault<z.ZodBoolean>;
-}> = pushGatewayRegistrationSchema.extend({ development: z.boolean().default(false) });
+  encryptionKey: z.ZodOptional<z.ZodString>;
+}> = pushGatewayRegistrationSchema.extend({
+  development: z.boolean().default(false),
+  encryptionKey: pushRegistrationSchema.shape.encryptionKey.optional(),
+});
 export type AccountPushRegistration = z.input<typeof accountPushRegistrationSchema>;
 
 /**

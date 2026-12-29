@@ -37,6 +37,7 @@ import {
 import {
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  deleteItemAsync,
   getItemAsync,
   setItemAsync,
 } from "expo-secure-store";
@@ -198,7 +199,15 @@ export async function registerAccountPush(
   const device = await getOrCreateAccountPushDevice();
   const platform = Platform.OS === "ios" ? "ios" : "android";
   // Without this mark the gateway sends nothing from a development Environment to this phone (ADR-0100).
+  let encryptionKey: string | undefined;
+  if (platform === "ios") {
+    encryptionKey =
+      (await getItemAsync(keySlot(device), pushKeyStorage)) ??
+      (await (await AESEncryptionKey.generate()).encoded("base64"));
+    await setItemAsync(keySlot(device), encryptionKey, pushKeyStorage);
+  }
   const registration: AccountPushRegistration = {
+    ...(encryptionKey && { encryptionKey }),
     token,
     platform,
     ...(__DEV__ && { development: true }),
@@ -220,7 +229,9 @@ export async function unregisterAccountPush(service: URL): Promise<void> {
       getItemAsync(ACCOUNT_PUSH_DEVICE_SLOT),
       readBearer(service),
     ]);
-    if (!device || !bearer || !z.uuid().safeParse(device).success) return;
+    if (!device || !z.uuid().safeParse(device).success) return;
+    await deleteItemAsync(keySlot(device), pushKeyStorage);
+    if (!bearer) return;
     const response = await fetch(new URL(accountPushDevicePath(device), service), {
       method: "DELETE",
       headers: { Authorization: `Bearer ${bearer}` },
@@ -283,12 +294,14 @@ export async function syncPushPreference(
 /** Decrypt the sealed content of a push notification and identify its computer. Throws if the key/registration is missing or content is tampered with. */
 export async function decryptPush(data: unknown) {
   const { registration, sealed } = pushEnvelopeSchema.parse(data);
-  const [stored, key] = await Promise.all([
-    getItemAsync(computerSlot(registration)),
-    getItemAsync(keySlot(registration), pushKeyStorage),
-  ]);
-  const computer = readComputer(stored);
-  if (!computer || !key) throw new Error("Device key for this notification was not found.");
+  const computer = readComputer(await getItemAsync(computerSlot(registration)));
+  if (!computer) throw new Error("Computer for this notification was not found.");
+  return { computer, content: await decryptContent(registration, sealed) };
+}
+
+async function decryptContent(registration: string, sealed: string) {
+  const key = await getItemAsync(keySlot(registration), pushKeyStorage);
+  if (!key) throw new Error("Device key for this notification was not found.");
   const plaintext = await aesDecryptAsync(
     AESSealedData.fromCombined(sealed),
     // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- import() is expo-crypto's official static factory returning a real instance.
@@ -297,8 +310,7 @@ export async function decryptPush(data: unknown) {
       additionalData: new TextEncoder().encode(pushAssociatedData(registration)),
     },
   );
-  const content = pushContentSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)));
-  return { computer, content };
+  return pushContentSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)));
 }
 
 export function decodeWorkspacePush(
@@ -312,7 +324,20 @@ export function decodeWorkspacePush(
 }
 
 export async function decodePush(data: unknown) {
-  const { computer, content } = await decryptPush(findEnvelope(data) ?? data);
+  const { registration, sealed } = pushEnvelopeSchema.parse(findEnvelope(data) ?? data);
+  const content = await decryptContent(registration, sealed);
+  if (content.workspace) {
+    const service = readRelayOrigin(content.workspace.service);
+    if (!service) throw new Error("Invalid notification Service.");
+    return {
+      service,
+      task: { ...content.workspace, title: content.title, message: content.message ?? "" },
+      request: null,
+      bot: null,
+    };
+  }
+  const computer = readComputer(await getItemAsync(computerSlot(registration)));
+  if (!computer) throw new Error("Computer for this notification was not found.");
   return {
     ...computer,
     target: { deliveryId: content.deliveryId },

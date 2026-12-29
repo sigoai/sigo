@@ -1,5 +1,6 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
 import { documentComments, createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import { sendTaskMention } from "@sigo/notifications/gateway";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
@@ -54,6 +55,8 @@ export function readStoreRequest(headers: Headers) {
 
 export interface WorkspaceStoreBindings {
   DB: D1Database;
+  SIGO_SERVICE_ORIGIN?: string;
+  EXPO_ACCESS_TOKEN?: string;
   CLOUD_STORAGE?: R2Bucket;
   EXPLAINER_CONTENT?: R2Bucket;
   COLLAB_ROOM?: DurableObjectNamespace<CollabRoom>;
@@ -88,6 +91,24 @@ export function defaultWorkspaceContentModules(
   return [
     createTasksWorkspaceModule({
       documentComments,
+      sendMention: async ({ accountId, workspaceId, taskId, commentId, author, key, text }) => {
+        if (!env.SIGO_SERVICE_ORIGIN) return;
+        await sendTaskMention(
+          { db: openDatabase(env.DB), expoAccessToken: env.EXPO_ACCESS_TOKEN },
+          {
+            accountId,
+            workspace: {
+              service: env.SIGO_SERVICE_ORIGIN,
+              workspaceId,
+              taskId,
+              commentId,
+              reason: "mention",
+            },
+            title: author + " in " + key,
+            text,
+          },
+        );
+      },
       publishMentions: (workspaceId, summaries) =>
         writeMentionSummaries(openDatabase(env.DB), workspaceId, summaries),
       resolveEnvironment: async (id) => {
