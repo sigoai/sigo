@@ -913,7 +913,10 @@ async fn a_bot_proposal_creates_once_even_after_restart() {
         .unwrap();
     let failed = create(&bench.state, "Mac").await;
     assert!(!failed.ok);
-    assert_ne!(failed.detail, "");
+    assert_eq!(
+        failed.detail,
+        "That Bot name is taken. Ask for another name or free the name and try again."
+    );
     assert_eq!(
         serde_json::from_str::<Value>(&failed.card_json).unwrap()["status"],
         "pending"

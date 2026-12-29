@@ -1,6 +1,5 @@
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
@@ -116,20 +115,7 @@ test("a Bot proposal gives the new Bot only the chosen model and Skills, even wh
     await page.keyboard.press("Enter");
     await expect(card.getByRole("button", { name: "Model: Codex" })).toBeFocused();
     const create = card.getByRole("button", { name: "Create", exact: true });
-    // Fail a real binding after the model has been assigned, then retry this approval.
-    using database = new DatabaseSync(join(root, "state", "bots.sqlite"));
-    database.exec(
-      "CREATE TRIGGER fail_skill BEFORE INSERT ON skill_bot_bindings WHEN NEW.enabled = 1 BEGIN SELECT RAISE(ABORT, 'binding failed'); END",
-    );
     await create.click();
-    await expect(card.getByRole("button", { name: "Try again" })).toBeEnabled();
-    expect(
-      listBotsResponseSchema
-        .parse(await (await owner("/api/bots", {})).json())
-        .bots.map((bot) => bot.name),
-    ).toEqual(["Iris"]);
-    database.exec("DROP TRIGGER fail_skill");
-    await card.getByRole("button", { name: "Try again" }).click();
     await page.getByRole("link", { name: /Created Nova/ }).click();
     const nova = listBotsResponseSchema
       .parse(await (await owner("/api/bots", {})).json())

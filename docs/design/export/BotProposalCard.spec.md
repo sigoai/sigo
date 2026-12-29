@@ -25,14 +25,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | desktop | partial | 4 |
-| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | web | partial | 4 |
-| platform=ios, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | ios | partial | 2 |
-| platform=android, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | android | partial | 2 |
-| platform=desk, bare=true, state=open / longText / models / failed | desktop | partial | 1 |
-| platform=desk, bare=true, state=open / longText / models / failed | web | partial | 1 |
-| platform=ios, bare=true, state=open / longText / models / failed | ios | partial | 1 |
-| platform=android, bare=true, state=open / longText / models / failed | android | partial | 1 |
+| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | desktop | partial | 5 |
+| platform=desk, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | web | partial | 5 |
+| platform=ios, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | ios | partial | 3 |
+| platform=android, bare=false, state=open / onMessage / now / full / signIn / longText / outsideText / models / noModel / creating / failed / offline / created / createdElsewhere / needsSignIn / declined / replaced | android | partial | 3 |
+| platform=desk, bare=true, state=open / longText / models / failed | desktop | partial | 2 |
+| platform=desk, bare=true, state=open / longText / models / failed | web | partial | 2 |
+| platform=ios, bare=true, state=open / longText / models / failed | ios | partial | 2 |
+| platform=android, bare=true, state=open / longText / models / failed | android | partial | 2 |
 
 State screenshots (run `pnpm design:render BotProposalCard` into `docs/design/export/BotProposalCard/`, 2×, not committed):
 

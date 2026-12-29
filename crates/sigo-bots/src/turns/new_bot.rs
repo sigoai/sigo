@@ -12,7 +12,7 @@ use super::{
     BrainToolSpec, DecisionCardView, StoreError, ToolExecutionResult, TurnCommandError, TurnEngine,
     decisions::CardAnswer, store, tools::ExecutedToolOutcome,
 };
-use crate::{ConversationKind, bots_service::BotDraft, records::BotAvatar};
+use crate::{ConversationKind, bots_service::BotDraft, error::BotError, records::BotAvatar};
 
 pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
 
@@ -147,6 +147,10 @@ fn result(text: &str, is_error: bool) -> ExecutedToolOutcome {
         tainted_output: false,
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("Bot name already taken")]
+struct NameTaken;
 
 fn name_taken(conn: &Connection, name: &str, exclude: Option<&BotId>) -> Result<bool, StoreError> {
     let names = conn
@@ -343,15 +347,15 @@ impl TurnEngine {
         let now = self.core.now_ms();
         let id = card.id.clone();
         let saved = match answer {
-            Answer::NotNow => {
-                self.core
-                    .turn_store
-                    .sqlite()
-                    .write_async(move |conn| {
-                        settle(conn, &id, version, &by, now, &json!(Settled::NotNow))
-                    })
-                    .await
-            }
+            Answer::NotNow => self
+                .core
+                .turn_store
+                .sqlite()
+                .write_async(move |conn| {
+                    settle(conn, &id, version, &by, now, &json!(Settled::NotNow))
+                })
+                .await
+                .map_err(BotError::from),
             Answer::Create {
                 model_id,
                 full_text_opened,
@@ -392,10 +396,10 @@ impl TurnEngine {
                 card: Some(latest),
             });
         }
-        let detail = if saved
-            .as_ref()
-            .is_err_and(|e| e.to_string().contains("Bot name already taken"))
-        {
+        let detail = if matches!(
+            saved,
+            Err(BotError::Store(StoreError::Io(error))) if error.get_ref().is_some_and(|cause| cause.is::<NameTaken>())
+        ) {
             "That Bot name is taken. Ask for another name or free the name and try again."
         } else {
             "The Bot was not created, and nothing was changed. Check the computer and try again."
@@ -411,7 +415,7 @@ impl TurnEngine {
         version: u32,
         by: String,
         now: i64,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), BotError> {
         let requested = model_id.or(proposal.model_id);
         let bot = proposal.bot_id;
         let draft = BotDraft {
@@ -440,7 +444,7 @@ impl TurnEngine {
         self.core
             .create_bot(bot, draft, opening, move |tx| {
                 if name_taken(tx, &name, Some(&new_bot))? {
-                    return Err(StoreError::Io(io::Error::other("Bot name already taken")));
+                    return Err(StoreError::Io(io::Error::other(NameTaken)));
                 }
                 match proposal.start {
                     Start::OnMessage => {}
@@ -493,8 +497,7 @@ impl TurnEngine {
                 }
                 Ok(())
             })
-            .await
-            .map_err(|err| StoreError::Io(io::Error::other(err)))?;
+            .await?;
         if let Some(dispatch) = dispatch {
             dispatch.after_commit(self).await;
         }

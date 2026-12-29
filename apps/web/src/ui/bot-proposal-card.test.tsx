@@ -89,3 +89,26 @@ test("the keyboard can override a named plan and a disappearing choice never swi
   await user.click(screen.getByRole("button", { name: /^Create/ }));
   expect(onAnswer).toHaveBeenCalledWith({ decision: "create", modelId: "claude-code" });
 });
+
+test("the approval names the exact repository, polling interval and rearm condition", () => {
+  const proposal = {
+    ...props.proposal,
+    start: {
+      kind: "routine",
+      label: "repo dirty_files > 8",
+      trigger: {
+        kind: "condition",
+        source: { sourceKind: "repository", repoPath: "/work/payments", metric: "dirty_files" },
+        operator: "gt",
+        threshold: 8,
+        rearmThreshold: 0,
+        pollIntervalMs: 300500,
+      },
+    },
+  } as const;
+  render(<BotProposalCard {...props} proposal={proposal} onAnswer={vi.fn()} />);
+  const card = screen.getByRole("region");
+  expect(card).toHaveTextContent("/work/payments");
+  expect(card).toHaveTextContent("Every 300.5 seconds");
+  expect(card).toHaveTextContent("Rearms at <= 0");
+});

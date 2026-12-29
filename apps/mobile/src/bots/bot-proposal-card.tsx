@@ -4,13 +4,17 @@ import {
   newBotLine,
   newBotStartLabel,
   type NewBotCard,
-  reviewFields,
   type NewBotDecisionAnswer,
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
-import { autoPickedCodingPlan, type CodingPlanReadiness } from "@sigo/model-access/contract";
+import { useNewBotProposal } from "@sigo/bots/headless";
+import {
+  CODING_PLAN_SETUP,
+  autoPickedCodingPlan,
+  type CodingPlanReadiness,
+} from "@sigo/model-access/contract";
 import { formatRoutineTrigger } from "@sigo/routines/headless";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -54,31 +58,19 @@ export function BotProposalCard({
 }: Props) {
   const { height, fontScale } = useWindowDimensions();
   const { strong } = useChatLook();
-  const [expanded, setExpanded] = useState(false);
-  const [choice, setChoice] = useState<string>();
-  const { title, avatar, name, summary, start, uses, skills, responsibility, outsideText } =
-    proposal;
-  const review = reviewFields([{ label: "Its job", value: responsibility }], expanded);
+  const { title, avatar, name, summary, start, uses, skills, outsideText } = proposal;
+  const { review, showFullText, ready, modelId, modelName, setChoice, answer } = useNewBotProposal(
+    proposal,
+    plans,
+    autoPickedCodingPlan,
+    CODING_PLAN_SETUP,
+  );
   const job = review.fields[0];
-  const ready = plans.filter((plan) => plan.readiness.state === "ready");
-  const wanted = choice ?? proposal.modelId;
-  const selected = wanted
-    ? ready.find((plan) => plan.codingPlan === wanted)
-    : autoPickedCodingPlan(ready);
-  const modelId = wanted ?? selected?.codingPlan;
-  const unavailable = plans.find((plan) => plan.codingPlan === wanted)?.displayName ?? wanted;
-  const modelName =
-    selected?.displayName ?? (unavailable ? `${unavailable} unavailable` : "None is ready");
   const off = offline || pending;
   const canCreate = !off && !checking && review.state === "ready";
 
   function create() {
-    if (canCreate)
-      onAnswer({
-        decision: "create",
-        ...(expanded && { fullTextOpened: true }),
-        ...(modelId && { modelId }),
-      });
+    if (canCreate) onAnswer(answer);
   }
 
   const content = (
@@ -136,7 +128,7 @@ export function BotProposalCard({
       )}
       {review.state === "closed" && (
         <>
-          <CardSmallButton onPress={() => setExpanded(true)}>Show full text</CardSmallButton>
+          <CardSmallButton onPress={showFullText}>Show full text</CardSmallButton>
           <Text className="mt-3 text-body text-fg-muted">Show the full text to create it.</Text>
         </>
       )}

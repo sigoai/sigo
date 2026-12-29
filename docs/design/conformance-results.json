@@ -340,30 +340,6 @@
     },
     {
       "board": "BotProposalCard",
-      "file": "platform-desk__state-longText__bare-false.dark.png",
-      "fixture": "gallery:bot-proposal-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "BotProposalCard",
-      "file": "platform-desk__state-longText__bare-false.light.png",
-      "fixture": "gallery:bot-proposal-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "BotProposalCard",
-      "file": "platform-desk__state-longText__bare-true.dark.png",
-      "fixture": "gallery:bot-proposal-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "BotProposalCard",
-      "file": "platform-desk__state-longText__bare-true.light.png",
-      "fixture": "gallery:bot-proposal-card",
-      "status": "over-threshold"
-    },
-    {
-      "board": "BotProposalCard",
       "file": "platform-desk__state-needsSignIn__bare-false.dark.png",
       "fixture": "gallery:bot-proposal-card",
       "status": "over-threshold"

@@ -105,3 +105,4 @@ export {
   type OutsideWindow,
 } from "./use-outside-conversation.ts";
 export { useRoutineConversation } from "./use-routine-conversation.ts";
+export { useNewBotProposal } from "./use-new-bot-proposal.ts";

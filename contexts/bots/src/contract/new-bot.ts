@@ -6,7 +6,33 @@ import type { SettledLine } from "./review-view.ts";
 
 const id = z.string().trim().min(1).max(128);
 const label = z.string().trim().min(1).max(400);
-const trigger = z.union([
+type Strict<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$strict>;
+type Schedule = { kind: z.ZodLiteral<"schedule"> };
+const metrics = ["behind_count", "dirty_files", "branch_changed", "ci_failed", "open_prs"] as const;
+const operators = ["gt", "gte", "lt", "lte", "increased", "changed"] as const;
+type Choice<Options extends readonly string[]> = z.ZodEnum<{ [K in Options[number]]: K }>;
+type Condition = Strict<{
+  kind: z.ZodLiteral<"condition">;
+  source: Strict<{
+    sourceKind: z.ZodLiteral<"repository">;
+    repoPath: z.ZodString;
+    metric: Choice<typeof metrics>;
+  }>;
+  operator: Choice<typeof operators>;
+  threshold: z.ZodOptional<z.ZodNumber>;
+  rearmThreshold: z.ZodOptional<z.ZodNumber>;
+  pollIntervalMs: z.ZodInt;
+}>;
+type Trigger = z.ZodUnion<
+  [
+    Strict<Schedule & { scheduleKind: z.ZodLiteral<"interval">; intervalMs: z.ZodInt }>,
+    Strict<
+      Schedule & { scheduleKind: z.ZodLiteral<"cron">; cron: z.ZodString; timezone: z.ZodString }
+    >,
+    Condition,
+  ]
+>;
+const trigger: Trigger = z.union([
   z.strictObject({
     kind: z.literal("schedule"),
     scheduleKind: z.literal("interval"),
@@ -24,9 +50,9 @@ const trigger = z.union([
       source: z.strictObject({
         sourceKind: z.literal("repository"),
         repoPath: z.string().min(1).max(4096),
-        metric: z.enum(["behind_count", "dirty_files", "branch_changed", "ci_failed", "open_prs"]),
+        metric: z.enum(metrics),
       }),
-      operator: z.enum(["gt", "gte", "lt", "lte", "increased", "changed"]),
+      operator: z.enum(operators),
       threshold: z.number().optional(),
       rearmThreshold: z.number().optional(),
       pollIntervalMs: z.int().min(1000).max(86400000),
@@ -34,97 +60,86 @@ const trigger = z.union([
     .refine(({ operator, threshold }) => operator === "changed" || threshold !== undefined),
 ]);
 
-const newBotStart = z.discriminatedUnion("kind", [
+export const newBotStartSchema: z.ZodDiscriminatedUnion<
+  [
+    Strict<{ kind: z.ZodLiteral<"on_message"> }>,
+    Strict<{ kind: z.ZodLiteral<"now"> }>,
+    Strict<{ kind: z.ZodLiteral<"routine">; trigger: Trigger; label: z.ZodString }>,
+  ],
+  "kind"
+> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("on_message") }),
   z.strictObject({ kind: z.literal("now") }),
   z.strictObject({ kind: z.literal("routine"), trigger, label }),
 ]);
-export type NewBotStart =
-  | { readonly kind: "on_message" }
-  | { readonly kind: "now" }
-  | {
-      readonly kind: "routine";
-      readonly label: string;
-      readonly trigger:
-        | {
-            readonly kind: "schedule";
-            readonly scheduleKind: "interval";
-            readonly intervalMs: number;
-          }
-        | {
-            readonly kind: "schedule";
-            readonly scheduleKind: "cron";
-            readonly cron: string;
-            readonly timezone: string;
-          }
-        | {
-            readonly kind: "condition";
-            readonly source: {
-              readonly sourceKind: "repository";
-              readonly repoPath: string;
-              readonly metric:
-                | "behind_count"
-                | "dirty_files"
-                | "branch_changed"
-                | "ci_failed"
-                | "open_prs";
-            };
-            readonly operator: "gt" | "gte" | "lt" | "lte" | "increased" | "changed";
-            readonly threshold?: number | undefined;
-            readonly rearmThreshold?: number | undefined;
-            readonly pollIntervalMs: number;
-          };
-    };
-export const newBotStartSchema: z.ZodType<NewBotStart> = newBotStart;
+export type NewBotStart = z.infer<typeof newBotStartSchema>;
 
-const newBotDecisionPayload = z.strictObject({
-  title: label,
-  botId: botIdSchema,
-  name: z.string().trim().min(1).max(80),
-  avatar: botAvatarSchema,
-  summary: label,
-  responsibility: z.string().trim().min(1).max(2000),
-  start: newBotStartSchema,
-  uses: z.array(
-    z.strictObject({
-      connectorId: id,
-      service: label,
-      connectionId: id.optional(),
-      account: label.optional(),
-      level: z.enum(["read", "write"]),
-      signIn: z.boolean(),
-    }),
-  ),
-  skills: z.array(z.strictObject({ id, name: label })),
-  modelId: id.nullable(),
-  computer: label,
-  outsideText: z.boolean(),
+type Grant = Strict<{
+  connectorId: z.ZodString;
+  service: z.ZodString;
+  connectionId: z.ZodOptional<z.ZodString>;
+  account: z.ZodOptional<z.ZodString>;
+  level: Choice<["read", "write"]>;
+  signIn: z.ZodBoolean;
+}>;
+export const newBotDecisionPayloadSchema: z.ZodReadonly<
+  Strict<{
+    title: z.ZodString;
+    botId: z.ZodString;
+    name: z.ZodString;
+    avatar: typeof botAvatarSchema;
+    summary: z.ZodString;
+    responsibility: z.ZodString;
+    start: typeof newBotStartSchema;
+    uses: z.ZodReadonly<z.ZodArray<Grant>>;
+    skills: z.ZodReadonly<z.ZodArray<Strict<{ id: z.ZodString; name: z.ZodString }>>>;
+    modelId: z.ZodNullable<z.ZodString>;
+    computer: z.ZodString;
+    outsideText: z.ZodBoolean;
+  }>
+> = z
+  .strictObject({
+    title: label,
+    botId: botIdSchema,
+    name: z.string().trim().min(1).max(80),
+    avatar: botAvatarSchema,
+    summary: label,
+    responsibility: z.string().trim().min(1).max(2000),
+    start: newBotStartSchema,
+    uses: z
+      .array(
+        z.strictObject({
+          connectorId: id,
+          service: label,
+          connectionId: id.optional(),
+          account: label.optional(),
+          level: z.enum(["read", "write"]),
+          signIn: z.boolean(),
+        }),
+      )
+      .readonly(),
+    skills: z.array(z.strictObject({ id, name: label })).readonly(),
+    modelId: id.nullable(),
+    computer: label,
+    outsideText: z.boolean(),
+  })
+  .readonly();
+export type NewBotDecisionPayload = z.infer<typeof newBotDecisionPayloadSchema>;
+
+const decline: Strict<{ decision: z.ZodLiteral<"not_now"> }> = z.strictObject({
+  decision: z.literal("not_now"),
 });
-export interface NewBotDecisionPayload {
-  readonly title: string;
-  readonly botId: string;
-  readonly name: string;
-  readonly avatar: import("./presets.ts").BotAvatar;
-  readonly summary: string;
-  readonly responsibility: string;
-  readonly start: NewBotStart;
-  readonly uses: readonly {
-    readonly connectorId: string;
-    readonly service: string;
-    readonly connectionId?: string | undefined;
-    readonly account?: string | undefined;
-    readonly level: "read" | "write";
-    readonly signIn: boolean;
-  }[];
-  readonly skills: readonly { readonly id: string; readonly name: string }[];
-  readonly modelId: string | null;
-  readonly computer: string;
-  readonly outsideText: boolean;
-}
-export const newBotDecisionPayloadSchema: z.ZodType<NewBotDecisionPayload> = newBotDecisionPayload;
-
-const decline = z.strictObject({ decision: z.literal("not_now") });
-const newBotDecisionAnswer = z.discriminatedUnion("decision", [
+export const newBotDecisionAnswerSchema: z.ZodDiscriminatedUnion<
+  [
+    Strict<{
+      decision: z.ZodLiteral<"create">;
+      fullTextOpened: z.ZodOptional<z.ZodBoolean>;
+      modelId: z.ZodOptional<z.ZodString>;
+    }>,
+    typeof decline,
+  ],
+  "decision"
+> = z.discriminatedUnion("decision", [
   z.strictObject({
     decision: z.literal("create"),
     fullTextOpened: z.boolean().optional(),
@@ -132,16 +147,20 @@ const newBotDecisionAnswer = z.discriminatedUnion("decision", [
   }),
   decline,
 ]);
-export type NewBotDecisionAnswer =
-  | {
-      readonly decision: "create";
-      readonly fullTextOpened?: boolean | undefined;
-      readonly modelId?: string | undefined;
-    }
-  | { readonly decision: "not_now" };
-export const newBotDecisionAnswerSchema: z.ZodType<NewBotDecisionAnswer> = newBotDecisionAnswer;
+export type NewBotDecisionAnswer = z.infer<typeof newBotDecisionAnswerSchema>;
 
-const settledNewBotAnswer = z.discriminatedUnion("decision", [
+export const settledNewBotAnswerSchema: z.ZodDiscriminatedUnion<
+  [
+    Strict<{
+      decision: z.ZodLiteral<"created">;
+      botId: z.ZodString;
+      modelId: z.ZodNullable<z.ZodString>;
+      needsSignIn: z.ZodOptional<z.ZodString>;
+    }>,
+    typeof decline,
+  ],
+  "decision"
+> = z.discriminatedUnion("decision", [
   z.strictObject({
     decision: z.literal("created"),
     botId: botIdSchema,
@@ -150,18 +169,17 @@ const settledNewBotAnswer = z.discriminatedUnion("decision", [
   }),
   decline,
 ]);
-export type SettledNewBotAnswer =
-  | {
-      readonly decision: "created";
-      readonly botId: string;
-      readonly modelId: string | null;
-      readonly needsSignIn?: string | undefined;
-    }
-  | { readonly decision: "not_now" };
-export const settledNewBotAnswerSchema: z.ZodType<SettledNewBotAnswer> = settledNewBotAnswer;
+export type SettledNewBotAnswer = z.infer<typeof settledNewBotAnswerSchema>;
+
 export type NewBotCard = Extract<BotDecisionCardView, { kind: "new_bot" }>;
 
 type FormatRoutine = (trigger: Extract<NewBotStart, { kind: "routine" }>["trigger"]) => string;
+
+function intervalLabel(ms: number): string {
+  if (ms % 3600000 === 0) return ms === 3600000 ? "Every hour" : `Every ${ms / 3600000} hours`;
+  if (ms % 60000 === 0) return ms === 60000 ? "Every minute" : `Every ${ms / 60000} minutes`;
+  return ms === 1000 ? "Every second" : `Every ${ms / 1000} seconds`;
+}
 
 export function newBotStartLabel(start: NewBotStart, formatRoutine?: FormatRoutine): string {
   switch (start.kind) {
@@ -169,8 +187,27 @@ export function newBotStartLabel(start: NewBotStart, formatRoutine?: FormatRouti
       return "When you message it";
     case "now":
       return "Now";
-    case "routine":
-      return formatRoutine?.(start.trigger) ?? start.label;
+    case "routine": {
+      const { trigger } = start;
+      if (trigger.kind === "schedule") {
+        if (trigger.scheduleKind === "interval" && trigger.intervalMs % 1000 !== 0)
+          return intervalLabel(trigger.intervalMs);
+        return formatRoutine?.(trigger) ?? start.label;
+      }
+      const { source, operator, threshold, rearmThreshold, pollIntervalMs } = trigger;
+      const metric = source.metric.replaceAll("_", " ");
+      const condition =
+        operator === "changed"
+          ? `${metric} changes`
+          : operator === "increased"
+            ? `${metric} increases by at least ${threshold}`
+            : `${metric} ${{ gt: ">", gte: ">=", lt: "<", lte: "<=" }[operator]} ${threshold}`;
+      const rearm =
+        rearmThreshold === undefined || operator === "changed"
+          ? ""
+          : ` · Rearms at ${operator === "lt" || operator === "lte" ? ">=" : "<="} ${rearmThreshold}${operator === "increased" ? " above baseline" : ""}`;
+      return `${condition} · ${source.repoPath} · ${intervalLabel(pollIntervalMs)}${rearm}`;
+    }
   }
 }
 

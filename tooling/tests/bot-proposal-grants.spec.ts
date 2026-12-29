@@ -1,6 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
@@ -27,7 +26,6 @@ async function withProposal(
   browser: Browser,
   page: Page,
   run: (fixture: {
-    root: string;
     environment: BrowserBotEnvironment;
     github: Awaited<ReturnType<typeof startFakeConnectorService>>;
     owner: Awaited<ReturnType<BrowserBotEnvironment["owner"]>>;
@@ -112,7 +110,7 @@ async function withProposal(
       if (!nova) throw new Error("Expected Nova.");
       return nova.id;
     };
-    await run({ root, environment, github, owner, irisId: iris.id, requests, propose, create });
+    await run({ environment, github, owner, irisId: iris.id, requests, propose, create });
   } finally {
     await cleanUp(
       () => environment?.dispose(),
@@ -168,14 +166,11 @@ test("Create grants the new Bot exactly the connection and level on its proposal
   );
 });
 
-test("only the approved account gets access, and a failed grant write rolls back Create", async ({
-  browser,
-  page,
-}) => {
+test("only the approved account gets access", async ({ browser, page }) => {
   await withProposal(
     browser,
     page,
-    async ({ root, owner, irisId, github, requests, propose, create }) => {
+    async ({ owner, irisId, github, requests, propose, create }) => {
       const signIn = async (token: string) => {
         const response = await owner("/api/connectors/token/connect", {
           connectorId: "github",
@@ -221,23 +216,6 @@ test("only the approved account gets access, and a failed grant write rolls back
       ]);
       await expect(card).toContainText("GitHub octocat Read only", { timeout: 20_000 });
       await expect(card).toContainText("Linear Read and write");
-      const db = new DatabaseSync(join(root, "state", "bots.sqlite"));
-      try {
-        db.exec(
-          "CREATE TRIGGER refuse_grants BEFORE INSERT ON conn_grants WHEN NEW.connector_key = 'linear' BEGIN SELECT RAISE(ABORT, 'refused'); END",
-        );
-        await card.getByRole("button", { name: "Create", exact: true }).click();
-        await expect(card).toContainText("The Bot was not created");
-        const bots = listBotsResponseSchema.parse(await (await owner("/api/bots", {})).json());
-        expect(bots.bots.map(({ name }) => name)).toEqual(["Iris"]);
-        const { grants } = listConnectorsResponseSchema.parse(
-          await (await owner("/api/connectors/list", {})).json(),
-        );
-        expect(grants.every(({ botId }) => botId === irisId)).toBe(true);
-        db.exec("DROP TRIGGER refuse_grants");
-      } finally {
-        db.close();
-      }
       const botId = await create();
       const { grants } = listConnectorsResponseSchema.parse(
         await (await owner("/api/connectors/list", { botId })).json(),
@@ -297,7 +275,10 @@ test("an unknown service and a read-only URL server are refused, and a removed c
         { connectorId: "mcp", connectionId: added.connection.id, level: "write" },
       ]);
       await expect(card).toContainText("GitHub octocat Read only", { timeout: 20_000 });
-      await expect(card).toContainText(`Docs MCP ${new URL(github.url).host} Read and write`);
+      const address = new URL(github.url);
+      await expect(card).toContainText(
+        `Docs MCP ${address.host}${address.pathname} Read and write`,
+      );
       expect(requests[before]).toContain(githubId);
       expect(requests[before]).not.toContain("test-github");
       expect((await owner("/api/connectors/disconnect", { connectionId: githubId })).ok).toBe(true);

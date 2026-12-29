@@ -68,7 +68,7 @@ function OpenProposal({
   onAnswer,
 }: Props) {
   const { computerName } = useComputerFacts(environmentId);
-  const { data, isError, isPending } = useModelAccessOverview(environmentId, undefined, !offline);
+  const models = useModelAccessOverview(environmentId, undefined, !offline);
   useDiscoveryRefreshOnMount(environmentId);
   return (
     <BotProposalCard
@@ -76,15 +76,21 @@ function OpenProposal({
       botName={botName}
       computer={computerName === "this computer" ? card.payload.computer : computerName}
       key={card.id}
-      plans={data?.codingPlans ?? []}
-      checking={!offline && (isPending || (isError && !data))}
+      plans={models.data?.codingPlans ?? []}
+      checking={!offline && (models.isPending || (models.isError && models.isFetching))}
       pending={pending}
       offline={offline}
       problem={
         problem ??
-        (isError ? "Could not check models. Check the computer and try again." : undefined)
+        (models.isError ? "Could not check models. Check the computer and try again." : undefined)
       }
-      onAnswer={onAnswer}
+      onAnswer={(answer) => {
+        if (models.isError && answer.decision === "create") {
+          void models.refetch();
+          return;
+        }
+        onAnswer(answer);
+      }}
     />
   );
 }

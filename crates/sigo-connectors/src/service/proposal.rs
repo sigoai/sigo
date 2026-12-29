@@ -73,7 +73,9 @@ fn account_of(connection: &StoredConnection) -> Option<String> {
     let label = connection.external_account_label.trim();
     if let Some(url) = connection.server_url.as_deref() {
         let address = url::Url::parse(url).ok()?;
-        return Some(address[url::Position::BeforeHost..url::Position::AfterPort].to_owned());
+        // The path identifies the server. Credentials, query parameters and fragments
+        // are private, even when the owner entered them as part of the address.
+        return Some(address[url::Position::BeforeHost..url::Position::AfterPath].to_owned());
     }
     if label.is_empty() {
         return None;
@@ -187,14 +189,22 @@ impl ConnectorsServiceState {
             }
             let service = self.proposal_service(connection);
             let account = account_of(connection);
-            if connection.server_url.is_none()
-                && connections.iter().any(|c| {
-                    available(c)
-                        && c.id != connection.id
-                        && c.connector_id == connection.connector_id
-                        && account == account_of(c)
-                })
-            {
+            if connection.server_url.is_some() && account.is_none() {
+                return Err(invalid_request(
+                    "Check the server address in Connectors and try again.",
+                ));
+            }
+            if connections.iter().any(|c| {
+                available(c)
+                    && c.id != connection.id
+                    && c.connector_id == connection.connector_id
+                    && account == account_of(c)
+            }) {
+                if connection.server_url.is_some() {
+                    return Err(invalid_request(
+                        "These servers have the same visible address. Ask the owner to choose a distinct address in Connectors before proposing this service.",
+                    ));
+                }
                 return Err(invalid_request(
                     "These accounts have the same name. Ask the owner to distinguish them in Connectors before proposing this service.",
                 ));

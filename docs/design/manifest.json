@@ -17730,6 +17730,13 @@
       "exceptions": [
         {
           "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
             "state": "models"
           },
           "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
@@ -17772,6 +17779,13 @@
       "status": "partial",
       "fixture": "gallery:bot-proposal-card",
       "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
         {
           "state": {
             "state": "models"
@@ -17818,6 +17832,13 @@
       "exceptions": [
         {
           "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
             "state": "models"
           },
           "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
@@ -17846,6 +17867,13 @@
       "status": "partial",
       "fixture": "mobile-gallery:BotProposalCard",
       "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
         {
           "state": {
             "state": "models"
@@ -17936,6 +17964,13 @@
       "exceptions": [
         {
           "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
             "state": "models"
           },
           "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
@@ -17957,6 +17992,13 @@
       "status": "partial",
       "fixture": "gallery:bot-proposal-card",
       "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
         {
           "state": {
             "state": "models"
@@ -17982,6 +18024,13 @@
       "exceptions": [
         {
           "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 463 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
             "state": "models"
           },
           "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
@@ -18003,6 +18052,13 @@
       "status": "partial",
       "fixture": "mobile-gallery:BotProposalCard",
       "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 463 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
         {
           "state": {
             "state": "models"

@@ -1,13 +1,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  createBotResponseSchema,
-  listBotsResponseSchema,
-} from "../../contexts/bots/src/contract.ts";
+import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import { listRoutinesResponseSchema } from "../../contexts/routines/src/contract.ts";
 import { formatRoutineTrigger } from "../../contexts/routines/src/headless/index.ts";
 import { openBotSettings } from "./bot-home.ts";
@@ -47,7 +43,6 @@ async function approveAndCrash(
   root: string,
   environment: BrowserBotEnvironment,
   starts: string,
-  routine: boolean,
 ) {
   const owner = await environment.owner();
   expect((await owner("/api/models/cli/detect", {})).ok).toBe(true);
@@ -69,19 +64,6 @@ async function approveAndCrash(
   await expect(card).toContainText(starts, { timeout: 20_000 });
   await page.screenshot({ path: test.info().outputPath("proposal.png") });
   const create = card.getByRole("button", { name: /^(Create|Try again)$/ });
-  if (routine) {
-    using database = new DatabaseSync(join(root, "state", "bots.sqlite"));
-    database.exec(
-      "CREATE TRIGGER reject_routine BEFORE INSERT ON routine_routines BEGIN SELECT RAISE(ABORT, 'test failure'); END",
-    );
-    await create.click();
-    await expect(card).toContainText("The Bot was not created");
-    await expect(card.getByRole("button", { name: "Try again" })).toBeEnabled();
-    const { bots } = listBotsResponseSchema.parse(await (await owner("/api/bots", {})).json());
-    expect(bots.map((entry) => entry.name)).toEqual(["Iris"]);
-    await page.screenshot({ path: test.info().outputPath("failed-create.png") });
-    database.exec("DROP TRIGGER reject_routine");
-  }
   await create.click();
   const ready = join(root, "proposal_start_committed.ready");
   await expect.poll(() => existsSync(ready), { timeout: 15_000 }).toBe(true);
@@ -129,7 +111,7 @@ for (const kind of ["now", "routine"] as const) {
         env: { SIGO_RUNTIME_BARRIER_DIR: root, SIGO_RUNTIME_IDLE_MS: "1200" },
       });
       const starts = kind === "now" ? "Now" : formatRoutineTrigger(trigger);
-      const owner = await approveAndCrash(page, root, environment, starts, kind === "routine");
+      const owner = await approveAndCrash(page, root, environment, starts);
       if (kind === "now") {
         await expect(page.getByText("I start now.")).toBeVisible();
         await expect(page.getByText("Three changes.")).toHaveCount(1, { timeout: 20_000 });

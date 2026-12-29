@@ -1,10 +1,10 @@
 import {
   formatApprovalCut,
   newBotStartLabel,
-  reviewFields,
   type NewBotDecisionAnswer,
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
+import { useNewBotProposal } from "@sigo/bots/headless";
 import {
   CODING_PLAN_SETUP,
   autoPickedCodingPlan,
@@ -12,7 +12,7 @@ import {
 } from "@sigo/model-access/contract";
 import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { ChevronsUpDown } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -69,31 +69,18 @@ export function BotProposalCard({
   problem,
   onAnswer,
 }: BotProposalCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const { title, avatar, name, summary, start, uses, skills, responsibility, outsideText } =
-    proposal;
-  const review = reviewFields([{ label: "Its job", value: responsibility }], expanded);
+  const { title, avatar, name, summary, start, uses, skills, outsideText } = proposal;
+  const { review, showFullText, ready, modelId, modelName, setChoice, answer } = useNewBotProposal(
+    proposal,
+    plans,
+    autoPickedCodingPlan,
+    CODING_PLAN_SETUP,
+  );
   const job = review.fields[0];
-  const [choice, setChoice] = useState<string>();
-  const ready = plans.filter((plan) => plan.readiness.state === "ready");
-  const wanted = choice ?? proposal.modelId;
-  const selected = wanted
-    ? ready.find((plan) => plan.codingPlan === wanted)
-    : autoPickedCodingPlan(ready);
-  const modelId = wanted ?? selected?.codingPlan;
-  const unavailable =
-    Object.entries(CODING_PLAN_SETUP).find(([id]) => id === wanted)?.[1].displayName ?? wanted;
-  const modelName =
-    selected?.displayName ?? (unavailable ? `${unavailable} unavailable` : "None is ready");
   const off = offline || pending;
   const canCreate = !off && !checking && review.state === "ready";
   function create() {
-    if (canCreate)
-      onAnswer({
-        decision: "create",
-        ...(expanded && { fullTextOpened: true }),
-        ...(modelId && { modelId }),
-      });
+    if (canCreate) onAnswer(answer);
   }
   return (
     <DecisionCardSurface
@@ -188,7 +175,7 @@ export function BotProposalCard({
       </p>
       {review.state === "closed" && (
         <>
-          <CardSmallButton className="mt-2.5" onClick={() => setExpanded(true)}>
+          <CardSmallButton className="mt-2.5" onClick={showFullText}>
             Show full text
           </CardSmallButton>
           <p className="m-0 mt-3 text-fg-muted">Show the full text to create it.</p>
