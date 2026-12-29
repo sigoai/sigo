@@ -5,26 +5,49 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Session, api, inbound, message::MESSAGES};
-use crate::ids::{ChatId, MessageId};
+use super::{
+    Session,
+    api::{self, Failure},
+    inbound,
+    message::MESSAGES,
+};
+use crate::{
+    Error, Result,
+    ids::{ChatId, MessageId},
+    inbox::SentFile,
+};
 
-/// How long the words may take before the turn begins without them.
+/// How long the message may take before the turn begins without it.
 const PATIENCE: Duration = Duration::from_secs(5);
 
 impl Session {
     /// `None` when Lark does not give them, or the message is of another chat.
     pub(crate) async fn words_of(&self, chat: &ChatId, message: &MessageId) -> Option<String> {
-        inbound::read_words(self.message(message).await?, chat)
+        inbound::read_words(self.message(message).await.ok()??, chat)
+    }
+
+    /// The pictures and files of a message of this chat.
+    pub(crate) async fn files_of(
+        &self,
+        chat: &ChatId,
+        message: &MessageId,
+    ) -> Result<Vec<SentFile>> {
+        match self.message(message).await {
+            Ok(Some(message)) => Ok(inbound::read_files(message, chat)),
+            // It was taken back, or this app may not read messages at all.
+            Ok(None) | Err(Failure::NotPermitted | Failure::Refused(_)) => Ok(Vec::new()),
+            Err(failure) => Err(failure.into()),
+        }
     }
 
     /// Whether this app sent the message. `None` when Lark does not say.
     pub(crate) async fn wrote(&self, message: &MessageId) -> Option<bool> {
-        let message = self.message(message).await?;
+        let message = self.message(message).await.ok()??;
         Some(message.pointer("/sender/id")?.as_str()? == self.app)
     }
 
     /// A message as Lark gives it when it is asked for by its id.
-    async fn message(&self, message: &MessageId) -> Option<Value> {
+    async fn message(&self, message: &MessageId) -> std::result::Result<Option<Value>, Failure> {
         #[derive(Deserialize)]
         struct Found {
             #[serde(default)]
@@ -32,12 +55,13 @@ impl Session {
         }
         let path = format!("{MESSAGES}/{}", message.as_ref());
         let read = tokio::time::timeout(PATIENCE, self.get(&path, &[]));
-        let found: Found = api::data(&read.await.ok()?.ok()?).ok()?;
+        let bytes = read.await.map_err(|_| Error::Unavailable)??;
+        let found: Found = api::data(&bytes)?;
         // A message that holds others comes with them.
         let mut items = found.items.into_iter();
-        items.find(|item| {
+        Ok(items.find(|item| {
             item.get("message_id")
                 .is_some_and(|id| *id == *message.as_ref())
-        })
+        }))
     }
 }

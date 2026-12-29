@@ -39,6 +39,7 @@ export type {
   LarkStepBody,
   LarkTask,
 } from "./lark-setup.ts";
+export type { PermissionHint } from "./account-row.ts";
 export { useChatAppsPage, type AccountBlock, type ChatAppsPageState } from "./chat-apps-page.ts";
 
 export interface BotChatAccounts {

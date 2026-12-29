@@ -5,13 +5,11 @@ use std::{collections::HashSet, time::Duration};
 
 use sigo_types::error::{ErrorKind, codes};
 
-use super::{
-    PAUSED, TOO_LONG, Words, Work, direct_is_fresh, files::Wanted, group_is_fresh, operation,
-};
+use super::{PAUSED, TOO_LONG, Words, Work, direct_is_fresh, group_is_fresh, operation};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Attached, Connection, Context, Error, Result,
+    Connection, Context, Error, Result, SkipReason,
     backoff::Backoff,
     groups::Asked,
     ids::{ChatId, EventId},
@@ -21,7 +19,6 @@ use crate::{
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
 
-const NOT_TEXT: &str = "I can only read text for now. Tell me in words what you want me to see.";
 const PAIRED: &str = "Paired. You can talk to me here.";
 
 /// Events that are taken in their order. One that fails holds up the later ones.
@@ -100,7 +97,10 @@ impl Context {
         let now = self.clock.now().0;
         match work {
             Work::Direct(words) => self.answer_owner(connection, event, words, now).await,
-            Work::NotText { chat } => self.answer_line(connection, event, chat, NOT_TEXT).await,
+            Work::NotText { chat } => {
+                let line = SkipReason::NotAccepted.line(connection.app);
+                self.answer_line(connection, event, chat, &line).await
+            }
             Work::Paired { chat } => self.answer_line(connection, event, chat, PAIRED).await,
             Work::Stranger { chat } => {
                 self.store.finish(&connection.id, event).await?;
@@ -190,7 +190,7 @@ impl Context {
             .ok_or(Error::Missing)?;
         let conversation = self.quoted_report(connection, &owner, words).await?;
         let fresh = direct_is_fresh(words.sent_at_ms, now);
-        if !fresh || !words.files.is_empty() {
+        if !fresh || !words.files.is_empty() || words.quote.is_some() {
             // A turn that began before a crash still has its reply. It needs no second download,
             // and is not too late.
             let begun = self
@@ -211,16 +211,10 @@ impl Context {
         {
             return Ok(());
         }
-        let attached = if words.files.is_empty() {
-            Attached::default()
-        } else {
-            let files = words.files.iter().map(|file| Wanted {
-                file,
-                quoted: words.forwarded,
-            });
-            self.fetch(connection, conversation.as_ref(), &operation, files)
-                .await?
-        };
+        let report = conversation.as_ref();
+        let attached = self
+            .fetch_direct(connection, &owner.chat, report, &operation, words)
+            .await?;
         let missing = attached.missing(connection.app);
         if let Some(missing) = &missing
             && attached.kept.is_empty()

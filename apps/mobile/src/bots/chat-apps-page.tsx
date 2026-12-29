@@ -204,7 +204,7 @@ function Account({
   readonly botName: string;
   readonly onOpenModel: () => void;
 }) {
-  const { row, groups, groupsHint, editGroup, remove } = account;
+  const { row, hints, groups, groupsHint, editGroup, remove } = account;
   const colors = useThemeColors();
   return (
     <View className="gap-5">
@@ -227,6 +227,9 @@ function Account({
             }
           />
           <WhatToDo row={row} busy={page.busy} />
+          {hints.map(({ text, label, url }) => (
+            <WhatToDo key={url} row={{ help: text, label, url }} busy={false} />
+          ))}
         </SettingsGroup>
         {account.notice && <NoticeLine>{account.notice}</NoticeLine>}
       </View>

@@ -1,6 +1,6 @@
 import type { ChatRefusal } from "@sigo/daemon-protocol";
 
-import type { ComposerImage } from "./chat-composer-images.tsx";
+import type { ComposerImage } from "./use-composer-images.ts";
 
 // Chat drafts of conversations whose composer is off screen. Memory only: conversation text never reaches browser
 // storage, so a reload starts empty.
@@ -77,8 +77,6 @@ export function createChatDrafts(): ChatDrafts {
     slot,
     dispose() {
       disposed = true;
-      for (const { images } of drafts.values())
-        for (const image of images) URL.revokeObjectURL(image.url);
       drafts.clear();
     },
   };

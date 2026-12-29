@@ -14,6 +14,7 @@ import {
 import type { BotConversationViewState } from "../client/conversation-reducer.ts";
 import type {
   BotDocumentKind,
+  BotMessageInput,
   BotSummary,
   UpdateBotPolicyRequest,
   UpdateBotRequest,
@@ -41,7 +42,7 @@ type ActionMutation<
 > = UseMutationResult<Awaited<ReturnType<T>>, Error, Variables>;
 
 export interface BotMutations {
-  readonly sendMessage: ActionMutation<typeof sendBotMessage, string>;
+  readonly sendMessage: ActionMutation<typeof sendBotMessage, BotMessageInput>;
   readonly stopTurn: ActionMutation<typeof stopBotTurn, string>;
   readonly markRead: ActionMutation<typeof markBotRead, number>;
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
@@ -98,11 +99,16 @@ export function useBotMutations(
   return {
     sendMessage: useMutation({
       ...policy,
-      mutationFn(text: string) {
+      mutationFn(message: BotMessageInput) {
         requireLive();
         return sendBotMessage(
           rpc,
-          { botId, conversationId: ownerConversationId(), text, operationId: operationId() },
+          {
+            ...message,
+            botId,
+            conversationId: ownerConversationId(),
+            operationId: operationId(),
+          },
           mutationSignal?.(25_000),
         );
       },

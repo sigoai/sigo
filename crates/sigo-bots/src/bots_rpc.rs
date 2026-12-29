@@ -239,17 +239,13 @@ where
         self.state.read_attachment(request).await
     }
 
-    #[expect(
-        clippy::unused_async_trait_impl,
-        reason = "it waits for nothing until SIGO-1503 removes one"
-    )]
     async fn remove_bot_attachment(
         &self,
         _caller: A::WorkbenchCtx,
         request: RemoveBotAttachmentRequest,
     ) -> Result<RemoveBotAttachmentResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.remove_attachment(&request)
+        self.state.remove_attachment(request).await
     }
 
     async fn stop_bot_turn(

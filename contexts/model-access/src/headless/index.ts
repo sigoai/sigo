@@ -79,6 +79,7 @@ export function summarizeExhaustedQuotaWindows(
 export * from "./add-provider-copy.ts";
 export * from "./add-provider-flow.ts";
 export * from "./bot-model-choice.ts";
+export * from "./bot-sees-images.ts";
 export * from "./provider-marks.ts";
 export * from "./queries.ts";
 export * from "./readiness-copy.ts";

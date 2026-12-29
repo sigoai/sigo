@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ComposerImages } from "./chat-composer-images.tsx";
 import {
-  ComposerImages,
   useComposerImages,
   type ImageDestination,
   type ImageUploadResult,
-} from "./chat-composer-images.tsx";
+} from "./use-composer-images.ts";
 
 beforeEach(() => {
   // jsdom has neither.
@@ -15,6 +15,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const leaves = { unsaved: "leaves", reachable: true } as const;
 const image = (name: string, size = 1, type = "image/png") =>
   new File(["x".repeat(size)], name, { type });
 
@@ -47,7 +48,7 @@ function showTray(destination: ImageDestination) {
 
 test("uploads through the function it is given, and hands over what that returned", async () => {
   const upload = vi.fn(async (file: File) => ({ savedAs: `attachment-of-${file.name}` }));
-  const { drop, onSend } = showTray({ upload, limits: { types: ["image/png"] } });
+  const { drop, onSend } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
   drop(image("a.png"), image("b.png"));
   expect(upload.mock.calls.map(([file]) => file.name)).toEqual(["a.png", "b.png"]);
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -67,7 +68,7 @@ test("a refused upload leaves with its reason, and removing an image stops its u
       ? Promise.resolve({ problem: "The disk is full." })
       : new Promise(() => undefined);
   };
-  const { drop, onProblem } = showTray({ upload, limits: { types: ["image/png"] } });
+  const { drop, onProblem } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
   drop(image("bad.png"), image("slow.png"));
   await waitFor(() => expect(onProblem).toHaveBeenCalledWith("The disk is full."));
   await screen.findByRole("group", { name: "1 image attached" });
@@ -79,6 +80,7 @@ test("a refused upload leaves with its reason, and removing an image stops its u
 test("takes only what the given limits allow, and says which one was passed", () => {
   const upload = vi.fn(async () => ({ savedAs: "id" }));
   const { drop, onProblem, onIgnored } = showTray({
+    ...leaves,
     upload,
     limits: {
       types: ["image/png"],
@@ -97,4 +99,14 @@ test("takes only what the given limits allow, and says which one was passed", ()
   expect(upload).toHaveBeenCalledTimes(2);
   // The files were for the tray, though it did not take all of them.
   expect(onIgnored).toHaveBeenCalledOnce();
+});
+
+test("a message does not go without an image that was refused while it waited", async () => {
+  let refuse: (result: ImageUploadResult) => void = () => undefined;
+  const upload = () => new Promise<ImageUploadResult>((resolve) => (refuse = resolve));
+  const { drop, onSend } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
+  drop(image("a.png"));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  refuse({ problem: "The disk is full." });
+  await waitFor(() => expect(onSend).toHaveBeenCalledWith("unsaved"));
 });

@@ -183,8 +183,11 @@ export {
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
 export {
+  ATTACHMENT_OVER_SIZE,
+  TOO_MANY_ATTACHMENTS,
   attachmentParts,
   attachmentSize,
+  cannotSeeImages,
   cutAttachmentName,
   pictureFact,
   pictureSize,
@@ -276,8 +279,10 @@ export {
   stopBotTurnRequestSchema,
   stopBotTurnResponseSchema,
   type BotAttachmentData,
+  type BotMessageInput,
   type PutBotAttachmentRequest,
   type ReadBotAttachmentRequest,
+  type RemoveBotAttachmentRequest,
   type StopBotTurnRequest,
   type StopBotTurnResponse,
   truncatePreview,

@@ -154,7 +154,7 @@ export function useBotConversation({
     loadEarlierMessages: conversation.loadEarlierMessages,
     async sendMessage(text) {
       const trimmed = text.trim();
-      if (trimmed) await mutations.sendMessage.mutateAsync(trimmed);
+      if (trimmed) await mutations.sendMessage.mutateAsync({ text: trimmed });
     },
     async stopTurn(turnId) {
       await mutations.stopTurn.mutateAsync(turnId);

@@ -68,7 +68,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=connectors, state=guardrail, width=wide, fresh=none | web | partial | 0 |
 | platform=desktop, panel=closed, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | desktop | not-started | 0 |
-| platform=desktop, panel=closed, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / drop | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=attached / plus / drop | desktop | partial | 2 |
+| platform=desktop, panel=closed, state=uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 0 |
 | platform=desktop, panel=oneOutsidePictures, state=guardrail | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=first, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention, width=wide, fresh=none | desktop | not-started | 0 |
@@ -315,6 +316,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=awayPictures, panel=closed | light | `DeskBotChat/platform-desktop__state-awayPictures__panel-closed.light.png` |
 | platform=desktop, state=attached, panel=closed | dark | `DeskBotChat/platform-desktop__state-attached__panel-closed.dark.png` |
 | platform=desktop, state=attached, panel=closed | light | `DeskBotChat/platform-desktop__state-attached__panel-closed.light.png` |
+| platform=desktop, state=plus, panel=closed | dark | `DeskBotChat/platform-desktop__state-plus__panel-closed.dark.png` |
+| platform=desktop, state=plus, panel=closed | light | `DeskBotChat/platform-desktop__state-plus__panel-closed.light.png` |
+| platform=desktop, state=drop, panel=closed | dark | `DeskBotChat/platform-desktop__state-drop__panel-closed.dark.png` |
+| platform=desktop, state=drop, panel=closed | light | `DeskBotChat/platform-desktop__state-drop__panel-closed.light.png` |
 | platform=desktop, state=uploading, panel=closed | dark | `DeskBotChat/platform-desktop__state-uploading__panel-closed.dark.png` |
 | platform=desktop, state=uploading, panel=closed | light | `DeskBotChat/platform-desktop__state-uploading__panel-closed.light.png` |
 | platform=desktop, state=uploadingSent, panel=closed | dark | `DeskBotChat/platform-desktop__state-uploadingSent__panel-closed.dark.png` |
@@ -329,10 +334,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=noSpace, panel=closed | light | `DeskBotChat/platform-desktop__state-noSpace__panel-closed.light.png` |
 | platform=desktop, state=attachedCannotSee, panel=closed | dark | `DeskBotChat/platform-desktop__state-attachedCannotSee__panel-closed.dark.png` |
 | platform=desktop, state=attachedCannotSee, panel=closed | light | `DeskBotChat/platform-desktop__state-attachedCannotSee__panel-closed.light.png` |
-| platform=desktop, state=plus, panel=closed | dark | `DeskBotChat/platform-desktop__state-plus__panel-closed.dark.png` |
-| platform=desktop, state=plus, panel=closed | light | `DeskBotChat/platform-desktop__state-plus__panel-closed.light.png` |
-| platform=desktop, state=drop, panel=closed | dark | `DeskBotChat/platform-desktop__state-drop__panel-closed.dark.png` |
-| platform=desktop, state=drop, panel=closed | light | `DeskBotChat/platform-desktop__state-drop__panel-closed.light.png` |
 | platform=desktop, state=guardrail, panel=oneOutsidePictures | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsidePictures.dark.png` |
 | platform=desktop, state=guardrail, panel=oneOutsidePictures | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsidePictures.light.png` |
 | platform=desktop, state=first, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-first__panel-closed__width-wide__fresh-none.dark.png` |

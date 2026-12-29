@@ -18,6 +18,7 @@ import {
   type MarkBotReadResponse,
   type PutBotAttachmentRequest,
   type ReadBotAttachmentRequest,
+  type RemoveBotAttachmentRequest,
   type ReplyDecisionCardRequest,
   type ReplyDecisionCardResponse,
   type SaveBotDocumentResponse,
@@ -38,6 +39,7 @@ import {
   decodeGetBotResponse,
   decodeListBotsResponse,
   decodeMarkBotReadResponse,
+  decodeBotAttachment,
   decodePutBotAttachmentResponse,
   decodeReplyDecisionCardResponse,
   decodeSaveBotDocumentResponse,
@@ -269,6 +271,24 @@ export async function readBotAttachment(
     signal && { signal },
   );
   return { data, mediaType };
+}
+
+/**
+ * Removes one Attachment from the computer. A staged one is deleted, and nothing is returned. One of a message loses its
+ * bytes for good, and its record is returned as it is now; the message is also sent again on the event stream.
+ */
+export async function removeBotAttachment(
+  rpc: DaemonRpcClient,
+  request: RemoveBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<BotAttachment | undefined> {
+  const { botId, conversationId, attachmentId } = request;
+  const { attachments } = await rpc.unary(
+    BotsService.method.removeBotAttachment,
+    { botId, target: { case: "one", value: { conversationId, attachmentId } } },
+    signal && { signal },
+  );
+  return attachments[0] && decodeBotAttachment(attachments[0]);
 }
 
 export async function stopBotTurn(

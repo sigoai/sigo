@@ -16,6 +16,7 @@ import {
   GALLERY_CHAT_THREADS,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { NO_IMAGES } from "./bot-dock.tsx";
 
 const noop = () => undefined;
 const FILES = { onOpenFile: noop, onViewChanges: noop, searchFiles: async () => [] };
@@ -147,9 +148,9 @@ function ChatComposerCommandsGallery() {
 function MessageComposerGallery() {
   return (
     <>
-      <GalleryState title="Attach and send" code="onAttach">
+      <GalleryState title="Attach and send" code="images">
         <div className="w-180 bg-surface-card p-3">
-          <MessageComposer name="Iris" onSend={noop} onAttach={noop} />
+          <MessageComposer name="Iris" onSend={noop} images={NO_IMAGES} />
         </div>
       </GalleryState>
       <GalleryState title="Send only" code="onSend">
@@ -163,7 +164,7 @@ function MessageComposerGallery() {
             name="Iris"
             about={{ text: "What should change?", clear: "Do not ask for changes", onClear: noop }}
             onSend={noop}
-            onAttach={noop}
+            images={NO_IMAGES}
           />
         </div>
       </GalleryState>
@@ -173,7 +174,7 @@ function MessageComposerGallery() {
             name="Iris"
             placeholder="Iris is paused"
             onSend={noop}
-            onAttach={noop}
+            images={NO_IMAGES}
             disabled
           />
         </div>
