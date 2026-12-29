@@ -3,6 +3,7 @@
 //! [`Context::accept`] admits an event and stores it, after which the chat app may forget it.
 //! [`work`] then gives it to the Bot, also after a restart. What is not admitted is never stored.
 
+mod files;
 pub(crate) mod store;
 mod work;
 
@@ -66,7 +67,7 @@ pub(crate) struct DirectMessage {
 
 pub(crate) enum Said {
     Words(Words),
-    /// A picture, a file or anything else that the Bot cannot take.
+    /// A file, a voice message or anything else that the Bot cannot take.
     NotText {
         sent_at_ms: i64,
     },
@@ -85,6 +86,7 @@ impl Said {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Words {
+    /// Empty when the message is only a picture.
     pub text: String,
     pub sent_at_ms: i64,
     pub forwarded: bool,
@@ -158,7 +160,7 @@ pub(crate) struct GroupMessage {
 pub(crate) enum Work {
     /// The owner spoke in the direct chat.
     Direct(Words),
-    /// The owner sent something that is not text, and is told so.
+    /// The owner sent something that the Bot cannot take, and is told so.
     #[serde(rename_all = "camelCase")]
     NotText { chat: ChatId },
     /// The code that the owner typed was right, and the answer shows that sending works too.

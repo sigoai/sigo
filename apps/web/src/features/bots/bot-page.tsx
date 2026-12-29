@@ -347,6 +347,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                 bot={bot}
                 cardsById={cardsById}
                 environmentId={environmentId}
+                reach={{ target: controller.target, online: canReadLive }}
                 hasEarlierMessages={hasEarlierMessages}
                 loadingEarlier={loadingEarlier}
                 onLoadEarlier={loadEarlierMessages}

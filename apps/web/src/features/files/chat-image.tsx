@@ -2,8 +2,8 @@ import { chatImageReadBytes, filesEnvironmentKey } from "@sigo/files/client";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 
+import { useBlobSource } from "../../ui/lib/use-blob-source.ts";
 import type { EnvironmentFiles } from "./environment-files.ts";
-import { useBlobSource } from "./use-blob-source.ts";
 
 const KEPT_MS = 60_000;
 

@@ -25,7 +25,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | not-started | 0 |
+| platform=desk, state=picture / pictures / file / skipped / viaLark | desktop | partial | 0 |
+| platform=desk, state=picturesTen / outside / outsideFile | desktop | partial | 0 |
+| platform=desk, state=cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | not-started | 0 |
 | platform=ios, state=picture / pictures / picturesTen / file / skipped / viaLark / outside / outsideFile | ios | partial | 0 |
 | platform=ios, state=cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | not-started | 0 |
 | platform=android, state=picture / pictures / picturesTen / file / skipped / viaLark / outside / outsideFile | android | partial | 0 |
@@ -39,14 +41,18 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=desk, state=picture | light | `BotAttachments/platform-desk__state-picture.light.png` |
 | platform=desk, state=pictures | dark | `BotAttachments/platform-desk__state-pictures.dark.png` |
 | platform=desk, state=pictures | light | `BotAttachments/platform-desk__state-pictures.light.png` |
-| platform=desk, state=picturesTen | dark | `BotAttachments/platform-desk__state-picturesTen.dark.png` |
-| platform=desk, state=picturesTen | light | `BotAttachments/platform-desk__state-picturesTen.light.png` |
 | platform=desk, state=file | dark | `BotAttachments/platform-desk__state-file.dark.png` |
 | platform=desk, state=file | light | `BotAttachments/platform-desk__state-file.light.png` |
 | platform=desk, state=skipped | dark | `BotAttachments/platform-desk__state-skipped.dark.png` |
 | platform=desk, state=skipped | light | `BotAttachments/platform-desk__state-skipped.light.png` |
 | platform=desk, state=viaLark | dark | `BotAttachments/platform-desk__state-viaLark.dark.png` |
 | platform=desk, state=viaLark | light | `BotAttachments/platform-desk__state-viaLark.light.png` |
+| platform=desk, state=picturesTen | dark | `BotAttachments/platform-desk__state-picturesTen.dark.png` |
+| platform=desk, state=picturesTen | light | `BotAttachments/platform-desk__state-picturesTen.light.png` |
+| platform=desk, state=outside | dark | `BotAttachments/platform-desk__state-outside.dark.png` |
+| platform=desk, state=outside | light | `BotAttachments/platform-desk__state-outside.light.png` |
+| platform=desk, state=outsideFile | dark | `BotAttachments/platform-desk__state-outsideFile.dark.png` |
+| platform=desk, state=outsideFile | light | `BotAttachments/platform-desk__state-outsideFile.light.png` |
 | platform=desk, state=cannotSee | dark | `BotAttachments/platform-desk__state-cannotSee.dark.png` |
 | platform=desk, state=cannotSee | light | `BotAttachments/platform-desk__state-cannotSee.light.png` |
 | platform=desk, state=onItsWay | dark | `BotAttachments/platform-desk__state-onItsWay.dark.png` |
@@ -59,10 +65,6 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=desk, state=notMoved | light | `BotAttachments/platform-desk__state-notMoved.light.png` |
 | platform=desk, state=away | dark | `BotAttachments/platform-desk__state-away.dark.png` |
 | platform=desk, state=away | light | `BotAttachments/platform-desk__state-away.light.png` |
-| platform=desk, state=outside | dark | `BotAttachments/platform-desk__state-outside.dark.png` |
-| platform=desk, state=outside | light | `BotAttachments/platform-desk__state-outside.light.png` |
-| platform=desk, state=outsideFile | dark | `BotAttachments/platform-desk__state-outsideFile.dark.png` |
-| platform=desk, state=outsideFile | light | `BotAttachments/platform-desk__state-outsideFile.light.png` |
 | platform=desk, state=attached | dark | `BotAttachments/platform-desk__state-attached.dark.png` |
 | platform=desk, state=attached | light | `BotAttachments/platform-desk__state-attached.light.png` |
 | platform=desk, state=uploading | dark | `BotAttachments/platform-desk__state-uploading.dark.png` |

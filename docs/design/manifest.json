@@ -16783,7 +16783,33 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "picture|pictures|file|skipped|viaLark"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "picturesTen|outside|outsideFile"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments-more"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "desktop",
       "target": {},
@@ -16840,7 +16866,31 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureOpen"
+          },
+          "what": "The title row has no Remove…",
+          "reason": "Removing an Attachment is built with its storage limits",
+          "ticket": "SIGO-1503"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
       },
       "platform": "desktop",
       "target": {},
@@ -16865,8 +16915,11 @@
         "state": "guardrail"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotMaterials",
@@ -16874,8 +16927,11 @@
         "view": "oneOutsidePictures"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "ChatComposer",
@@ -17006,8 +17062,11 @@
         "state": "pictures"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "OutsideConversation",

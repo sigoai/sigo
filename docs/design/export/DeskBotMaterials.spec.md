@@ -40,7 +40,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=skills | web | partial | 0 |
 | view=connectors | web | partial | 0 |
 | view=routinesTrouble | web | not-started | 0 |
-| view=oneOutsidePictures | desktop | not-started | 0 |
+| view=oneOutsidePictures | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 

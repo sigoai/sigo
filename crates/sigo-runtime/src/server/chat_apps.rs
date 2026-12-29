@@ -5,18 +5,18 @@ use super::{
 use crate::state_publisher::notices::one_line;
 use sigo_bots::{
     MessageAttachments, OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard,
-    OwnerMessages,
+    OwnerMessages, SkippedAttachment, SkippedReason, StageAttachment,
 };
 use sigo_chat_apps::{
-    Admission, Answer, App, ChatApps, Clients, DirectReply, DirectSource, Error, FailureCause,
-    GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question,
-    QuestionKind, QuestionState, Telegram, TurnFailure, Withdrawn,
+    Admission, Answer, App, ArrivedFile, Attached, ChatApps, Clients, DirectReply, DirectSource,
+    Error, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark,
+    Proposal, Question, QuestionKind, QuestionState, SkipReason, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DecisionCardId, OperationId, TurnId},
+    id::{AttachmentId, BotId, DecisionCardId, OperationId, TurnId},
     time::Clock,
 };
 
@@ -65,6 +65,26 @@ fn outside_error(error: OutsideError) -> Error {
             Error::ModelNotIsolated
         }
         OutsideError::Rejected(e) => Error::Bot(e.kind),
+    }
+}
+
+fn message_attachments(attached: Attached) -> MessageAttachments {
+    let skipped = attached
+        .skipped
+        .into_iter()
+        .map(|skipped| SkippedAttachment {
+            name: skipped.name,
+            reason: match skipped.reason {
+                SkipReason::NotAccepted => SkippedReason::NotAccepted,
+                SkipReason::TooLarge => SkippedReason::TooLarge,
+                SkipReason::NotDownloaded => SkippedReason::NotDownloaded,
+                SkipReason::NotReadable => SkippedReason::NotReadable,
+                SkipReason::NotSaved => SkippedReason::NotSaved,
+            },
+        });
+    MessageAttachments {
+        ids: attached.kept,
+        skipped: skipped.collect(),
     }
 }
 
@@ -353,12 +373,43 @@ impl Host for Ports {
         sigo_bots::TurnStore::routine_report(db, &notice.bot, &notice.conversation, &notice.turn)
     }
 
+    fn keep<'a>(
+        &'a self,
+        bot: &'a BotId,
+        conversation: Option<&'a ConversationId>,
+        file: ArrivedFile<'a>,
+    ) -> BoxFuture<'a, Result<AttachmentId, DomainError>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or_else(missing_bots)?;
+            let conversation = if let Some(conversation) = conversation {
+                conversation.clone()
+            } else {
+                let summaries = bots.summaries().await?;
+                let bot = summaries.into_iter().find(|summary| summary.id == *bot);
+                bot.ok_or_else(missing_bots)?.owner_conversation_id
+            };
+            let staged = StageAttachment {
+                operation: file.operation,
+                position: file.position,
+                name: file.name,
+                bytes: file.bytes,
+                quoted: file.quoted,
+            };
+            let messages = bots.turns.owner_messages();
+            let kept = messages
+                .stage_attachment(bot, &conversation, staged)
+                .await?;
+            Ok(kept.id)
+        })
+    }
+
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
         operation: OperationId,
         text: &'a str,
+        attached: Attached,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, Result<TurnId, DomainError>> {
         Box::pin(async move {
@@ -368,6 +419,7 @@ impl Host for Ports {
                 .ok_or_else(missing_bots)?
                 .turns
                 .owner_messages();
+            let attachments = message_attachments(attached);
             let (body, quote) = match source {
                 DirectSource::Report(conversation) => {
                     return messages
@@ -377,7 +429,7 @@ impl Host for Ports {
                             operation,
                             app.label(),
                             text,
-                            MessageAttachments::default(),
+                            attachments,
                         )
                         .await;
                 }
@@ -391,7 +443,7 @@ impl Host for Ports {
                     app.label(),
                     body,
                     quote,
-                    MessageAttachments::default(),
+                    attachments,
                 )
                 .await
         })

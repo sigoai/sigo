@@ -48,6 +48,15 @@ export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
 export { BottomNotice } from "./bottom-notice.tsx";
+export {
+  FileRow,
+  MessagePictures,
+  PictureTile,
+  PictureViewer,
+  SkippedAttachmentNotes,
+  type FileSaving,
+  type MessageSide,
+} from "./bot-attachments.tsx";
 export { BotIdeas, LocalTaskRows, NobodyMark, TaskSign } from "./bot-blocks.tsx";
 export { DecisionCardNote } from "./decision-card-note.tsx";
 export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";

@@ -1,9 +1,10 @@
 import { isInlineAttachmentType } from "@sigo/collab/schema";
 import { File } from "lucide-react";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { downloadFile } from "../../ui/lib/download-file.ts";
+import { useNear } from "../../ui/lib/use-near.ts";
 import type { CommentAttachment } from "./comment-attachments.ts";
 import { CommentFilesContext } from "./comment-files.ts";
 
@@ -78,27 +79,14 @@ function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url"
 export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "url">) {
   const files = use(CommentFilesContext);
   const canLoad = files !== null;
-  const tile = useRef<HTMLButtonElement>(null);
-  const [near, setNear] = useState(false);
+  // A long discussion has every comment in the page, and must not ask for all of its images at once.
+  const [tile, near] = useNear<HTMLButtonElement>();
   const load = useEffectEvent((signal: AbortSignal) => files?.load(url, signal));
   const [image, setImage] = useState<{ readonly url: string; readonly shown: string | null }>();
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(false);
   const current = image?.url === url ? image : undefined;
   const failed = current?.shown === null;
-
-  // A long discussion has every comment in the page, and must not ask for all of its images at once.
-  useEffect(() => {
-    if (!tile.current || near) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setNear(true);
-      },
-      { rootMargin: "100%" },
-    );
-    observer.observe(tile.current);
-    return () => observer.disconnect();
-  }, [near]);
 
   useEffect(() => {
     if (!canLoad || !near) return;

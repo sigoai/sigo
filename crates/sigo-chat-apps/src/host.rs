@@ -3,7 +3,7 @@
 use sigo_types::{
     BoxFuture,
     error::DomainError,
-    id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
+    id::{AttachmentId, BotId, ConversationId, DecisionCardId, OperationId, TurnId},
 };
 
 use crate::{App, Overheard, Question, Result};
@@ -12,6 +12,41 @@ pub enum DirectSource<'a> {
     Owner,
     Forwarded,
     Report(&'a ConversationId),
+}
+
+/// A picture or a file that arrived for a message. The message is sent after it.
+pub struct ArrivedFile<'a> {
+    /// That of the message. With the position it makes a repeat find what was kept before.
+    pub operation: &'a OperationId,
+    pub position: u32,
+    /// Empty where the chat app has none.
+    pub name: &'a str,
+    pub bytes: Vec<u8>,
+    /// It is of a message that this one quotes or forwards.
+    pub quoted: bool,
+}
+
+/// What a message brings beside its words, in the order of the message.
+#[derive(Debug, Default)]
+pub struct Attached {
+    pub kept: Vec<AttachmentId>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// A picture or a file that did not reach the Bot.
+#[derive(Debug)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: SkipReason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    NotAccepted,
+    TooLarge,
+    NotDownloaded,
+    NotReadable,
+    NotSaved,
 }
 
 pub trait Host: GroupHost + Send + Sync {
@@ -43,12 +78,21 @@ pub trait Host: GroupHost + Send + Sync {
         db: &rusqlite::Connection,
         notice: &crate::RoutineNotice,
     ) -> std::result::Result<String, sigo_store::StoreError>;
+    /// Keeps a file for a message to this conversation, or to the Main one.
+    fn keep<'a>(
+        &'a self,
+        bot: &'a BotId,
+        conversation: Option<&'a ConversationId>,
+        file: ArrivedFile<'a>,
+    ) -> BoxFuture<'a, std::result::Result<AttachmentId, DomainError>>;
+    /// Without words, a message needs at least one file that was kept.
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
         operation: OperationId,
         text: &'a str,
+        attached: Attached,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.
