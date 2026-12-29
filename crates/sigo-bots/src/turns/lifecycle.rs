@@ -5,7 +5,7 @@ use super::{
     ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
     ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
     WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, model_readiness_to_json,
+    compute_cli_cursor_prefix_hash, model_readiness_to_json, request_images,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
@@ -573,6 +573,7 @@ impl TurnEngine {
                 return;
             };
             if let Some(FinishedCliSession {
+                target,
                 adapter,
                 model_id,
                 cli_session_id,
@@ -585,12 +586,14 @@ impl TurnEngine {
                     .conversation_kind(bot_id, &conversation_id)
                     .await
                 && let Some(last) = items.last()
-                && let Ok((post_system_prompt, post_history, post_epoch)) = self
+                && let Ok((post_system_prompt, mut post_history, post_epoch)) = self
                     .build_completed_history_prompt(bot_id, &last.conversation_id, kind, last.seq)
                     .await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {
+                request_images::choose(&self.core.attachments, bot_id, target, &mut post_history)
+                    .await;
                 let prefix_hash = compute_cli_cursor_prefix_hash(
                     adapter,
                     model_id,

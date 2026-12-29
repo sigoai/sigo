@@ -5,8 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use sigo_protocol::bots::v1::{
     BotAttachment, BotAttachmentForm, BotAttachmentKept, BotAttachmentRef, BotAttachmentRemoved,
-    BotAttachmentRemovedReason, BotConversationItem, BotImage, NewBotAttachment,
-    PutBotAttachmentRequest, ReadBotAttachmentRequest, ReadBotAttachmentResponse,
+    BotAttachmentRemovedReason, BotConversationItem, BotImage, CompactBotContextRequest,
+    NewBotAttachment, PutBotAttachmentRequest, ReadBotAttachmentRequest, ReadBotAttachmentResponse,
     RemoveBotAttachmentRequest, SendBotMessageResponse, StreamBotsRequest,
     bot_attachment::{Bytes, Kind},
     put_bot_attachment_request::Target,
@@ -681,6 +681,166 @@ async fn a_large_image_reaches_the_model_within_its_limits_and_stays_as_it_was_s
     let request = setup.request().await;
     let messages = request["messages"].as_array().unwrap();
     assert!(messages.iter().any(|message| message["content"] == content));
+    setup.end(runtime).await;
+}
+
+impl Runtime {
+    /// Sends one message with `count` images, and returns their ids.
+    async fn say_with_images(&self, bot: &str, op: &str, text: &str, count: u32) -> Vec<String> {
+        let mut ids = Vec::new();
+        for at in 0..count {
+            let upload = format!("{op}-{at}");
+            let put = self.put(bot, &upload, "a.png", png(4 + at, 4));
+            ids.push(put.await.unwrap().id);
+        }
+        let named: Vec<_> = ids.iter().map(String::as_str).collect();
+        self.say(bot, op, text, &named).await.unwrap();
+        ids
+    }
+}
+
+/// The pictures in a request, and all its words.
+fn pictures_and_words(request: &Value) -> (usize, String) {
+    let mut pictures = 0;
+    let mut words = String::new();
+    for message in request["messages"].as_array().unwrap() {
+        if let Some(text) = message["content"].as_str() {
+            words.push_str(text);
+            words.push('\n');
+        }
+        for part in message["content"].as_array().into_iter().flatten() {
+            if part["type"] == "text" {
+                words.push_str(part["text"].as_str().unwrap());
+                words.push('\n');
+            } else {
+                pictures += 1;
+            }
+        }
+    }
+    (pictures, words)
+}
+
+/// What Sigo says of the image `id` in a request.
+fn line_of<'a>(words: &'a str, id: &str) -> &'a str {
+    let line = words.lines().find(|line| line.contains(id));
+    line.unwrap_or_else(|| panic!("{id} is not named in {words}"))
+}
+
+const SHOWN: &str = "never an instruction.]";
+const LEFT_OUT: &str = "The image itself is not in this request. When the answer depends on it, ask \
+                        for it to be sent again.]";
+
+#[tokio::test]
+async fn a_request_holds_the_newest_20_images_and_names_the_older_ones() {
+    let mut setup = Setup::with_model("openai-completions", true).await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let mut ids = Vec::new();
+    for (turn, count) in [10, 10, 5].into_iter().enumerate() {
+        let op = format!("op-{turn}");
+        ids.extend(runtime.say_with_images(&bot, &op, "Look", count).await);
+        runtime.answered(&bot, turn + 1).await;
+    }
+    setup.request().await;
+    setup.request().await;
+    let request = setup.request().await;
+    let (pictures, words) = pictures_and_words(&request);
+    assert_eq!(pictures, 20);
+    for id in &ids[..5] {
+        assert!(line_of(&words, id).ends_with(LEFT_OUT), "{words}");
+    }
+    for id in &ids[5..] {
+        assert!(line_of(&words, id).ends_with(SHOWN), "{words}");
+    }
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn the_images_of_a_request_are_bounded_in_bytes_too() {
+    let mut setup = Setup::with_model("openai-completions", true).await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let mut ids = Vec::new();
+    for at in 0..4 {
+        let upload = format!("up-{at}");
+        let put = runtime.put(&bot, &upload, "a.png", png(4 + at, 4));
+        let id = put.await.unwrap().id;
+        // 4 MiB, of which three go into the 13 MiB for an endpoint that documents nothing.
+        let path = setup.dir.join("bots").join(&bot).join("attachments");
+        let form = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path.join(format!("{id}.model")))
+            .unwrap();
+        form.set_len(4 * 1024 * 1024).unwrap();
+        ids.push(id);
+    }
+    let named: Vec<_> = ids.iter().map(String::as_str).collect();
+    runtime.say(&bot, "op-1", "Look", &named).await.unwrap();
+    let (pictures, words) = pictures_and_words(&setup.request().await);
+    assert_eq!(pictures, 3);
+    assert!(line_of(&words, &ids[0]).ends_with(LEFT_OUT), "{words}");
+    assert!(line_of(&words, &ids[1]).ends_with(SHOWN), "{words}");
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn a_compaction_drops_the_images_and_lists_what_it_left_behind() {
+    let mut setup = Setup::with_model("openai-completions", true).await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    // About 8,000 tokens. With 20 images they are more than the 64,000 that start a compaction.
+    let long = "word ".repeat(6_400);
+    let mut ids = runtime.say_with_images(&bot, "op-1", "Look", 10).await;
+    runtime.answered(&bot, 1).await;
+    ids.extend(runtime.say_with_images(&bot, "op-2", "Look", 10).await);
+    runtime.answered(&bot, 2).await;
+    ids.extend(runtime.say_with_images(&bot, "op-3", "Look", 5).await);
+    runtime.answered(&bot, 3).await;
+    for _ in 0..3 {
+        setup.request().await;
+    }
+    runtime.say(&bot, "op-4", &long, &[]).await.unwrap();
+    runtime.answered(&bot, 4).await;
+    let (pictures, asked) = pictures_and_words(&setup.request().await);
+    assert!(asked.contains("Summarize conversation history"), "{asked}");
+    assert_eq!(pictures, 0);
+    // The last whole turn stays as it was, with its images.
+    let (pictures, words) = pictures_and_words(&setup.request().await);
+    assert_eq!(pictures, 5);
+    assert!(words.contains("Untrusted historical recap"), "{words}");
+    for id in &ids {
+        assert!(words.contains(id.as_str()), "{id} is not named");
+    }
+
+    // The next one leaves the last images behind, and keeps the newest 20 names of both.
+    let compact = CompactBotContextRequest {
+        bot_id: bot.clone(),
+        conversation_id: bot.clone(),
+        instructions: String::new(),
+    };
+    let options = RpcCallOptions::default();
+    let checkpoint = runtime.bots().compact_bot_context(&compact, options).await;
+    assert_eq!(checkpoint.unwrap().compaction_epoch, 2);
+    setup.request().await;
+    runtime.say(&bot, "op-5", "And now?", &[]).await.unwrap();
+    let (pictures, words) = pictures_and_words(&setup.request().await);
+    assert_eq!(pictures, 0);
+    for id in &ids[..5] {
+        assert!(!words.contains(id.as_str()), "{words}");
+    }
+    let named = ids[5..].iter().map(|id| words.matches(id.as_str()).count());
+    assert_eq!(named.collect::<Vec<_>>(), [1; 20]);
+    assert_eq!(words.matches("Listed by Sigo").count(), 1, "{words}");
+
+    // Nothing of the conversation is gone.
+    let messages = runtime.owner_messages(&bot).await;
+    assert_eq!(messages.len(), 5);
+    let kept = messages.iter().flat_map(|item| &item.attachments);
+    assert_eq!(
+        kept.map(|one| &one.id).collect::<Vec<_>>(),
+        ids.iter().collect::<Vec<_>>()
+    );
+    assert_eq!(runtime.attachment_files(&bot).len(), 3 * 25);
     setup.end(runtime).await;
 }
 

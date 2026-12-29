@@ -131,6 +131,19 @@ impl BotFileStore {
         }
     }
 
+    pub(crate) async fn attachment_size(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+        form: AttachmentForm,
+    ) -> io::Result<Option<u64>> {
+        match fs::metadata(self.attachment_path(bot, id, form)).await {
+            Ok(file) => Ok(Some(file.len())),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
     /// Deletes every form of it. One that is gone already is fine.
     pub(crate) async fn delete_attachment(&self, bot: &BotId, id: &AttachmentId) -> io::Result<()> {
         for form in AttachmentForm::ALL {

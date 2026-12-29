@@ -13,7 +13,7 @@ use serde_json::Value;
 use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
-use crate::attachments::{Attachment, Attachments, ModelPicture, SkippedAttachment};
+use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text, minimum_seeing_cli_version};
@@ -29,6 +29,8 @@ pub struct BrainMessage {
     /// What came with the message, in its order.
     pub attachments: Vec<Attachment>,
     pub skipped_attachments: Vec<SkippedAttachment>,
+    /// Decided for all messages of a request at once, by `request_images::choose`.
+    pub sight: Sight,
 }
 
 impl BrainMessage {
@@ -40,17 +42,17 @@ impl BrainMessage {
             tool_call_id: None,
             attachments: Vec::new(),
             skipped_attachments: Vec::new(),
+            sight: Sight::Blind,
         }
     }
 
-    /// The text for a model that gets no picture: the words, and after them what Sigo says of each
-    /// Attachment.
+    /// The text that the model reads: the words, and after them what Sigo says of each Attachment.
     pub(crate) fn announced_text(&self) -> String {
         crate::attachments::announce(
             &self.text,
             &self.attachments,
             &self.skipped_attachments,
-            &[],
+            &self.sight,
         )
     }
 }
@@ -219,12 +221,17 @@ pub(crate) struct ProviderInvokeRequest {
 }
 
 impl ProviderInvokeRequest {
-    /// A picture that cannot be loaded is announced as one that the model does not see, and the turn
+    /// A picture that cannot be loaded is announced as one that is not in the request, and the turn
     /// goes on.
     pub(crate) async fn shown(&self, message: &BrainMessage) -> ShownMessage {
-        let (mut pictures, mut seen) = (Vec::new(), Vec::new());
-        if self.target.sees_images() {
+        let mut pictures = Vec::new();
+        let mut sight = Sight::Blind;
+        if let Sight::Sees(chosen) = &message.sight {
+            let mut seen = Vec::new();
             for one in &message.attachments {
+                if !chosen.contains(&one.id) {
+                    continue;
+                }
                 match self.attachments.load_for_model(&self.bot_id, one).await {
                     Ok(Some(picture)) => {
                         pictures.push(picture);
@@ -236,12 +243,13 @@ impl ProviderInvokeRequest {
                     }
                 }
             }
+            sight = Sight::Sees(seen);
         }
         let text = crate::attachments::announce(
             &message.text,
             &message.attachments,
             &message.skipped_attachments,
-            &seen,
+            &sight,
         );
         ShownMessage { text, pictures }
     }

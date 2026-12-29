@@ -525,13 +525,34 @@ impl Attachments {
         Ok((bytes, media_type))
     }
 
+    /// How many bytes [`Self::load_for_model`] would load.
+    pub(crate) async fn size_for_model(
+        &self,
+        bot: &BotId,
+        attachment: &Attachment,
+    ) -> Result<Option<u64>, AttachmentError> {
+        if !attachment.is_kept_image() {
+            return Ok(None);
+        }
+        let stored = self
+            .files
+            .attachment_size(bot, &attachment.id, AttachmentForm::Model)
+            .await
+            .map_err(StoreError::Io)?;
+        if stored.is_some() {
+            return Ok(stored);
+        }
+        let made = self.load_for_model(bot, attachment).await?;
+        Ok(made.map(|picture| picture.bytes.len() as u64))
+    }
+
     /// The only way a picture gets to a model. `None` when there is none to look at.
     pub(crate) async fn load_for_model(
         &self,
         bot: &BotId,
         attachment: &Attachment,
     ) -> Result<Option<ModelPicture>, AttachmentError> {
-        if attachment.bytes != AttachmentBytes::Kept || attachment.kind == AttachmentKind::File {
+        if !attachment.is_kept_image() {
             return Ok(None);
         }
         let (files, id) = (&self.files, &attachment.id);
