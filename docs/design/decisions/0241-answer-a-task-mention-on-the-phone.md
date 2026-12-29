@@ -7,7 +7,7 @@ date: 2026-12-30
 
 # 0241 A Task mention opens at the comment on the phone
 
-[ADR-0125](../../adr/0125-what-waits-for-a-person-reaches-the-phone.md) and [0215](./0215-task-comments-threads-and-per-person-updates.md) apply to [IOSLockScreen](../IOSLockScreen.dc.html) and [IOSTaskDetail](../IOSTaskDetail.dc.html).
+[ADR-0125](../../adr/0125-what-waits-for-a-person-reaches-the-phone.md) and [0215](./0215-task-comments.md) apply to [IOSLockScreen](../IOSLockScreen.dc.html) and [IOSTaskDetail](../IOSTaskDetail.dc.html).
 
 A tap opens the named Task. The first frame shows the sender, key and whole sentence. The description and discussion fill in around that comment. Its thread takes the reply. The field stays at the bottom, above the keyboard. A tap on Reply sends. Return makes a new line, including during composition.
 
