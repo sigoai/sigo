@@ -5,7 +5,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
 import type { ChatPicture } from "./ChatPictures.tsx";
 
-/** The pictures that go with the next message, saved on the computer as they are added. */
+/** The pictures that go with the next message, uploaded as they are added. */
 export interface ChatPictureDraft {
   readonly items: readonly ChatPicture[];
   readonly set: Dispatch<SetStateAction<readonly ChatPicture[]>>;
@@ -58,14 +58,14 @@ export function useChatCompose({
   const value = panel ? (typed.panelId === panel.id ? typed.text : "") : draft;
   const text = value.trim();
   const live = snapshot.connection === "live" && snapshot.state?.mayType === true;
-  const pending = items.some(({ path, failed }) => path === undefined && !failed);
+  const pending = items.some(({ savedAs, failed }) => savedAs === undefined && !failed);
   const canSend =
     live &&
     (panel
       ? value !== ""
       : answers
         ? answering.ready && (answering.ticked.length > 0 || text !== "")
-        : (text !== "" || items.length > 0) && items.every(({ path }) => path !== undefined));
+        : (text !== "" || items.length > 0) && items.every(({ savedAs }) => savedAs !== undefined));
 
   function setValue(next: SetStateAction<string>) {
     setProblem("");
@@ -79,7 +79,7 @@ export function useChatCompose({
     setUnsent(undefined);
     setEdits(false);
     onSent();
-    const paths = withPictures.flatMap(({ path }) => path ?? []);
+    const paths = withPictures.flatMap(({ savedAs }) => savedAs ?? []);
     if (withPictures.length > 0) pictures?.set([]);
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
     if (!refusal) return;

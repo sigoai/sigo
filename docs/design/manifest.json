@@ -3963,7 +3963,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+        "component": "apps/mobile/src/message-pictures.tsx#useMessagePictures"
       },
       "fixture": "manual:verify-mobile",
       "status": "partial"
@@ -4081,7 +4081,7 @@
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+        "component": "apps/mobile/src/message-pictures.tsx#useMessagePictures"
       },
       "status": "not-started"
     },

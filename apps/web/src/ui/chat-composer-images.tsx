@@ -1,5 +1,3 @@
-import type { ChatTerminal } from "@sigo/conversations/client";
-import type { ChatRefusal } from "@sigo/daemon-protocol";
 import { X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -7,25 +5,44 @@ import { Dialog, DialogContent, DialogTitle } from "./dialog.tsx";
 import { cn } from "./lib/utils.ts";
 
 // Images pasted, dropped or picked into the message field (decision 0090): 56px thumbnails above it. Each one uploads
-// at once to the terminal's computer; the message goes out with the paths of the saved images.
+// at once to the destination that the composer names; the message goes out with what the uploads returned.
 
-/** Types an image paste into the terminal accepts (ADR-0027). */
-const CHAT_IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
-const accepted = new Set(CHAT_IMAGE_TYPES.split(","));
+/** What the destination calls the saved image, for the message that takes it; or why it was not saved. */
+type ImageUploadResult = { readonly savedAs: string } | { readonly problem: string };
+
+/** A limit, and what the person reads when an image passes it. */
+interface ImageLimit {
+  readonly max: number;
+  readonly problem: string;
+}
+
+/** Where a composer's images go, and what one message may take there. */
+interface ImageDestination {
+  /** Saves one image. A failure is a `problem`, not a rejection. */
+  readonly upload: (file: File, signal: AbortSignal) => Promise<ImageUploadResult>;
+  readonly limits: {
+    /** Media types; other files are left to the field. */
+    readonly types: readonly string[];
+    /** Bytes of one image. Without it, the destination alone decides. */
+    readonly size?: ImageLimit;
+    /** Images of one message. */
+    readonly count?: ImageLimit;
+  };
+}
 
 interface ComposerImage {
   readonly key: number;
   readonly url: string;
   readonly file: File;
-  /** On the terminal's computer; set once uploaded. */
-  readonly path: string | undefined;
+  /** Set once uploaded. */
+  readonly savedAs: string | undefined;
 }
 
 /** An image that is there, taken out of the field for its message. */
-type UploadedImage = ComposerImage & { readonly path: string };
+type UploadedImage = ComposerImage & { readonly savedAs: string };
 
 /** How an upload ended: `removed` by the person, or cut off because its composer `left` the screen. */
-type UploadEnd = { readonly path: string } | "failed" | "removed" | "left";
+type UploadEnd = { readonly savedAs: string } | "failed" | "removed" | "left";
 
 interface Upload {
   readonly end: Promise<UploadEnd>;
@@ -34,16 +51,16 @@ interface Upload {
 
 let lastKey = 0;
 
-const uploaded = (image: ComposerImage): image is UploadedImage => image.path !== undefined;
+const uploaded = (image: ComposerImage): image is UploadedImage => image.savedAs !== undefined;
 
 /**
  * The field's images: add, remove, and hand them over when the message goes. They outlive the composer in `kept`, the
  * draft of the conversation. An upload does not: the next composer starts it again.
  */
 function useComposerImages(
-  chat: Pick<ChatTerminal, "putImage">,
+  { upload: save, limits }: ImageDestination,
   kept: readonly ComposerImage[],
-  onRefused: (refusal: ChatRefusal) => void,
+  onProblem: (problem: string) => void,
 ) {
   const [images, setImages] = useState(kept);
   // Every image still in the field, for work outside render.
@@ -68,14 +85,11 @@ function useComposerImages(
     // The executor runs at once, so `settle` is set before anything can call it.
     let settle: ((why: UploadEnd) => void) | undefined;
     const stopped = new Promise<UploadEnd>((resolve) => (settle = resolve));
-    const put = file
-      .arrayBuffer()
-      .then((bytes) => chat.putImage(new Uint8Array(bytes), file.type, signal))
-      .then((result): UploadEnd => {
-        if ("path" in result) return result;
-        if (!signal.aborted) onRefused(result.refusal);
-        return "failed";
-      });
+    const put = save(file, signal).then((result): UploadEnd => {
+      if ("savedAs" in result) return result;
+      if (!signal.aborted) onProblem(result.problem);
+      return "failed";
+    });
     return {
       end: Promise.race([stopped, put]),
       stop(why) {
@@ -103,22 +117,27 @@ function useComposerImages(
       if (uploads.current.get(key) === started) uploads.current.delete(key);
       if (end === "failed") remove(key);
       if (typeof end === "string" || !owned.current.has(key)) return;
-      const saved = { ...image, path: end.path };
+      const saved = { ...image, savedAs: end.savedAs };
       owned.current.set(key, saved);
       setImages((current) => current.map((each) => (each.key === key ? saved : each)));
     });
   }
 
-  /** Adds the images among `files`; returns whether there were any. */
+  /** Adds the images among `files` that the limits allow; returns whether there were any images. */
   function add(files: readonly File[]): boolean {
-    const added = files.filter((file) => accepted.has(file.type));
-    for (const file of added) {
-      const image = { key: ++lastKey, url: URL.createObjectURL(file), file, path: undefined };
+    const { types, size, count } = limits;
+    const offered = files.filter((file) => types.includes(file.type));
+    const fitting = size ? offered.filter((file) => file.size <= size.max) : offered;
+    const room = count ? Math.max(0, count.max - owned.current.size) : fitting.length;
+    if (size && fitting.length < offered.length) onProblem(size.problem);
+    if (count && fitting.length > room) onProblem(count.problem);
+    for (const file of fitting.slice(0, room)) {
+      const image = { key: ++lastKey, url: URL.createObjectURL(file), file, savedAs: undefined };
       owned.current.set(image.key, image);
       setImages((current) => [...current, image]);
       upload(image);
     }
-    return added.length > 0;
+    return offered.length > 0;
   }
 
   /**
@@ -148,6 +167,8 @@ function useComposerImages(
 
   return {
     images,
+    /** For a file picker. */
+    accept: limits.types.join(","),
     uploading: images.filter((image) => !uploaded(image)).length,
     add,
     remove,
@@ -226,5 +247,5 @@ function ComposerImages({
   );
 }
 
-export { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages };
-export type { ComposerImage };
+export { ComposerImages, useComposerImages };
+export type { ComposerImage, ImageDestination, ImageUploadResult };

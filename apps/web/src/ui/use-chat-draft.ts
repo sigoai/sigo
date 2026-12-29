@@ -11,6 +11,7 @@ import type * as React from "react";
 import { useComposerImages } from "./chat-composer-images.tsx";
 import { collapsed, expanded } from "./chat-composer-paste.ts";
 import { withTextBack, type ChatDraftSlot, type ReturnedMessage } from "./chat-drafts.ts";
+import { chatImageDestination } from "./chat-image-destination.ts";
 
 /**
  * What is written in the message field, and why the last thing sent from it did not go in. It is kept for the next
@@ -30,7 +31,9 @@ export function useChatDraft(
   /** Send was pressed, and the message waits for its images. */
   const [waiting, setWaiting] = useState(false);
   const nextCaret = useRef<number | undefined>(undefined);
-  const images = useComposerImages(chat, kept?.images ?? [], setRefusal);
+  const images = useComposerImages(chatImageDestination(chat), kept?.images ?? [], (problem) =>
+    setRefusal(notSent(problem)),
+  );
   // Long pastes by number, while their stand-ins are in the draft.
   const pastes = useRef(new Map(kept?.pastes));
 
@@ -81,8 +84,8 @@ export function useChatDraft(
     setWaiting(false);
     // Without one of its images the message would say something else. A failed upload has said why.
     if (batch === "failed") return setText((current) => withTextBack(current, words));
-    if (batch === "left") return giveBack({ text: words, refusal: closedTooEarly() });
-    const paths = batch.map(({ path }) => path);
+    if (batch === "left") return giveBack({ text: words, refusal: notSent(CLOSED_TOO_EARLY) });
+    const paths = batch.map(({ savedAs }) => savedAs);
     const refused = await chat.send({ text: words, images: paths, replaceDraft });
     if (refused) return giveBack({ text: words, images: batch, refusal: refused });
     setReplaces(false);
@@ -129,8 +132,7 @@ export function useChatDraft(
   };
 }
 
-const closedTooEarly = () =>
-  createProto(ChatRefusalSchema, {
-    code: ChatRefusalCode.NOT_SENT,
-    text: "Not sent. The chat closed before the images were uploaded.",
-  });
+const CLOSED_TOO_EARLY = "Not sent. The chat closed before the images were uploaded.";
+
+const notSent = (text: string) =>
+  createProto(ChatRefusalSchema, { code: ChatRefusalCode.NOT_SENT, text });

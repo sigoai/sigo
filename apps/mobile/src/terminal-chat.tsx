@@ -22,7 +22,7 @@ import {
 } from "./inbox/inbox-view.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { useChatPictures } from "./terminal-chat-pictures.tsx";
+import { useChatPictures } from "./terminal-chat-pictures.ts";
 import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
 import { ChatThread, InitialTile, initialTileTone } from "./ui/index.ts";

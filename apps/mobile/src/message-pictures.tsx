@@ -1,11 +1,7 @@
-import type { ChatTerminal } from "@sigo/conversations/client";
-import { terminalImageNotice } from "@sigo/terminals/client";
-import { MAX_TERMINAL_IMAGE_BYTES } from "@sigo/terminals/contract";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActionSheetIOS, Platform } from "react-native";
-import { toByteArray } from "react-native-quick-base64";
 
 import {
   ChoiceSheet,
@@ -16,9 +12,6 @@ import {
   type ChoiceOption,
 } from "./ui/index.ts";
 
-const MAX_PICTURES = 4;
-const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_TERMINAL_IMAGE_BYTES / 3);
-
 type Way = "library" | "camera" | "paste";
 const WAYS: readonly ChoiceOption<Way>[] = [
   { value: "library", label: "Photo library", icon: "image-outline" },
@@ -26,22 +19,48 @@ const WAYS: readonly ChoiceOption<Way>[] = [
   { value: "paste", label: "Paste picture", icon: "clipboard-outline" },
 ];
 
-interface Source {
+/** A picture that the person picked, as it is uploaded. */
+export interface PickedPicture {
   readonly uri: string;
   readonly base64: string;
   readonly mediaType: "image/png" | "image/jpeg";
 }
 
-/** The pictures that go with the next message: picked here, and saved on the computer right away. */
-export function useChatPictures({
-  chat,
+/** What the destination calls the saved picture, for the message that takes it; or why it was not saved. */
+export type PictureUploadResult = { readonly savedAs: string } | { readonly problem: string };
+
+/** A limit, and what the person reads when a picture passes it. */
+interface PictureLimit {
+  readonly max: number;
+  readonly problem: string;
+}
+
+/** Where the pictures of a message go, and what one message may take there. */
+export interface PictureDestination {
+  /** The conversation. When it is another object, the uploads to the one before stop. */
+  readonly owner: object;
+  /** Saves one picture. A failure is a `problem`, not a rejection. */
+  readonly upload: (picture: PickedPicture, signal: AbortSignal) => Promise<PictureUploadResult>;
+  readonly limits: {
+    /** Pictures of one message. */
+    readonly count: PictureLimit;
+    /** Bytes of one picture. */
+    readonly size: PictureLimit;
+  };
+}
+
+/** The pictures that go with the next message: picked here, and uploaded to the destination right away. */
+export function useMessagePictures({
+  destination,
   enabled,
   accessSignal,
 }: {
-  readonly chat: ChatTerminal;
+  readonly destination: PictureDestination;
   readonly enabled: boolean;
   readonly accessSignal: AbortSignal | undefined;
 }): { readonly pictures: ChatPictureDraft | undefined; readonly sheet: ReactNode } {
+  const { owner } = destination;
+  const { count, size } = destination.limits;
   const [items, set] = useState<readonly ChatPicture[]>([]);
   const [problem, setProblem] = useState("");
   const sheet = useSheet<Way>();
@@ -68,7 +87,7 @@ export function useChatPictures({
       accessSignal?.removeEventListener("abort", revoke);
       cancel();
     };
-  }, [accessSignal, chat]);
+  }, [accessSignal, owner]);
 
   function remove(id: string) {
     uploads.current.get(id)?.abort();
@@ -77,20 +96,20 @@ export function useChatPictures({
     set((current) => current.filter((picture) => picture.id !== id));
   }
 
-  async function upload({ uri, base64, mediaType }: Source) {
+  async function upload(picked: PickedPicture) {
     const id = crypto.randomUUID();
     const controller = new AbortController();
     uploads.current.set(id, controller);
-    set((current) => [...current, { id, uri }]);
-    const saved = await chat.putImage(toByteArray(base64), mediaType, controller.signal);
+    set((current) => [...current, { id, uri: picked.uri }]);
+    const saved = await destination.upload(picked, controller.signal);
     if (controller.signal.aborted) return;
     uploads.current.delete(id);
-    const failed = "refusal" in saved;
-    if (failed) setProblem(saved.refusal.text);
+    const failed = "problem" in saved;
+    if (failed) setProblem(saved.problem);
     set((current) =>
       current.map((picture) =>
         picture.id === id
-          ? { ...picture, ...(failed ? { failed } : { path: saved.path }) }
+          ? { ...picture, ...(failed ? { failed } : { savedAs: saved.savedAs }) }
           : picture,
       ),
     );
@@ -98,12 +117,12 @@ export function useChatPictures({
 
   async function pick(way: Way, signal: AbortSignal) {
     try {
-      const sources = await SOURCES[way](MAX_PICTURES - items.length);
+      const sources = await SOURCES[way](count.max - items.length);
       if (signal.aborted || !sources) return;
       if (sources.length === 0) setProblem(NOTHING[way]);
-      for (const source of sources.slice(0, MAX_PICTURES - items.length)) {
-        if (source.base64.length <= MAX_BASE64_LENGTH) void upload(source);
-        else setProblem(terminalImageNotice.tooLarge);
+      for (const source of sources.slice(0, count.max - items.length)) {
+        if (source.base64.length <= base64Length(size.max)) void upload(source);
+        else setProblem(size.problem);
       }
     } catch {
       if (!signal.aborted) setProblem("The picture could not be added. Try again.");
@@ -115,8 +134,8 @@ export function useChatPictures({
   function add() {
     const signal = lifecycle.current?.signal;
     if (!signal || signal.aborted || picking.current) return;
-    if (items.length >= MAX_PICTURES) {
-      setProblem("A message takes up to four pictures.");
+    if (items.length >= count.max) {
+      setProblem(count.problem);
       return;
     }
     picking.current = true;
@@ -152,6 +171,8 @@ export function useChatPictures({
   };
 }
 
+const base64Length = (bytes: number) => 4 * Math.ceil(bytes / 3);
+
 const NOTHING: Readonly<Record<Way, string>> = {
   library: "The selected pictures could not be opened.",
   camera: "Sigo may not use the camera. You can allow it in the system settings.",
@@ -159,7 +180,9 @@ const NOTHING: Readonly<Record<Way, string>> = {
 };
 
 /** The pictures a way brings; undefined when the person went back without one. */
-const SOURCES: Readonly<Record<Way, (limit: number) => Promise<readonly Source[] | undefined>>> = {
+const SOURCES: Readonly<
+  Record<Way, (limit: number) => Promise<readonly PickedPicture[] | undefined>>
+> = {
   async library(limit) {
     return pickedSources(
       await ImagePicker.launchImageLibraryAsync({
@@ -190,7 +213,7 @@ const SOURCES: Readonly<Record<Way, (limit: number) => Promise<readonly Source[]
 function pickedSources({
   canceled,
   assets,
-}: ImagePicker.ImagePickerResult): readonly Source[] | undefined {
+}: ImagePicker.ImagePickerResult): readonly PickedPicture[] | undefined {
   if (canceled) return undefined;
   return assets.flatMap(({ uri, base64 }) =>
     base64 ? [{ uri, base64, mediaType: "image/jpeg" }] : [],
