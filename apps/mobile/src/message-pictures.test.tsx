@@ -165,8 +165,10 @@ test("a photo from the camera goes without the name that the system made up", as
 test("a pasted picture is a PNG, unless only a JPEG of it fits", async () => {
   const uploaded = show("original", PER_BOT);
   const paste = vi.mocked(Clipboard.getImageAsync);
-  paste.mockResolvedValueOnce({ data: "data:image/png;base64,iVA=" } as never);
+  paste.mockResolvedValueOnce({ data: "data:image/png;base64,iV\nA=\n" } as never);
   await add(PASTE);
+  // Android breaks it into lines.
+  expect(field.items[0]?.picked).toMatchObject({ uri: "data:image/png;base64,iVA=", size: 2 });
   paste
     .mockResolvedValueOnce({ data: "data:image/png;base64,iVBORw0K" } as never)
     .mockResolvedValueOnce({ data: "data:image/jpeg;base64,/9j/" } as never);

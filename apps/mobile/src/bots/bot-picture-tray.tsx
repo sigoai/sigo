@@ -72,7 +72,7 @@ export function BotPictureTray({
         <Text
           testID="bot-picture-note"
           accessibilityLiveRegion="polite"
-          className="pl-[18px] pr-[14px] pt-[6px] text-label text-fg-muted"
+          className={`pl-[18px] pr-[14px] text-label text-fg-muted ${items.length > 0 ? "pt-[6px]" : "pt-[12px]"}`}
         >
           {note}
         </Text>

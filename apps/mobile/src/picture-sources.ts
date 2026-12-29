@@ -76,7 +76,9 @@ async function fromClipboard(maxBytes = Infinity) {
   return [jpeg ? inline(jpeg.data, "image/jpeg") : lossless];
 }
 
-function inline(uri: string, mediaType: string) {
+function inline(data: string, mediaType: string) {
+  // Android breaks it into lines, and those are not base64.
+  const uri = data.replace(/\s/g, "");
   return { uri, ...encoded(uri.slice(uri.indexOf(",") + 1), mediaType) };
 }
 
