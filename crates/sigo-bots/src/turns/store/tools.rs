@@ -305,7 +305,8 @@ impl TurnStore {
                 &tx,
                 &bot_id,
                 "user_message",
-                Some(&turn_id),
+                // The ID above only marks the message; no turn row has it to look up.
+                None,
                 &payload,
                 now_ms,
                 Some(&truncate_preview(&text, 160)),
