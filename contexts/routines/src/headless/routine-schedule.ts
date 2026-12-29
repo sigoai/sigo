@@ -1,4 +1,4 @@
-import { formatTriggerSummary, type RoutineTrigger } from "@sigo/routines/contract";
+import { formatTriggerSummary, type RoutineTrigger } from "../contract.ts";
 
 /** Schedule presets the routine form offers in the viewer's local time (decision 0137). */
 export const SCHEDULE_PRESETS = ["daily", "weekdays", "monday"] as const;
@@ -133,13 +133,13 @@ export function formatUtcOffset(offsetMinutes: number): string {
   return `UTC${sign}${Math.floor(abs / 60)}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
 }
 
-/** The help line under Repeat: `Mon–Fri at 09:00, your time (UTC+8)`. */
+/** The help line under Repeat: `Mon\u2013Fri at 09:00, your time (UTC+8)`. */
 export function formatPresetHelp(
   preset: SchedulePreset,
   time: string,
   offsetMinutes: number,
 ): string {
-  const when = { daily: "Every day", weekdays: "Mon–Fri", monday: "Mondays" }[preset];
+  const when = { daily: "Every day", weekdays: "Mon\u2013Fri", monday: "Mondays" }[preset];
   return `${when} at ${time}, your time (${formatUtcOffset(offsetMinutes)})`;
 }
 

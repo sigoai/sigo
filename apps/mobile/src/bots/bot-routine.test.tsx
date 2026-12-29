@@ -1,0 +1,198 @@
+import { RoutineWaitReason, type DaemonRpcClient } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { expect, it, vi } from "vitest";
+
+import { sampleBot } from "../test/bot-chat.tsx";
+import { outsideTarget } from "../test/bot-outside.ts";
+import { byTestID, press, render, textOf } from "../test/chat-harness.ts";
+import { BotRoutineDetail } from "./bot-routine-detail.tsx";
+
+vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("../ui/index.ts", async () => (await import("../test/bot-chat.tsx")).uiMock());
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+
+const routine = {
+  id: "daily",
+  environmentId: "env-mac",
+  botId: "iris",
+  name: "Morning digest",
+  instructions: "Report on changes",
+  trigger: {
+    trigger: { case: "schedule", value: { scheduleKind: "interval", intervalMs: 300000 } },
+  },
+  enabled: true,
+  canEnable: true,
+  version: 7,
+  nextRunAt: 120000,
+};
+const hit = {
+  id: "hit",
+  botId: "iris",
+  routineId: "daily",
+  conversationId: "thread",
+  turnId: "turn",
+  triggerKind: "schedule",
+  triggerSummary: "Every morning",
+  createdAt: 90000,
+  scheduledFor: 90000,
+};
+const bot = sampleBot();
+function show(rpc: DaemonRpcClient) {
+  const cache = createTestQueryClient();
+  const target = { ...outsideTarget(bot), rpc };
+  const open = vi.fn();
+  const page = (online: boolean) => (
+    <QueryClientProvider client={cache}>
+      <BotRoutineDetail
+        target={target}
+        routineId="daily"
+        online={online}
+        now={140000}
+        bot={bot}
+        computer="Studio"
+        cards={[]}
+        onWrite={vi.fn()}
+        onModel={vi.fn()}
+        onOpen={open}
+      />
+    </QueryClientProvider>
+  );
+  const root = render(page(true));
+  return { root, open, offline: () => act(() => root.render(page(false))) };
+}
+it.each([
+  [{ case: "reported", value: "A change" }, "A change", false],
+  [{ case: "nothingToReport", value: true }, "Nothing to report", false],
+  [{ case: "working", value: true }, "Iris is working on it", true],
+  [
+    { case: "failed", value: { reason: "Signed out", nextStep: "Sign in again" } },
+    "Sign in again",
+    false,
+  ],
+  [{ case: "superseded", value: true }, "A newer one took its place", false],
+  [{ case: "waiting", value: RoutineWaitReason.MODEL }, "Waits for a model", true],
+  [{ case: "waiting", value: RoutineWaitReason.OFFLINE }, "Waits for Studio", true],
+  [{ case: "waiting", value: RoutineWaitReason.PAUSED }, "Waits for Iris", true],
+  [{ case: "waiting", value: RoutineWaitReason.QUOTA }, "Waits for more time", true],
+  [{ case: "waiting", value: RoutineWaitReason.CAPACITY }, "Waits for its turn", true],
+  [{ case: "waiting", value: RoutineWaitReason.DECISION }, "Needs you", true],
+] as const)("shows %j and gates Start now", async (state, label, disabled) => {
+  const { root } = show(
+    createFakeRpcClient(() => ({ routines: [routine], routine, hits: [{ ...hit, state }] })),
+  );
+  await vi.waitFor(() => expect(textOf(root.container)).toContain(label));
+  expect(Boolean(byTestID(root, "routine-start").props.disabled)).toBe(disabled);
+});
+it("starts once and opens the new conversation, then refuses new starts offline", async () => {
+  let started = false;
+  const call = vi.fn(({ method }: { method: string }) => {
+    if (method === "RunRoutineNow") started = true;
+    return {
+      routines: [routine],
+      routine,
+      hits: started ? [{ ...hit, state: { case: "reported", value: "Hello" } }] : [],
+      executed: started,
+    };
+  });
+  const { root, open, offline } = show(createFakeRpcClient(call));
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("Nothing yet"));
+  await press(root, "Start now");
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("Hello"));
+  act(() => byTestID(root, "routine-hit-hit").props.onPress());
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "thread" }));
+  offline();
+  expect(textOf(root.container)).toContain("Computer offline");
+  expect(byTestID(root, "routine-start").props.disabled).toBe(true);
+  act(() => byTestID(root, "routine-start").props.onPress());
+  expect(call.mock.calls.filter(([c]) => c.method === "RunRoutineNow")).toHaveLength(1);
+});
+
+vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000123" }));
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone" }),
+}));
+vi.mock("@expo/dom-webview", () => ({ DomWebView: "DomWebView" }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+it("reads and replies in the original hit without sending a draft after reconnect", async () => {
+  const { BotRoutineConversation } = await import("./bot-routine-conversation.tsx");
+  const call = vi.fn(({ method }: { method: string }) => {
+    if (method === "GetRoutineConversation")
+      return {
+        items: [
+          {
+            id: "answer",
+            kind: "assistant_message",
+            botId: "iris",
+            conversationId: "thread",
+            seq: 1,
+            createdAt: 90000,
+            payloadJson: JSON.stringify({
+              turnId: "turn",
+              parts: [{ id: "text", kind: "text", text: "Yesterday's changes" }],
+            }),
+          },
+        ],
+      };
+    throw new Error("Unavailable");
+  });
+  const target = { ...outsideTarget(bot), rpc: createFakeRpcClient(call) };
+  const cache = createTestQueryClient();
+  const page = (online: boolean) => (
+    <QueryClientProvider client={cache}>
+      <BotRoutineConversation
+        target={target}
+        bot={bot}
+        computer="Studio"
+        now={100000}
+        cards={[]}
+        online={online}
+        onShow={vi.fn()}
+        onAnswer={vi.fn()}
+        answering={false}
+        name="Morning digest"
+        hit={{
+          ...hit,
+          triggerKind: "schedule",
+          state: { kind: "reported", report: "Yesterday" },
+          manual: false,
+          tainted: false,
+          pushSuppressedReason: null,
+          finishedAt: 91000,
+        }}
+      />
+    </QueryClientProvider>
+  );
+  const root = render(page(true));
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("Yesterday's changes"));
+  expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Reply to Iris about this");
+  act(() => byTestID(root, "chat-field-input").props.onChangeText("More detail"));
+  act(() => root.render(page(false)));
+  expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);
+  act(() => root.render(page(true)));
+  expect(call.mock.calls.some(([c]) => c.method === "SendBotMessage")).toBe(false);
+  await press(root, "Send");
+  expect(call).toHaveBeenCalledWith(
+    expect.objectContaining({
+      method: "SendBotMessage",
+      input: expect.objectContaining({
+        botId: "iris",
+        conversationId: "thread",
+        text: "More detail",
+      }),
+    }),
+  );
+  expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+});
+vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
+  (await import("../test/bot-chat.tsx")).flashListMock(),
+);

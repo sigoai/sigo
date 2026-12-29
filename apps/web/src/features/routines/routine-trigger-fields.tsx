@@ -3,6 +3,7 @@ import {
   type ConditionOperator,
   type RepositoryConditionMetric,
 } from "@sigo/routines/contract";
+import { formatPresetHelp, localOffsetMinutes } from "@sigo/routines/headless";
 import { useId, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
@@ -11,7 +12,6 @@ import {
   BOT_SETTINGS_INPUT_CLASS,
 } from "../bots/bot-settings-section.tsx";
 import type { RoutineFormState, RoutineRepeat } from "./routine-form.ts";
-import { formatPresetHelp, localOffsetMinutes } from "./routine-schedule.ts";
 
 const HELP_CLASS = "text-label text-fg-subtle";
 const MONO_INPUT_CLASS = cn(BOT_SETTINGS_INPUT_CLASS, "font-mono text-label");
