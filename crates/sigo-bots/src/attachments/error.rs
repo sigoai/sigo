@@ -28,6 +28,8 @@ pub(crate) enum AttachmentError {
     NoRoom(#[source] std::io::Error),
     #[error("This computer could not save it.")]
     NotSaved(#[source] std::io::Error),
+    #[error("This computer could not delete it. Try again.")]
+    NotDeleted(#[source] std::io::Error),
     #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
@@ -57,7 +59,7 @@ impl IntoDomainError for AttachmentError {
             Self::NotReadable(_) => (ErrorKind::InvalidArgument, codes::ATTACHMENT_NOT_READABLE),
             Self::NoRoom(_) => (ErrorKind::Internal, codes::ATTACHMENT_NO_ROOM),
             Self::NotSaved(_) => (ErrorKind::Internal, codes::ATTACHMENT_NOT_SAVED),
-            Self::Store(_) | Self::Id(_) => (ErrorKind::Internal, ""),
+            Self::NotDeleted(_) | Self::Store(_) | Self::Id(_) => (ErrorKind::Internal, ""),
         };
         DomainError::new(kind, code, self.to_string())
     }

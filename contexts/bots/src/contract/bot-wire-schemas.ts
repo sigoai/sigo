@@ -249,6 +249,12 @@ export interface ReadBotAttachmentRequest {
   readonly form: "preview" | "original";
 }
 
+export interface RemoveBotAttachmentRequest {
+  readonly botId: string;
+  readonly conversationId: string;
+  readonly attachmentId: string;
+}
+
 export interface BotAttachmentData {
   readonly data: Uint8Array;
   readonly mediaType: string;

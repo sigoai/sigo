@@ -15,6 +15,7 @@ import {
   isAttachmentGone,
   putBotAttachment,
   readBotAttachment,
+  removeBotAttachment,
 } from "../client.ts";
 import {
   botConversationItemSchema,
@@ -69,6 +70,29 @@ test("an attachment is uploaded for a conversation and read in both forms", asyn
     ["bot_1", "att_1", BotAttachmentForm.PREVIEW],
     ["bot_1", "att_1", BotAttachmentForm.ORIGINAL],
   ]);
+});
+
+test("removing an attachment tells what is left of it", async () => {
+  const removed = {
+    ...IMAGE,
+    bytes: { case: "removed", value: { reason: BotAttachmentRemovedReason.BY_OWNER } },
+  } as const;
+  const asked: unknown[] = [];
+  const rpc = await serveTestRpc((server) => {
+    server.handleUnary(BotsService.method.removeBotAttachment, async ({ botId, target }) => {
+      asked.push([botId, target.case, target.value]);
+      return { attachments: asked.length === 1 ? [removed] : [] };
+    });
+  });
+  const which = { botId: "bot_1", conversationId: "routine_1", attachmentId: "att_1" };
+  await expect(removeBotAttachment(rpc, which)).resolves.toEqual({
+    ...SHOWN,
+    bytes: { state: "removed", reason: "by_owner" },
+  });
+  // A staged one leaves nothing.
+  await expect(removeBotAttachment(rpc, which)).resolves.toBeUndefined();
+  const one = expect.objectContaining({ conversationId: "routine_1", attachmentId: "att_1" });
+  expect(asked[0]).toEqual(["bot_1", "one", one]);
 });
 
 test("a message carries every state of its attachments, and what was skipped", async () => {
