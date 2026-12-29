@@ -96,10 +96,12 @@ export function useBotPageConversation(
     if (linked) setRoutine(linked);
   }
 
-  const { working, held } = useBotConversationActivity(controller.conversation, address.id);
+  // The link of a card names no conversation, so the card's own stands here before the address says so.
+  const requested = address.id ?? (decision ? cardSide : undefined);
+  const { working, held } = useBotConversationActivity(controller.conversation, requested);
   const list = conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)];
   const open = mainId
-    ? openBotConversation(address.id, { mainId, list: conversationList, held })
+    ? openBotConversation(requested, { mainId, list: conversationList, held })
     : undefined;
   const [newId, setNewId] = useState(newConversationId);
   /** The conversation that the address named and the Bot does not have. */

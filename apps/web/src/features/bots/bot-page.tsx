@@ -133,7 +133,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
   const pageFailure = failure ?? thread.linkFailure;
   const botFailed = !isLoading && (Boolean(pageFailure) || !bot);
-  const home = useBotHome(bot !== undefined, request);
+  const home = useBotHome(bot !== undefined, request, aside);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const linked = decisionTarget(thread.decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({

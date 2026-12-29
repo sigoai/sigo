@@ -299,7 +299,8 @@ export function BotPageTitle({
     <>
       <button
         type="button"
-        className="right-rail-icon-btn"
+        // The arrow stands at the edge of the row, where the avatar stands without it (DeskBotChat board).
+        className="right-rail-icon-btn -mr-1.25 -ml-1.5"
         aria-label={
           routine === undefined
             ? `Back to the conversation with ${bot.name}`
