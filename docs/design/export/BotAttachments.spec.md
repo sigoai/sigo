@@ -31,10 +31,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, state=removedByYou / removedForRoom / notMoved / away | desktop | partial | 0 |
 | platform=desk, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 1 |
 | platform=ios, state=picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / outside / outsideFile | ios | partial | 0 |
-| platform=ios, state=onItsWay / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | not-started | 0 |
+| platform=ios, state=onItsWay | ios | not-started | 0 |
+| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | partial | 1 |
 | platform=ios, state=removedByYou / removedForRoom / notMoved / away | ios | partial | 0 |
 | platform=android, state=picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / outside / outsideFile | android | partial | 0 |
-| platform=android, state=onItsWay / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | android | not-started | 0 |
+| platform=android, state=onItsWay | android | not-started | 0 |
+| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | android | partial | 1 |
 | platform=android, state=removedByYou / removedForRoom / notMoved / away | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotAttachments` into `docs/design/export/BotAttachments/`, 2×, not committed):

@@ -1,9 +1,11 @@
+import { isAttachmentGone } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
   lastPictureMessage,
   type BotDecisionCardView,
   type BotDecisionAnswer,
+  type BotMessageInput,
 } from "@sigo/bots/contract";
 import { useRoutineConversation, type BotActionTarget } from "@sigo/bots/headless";
 import type { RoutineHit } from "@sigo/routines/contract";
@@ -13,9 +15,10 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
 import { BotDecisionCard, Button, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
-import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
+import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import {
   BotAttachments,
@@ -25,7 +28,10 @@ import {
 } from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
+import { BotPictureTray, BotSight } from "./bot-picture-tray.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
+import { MESSAGE_NOT_SENT } from "./use-bot-chat-handlers.ts";
+import { useBotPictures, type MessageOutcome } from "./use-bot-pictures.ts";
 
 export interface RoutineSelection {
   readonly hit: RoutineHit;
@@ -46,10 +52,12 @@ export function BotRoutineConversation({
   answering,
   blocked,
   problem,
+  draftTarget,
   onChangeModel,
 }: RoutineSelection & {
-  readonly onChangeModel: () => void;
   readonly target: BotActionTarget;
+  readonly draftTarget: BotDraftTarget;
+  readonly onChangeModel: () => void;
   readonly bot: { name: string; id: string };
   readonly computer: string;
   readonly now: number;
@@ -69,7 +77,10 @@ export function BotRoutineConversation({
     online,
     randomUUID,
   );
-  const [draft, setDraft] = useState("");
+  const place = { ...draftTarget, conversationId };
+  const [draft, setDraft] = useBotDraft(place);
+  const pictures = useBotPictures({ target, place, computerName: computer, live: online });
+  const [notSent, setNotSent] = useState("");
   const active = transcript.data?.activeTurn;
   const items = transcript.data?.items ?? [];
   const withPicture = lastPictureMessage(items);
@@ -82,7 +93,26 @@ export function BotRoutineConversation({
       ? "Was due at " + clockTime(hit.scheduledFor)
       : hit.triggerSummary;
   const words = draft.trim();
-  const canSend = online && !blocked && !!transcript.data && !send.isPending && !!words;
+  const canSend =
+    online &&
+    !blocked &&
+    !!transcript.data &&
+    !send.isPending &&
+    !pictures.waiting &&
+    (words !== "" || pictures.some);
+
+  async function say(message: BotMessageInput): Promise<MessageOutcome> {
+    try {
+      await send.mutateAsync(message);
+      return "sent";
+    } catch (error) {
+      setDraft((current) => current || message.text);
+      const gone = isAttachmentGone(error);
+      setNotSent(gone ? "Not sent. Try again." : MESSAGE_NOT_SENT);
+      return gone ? "attachments_gone" : "not_sent";
+    }
+  }
+
   function cardView(card: BotDecisionCardView) {
     return (
       <BotDecisionCard
@@ -186,11 +216,7 @@ export function BotRoutineConversation({
               ? "Computer offline"
               : (blocked ??
                 problem ??
-                (send.isError
-                  ? "Not sent. Check your connection and try again."
-                  : stop.isError
-                    ? "Not stopped. Try again."
-                    : undefined))
+                (notSent || (stop.isError ? "Not stopped. Try again." : undefined)))
           }
         >
           <ChatField
@@ -199,18 +225,38 @@ export function BotRoutineConversation({
             placeholder={"Reply to " + bot.name + " about this"}
             canSend={canSend}
             onSend={() => {
-              if (canSend)
-                send.mutate(
-                  { text: words },
-                  { onSuccess: () => setDraft((current) => (current === draft ? "" : current)) },
-                );
+              if (!canSend) return;
+              setNotSent("");
+              void pictures.send(words, () => setDraft(""), say);
             }}
+            locked={pictures.waiting}
+            leading={<ChatFieldAttach onPress={pictures.add} />}
+            pictures={
+              <BotPictureTray
+                items={pictures.items}
+                live={online}
+                waiting={pictures.waiting}
+                problem={pictures.problem}
+                sight={
+                  <BotSight
+                    target={target}
+                    botId={bot.id}
+                    botName={bot.name}
+                    live={online}
+                    onChangeModel={onChangeModel}
+                  />
+                }
+                onRemove={pictures.remove}
+                onRetry={pictures.retry}
+              />
+            }
             onStop={
-              online && active && !words && !stop.isPending
+              online && active && !words && !pictures.some && !stop.isPending
                 ? () => stop.mutate(active.turnId)
                 : undefined
             }
           />
+          {pictures.sheet}
         </ChatBottomCard>
       </View>
     </BotAttachmentsProvider>

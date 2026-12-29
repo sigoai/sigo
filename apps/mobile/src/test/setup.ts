@@ -130,7 +130,10 @@ vi.mock("expo-image-manipulator", () => ({
   SaveFormat: { JPEG: "jpeg" },
 }));
 vi.mock("expo-image-picker", () => ({
+  launchCameraAsync: vi.fn(async () => ({ canceled: true, assets: null })),
   launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+  requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
+  UIImagePickerPreferredAssetRepresentationMode: { Current: "current" },
 }));
 
 // Keyboard-driven motion runs on the UI thread natively; tests render its hosts as plain elements: the provider passes

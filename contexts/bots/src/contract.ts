@@ -184,6 +184,7 @@ export {
 } from "./contract/tasks.ts";
 export {
   ATTACHMENT_OVER_SIZE,
+  IMAGES_NOT_WITH_AN_ANSWER,
   TOO_MANY_ATTACHMENTS,
   attachmentParts,
   attachmentSize,
@@ -198,6 +199,7 @@ export {
   pictureFact,
   pictureSize,
   skippedAttachmentLines,
+  uploadingImages,
   type BotPicture,
   type PictureSize,
   type SkippedAttachmentLine,

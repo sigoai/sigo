@@ -96,11 +96,13 @@ export async function uiMock() {
     import("../ui/primitives/icon/Icon.tsx"),
     import("../ui/primitives/input/Input.tsx"),
     import("../ui/primitives/segmented/Segmented.tsx"),
+    import("../ui/primitives/spinner/Spinner.tsx"),
     import("../ui/primitives/state-mark/StateMark.tsx"),
   ]);
   return {
     ...Object.assign({}, ...parts),
     LoadingPanel: "LoadingPanel",
+    ChoiceSheet: "ChoiceSheet",
     Sheet: "Sheet",
     SheetHeader: ({ titleView, ...props }: { readonly titleView?: ReactNode }) =>
       createElement("SheetHeader", props, titleView),
